@@ -86,7 +86,7 @@ namespace Divide
         {
             if ( sync == nullptr )
             {
-                Console::errorfn( "OpenGL: uniform upload completion fence is missing" );
+                Console::errorfn( LOCALE_STR( "ERROR_GL_OPENGL_UNIFORM_UPLOAD_COMPLETION_FENCE_MISSING" ) );
                 return false;
             }
 
@@ -100,16 +100,16 @@ namespace Divide
                 }
                 if ( result != gl46core::GL_TIMEOUT_EXPIRED )
                 {
-                    Console::errorfn( "OpenGL: uniform upload completion fence failed (status {})", to_U32( result ) );
+                    Console::errorfn( LOCALE_STR( "ERROR_GL_OPENGL_UNIFORM_UPLOAD_COMPLETION_FENCE_FAILED" ), to_U32( result ) );
                     return false;
                 }
                 if ( attempt + 1u == g_LockWaitWarnRetries )
                 {
-                    Console::warnfn( "OpenGL: still waiting for uniform upload completion after {} s", g_LockWaitWarnRetries );
+                    Console::warnfn( LOCALE_STR( "WARN_GL_OPENGL_STILL_WAITING_UNIFORM_UPLOAD_COMPLETION" ), g_LockWaitWarnRetries );
                 }
             }
 
-            Console::errorfn( "OpenGL: timed out waiting for uniform upload completion" );
+            Console::errorfn( LOCALE_STR( "ERROR_GL_OPENGL_TIMED_OUT_WAITING_UNIFORM_UPLOAD" ) );
             return false;
         }
 
@@ -533,14 +533,12 @@ namespace Divide
         // Line smoothing should almost always be used
         gl46core::glEnable( gl46core::GL_LINE_SMOOTH );
 
-        // GL_FALSE causes a conflict here. Thanks glbinding ...
-        //gl46core::glClampColor( gl46core::GL_CLAMP_READ_COLOR, gl46core::GL_FALSE );
+        // GL_FALSE conflicts with glbinding's enum type; GL_NONE has the same value
         gl46core::glClampColor( gl46core::GL_CLAMP_READ_COLOR, gl46core::GL_NONE );
 
         // Match Vulkan's depth range
         gl46core::glClipControl( gl46core::GL_LOWER_LEFT, gl46core::GL_ZERO_TO_ONE );
 
-        // Cap max anisotropic level to what the hardware supports
         CLAMP( config.rendering.maxAnisotropicFilteringLevel,
                U8_ZERO,
                to_U8( GLUtil::getGLValue( gl46core::GL_MAX_TEXTURE_MAX_ANISOTROPY ) ) );
@@ -661,7 +659,6 @@ namespace Divide
         deviceInformation._maxVertOutputComponents = GLUtil::getGLValue( gl46core::GL_MAX_VERTEX_OUTPUT_COMPONENTS );
         Console::printfn( LOCALE_STR( "MAX_VERTEX_OUTPUT_COMPONENTS" ), deviceInformation._maxVertOutputComponents );
 
-        // Query shading language version support
         Console::printfn( LOCALE_STR( "GL_GLSL_SUPPORT" ),
                           reinterpret_cast<const char*>( gl46core::glGetString( gl46core::GL_SHADING_LANGUAGE_VERSION ) ) );
         // In order: Maximum number of uniform buffer binding points,
@@ -967,7 +964,7 @@ namespace Divide
             DIVIDE_GPU_ASSERT( fence != nullptr, "OpenGL: failed to create a window uniform upload completion fence" );
             if ( fence == nullptr ) [[unlikely]]
             {
-                Console::errorfn( "OpenGL: failed to create a window uniform upload completion fence" );
+                Console::errorfn( LOCALE_STR( "ERROR_GL_OPENGL_FAILED_CREATE_WINDOW_UNIFORM_UPLOAD" ) );
                 _uniformContextFenceFailed = true;
             }
             else
@@ -1087,7 +1084,7 @@ namespace Divide
             }
             else
             {
-                Console::errorfn( "OpenGL: frame completion fence failed (status {})", to_U32( waitRet ) );
+                Console::errorfn( LOCALE_STR( "ERROR_GL_OPENGL_FRAME_COMPLETION_FENCE_FAILED_STATUS" ), to_U32( waitRet ) );
                 return false;
             }
         }
@@ -1160,14 +1157,14 @@ namespace Divide
             _context.getPerformanceMetrics()._syncObjectsInFlight[i] = i < fenceSize ? s_fenceSyncCounter[i].load(std::memory_order_relaxed) : 0u;
         }
 
-        _context.getPerformanceMetrics()._generatedRenderTargetCount = to_U32( _context.renderTargetPool().getRenderTargets().size() );
+        _context.getPerformanceMetrics()._generatedRenderTargetCount = to_U32( _context.renderTargetPool().liveTargetCount() );
         _runPipelineStatQueries = _context.queryPerformanceStats() && _context.queryPipelineStatistics();
 
         gl46core::GLsync frameFence = CreateFenceSync();
         DIVIDE_GPU_ASSERT( frameFence != nullptr, "OpenGL: failed to create a frame completion fence" );
         if ( frameFence == nullptr ) [[unlikely]]
         {
-            Console::errorfn( "OpenGL: failed to create a frame completion fence" );
+            Console::errorfn( LOCALE_STR( "ERROR_GL_OPENGL_FAILED_CREATE_FRAME_COMPLETION_FENCE" ) );
             return false;
         }
         s_stateTracker._endFrameFences.push( std::make_pair( frameFence, GFXDevice::FrameCount() ) );
@@ -1177,7 +1174,7 @@ namespace Divide
         const gl46core::GLenum resetStatus = gl46core::glGetGraphicsResetStatus();
         if ( resetStatus != gl46core::GL_NO_ERROR )
         {
-            Console::errorfn( "OpenGL: device reset at frame end (status {})", to_U32( resetStatus ) );
+            Console::errorfn( LOCALE_STR( "ERROR_GL_OPENGL_DEVICE_RESET_FRAME_END_STATUS" ), to_U32( resetStatus ) );
             if ( RenderSmokeTest::Enabled() )
             {
                 RenderSmokeTest::Fail( "device_lost", "OpenGL device reset at frame end",
@@ -1212,7 +1209,7 @@ namespace Divide
                 DIVIDE_GPU_ASSERT( fence != nullptr, "OpenGL: failed to create a shutdown completion fence" );
                 if ( fence == nullptr ) [[unlikely]]
                 {
-                    Console::errorfn( "OpenGL: failed to create a shutdown completion fence" );
+                    Console::errorfn( LOCALE_STR( "ERROR_GL_OPENGL_FAILED_CREATE_SHUTDOWN_COMPLETION_FENCE" ) );
                     return false;
                 }
 
@@ -1227,7 +1224,7 @@ namespace Divide
         const gl46core::GLenum resetStatus = gl46core::glGetGraphicsResetStatus();
         if ( resetStatus != gl46core::GL_NO_ERROR )
         {
-            Console::errorfn( "OpenGL: device reset while waiting for GPU idle (status {})", to_U32( resetStatus ) );
+            Console::errorfn( LOCALE_STR( "ERROR_GL_OPENGL_DEVICE_RESET_WHILE_WAITING_GPU" ), to_U32( resetStatus ) );
             if ( RenderSmokeTest::Enabled() )
             {
                 RenderSmokeTest::Fail( "device_lost", "OpenGL device reset while waiting for GPU idle",
@@ -2978,7 +2975,7 @@ namespace Divide
         gl46core::GLsync fence = CreateFenceSync();
         if ( fence == nullptr )
         {
-            Console::errorfn( "OpenGL: failed to create the fence that hands objects to other contexts" );
+            Console::errorfn( LOCALE_STR( "ERROR_GL_OPENGL_FAILED_CREATE_FENCE_THAT_HANDS" ) );
             return false;
         }
 
@@ -2995,7 +2992,7 @@ namespace Divide
         }
         else
         {
-            Console::errorfn( "OpenGL: the wait before handing objects to other contexts failed (status {})",
+            Console::errorfn( LOCALE_STR( "ERROR_GL_OPENGL_WAIT_BEFORE_HANDING_OBJECTS_OTHER" ),
                               to_U32( result ) );
         }
         DestroyFenceSync( fence );

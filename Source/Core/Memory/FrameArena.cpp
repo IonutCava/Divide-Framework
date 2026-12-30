@@ -9,6 +9,7 @@
 #include <array>
 #include <utility>
 #include <vector>
+#include "Utility/Headers/Localization.h"
 
 namespace Divide::Memory
 {
@@ -362,19 +363,19 @@ namespace Divide::Memory
                 const size_t i = record._label;
                 if ( ( record._fresh & WARN_GROWTH ) != 0u )
                 {
-                    Console::warnfn( "FrameArena slot {}: still growing after warm-up ({} growth events)", i, record._growth );
+                    Console::warnfn( LOCALE_STR( "WARN_FRAME_ARENA_FRAMEARENA_SLOT_STILL_GROWING_AFTER_WARM" ), i, record._growth );
                 }
                 if ( ( record._fresh & WARN_OVERSIZE ) != 0u )
                 {
-                    Console::warnfn( "FrameArena slot {}: oversize slab allocated", i );
+                    Console::warnfn( LOCALE_STR( "WARN_FRAME_ARENA_FRAMEARENA_SLOT_OVERSIZE_SLAB_ALLOCATED" ), i );
                 }
                 if ( ( record._fresh & WARN_SOFT_LIMIT ) != 0u )
                 {
-                    Console::warnfn( "FrameArena slot {}: capacity {} bytes exceeds soft limit", i, record._capacity );
+                    Console::warnfn( LOCALE_STR( "WARN_FRAME_ARENA_FRAMEARENA_SLOT_CAPACITY_BYTES_EXCEEDS_SOFT" ), i, record._capacity );
                 }
                 if ( ( record._fresh & WARN_STALE ) != 0u )
                 {
-                    Console::warnfn( "FrameArena slot {}: holds {} bytes but was not reset for {} frames", i, record._capacity, record._staleFrames );
+                    Console::warnfn( LOCALE_STR( "WARN_FRAME_ARENA_FRAMEARENA_SLOT_HOLDS_BYTES_BUT_NOT" ), i, record._capacity, record._staleFrames );
                 }
             }
         }
@@ -688,10 +689,22 @@ namespace Divide::Util::detail
         Memory::LinearArena& arena = Memory::ThreadFrameArena();
         const fmt::string_view fmtString( format.data(), format.size() );
 
+        const auto copyUnformatted = [&arena, format]() -> std::string_view
+        {
+            char* const fallback = static_cast<char*>( arena.allocate( format.size() + 1u, 1u ) );
+            if ( !format.empty() )
+            {
+                std::memcpy( fallback, format.data(), format.size() );
+            }
+            fallback[format.size()] = '\0';
+            return std::string_view( fallback, format.size() );
+        };
+
         const Internal::TailReservation res = Internal::ReserveTail( arena, FA::FORMAT_MIN_TAIL_BYTES, FA::FORMAT_TAIL_WINDOW_BYTES );
         const size_t capacity = to_size( res._end - res._begin );
 
         size_t wanted = 0u;
+        try
         {
             TailCommitGuard guard( arena, res );
             char* const out = reinterpret_cast<char*>( res._begin );
@@ -706,18 +719,29 @@ namespace Divide::Util::detail
             wanted = size;
             guard.commit( 0u );
         }
+        catch ( const fmt::format_error& )
+        {
+            return copyUnformatted();
+        }
 
         for ( U8 pass = 0u; pass < FA::FORMAT_MAX_PASSES; ++pass )
         {
             char* buffer = static_cast<char*>( arena.allocate( wanted + 1u, 1u ) );
-            const auto result = fmt::vformat_to_n( buffer, wanted, fmtString, args );
-            const size_t size = to_size( result.size );
-            if ( size <= wanted )
+            try
             {
-                buffer[size] = '\0';
-                return std::string_view( buffer, size );
+                const auto result = fmt::vformat_to_n( buffer, wanted, fmtString, args );
+                const size_t size = to_size( result.size );
+                if ( size <= wanted )
+                {
+                    buffer[size] = '\0';
+                    return std::string_view( buffer, size );
+                }
+                wanted = size;
             }
-            wanted = size;
+            catch ( const fmt::format_error& )
+            {
+                return copyUnformatted();
+            }
         }
 
         DIVIDE_UNEXPECTED_CALL_MSG( "FrameFormat: unstable formatter output" );
