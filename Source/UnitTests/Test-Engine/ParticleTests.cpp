@@ -69,6 +69,7 @@ namespace Divide
         REQUIRE(Tracker::BeginMidFrameTracking() != 0u);
         for (U32 tick = 0u; tick < 5u; ++tick)
         {
+            source.queueBurst( 1u );
             source.emit(FIXED_UPDATE_RATE_US, data);
             age.update(FIXED_UPDATE_RATE_US, data);
             integrate.update(FIXED_UPDATE_RATE_US, data);
@@ -118,6 +119,44 @@ namespace Divide
         CHECK(data.aliveCount() == 10u);
     }
 
+    TEST_CASE( "Queued particle bursts preserve live particles, rate carry and scheduled bursts", "[particles]" )
+    {
+        ParticleData data( 10u, kPosition );
+        ParticleSource source( 2.f );
+        source.setBurst( 2u, 500'000u, 500'000u );
+        source.queueBurst( 1u );
+        source.emit( 250'000u, data );
+        REQUIRE( data.aliveCount() == 1u );
+        data._position[0].x = 17.f;
+
+        source.queueBurst( 1u );
+        source.queueBurst( 2u );
+        source.emit( 0u, data );
+        CHECK( data.aliveCount() == 1u );
+        source.emit( 250'000u, data );
+        CHECK( data.aliveCount() == 7u );
+        CHECK( data._position[0].x == 17.f );
+        source.emit( 500'000u, data );
+        CHECK( data.aliveCount() == 10u );
+        CHECK( source.droppedCount() == 0u );
+    }
+
+    TEST_CASE( "Queued particle bursts discard overflow even when the pool is full", "[particles]" )
+    {
+        ParticleData data( 2u, kPosition );
+        ParticleSource source;
+        source.queueBurst( U32_MAX );
+        source.queueBurst( 3u );
+        source.emit( FIXED_UPDATE_RATE_US, data );
+        REQUIRE( data.aliveCount() == 2u );
+        source.queueBurst( 1u );
+        source.emit( FIXED_UPDATE_RATE_US, data );
+        CHECK( source.droppedCount() == to_U64( U32_MAX ) + 2u );
+        data.kill( 0u );
+        source.emit( FIXED_UPDATE_RATE_US, data );
+        CHECK( data.aliveCount() == 1u );
+    }
+
     TEST_CASE("Particle random samples follow the source seed and emission sequence", "[particles]")
     {
         ParticleData wholeBatch(12u, kAllChannels);
@@ -148,7 +187,7 @@ namespace Divide
         sourceC.emit(FIXED_UPDATE_RATE_US, differentSeed);
         for (U32 i = 0u; i < 3u; ++i)
         {
-            sourceB.setBurst(4u, 0u);
+            sourceB.queueBurst( 4u );
             sourceB.emit(FIXED_UPDATE_RATE_US, splitBatch);
         }
 
@@ -357,7 +396,7 @@ namespace Divide
         CHECK(source->attach());
     }
 
-    TEST_CASE("Particle source detach clears emission remainder", "[particles]")
+    TEST_CASE( "Particle source detach clears emission remainder and pending bursts", "[particles]" )
     {
         ParticleData first(4u, kPosition);
         ParticleData second(4u, kPosition);
@@ -365,6 +404,7 @@ namespace Divide
         REQUIRE(source->attach());
         source->emit(500'000u, first);
         CHECK(first.aliveCount() == 0u);
+        source->queueBurst( 2u );
         source->detach();
         REQUIRE(source->attach());
         source->emit(500'000u, second);
