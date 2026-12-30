@@ -96,6 +96,11 @@ vec4 getHorizonSky( in vec3 cameraToPoint )
     // The sky light is captured now and then, and a scene can make it brighter at night than the visible sky
     return horizon.a > 0.f ? vec4( horizon.rgb * ( skyHorizonLight( -GetSunFWDDirection().y ) / horizon.a ), 1.f ) : vec4( 0.f );
 }
+#else //!NODE_PREVIEW_STUDIO
+vec4 getHorizonSky( in vec3 cameraToPoint )
+{
+    return vec4( 0.f );
+}
 #endif //!NODE_PREVIEW_STUDIO
 
 #define IsProbeEnabled(P) (uint(P._positionW.w) == 1u)
