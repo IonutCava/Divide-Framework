@@ -23,6 +23,7 @@
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
 #include "ECS/Components/Headers/NavigationComponent.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -162,7 +163,7 @@ namespace Divide
         }
         else
         {
-            Console::errorfn( "Water [ {} ]: the foam edge shader failed to load, so this water has no foam", resourceName().c_str() );
+            Console::errorfn( LOCALE_STR( "ERROR_WATER_FOAM_EDGE_SHADER_FAILED_LOAD" ), resourceName().c_str() );
             if ( foamEdgeProgram != nullptr )
             {
                 DestroyResource( _foamEdgeProgram );

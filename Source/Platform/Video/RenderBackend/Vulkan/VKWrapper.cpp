@@ -816,7 +816,7 @@ namespace Divide
         LockGuard<Mutex> w_lock( _submitLock );
         if ( !submitStatus.record( waitResult ) )
         {
-            Console::errorfn( "vkWaitSemaphores failed [queue={}, serial={}]: {} ({})",
+            Console::errorfn( LOCALE_STR( "ERROR_VK_VKWAITSEMAPHORES_FAILED_QUEUE_SERIAL" ),
                               to_base( _type ),
                               previousSerial,
                               VKErrorString( waitResult ).c_str(),
@@ -1252,7 +1252,7 @@ namespace Divide
         const VkResult result = _device->waitIdle();
         if ( result != VK_SUCCESS )
         {
-            Console::errorfn( "Vulkan device idle wait failed: {} ({})", VKErrorString( result ).c_str(), to_I32( result ) );
+            Console::errorfn( LOCALE_STR( "ERROR_VK_VULKAN_DEVICE_IDLE_WAIT_FAILED" ), VKErrorString( result ).c_str(), to_I32( result ) );
             return false;
         }
 
@@ -1711,7 +1711,7 @@ namespace Divide
 
         if ( s_stateTracker._immediateSubmitStatus.failed() )
         {
-            Console::errorfn( "Vulkan immediate submission failed; stopping the renderer." );
+            Console::errorfn( LOCALE_STR( "ERROR_VK_VULKAN_IMMEDIATE_SUBMISSION_FAILED_STOPPING_RENDERER" ) );
             return false;
         }
 
@@ -1730,7 +1730,7 @@ namespace Divide
                 {
                     ReportVulkanDeviceLost( "Vulkan frame-slot reuse", _device.get() );
                 }
-                Console::errorfn( "Waiting for an earlier Vulkan frame failed [window={}, frameSlot={}, framesInFlight={}]: {} ({})",
+                Console::errorfn( LOCALE_STR( "ERROR_VK_WAITING_EARLIER_VULKAN_FRAME_FAILED_WINDOW" ),
                                   windowGUID, VKSwapChain::FrameSlotIndex( frameNumber ), _context.framesInFlight(),
                                   VKErrorString( result ).c_str(), to_I32( result ) );
                 return false;
@@ -1937,7 +1937,7 @@ namespace Divide
              ( !Config::ENABLE_GPU_VALIDATION || !config.debug.renderer.enableRenderAPIDebugging ||
                !systemInfo.validation_layers_available || !systemInfo.is_extension_available( VK_EXT_DEBUG_UTILS_EXTENSION_NAME ) ) )
         {
-            Console::errorfn( "The Vulkan smoke test requires the Khronos validation layer and VK_EXT_debug_utils." );
+            Console::errorfn( LOCALE_STR( "ERROR_VK_VULKAN_SMOKE_TEST_REQUIRES_KHRONOS_VALIDATION" ) );
             return ErrorCode::RENDER_SMOKE_TEST_FAILED;
         }
 
@@ -2088,7 +2088,7 @@ namespace Divide
         DIVIDE_GPU_ASSERT( s_depthFormatInformation._d24s8Supported || s_depthFormatInformation._d32s8Supported );
         if ( !s_depthFormatInformation._d32s8Supported )
         {
-            Console::warnfn( "D32_SFLOAT_S8_UINT does not support sampled depth-stencil attachments; the screen depth buffer falls back to D24_UNORM_S8_UINT with lower depth precision." );
+            Console::warnfn( LOCALE_STR( "WARN_VK_D32_SFLOAT_S8_UINT_DOES_NOT" ) );
         }
 
 
@@ -2162,7 +2162,7 @@ namespace Divide
         if ( RenderSmokeTest::RenderDocCaptureRequested() )
         {
             RenderSmokeTest::ReportVulkanToolEnumerationSkipped();
-            Console::warnfn( "Skipping Vulkan tool listing for the supervised RenderDoc capture; validation remains enabled." );
+            Console::warnfn( LOCALE_STR( "WARN_VK_SKIPPING_VULKAN_TOOL_LISTING_SUPERVISED_RENDERDOC" ) );
         }
         else
         {
@@ -2175,7 +2175,7 @@ namespace Divide
                 tools );
             if ( toolResult != VK_SUCCESS )
             {
-                Console::errorfn( "Vulkan tool enumeration failed: {} ({}).", VKErrorString( toolResult ), to_I32( toolResult ) );
+                Console::errorfn( LOCALE_STR( "ERROR_VK_VULKAN_TOOL_ENUMERATION_FAILED" ), VKErrorString( toolResult ), to_I32( toolResult ) );
                 return ErrorCode::PLATFORM_INIT_ERROR;
             }
 
@@ -2371,7 +2371,7 @@ namespace Divide
             {
                 maxMappableBytes = to_size( largestMappableDeviceLocalHeap / Config::Vulkan::SMALL_BAR_MAX_ALLOCATION_DIVISOR );
             }
-            Console::printfn( "Vulkan device-local host-visible memory: {} MiB of {} MiB device-local. Largest mappable device-local buffer: {}",
+            Console::printfn( LOCALE_STR( "LOG_VK_VULKAN_DEVICE_LOCAL_HOST_VISIBLE_MEMORY" ),
                               largestMappableDeviceLocalHeap / (1024u * 1024u),
                               largestDeviceLocalHeap / (1024u * 1024u),
                               maxMappableBytes == std::numeric_limits<size_t>::max() ? string( "unlimited" ) : Util::StringFormat( "{} MiB", maxMappableBytes / (1024u * 1024u) ) );
@@ -2485,7 +2485,7 @@ namespace Divide
             else
             {
                 ShaderCache::GetStats()._binaryRejected.fetch_add( 1u, std::memory_order_relaxed );
-                Console::printfn( "[ShaderCache] Discarding pipeline cache [ {} ]: it is damaged, too large, or was written by another device or driver",
+                Console::printfn( LOCALE_STR( "LOG_VK_SHADERCACHE_DISCARDING_PIPELINE_CACHE_IT_DAMAGED" ),
                                   _pipelineCacheFileName.c_str() );
             }
         }
@@ -2626,7 +2626,7 @@ namespace Divide
                 {
                     char* allocationDetails = nullptr;
                     vmaBuildStatsString( _allocator, &allocationDetails, VK_TRUE );
-                    Console::errorfn( "Vulkan allocator has {} live allocations at shutdown:\n{}",
+                    Console::errorfn( LOCALE_STR( "ERROR_VK_VULKAN_ALLOCATOR_HAS_LIVE_ALLOCATIONS_SHUTDOWN" ),
                                       statistics.total.statistics.allocationCount,
                                       allocationDetails != nullptr ? allocationDetails : "<allocation details unavailable>" );
                     if ( allocationDetails != nullptr )
@@ -2821,7 +2821,7 @@ namespace Divide
         {
             if ( stateTracker._deferredProgram == nullptr )
             {
-                Console::errorfn( "Vulkan submission skipped: no valid pipeline is bound." );
+                Console::errorfn( LOCALE_STR( "ERROR_VK_VULKAN_SUBMISSION_SKIPPED_NO_VALID_PIPELINE" ) );
             }
             return false;
         }
@@ -4117,7 +4117,7 @@ namespace Divide
         const VkResult queryResult = graphicsContext->queryCompletedSerial( graphicsSerial );
         if ( !s_stateTracker._immediateSubmitStatus.record( queryResult ) )
         {
-            Console::errorfn( "vkGetSemaphoreCounterValue failed [queue={}]: {} ({})",
+            Console::errorfn( LOCALE_STR( "ERROR_VK_VKGETSEMAPHORECOUNTERVALUE_FAILED_QUEUE" ),
                               to_base( QueueType::GRAPHICS ),
                               VKErrorString( queryResult ).c_str(),
                               static_cast<int>( queryResult ) );

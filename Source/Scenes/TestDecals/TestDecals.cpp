@@ -11,6 +11,7 @@
 #include "Rendering/Decals/Headers/DecalPool.h"
 
 #include "ECS/Components/Headers/TransformComponent.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -48,13 +49,13 @@ void TestDecals::postLoadMainThread()
 
     if (!decalPool()->enabled())
     {
-        Console::warnfn("TestDecals: decals are disabled in the configuration; the scene shows its receivers only");
+        Console::warnfn(LOCALE_STR( "WARN_SCENE_TESTDECALS_DECALS_DISABLED_CONFIGURATION_SCENE_SHOWS" ));
     }
 
     _movingBox = _sceneGraph->findNode(g_movingBoxNode);
     if (_movingBox == nullptr)
     {
-        Console::errorfn("TestDecals: moving box node [ {} ] missing", g_movingBoxNode);
+        Console::errorfn(LOCALE_STR( "ERROR_SCENE_TESTDECALS_MOVING_BOX_NODE_MISSING" ), g_movingBoxNode);
     }
 }
 
