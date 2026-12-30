@@ -53,7 +53,9 @@ struct NodeMaterialData;
 class Sky;
 class SubMesh;
 class Material;
+class PlanarReflector;
 class GFXDevice;
+struct PlanarTargetDemand;
 class RenderBin;
 class RenderPass;
 class WaterPlane;
@@ -81,6 +83,7 @@ namespace Attorney
     class RenderingCompRenderPassExecutor;
     class RenderingComponentSGN;
     class RenderingCompOITTestAccess;
+    class RenderingCompPlanarTestAccess;
 }
 
 /// Returns the nearest ancestor for which renders() is true, or nullptr if there is none or this frame's walk already passed through here.
@@ -172,6 +175,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     friend class Attorney::RenderingCompRenderPassExecutor;
     friend class Attorney::RenderingComponentSGN;
     friend class Attorney::RenderingCompOITTestAccess;
+    friend class Attorney::RenderingCompPlanarTestAccess;
 
    public:
        static constexpr U8 MAX_LOD_LEVEL = 4u;
@@ -260,9 +264,14 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
 
     [[nodiscard]] inline const NodeDrawCommands& drawCommands() const noexcept { return _drawCommands; }
 
-    /// An empty callback stops the node from drawing that view
+    /// An empty callback stops the node from drawing that view, unless its material makes it a mirror
     void setReflectionCallback(const RenderCallback& cbk);
     void setRefractionCallback(const RenderCallback& cbk);
+
+    /// Loaded components, visible or not, that can ask for a planar reflection or refraction. Any thread.
+    [[nodiscard]] static PlanarTargetDemand GetPlanarTargetDemand() noexcept;
+    /// Makes them all forget their planar textures. Main thread, while nothing prepares draws.
+    static void DropPlanarTextures();
 
     [[nodiscard]] bool canDraw(const RenderStagePass& renderStagePass);
     [[nodiscard]] bool shaderPending(const RenderStagePass& renderStagePass) const;
@@ -350,12 +359,23 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
                                         GFX::CommandBuffer& bufferInOut,
                                         GFX::MemoryBarrierCommand& memCmdInOut);
 
+    /// Mirrors the view about the node's local +Y face. Returns false when the camera is behind it.
+    [[nodiscard]] bool renderPlanarReflection( const RenderCbkParams& params,
+                                               GFX::CommandBuffer& bufferInOut,
+                                               GFX::MemoryBarrierCommand& memCmdInOut );
+
     void updateNearestProbes(const float3& position);
     /// Redraws cached shadows and world ambient occlusion around this node
     void invalidateSceneLighting() const;
  
     void onParentUsageChanged(NodeUsageContext context) const;
     void OnData(const ECS::CustomEvent& data) override;
+
+   private:
+    [[nodiscard]] bool isMirror() const;
+    void updateViewUse();
+    void updatePlanarUser(bool reflects, bool refracts);
+    void dropPlanarTextures(bool reflection, bool refraction);
 
    protected:
     GFXDevice& _gfxContext;
@@ -372,6 +392,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     PlayerIndex _hiddenFromPlayer = ViewAttachment::NO_PLAYER;
     RenderCallback _reflectionCallback{};
     RenderCallback _refractionCallback{};
+    std::unique_ptr<PlanarReflector> _mirrorPass;
 
     IM::LineDescriptor _axisGizmoLinesDescriptor;
     IM::LineDescriptor _skeletonLinesDescriptor;
@@ -405,6 +426,9 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     std::atomic<U8> _displayLoDLevel{ 0u };
     U8 _lodCounterGroup{ NO_LOD_COUNTER_GROUP };
     bool _selectionGizmoDirty{ true };
+    bool _planarReflector{ false };
+    bool _planarRefractor{ false };
+    NodeViews _listedViews{ NodeViews::NONE };
     std::atomic<bool> _updateReflection{ false }; ///< Written with _renderPackagesLock held
     std::atomic<bool> _updateRefraction{ false }; ///< Written with _renderPackagesLock held
     U32 _materialUpdateMask{ to_base(MaterialUpdateResult::OK) };

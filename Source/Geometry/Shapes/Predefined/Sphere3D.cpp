@@ -4,6 +4,7 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Geometry/Material/Headers/Material.h"
+#include "Physics/Headers/CollisionGeometry.h"
 
 namespace Divide
 {
@@ -90,6 +91,11 @@ void Sphere3D::registerEditorFields( PlatformContext& context )
         setResolution( CLAMPED( *static_cast<const U32*>( data ), MIN_RESOLUTION, MAX_RESOLUTION ) );
     };
     _editorComponent->registerField( MOV( resolutionField ) );
+}
+
+CollisionGeometry Sphere3D::collisionGeometry() const
+{
+    return { ._bounds = getBounds(), ._shape = CollisionShape::SPHERE };
 }
 
 void Sphere3D::setRadius(const F32 radius) noexcept
