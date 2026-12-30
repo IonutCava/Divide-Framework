@@ -386,6 +386,12 @@ bool Script::call( FunctionHandle handle, Args... args )
     return finishCall( to_I32( sizeof...(Args) ) );
 }
 
+template<typename... Args>
+bool Script::call( NamedFunction function, Args... args )
+{
+    return function._scriptGUID == getGUID() && call( _followedFunctions[function._index]._handle, args... );
+}
+
 } //namespace Divide
 
 #endif //DVD_SCRIPTING_SCRIPT_INL_
