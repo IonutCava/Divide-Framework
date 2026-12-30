@@ -36,7 +36,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "EditorAppearance.h"
 #include "EditorCameraControl.h"
 #include "GizmoSelectionRefresh.h"
-#include "ModelSpawnQueue.h"
+#include "PreviewView.h"
 #include "UndoManager.h"
 
 #include "Core/Headers/FrameListener.h"
@@ -200,6 +200,7 @@ namespace Divide
         class EditorEditorComponent;
         class EditorKernel;
         class EditorTestAccess;
+        class EditorNodeCreator;
     }
 
     namespace GFX
@@ -237,6 +238,8 @@ namespace Divide
     FWD_DECLARE_MANAGED_CLASS( MenuBar );
     FWD_DECLARE_MANAGED_CLASS( StatusBar );
     FWD_DECLARE_MANAGED_CLASS( EditorOptionsWindow );
+    FWD_DECLARE_MANAGED_CLASS( NodeCreator );
+    FWD_DECLARE_MANAGED_CLASS( AddNodeMenu );
 
     struct Selections;
     struct SizeChangeParams;
@@ -301,6 +304,7 @@ namespace Divide
         friend class Attorney::EditorEditorComponent;
         friend class Attorney::EditorKernel;
         friend class Attorney::EditorTestAccess;
+        friend class Attorney::EditorNodeCreator;
 
         public:
         static std::array<const char*, 3> g_supportedExportPlatforms;
@@ -401,6 +405,8 @@ namespace Divide
         void showStatusMessage( std::string_view message, F32 durationMS, bool error ) const noexcept;
 
         [[nodiscard]] inline const RenderTargetHandle& getNodePreviewTarget() const noexcept;
+        /// One pixel large. Resize it before use
+        [[nodiscard]] RenderTargetHandle createPreviewTarget( std::string_view name ) const;
 
         void remapAbsolutePosition(Input::MouseEvent& eventInOut) const noexcept;
 
@@ -491,10 +497,10 @@ namespace Divide
         void postRender( RenderStage stage, const CameraSnapshot& cameraSnapshot, RenderTargetID target, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
         void getCommandBuffer( GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
 
-        void renderModelSpawnModal();
 
         PROPERTY_R_IW( I64, previewNodeGUID, -1 );
         [[nodiscard]] SceneGraphNode* previewMeshNode() const noexcept;
+        [[nodiscard]] Handle<Texture> previewTexture() const noexcept;
         PROPERTY_R_IW( bool, running, false );
         PROPERTY_R_IW( FocusedWindowState, windowFocusState );
         POINTER_R_IW( Camera, selectedCamera, nullptr );
@@ -508,6 +514,7 @@ namespace Divide
         PROPERTY_R_IW( FColour3, nodePreviewBGColour );
         /// True while the preview window has a supported node to draw this frame.
         PROPERTY_R_IW( bool, nodePreviewHasNode, false );
+        PROPERTY_R_IW( PreviewView, previewView, {} );
         PROPERTY_INTERNAL( bool, lockSolutionExplorer, false );
         PROPERTY_INTERNAL( bool, sceneGizmoEnabled, true );
 
@@ -521,13 +528,6 @@ namespace Divide
         [[nodiscard]] bool openProject( const ProjectID& projectID );
         /// Returns true if the window was closed
         [[nodiscard]] bool modalTextureView( std::string_view modalName, Handle<Texture> tex, float2 dimensions, bool preserveAspect, bool useModal ) const;
-        /// Returns true if the model was queued
-        [[nodiscard]] bool modalModelSpawn( Handle<Mesh> mesh, bool showSpawnModalFirst, const float3& scale, const float3& position);
-        /// Return true if the model was spawned as a scene node
-        [[nodiscard]] bool spawnGeometry( SceneGraphNode& root, const ModelSpawnRequest& model ) const;
-        /// Returns at once. The mesh is added once it has loaded, at the camera if there is no dialog
-        void requestModelSpawn( string assetName, bool showSpawnModalFirst );
-        void resolveModelSpawns();
         void clearNodePreview();
         /// Return true if the specified node passed frustum culling during the main render pass
         [[nodiscard]] bool isNodeInView( const SceneGraphNode& node ) const noexcept;
@@ -572,6 +572,7 @@ namespace Divide
     protected:
         I64 _framedPreviewGUID{ -1 };
         bool _previewLayoutInitialized{ false };
+        bool _materialPreviewTurn{ false }; ///< Two previews take turns. The last one was the material's
 
     private:
         Time::ProfileTimer& _editorUpdateTimer;
@@ -581,6 +582,8 @@ namespace Divide
         StatusBar_uptr           _statusBar;
         EditorOptionsWindow_uptr _optionsWindow;
         UndoManager_uptr         _undoManager;
+        NodeCreator_uptr         _nodeCreator;
+        AddNodeMenu_uptr         _addNodeMenu;
         Gizmo_uptr               _gizmo ;
         EditorCameraControl      _cameraControl;
         GizmoSelectionRefresh    _gizmoSelectionRefresh;
@@ -643,9 +646,6 @@ namespace Divide
         CircularBuffer<SceneEntry, 10> _recentSceneList;
         CameraSnapshot _render2DSnapshot;
         RenderTargetHandle _nodePreviewRTHandle{};
-
-        ModelSpawnQueue  _modelSpawns;
-        std::atomic_uint _modelSpawnLoadTasks{ 0u };
 
     }; //Editor
 
@@ -1086,14 +1086,14 @@ namespace Divide
                 return editor.modalTextureView( modalName, tex, dimensions, preserveAspect, useModal );
             }
 
-            [[nodiscard]] static bool modalModelSpawn( Editor& editor, Handle<Mesh> mesh, bool showSpawnModalFirst, const float3& scale, const float3& position )
+            [[nodiscard]] static NodeCreator& nodeCreator( Editor& editor ) noexcept
             {
-                return editor.modalModelSpawn( mesh, showSpawnModalFirst, scale, position );
+                return *editor._nodeCreator;
             }
 
-            static void requestModelSpawn( Editor& editor, string assetName, const bool showSpawnModalFirst )
+            [[nodiscard]] static AddNodeMenu& addNodeMenu( Editor& editor ) noexcept
             {
-                editor.requestModelSpawn( MOV( assetName ), showSpawnModalFirst );
+                return *editor._addNodeMenu;
             }
 
             [[nodiscard]] static ImGuiContext& getImGuiContext( Editor& editor, const Editor::ImGuiContextType type ) noexcept
@@ -1146,6 +1146,36 @@ namespace Divide
             friend class Divide::EditorOptionsWindow;
             friend class Divide::ContentExplorerWindow;
             friend class Divide::SolutionExplorerWindow;
+        };
+
+        class EditorNodeCreator
+        {
+            [[nodiscard]] static Scene* activeScene( const Editor& editor ) noexcept
+            {
+                return editor.activeSceneOrNull();
+            }
+
+            [[nodiscard]] static const Camera* sceneViewCamera( const Editor& editor ) noexcept
+            {
+                return editor.effectiveSceneViewCamera();
+            }
+
+            static void clearSelectedCamera( Editor& editor ) noexcept
+            {
+                editor.selectedCamera( nullptr );
+            }
+
+            static void onNodeTransformEdited( const Editor& editor, const SceneGraphNode& node )
+            {
+                editor.onNodeTransformEdited( node, to_base( TransformType::ALL ) );
+            }
+
+            static void registerUnsavedSceneChanges( Editor& editor ) noexcept
+            {
+                editor.unsavedSceneChanges( true );
+            }
+
+            friend class Divide::NodeCreator;
         };
 
         class EditorRenderPassExecutor

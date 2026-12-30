@@ -22,9 +22,6 @@ namespace Divide {
 GUIInterface::GUIInterface(GUI& context)
     : _context(&context)
 {
-    Locale::SetChangeLanguageCallback([this](const std::string_view newLanguage) { 
-        onLanguageChange(newLanguage);
-    });
 }
 
 GUIInterface::~GUIInterface()
@@ -38,9 +35,6 @@ GUIInterface::~GUIInterface()
             delete entry.first;
         }
     }
-}
-
-void GUIInterface::onLanguageChange([[maybe_unused]] std::string_view newLanguage) {
 }
 
 void GUIInterface::addElement(const U64 id, GUIElement* element) {

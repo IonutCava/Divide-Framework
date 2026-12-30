@@ -40,7 +40,6 @@
 namespace Divide {
 
 class BoundingBox;
-enum class RigidBodyShape : U8;
 
 DEFINE_NODE_BASE_TYPE(Object3D, SceneNodeType::COUNT)
 {
@@ -69,7 +68,7 @@ DEFINE_NODE_BASE_TYPE(Object3D, SceneNodeType::COUNT)
         return ret;
     }
 
-    [[nodiscard]] U16 getGeometryPartitionID(const U8 lodIndex) noexcept {
+    [[nodiscard]] U16 getGeometryPartitionID(const U8 lodIndex) const noexcept {
         return _geometryPartitionIDs[std::min(lodIndex, to_U8(MAX_GEOMETRY_PARTITIONS - 1u))];
     }
 
