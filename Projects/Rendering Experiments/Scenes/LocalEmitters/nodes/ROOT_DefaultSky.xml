@@ -10,6 +10,7 @@
     <Rayleigh__Factor>2</Rayleigh__Factor>
     <Mie__Factor>0.005</Mie__Factor>
     <Turbidity__Factor>10</Turbidity__Factor>
+    <Cloud__Coverage>0.35</Cloud__Coverage>
     <Ground__Colour r="0" g="0" b="0" a="1" />
     <Night__Colour r="0" g="0" b="0" a="1" />
     <Moon__Colour r="0" g="0" b="0" a="1" />

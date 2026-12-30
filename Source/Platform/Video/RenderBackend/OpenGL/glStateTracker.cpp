@@ -15,6 +15,10 @@ namespace Divide
 
     namespace
     {
+        // A worker thread keeps the context it was given when it started, so these always describe that context.
+        thread_local PixelAlignment g_workerPackAlignment{};
+        thread_local PixelAlignment g_workerUnpackAlignment{};
+
         // GL_NONE returns the count
         FORCE_INLINE gl46core::GLint GetBufferTargetIndex( const gl46core::GLenum target ) noexcept
         {
@@ -41,6 +45,12 @@ namespace Divide
             DIVIDE_UNEXPECTED_CALL();
         }
 
+        /// A mirrored view reverses on-screen winding, so it swaps the block's front face
+        [[nodiscard]] FORCE_INLINE gl46core::GLenum GLFrontFace( const bool frontFaceCCW, const bool flipped ) noexcept
+        {
+            return frontFaceCCW != flipped ? gl46core::GL_CCW : gl46core::GL_CW;
+        }
+
     }; //namespace 
 
     void GLStateTracker::onFrameEnd()
@@ -51,6 +61,7 @@ namespace Divide
     void GLStateTracker::setDefaultState()
     {
         _activeState = {};
+        _frontFaceFlipped = false;
         // Zero is not a valid patch size; force the first pipeline to set GL_PATCH_VERTICES.
         _activeState._tessControlPoints = 0u;
         _attributeHash = 0u;
@@ -63,8 +74,9 @@ namespace Divide
         _activeFBID[0] = _activeFBID[1] = _activeFBID[2] = GL_NULL_HANDLE;
         _activeVAOIB = GL_NULL_HANDLE;
         _drawIndirectBufferOffset = 0u;
-        _packAlignment = {};
-        _unpackAlignment = {};
+        _hasDrawIndirectBuffer = false;
+        _mainPackAlignment = {};
+        _mainUnpackAlignment = {};
         _activeShaderProgramHandle = 0u;
         _activeShaderPipelineHandle = 0u;
         _alphaToCoverageEnabled = false;
@@ -180,32 +192,44 @@ namespace Divide
         return BindResult::ALREADY_BOUND;
     }
 
+    PixelAlignment& GLStateTracker::packAlignment() noexcept
+    {
+        return Runtime::isMainThread() ? _mainPackAlignment : g_workerPackAlignment;
+    }
+
+    PixelAlignment& GLStateTracker::unpackAlignment() noexcept
+    {
+        return Runtime::isMainThread() ? _mainUnpackAlignment : g_workerUnpackAlignment;
+    }
+
     /// Pixel pack alignment is usually changed by textures, PBOs, etc
     bool GLStateTracker::setPixelPackAlignment( const PixelAlignment& pixelPackAlignment )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
+        PixelAlignment& current = packAlignment();
+
         // Keep track if we actually affect any OpenGL state
         bool changed = false;
-        if ( _packAlignment._alignment != pixelPackAlignment._alignment )
+        if ( current._alignment != pixelPackAlignment._alignment )
         {
             gl46core::glPixelStorei( gl46core::GL_PACK_ALIGNMENT, (gl46core::GLint)pixelPackAlignment._alignment );
             changed = true;
         }
 
-        if ( _packAlignment._rowLength != pixelPackAlignment._rowLength )
+        if ( current._rowLength != pixelPackAlignment._rowLength )
         {
             gl46core::glPixelStorei( gl46core::GL_PACK_ROW_LENGTH, (gl46core::GLint)pixelPackAlignment._rowLength );
             changed = true;
         }
 
-        if ( _packAlignment._skipRows != pixelPackAlignment._skipRows )
+        if ( current._skipRows != pixelPackAlignment._skipRows )
         {
             gl46core::glPixelStorei( gl46core::GL_PACK_SKIP_ROWS, (gl46core::GLint)pixelPackAlignment._skipRows );
             changed = true;
         }
 
-        if ( _packAlignment._skipPixels != pixelPackAlignment._skipPixels )
+        if ( current._skipPixels != pixelPackAlignment._skipPixels )
         {
             gl46core::glPixelStorei( gl46core::GL_PACK_SKIP_PIXELS, (gl46core::GLint)pixelPackAlignment._skipPixels );
             changed = true;
@@ -213,7 +237,7 @@ namespace Divide
 
         if ( changed )
         {
-            _packAlignment = pixelPackAlignment;
+            current = pixelPackAlignment;
         }
 
         return changed;
@@ -224,27 +248,29 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
+        PixelAlignment& current = unpackAlignment();
+
         // Keep track if we actually affect any OpenGL state
         bool changed = false;
-        if ( _unpackAlignment._alignment != SIZE_MAX && _unpackAlignment._alignment != pixelUnpackAlignment._alignment )
+        if ( current._alignment != SIZE_MAX && current._alignment != pixelUnpackAlignment._alignment )
         {
             gl46core::glPixelStorei( gl46core::GL_UNPACK_ALIGNMENT, (gl46core::GLint)pixelUnpackAlignment._alignment );
             changed = true;
         }
 
-        if ( pixelUnpackAlignment._rowLength != SIZE_MAX && _unpackAlignment._rowLength != pixelUnpackAlignment._rowLength )
+        if ( pixelUnpackAlignment._rowLength != SIZE_MAX && current._rowLength != pixelUnpackAlignment._rowLength )
         {
             gl46core::glPixelStorei( gl46core::GL_UNPACK_ROW_LENGTH, (gl46core::GLint)pixelUnpackAlignment._rowLength );
             changed = true;
         }
 
-        if ( pixelUnpackAlignment._skipRows != SIZE_MAX && _unpackAlignment._skipRows != pixelUnpackAlignment._skipRows )
+        if ( pixelUnpackAlignment._skipRows != SIZE_MAX && current._skipRows != pixelUnpackAlignment._skipRows )
         {
             gl46core::glPixelStorei( gl46core::GL_UNPACK_SKIP_ROWS, (gl46core::GLint)pixelUnpackAlignment._skipRows );
             changed = true;
         }
 
-        if ( pixelUnpackAlignment._skipPixels != SIZE_MAX && _unpackAlignment._skipPixels != pixelUnpackAlignment._skipPixels )
+        if ( pixelUnpackAlignment._skipPixels != SIZE_MAX && current._skipPixels != pixelUnpackAlignment._skipPixels )
         {
             gl46core::glPixelStorei( gl46core::GL_UNPACK_SKIP_PIXELS, (gl46core::GLint)pixelUnpackAlignment._skipPixels );
             changed = true;
@@ -252,7 +278,7 @@ namespace Divide
 
         if ( changed )
         {
-            _unpackAlignment = pixelUnpackAlignment;
+            current = pixelUnpackAlignment;
         }
         return changed;
     }
@@ -899,6 +925,18 @@ namespace Divide
         return false;
     }
 
+    bool GLStateTracker::setFrontFaceFlipped( const bool flipped )
+    {
+        if ( _frontFaceFlipped != flipped )
+        {
+            _frontFaceFlipped = flipped;
+            gl46core::glFrontFace( GLFrontFace( _activeState._frontFaceCCW, flipped ) );
+            return true;
+        }
+
+        return false;
+    }
+
     bool GLStateTracker::setScissor( const Rect<I32>& rect )
     {
         if ( rect != _activeScissor )
@@ -1023,7 +1061,7 @@ namespace Divide
         {
             gl46core::glCullFace( GLUtil::glCullModeTable[to_U32( state._cullMode )] );
         }
-        gl46core::glFrontFace( state._frontFaceCCW ? gl46core::GL_CCW : gl46core::GL_CW );
+        gl46core::glFrontFace( GLFrontFace( state._frontFaceCCW, _frontFaceFlipped ) );
         gl46core::glPolygonMode( gl46core::GL_FRONT_AND_BACK, GLUtil::glFillModeTable[to_U32( state._fillMode )] );
         gl46core::glDepthMask( state._depthWriteEnabled ? gl46core::GL_TRUE : gl46core::GL_FALSE );
         gl46core::glDepthFunc( GLUtil::glCompareFuncTable[to_U32( ToDeviceDepthCompare( state._zFunc ) )] );
@@ -1106,7 +1144,7 @@ namespace Divide
 
         if ( _activeState._frontFaceCCW != newBlock._frontFaceCCW )
         {
-            gl46core::glFrontFace( newBlock._frontFaceCCW ? gl46core::GL_CCW : gl46core::GL_CW );
+            gl46core::glFrontFace( GLFrontFace( newBlock._frontFaceCCW, _frontFaceFlipped ) );
             ret = true;
         }
 
