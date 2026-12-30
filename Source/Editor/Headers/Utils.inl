@@ -43,30 +43,6 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 namespace Divide::Util
 {
 
-template<typename T, bool SeparateActivate, typename Pred>
-inline void RegisterUndo(Editor& editor, PushConstantType type, const T& oldVal, const T& newVal, const char* name, Pred&& dataSetter,
-                         const DELEGATE<void, std::string_view>& onChanged, const I64 ownerGUID)
-{
-    NO_DESTROY static hashMapDefaultAlloc<U64, UndoEntry<T>> _undoEntries;
-
-    UndoEntry<T>& undo = _undoEntries[_ID(name)];
-    if (!SeparateActivate || ImGui::IsItemActivated())
-    {
-        undo._oldVal = oldVal;
-    }
-
-    if (ImGui::IsItemDeactivatedAfterEdit())
-    {
-        undo._type = type;
-        undo._name = name;
-        undo._newVal = newVal;
-        undo._dataSetter = dataSetter;
-        undo._onChangedCbk = onChanged;
-        undo._ownerGUID = ownerGUID;
-        editor.registerUndoEntry(undo);
-    }
-}
-
 // Scalar floats compare by representation, so small edits to tiny values (e.g. a shadow variance floor) are not lost.
 template<typename FieldDataType>
 [[nodiscard]] constexpr bool FieldValueUnchanged(const FieldDataType& lhs, const FieldDataType& rhs) noexcept
@@ -256,129 +232,6 @@ FORCE_INLINE DrawReturnValue DrawVec(ImGuiDataType data_type,
     return DrawVec<T, N, isSlider>(data_type, label, FieldLabels, values, flags, resetValue, T{ 0 }, T{ 0 }, T{ 0 }, T{ 0 }, format);
 }
 
-template<typename Pred>
-inline bool colourInput4(Editor& parent, const char* name, FColour4& col, const bool readOnly, Pred&& dataSetter, const I64 ownerGUID)
-{
-    BeginPropertyTable(1, name);
-    if (readOnly) 
-    {
-        ImGui::BeginDisabled();
-    }
-
-    ImGui::PushID(name);
-    const U32 item = ImGui::GetID( "" );
-    const FColour4 previous = col;
-    const bool ret = ColorEdit4("", col);
-    // Capture before EndPropertyTable; Dummy/table close would make IsItem* miss this widget.
-    const bool activated = ImGui::IsItemActivated();
-    const bool deactivated = ImGui::IsItemDeactivated();
-    const bool deactivatedAfterEdit = ImGui::IsItemDeactivatedAfterEdit();
-    ImGui::PopID();
-
-    if (readOnly)
-    {
-        ImGui::EndDisabled();
-    }
-
-    EndPropertyTable();
-
-    if (readOnly)
-    {
-        return false;
-    }
-
-    if (ret)
-    {
-        dataSetter(col);
-    }
-
-    NO_DESTROY static PropertyEditState<FColour4> editState;
-    RecordPropertyEdits( editState, activated ? item : 0u, deactivated ? item : 0u,
-                         deactivatedAfterEdit, false, previous, col,
-                         [&]( const FColour4& oldValue, const FColour4& newValue )
-                         {
-                             if ( COMPARE( oldValue, newValue ) )
-                             {
-                                 return;
-                             }
-                             UndoEntry<FColour4> undo{};
-                             undo._type = PushConstantType::FCOLOUR4;
-                             undo._name = name;
-                             undo._oldVal = oldValue;
-                             undo._newVal = newValue;
-                             undo._ownerGUID = ownerGUID;
-                             undo._dataSetter = dataSetter;
-                             parent.registerUndoEntry( undo );
-                         } );
-
-    return ret;
-}
-
-template<typename Pred>
-inline bool colourInput3(Editor& parent, const char* name, FColour3& col, const bool readOnly, Pred&& dataSetter, const I64 ownerGUID)
-{
-    return colourInput3(parent, name, col, readOnly, ImGuiColorEditFlags_DefaultOptions_, FWD(dataSetter), ownerGUID);
-}
-
-template<typename Pred>
-inline bool colourInput3(Editor& parent, const char* name, FColour3& col, const bool readOnly, const ImGuiColorEditFlags flags, Pred&& dataSetter, const I64 ownerGUID)
-{
-    BeginPropertyTable(1, name);
-
-    if (readOnly)
-    {
-        ImGui::BeginDisabled();
-    }
-
-    ImGui::PushID(name);
-    const U32 item = ImGui::GetID( "" );
-    const FColour3 previous = col;
-    const bool ret = ColorEdit3("", col, flags);
-    // Capture before EndPropertyTable; Dummy/table close would make IsItem* miss this widget.
-    const bool activated = ImGui::IsItemActivated();
-    const bool deactivated = ImGui::IsItemDeactivated();
-    const bool deactivatedAfterEdit = ImGui::IsItemDeactivatedAfterEdit();
-    ImGui::PopID();
-
-    if (readOnly)
-    {
-        ImGui::EndDisabled();
-    }
-
-    EndPropertyTable();
-
-    if (readOnly)
-    {
-        return false;
-    }
-
-    if (ret)
-    {
-        dataSetter(col);
-    }
-
-    NO_DESTROY static PropertyEditState<FColour3> editState;
-    RecordPropertyEdits( editState, activated ? item : 0u, deactivated ? item : 0u,
-                         deactivatedAfterEdit, false, previous, col,
-                         [&]( const FColour3& oldValue, const FColour3& newValue )
-                         {
-                             if ( COMPARE( oldValue, newValue ) )
-                             {
-                                 return;
-                             }
-                             UndoEntry<FColour3> undo{};
-                             undo._type = PushConstantType::FCOLOUR3;
-                             undo._name = name;
-                             undo._oldVal = oldValue;
-                             undo._newVal = newValue;
-                             undo._ownerGUID = ownerGUID;
-                             undo._dataSetter = dataSetter;
-                             parent.registerUndoEntry( undo );
-                         } );
-
-    return ret;
-}
-
 template<typename FieldDataType, typename ComponentType, size_t num_comp>
 inline bool inputOrSlider(Editor& parent, const bool isSlider, const char* label, const F32 stepIn, ImGuiDataType data_type, EditorComponentField& field, ImGuiInputTextFlags flags, const char* format)
 {
@@ -551,36 +404,25 @@ inline bool inputMatrix(Editor & parent, const char* label, const F32 stepIn, co
         }
     }
 
-    if (!field._readOnly && field._onUndoRedo)
+    if ( !field._readOnly )
     {
-        if (ret && mat != previous)
+        if ( ret && mat != previous )
         {
-            field.set<>(mat);
+            field.set<>( mat );
         }
         const T current = field.get<T>();
         NO_DESTROY static PropertyEditState<T> editState;
-        RecordPropertyEdits(editState, edit.activatedItem, edit.deactivatedItem, edit.wasDeactivatedAfterEdit,
-                            false, previous, current, [&](const T& oldValue, const T& newValue)
-                            {
-                                RegisterFieldUndo(parent, field, label, oldValue, newValue);
-                            });
-    }
-    else if (ret && !field._readOnly && mat != previous)
-    {
-        auto* tempData = field._data;
-        auto tempSetter = field._dataSetter;
-        RegisterUndo<T, false>(parent, field._basicType, previous, mat, label, [tempData, tempSetter, userData = field._userData](const T& oldVal)
-        {
-            if (tempSetter != nullptr)
-            {
-                tempSetter(&oldVal, userData);
-            }
-            else
-            {
-                *static_cast<T*>(tempData) = oldVal;
-            }
-        }, field._onUndoRedo, field._undoOwnerGUID);
-        field.set<>(mat);
+        RecordPropertyEdits( editState,                    //state
+                             edit.activatedItem,           //activatedItem
+                             edit.deactivatedItem,         //deactivatedItem
+                             edit.wasDeactivatedAfterEdit, //deactivatedAfterEdit
+                             false,                        //reset
+                             previous,                     //previous
+                             current,                      //current
+                             [&parent, &field, label]( const T& oldValue, const T& newValue )
+                             {
+                                 RegisterFieldUndo( parent, field, label, oldValue, newValue );
+                             } );                          //record
     }
 
     ImGui::TreePop();
