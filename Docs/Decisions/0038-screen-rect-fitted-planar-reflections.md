@@ -22,7 +22,7 @@ Rough planar reflections are a material switch, off by default. For a material t
 
 The filter follows the probes' prefilter, but it knows the mirror plane and the view ray of each texel. It samples the lobe around the plane's normal instead of assuming that the surface faces the viewer, so reflections stretch at grazing angles as they do on a wet road. Samples lose weight as they leave the rendered rectangle, and the rest share it.
 
-Each slot gets its filtered image, and all slots share a half-resolution source, when a rough reflector first uses them. They then stay allocated until shutdown, like the slots themselves, because an off-screen mirror keeps its handle. Nothing is allocated before the first rough reflector appears, and frames without one dispatch nothing.
+Each slot gets its filtered image, and all slots share a half-resolution source, when a rough reflector first uses them. They are freed whenever slots are released or resized, because the same handles go stale then, and return on the next use. Frames without a rough reflector dispatch nothing.
 
 The blur narrows where an object touches the surface. The levels treat everything as far away, and the blurry ones have few texels, so none of them can show a crisp contact. Instead, the filter reads the capture's depth and keeps, in each level's alpha, how close the reflected objects are to the surface. The surface reads that first, then the colour from a sharper level when the objects are near. This needs no extra memory. The average favours near objects: at the edge of an object that stands on the surface, the object sets the blur, and the distant background right beside it sharpens a little too.
 

@@ -15,8 +15,7 @@ float getSpecularOcclusion(in float NdotV, in float occlusion, in float roughnes
     return Saturate(pow(NdotV + occlusion, exp2(-16.f * alpha - 1.f)) - 1.f + occlusion);
 }
 
-// Traced reflections (screen-space hits, planar reflectors) are sharp images with no mips that could widen into a
-// GGX lobe, so they fade out as the surface gets rough and leave the probes' prefiltered radiance.
+// Screen-space hits and planar reflections cannot widen into a GGX lobe, so they fade out as the surface gets rough.
 float getTracedReflectionFade(in float roughness)
 {
     return 1.f - smoothstep(0.3f, 0.6f, roughness);
@@ -29,60 +28,51 @@ float getSSRWeight(in float hitConfidence, in float roughness)
     return Saturate(hitConfidence) * getTracedReflectionFade(roughness);
 }
 
-// How much of the reflected radiance a planar reflector's own pass replaces. That pass mirrors the view about a single
-// face, so only fragments facing along the mirror normal (faceAlignment = dot of the two unit normals) see its image.
 float getPlanarFacing(in float faceAlignment)
 {
     return smoothstep(0.9f, 0.99f, faceAlignment);
 }
 
+// How much of the reflected radiance a planar reflection replaces. faceAlignment = dot(face normal, mirror normal).
 float getPlanarReflectionWeight(in float faceAlignment, in float roughness)
 {
     return getPlanarFacing(faceAlignment) * getTracedReflectionFade(roughness);
 }
 
-// The same for a rough planar reflector. Its image is filtered up to PLANAR_FILTER_MAX_ROUGHNESS, so the probes take over late.
+// Its image is filtered up to PLANAR_FILTER_MAX_ROUGHNESS, so the probes take over late.
 float getRoughPlanarReflectionWeight(in float faceAlignment, in float roughness)
 {
     return getPlanarFacing(faceAlignment) * (1.f - smoothstep(PLANAR_FILTER_FADE_START, PLANAR_FILTER_MAX_ROUGHNESS, roughness));
 }
 
-// A rough planar reflector samples an image with filtered levels (PlanarReflectionFilter). Level 0 is the sharp image, so
-// smooth surfaces such as standing water stay as sharp as without the filter. A lobe's width grows with the roughness squared,
-// and the square root keeps the blur of each level in step with the size of its texels.
+// The level of PlanarReflectionFilter's image. The square root keeps the blur of each level in step with the size of its texels.
 float getPlanarReflectionLevel(in float roughness)
 {
     const float range = PLANAR_FILTER_MAX_ROUGHNESS - PLANAR_FILTER_MIN_ROUGHNESS;
     return PLANAR_FILTER_LEVEL_COUNT * sqrt(Saturate((roughness - PLANAR_FILTER_MIN_ROUGHNESS) / range));
 }
 
-// The roughness that getPlanarReflectionLevel maps to a level
 float getPlanarReflectionLevelRoughness(in float level)
 {
     const float position = level / PLANAR_FILTER_LEVEL_COUNT;
     return PLANAR_FILTER_MIN_ROUGHNESS + (PLANAR_FILTER_MAX_ROUGHNESS - PLANAR_FILTER_MIN_ROUGHNESS) * position * position;
 }
 
-// Near objects blur less in a rough planar reflection: from the eye, a lobe that starts at the mirror looks as wide as the share
-// of the view ray that lies beyond the mirror. That share is 0 where an object touches the surface and close to 1 far away, and
-// a lobe's width grows with the roughness squared. Returns 1 / the factor that scales the roughness to match, because averages
-// of the inverse let a near object set the blur next to a distant background. Both distances run along the same view ray, the
-// second to where the object appears behind the mirror.
+// Near objects blur less: a lobe that starts at the mirror looks as wide as the share of the view ray beyond the mirror, and its
+// width grows with the roughness squared. Returns 1 / the scale of the roughness, so that near objects dominate averages.
+// imageDistance = along the same view ray, to where the object appears behind the mirror.
 float getPlanarContactSharpness(in float surfaceDistance, in float imageDistance)
 {
     const float share = Saturate(1.f - surfaceDistance / imageDistance);
     return min(1.f / sqrt(max(share, 0.000001f)), PLANAR_FILTER_MAX_SHARPNESS);
 }
 
-// The roughness whose filtered level shows the blur of objects with the given (average) sharpness
 float getPlanarContactRoughness(in float roughness, in float sharpness)
 {
     return roughness / max(sharpness, 1.f);
 }
 
-// How far a bent normal shifts the lookup into a rough planar reflection, as a fraction of the screen. tilt is the difference
-// between the shading and the face normal in view space. The shift stays below PLANAR_REFLECTION_MAX_SHIFT, which the
-// reflection pass renders beyond the face.
+// Fraction of the screen, below PLANAR_REFLECTION_MAX_SHIFT. tilt = the shading minus the face normal, in view space.
 vec2 getPlanarReflectionShift(in vec2 tilt)
 {
     return tilt * (PLANAR_REFLECTION_SHIFT_SCALE / (1.f + length(tilt) * PLANAR_REFLECTION_SHIFT_SCALE / PLANAR_REFLECTION_MAX_SHIFT));

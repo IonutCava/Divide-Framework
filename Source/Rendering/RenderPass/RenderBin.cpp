@@ -10,6 +10,8 @@
 #include "Geometry/Material/Headers/Material.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Managers/Headers/RenderPassManager.h"
+#include "Platform/Video/Headers/Pipeline.h"
+#include "Platform/Video/Headers/RenderPackage.h"
 #include "Utility/Headers/Localization.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 
@@ -31,7 +33,7 @@ namespace Divide
         }
    
         const U32 binSize = _renderBinIndex.load();
-        if (renderOrder == RenderingOrder::BY_STATE)
+        if ( renderOrder == RenderingOrder::BY_STATE || renderOrder == RenderingOrder::BY_STATE_ALPHA_LAST )
         {
             for (U32 i = 0u; i < binSize; ++i)
             {
@@ -45,42 +47,8 @@ namespace Divide
             {
                 case RenderingOrder::BACK_TO_FRONT: return a._distanceToCameraSq > b._distanceToCameraSq;
                 case RenderingOrder::FRONT_TO_BACK: return a._distanceToCameraSq < b._distanceToCameraSq;
-                case RenderingOrder::FRONT_TO_BACK_ALPHA_LAST:
-                {
-                    if ( a._hasTransparency == b._hasTransparency )
-                    {
-                        return a._distanceToCameraSq < b._distanceToCameraSq;
-                    }
-
-                    return b._hasTransparency;
-                }
-                case RenderingOrder::BY_STATE:
-                {
-                    // Sorting items is a 5 step process:
-                    // 1: sort by shaders
-                    // 2: if the shader is identical, sort by state hash
-                    // 3: if shader is identical and state hash is identical, sort by albedo ID
-                    // 4: sort matching states by geometry buffers to improve draw batching
-                    // 5: finally, sort by distance to camera (front to back)
-
-                    if ( a._shaderKey != b._shaderKey )
-                    {
-                        return a._shaderKey < b._shaderKey;
-                    }
-                    if ( a._stateHash != b._stateHash )
-                    {
-                        return a._stateHash < b._stateHash;
-                    }
-                    if ( a._textureKey != b._textureKey )
-                    {
-                        return a._textureKey < b._textureKey;
-                    }
-                    if (a._geometrySortKey != b._geometrySortKey)
-                    {
-                        return RenderBinGeometrySortKeyLess(a._geometrySortKey, b._geometrySortKey);
-                    }
-                    return a._distanceToCameraSq < b._distanceToCameraSq;
-                }
+                case RenderingOrder::BY_STATE: return RenderBinItemStateLess( a, b );
+                case RenderingOrder::BY_STATE_ALPHA_LAST: return RenderBinItemStateAlphaLastLess( a, b );
 
                 default: break;
             }
@@ -146,10 +114,11 @@ namespace Divide
         RenderBinItem& item = _renderBinStack[itemIndex];
         item._distanceToCameraSq = minDistToCameraSq;
         item._renderable = sgn->get<RenderingComponent>();
+        item._package = &Attorney::RenderingCompRenderBin::getDrawPackage( item._renderable, renderStagePass );
 
         // Sort by state hash depending on the current rendering stage
         // Save the render state hash value for sorting
-        item._stateHash = Attorney::RenderingCompRenderBin::getStateHash( item._renderable, renderStagePass );
+        item._stateHash = item._package->pipelineCmd()._pipeline->stateHash();
 
         const Handle<Material> nodeMaterial = item._renderable->getMaterialInstance();
         if ( nodeMaterial != INVALID_HANDLE<Material>)
@@ -158,18 +127,15 @@ namespace Divide
         }
     }
 
-    void RenderBin::populateRenderQueue( const RenderStagePass stagePass, RenderQueuePackages& queueInOut ) const
+    void RenderBin::populateRenderQueue( RenderQueuePackages& queueInOut ) const
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         const U32 binSize = getBinSize();
         for ( U32 i = 0u; i < binSize; ++i )
         {
-            RenderingComponent* rComp = _renderBinStack[i]._renderable;
-            queueInOut.push_back( {
-                rComp,
-                &Attorney::RenderingCompRenderBin::getDrawPackage( rComp, stagePass )
-            } );
+            const RenderBinItem& item = _renderBinStack[i];
+            queueInOut.push_back( { item._renderable, item._package } );
         }
     }
 

@@ -82,9 +82,14 @@ inline bool Material::isAlphaTested() const noexcept
     return hasTransparency() && properties().overrides().alphaTested();
 }
 
+inline bool Material::hasAlphaTestedDepthPass( const RenderStage stage ) const noexcept
+{
+    return HasAlphaTestedDepthPass( stage ) && isAlphaTested();
+}
+
 inline bool Material::isReflective() const noexcept
 {
-    // Rough reflections are an explicit choice that also suits dielectrics, such as wet ground, whatever their factors say
+    // Also suits dielectrics, such as wet ground
     if ( properties().reflectorType() == ReflectorType::PLANAR && properties().roughReflections() )
     {
         return true;

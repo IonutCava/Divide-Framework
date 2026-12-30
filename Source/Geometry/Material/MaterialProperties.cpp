@@ -242,6 +242,15 @@ void Material::Properties::baseColour(const FColour4& colour) noexcept
     _transparencyUpdated = true;
 }
 
+void Material::Properties::alphaCutoff( const F32 cutoff ) noexcept
+{
+    if ( _alphaCutoff != cutoff )
+    {
+        _alphaCutoff         = cutoff;
+        _transparencyUpdated = true;
+    }
+}
+
 void Material::Properties::transmission(const F32 factor) noexcept
 {
     const F32 clamped = CLAMPED_01(factor);
@@ -332,11 +341,15 @@ void Material::Properties::saveToXML(const XML::Node& node) const
 
     node.ensureChild("ignoreTexDiffuseAlpha").setValue(overrides().ignoreTexDiffuseAlpha());
 
+    node.ensureChild( "albedoAlphaIsOpacity" ).setValue( albedoAlphaIsOpacity() );
+
     node.ensureChild("bumpMethod").setText(TypeUtil::BumpMethodToString(bumpMethod()));
 
     node.ensureChild("parallaxFactor").setValue(parallaxFactor());
 
     node.ensureChild("normalScale").setValue(normalScale());
+
+    node.ensureChild( "occlusion" ).setValue( occlusion() );
 
     node.ensureChild("occlusionStrength").setValue(occlusionStrength());
 
@@ -439,11 +452,15 @@ void Material::Properties::loadFromXML(const XML::Node& node)
 
     ignoreTexDiffuseAlpha(node.child("ignoreTexDiffuseAlpha").value<bool>(overrides().ignoreTexDiffuseAlpha()));
 
+    albedoAlphaIsOpacity( node.child( "albedoAlphaIsOpacity" ).value<bool>( albedoAlphaIsOpacity() ) );
+
     bumpMethod(TypeUtil::StringToBumpMethod(node.child("bumpMethod").textOr(TypeUtil::BumpMethodToString(bumpMethod()))));
 
     parallaxFactor(node.child("parallaxFactor").value<F32>(parallaxFactor()));
 
     normalScale(node.child("normalScale").value<F32>(normalScale()));
+
+    occlusion( node.child( "occlusion" ).value<F32>( occlusion() ) );
 
     occlusionStrength(node.child("occlusionStrength").value<F32>(occlusionStrength()));
 
@@ -476,11 +493,6 @@ void Material::Properties::loadFromXML(const XML::Node& node)
     roughReflections(node.child("roughReflections").value(roughReflections()));
 
     refractorType(TypeUtil::StringToRefractorType(node.child("refractiveType").textOr(TypeUtil::RefractorTypeToString(refractorType()))));
-
-    //Clear this flag when loading from XML as it will conflict with our custom RenderStateBlock when loading it from XML!!
-    //doubleSided calls set this flag to true thus invalidating our recently loaded render state.
-    cullUpdated(false);
-
 }
 
 } //namespace Divide

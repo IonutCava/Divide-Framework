@@ -165,6 +165,8 @@ Script::~Script()
         g_registry._scripts.erase( eastl::remove( g_registry._scripts.begin(), g_registry._scripts.end(), this ), g_registry._scripts.end() );
     }
 
+    interrupt();
+
     if ( _state != nullptr )
     {
         lua_close( _state );
@@ -336,6 +338,19 @@ void Script::onReload( ReloadCallback&& callback )
     _reloadCallbacks.push_back( MOV( callback ) );
 }
 
+void Script::onInterrupted( InterruptCallback&& callback )
+{
+    _interruptCallbacks.push_back( MOV( callback ) );
+}
+
+void Script::interrupt()
+{
+    for ( const InterruptCallback& callback : _interruptCallbacks )
+    {
+        callback();
+    }
+}
+
 bool Script::compile( string& bytecodeOut )
 {
     string fileSource;
@@ -451,6 +466,7 @@ bool Script::runBody( const I32 resultCount )
     _thread = thread;
     ++_generation;
     _loggedErrors.clear();
+    interrupt();
 
     return true;
 }
@@ -489,6 +505,7 @@ bool Script::finishCall( const I32 argCount )
     }
 
     reportError( thread );
+    interrupt();
     return false;
 }
 

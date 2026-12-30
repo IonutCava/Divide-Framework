@@ -57,7 +57,7 @@ class Renderer final : public PlatformContextComponent {
 
     void idle(const U64 deltaTimeUSGame ) const;
 
-    void updateResolution(U16 newWidth, U16 newHeight, vec2<U16> planarResolution) const;
+    void updateResolution(U16 newWidth, U16 newHeight) const;
 
     [[nodiscard]] PostFX& postFX() { return *_postFX; }
 

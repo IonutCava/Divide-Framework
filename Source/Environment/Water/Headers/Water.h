@@ -65,11 +65,6 @@ DEFINE_NODE_TYPE(WaterPlane, SceneNodeType::TYPE_WATER)
 
     Handle<Quad3D> getQuad() const noexcept { return _plane; }
 
-    void updatePlaneEquation(const SceneGraphNode* sgn,
-                             Plane<F32>& plane,
-                             bool reflection,
-                             F32 offset) const;
-
     // width, length, depth
     const vec3<U32>& getDimensions() const noexcept;
 
@@ -90,6 +85,7 @@ DEFINE_NODE_TYPE(WaterPlane, SceneNodeType::TYPE_WATER)
     PROPERTY_RW(F32, foamWidth, 0.5f);
     /// 0 disables the foam
     PROPERTY_RW(F32, foamIntensity, 0.5f);
+    PROPERTY_RW(F32, waveHeightScale, 0.5f); ///< 1 matches the slopes of the wave normal map, 0 keeps the surface flat
     PROPERTY_RW(float2, noiseTile);
     PROPERTY_RW(float2, noiseFactor);
     PROPERTY_RW(float2, fogStartEnd);

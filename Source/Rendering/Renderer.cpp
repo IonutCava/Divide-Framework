@@ -397,8 +397,7 @@ void Renderer::idle(const U64 deltaTimeUSGame) const
     _postFX->idle(_context.config(), deltaTimeUSGame);
 }
 
-void Renderer::updateResolution(const U16 newWidth, const U16 newHeight, const vec2<U16> planarResolution) const {
-    _planarReflectionFilter->updateResolution(planarResolution);
+void Renderer::updateResolution(const U16 newWidth, const U16 newHeight) const {
     _postFX->updateResolution(newWidth, newHeight);
 }
 
