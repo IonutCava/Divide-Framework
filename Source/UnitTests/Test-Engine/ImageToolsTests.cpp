@@ -139,6 +139,49 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "BC7 keeps the hue of colour stored next to data alpha", "[image_data][texture_compression]" )
+    {
+        // Near-grey colour with unrelated roughness in alpha, as the terrain layers pack it
+        constexpr U16 size = 64u;
+        std::vector<U8> rgba( to_size( size ) * size * 4u );
+        std::mt19937 random( 7u );
+        const auto noise = [&random]( const U32 range ) { return random() % range; };
+        for ( size_t i = 0u; i < rgba.size(); i += 4u )
+        {
+            const U32 grey = 90u + noise( 50u );
+            rgba[i + 0u] = to_U8( grey + noise( 5u ) );
+            rgba[i + 1u] = to_U8( grey + noise( 5u ) );
+            rgba[i + 2u] = to_U8( grey + noise( 5u ) );
+            rgba[i + 3u] = to_U8( 120u + noise( 80u ) );
+        }
+
+        const auto hueError = [&]( const bool alphaIsOpacity )
+        {
+            ImageTools::CompressionSettings settings{};
+            settings._srgb = true;
+            settings._alphaIsOpacity = alphaIsOpacity;
+            settings._generateMips = false;
+            vector<vector<Byte>> mips;
+            REQUIRE( ImageTools::CompressMipChain( rgba, size, size, settings, mips ) );
+            std::vector<U8> decoded( rgba.size() );
+            REQUIRE( ImageTools::DecompressBlocks( settings._format, mips.front(), size, size, decoded ) );
+
+            const auto greenMagenta = []( const U8* texel ) { return texel[1] - 0.5 * (texel[0] + texel[2]); };
+            D64 sum = 0.0;
+            for ( size_t i = 0u; i < rgba.size(); i += 4u )
+            {
+                const D64 error = greenMagenta( &decoded[i] ) - greenMagenta( &rgba[i] );
+                sum += error * error;
+            }
+            return std::sqrt( sum / (to_size( size ) * size) );
+        };
+
+        const D64 dataAlpha = hueError( false );
+        const D64 opacity = hueError( true );
+        INFO( "data alpha " << dataAlpha << ", opacity " << opacity );
+        CHECK( dataAlpha < opacity );
+    }
+
     TEST_CASE( "Concurrent compression produces the same flat-colour blocks", "[image_data][texture_compression][dds_cache]" )
     {
         // One flat 4x4 block per 8-bit value, so every entry of the encoders' single-colour tables is read
@@ -233,9 +276,21 @@ namespace Divide
             REQUIRE( WriteBitmap( directory / "source.bmp", bitmap ) );
             const ResourcePath path{ directory.string() };
 
+            const auto loadAsStored = [&path]()
+            {
+                U16 width = 0u, height = 0u;
+                vector<U8> pixels;
+                REQUIRE( ImageTools::LoadRGBA8( path, "source.bmp", pixels, width, height ) );
+                return pixels;
+            };
+            const vector<U8> asStored = loadAsStored();
+
             ImageTools::ImageData source;
             REQUIRE( source.loadUncooked( false, 0u, 0u, path, "source.bmp" ) );
             CheckBitmapPixels( source, alpha, 1 );
+
+            // Loading a texture bottom row first must not turn over what the thread decodes next
+            CHECK( loadAsStored() == asStored );
 
             ImageTools::ImportOptions options{};
             options._waitForDDSConversion = true;
@@ -1052,6 +1107,124 @@ namespace Divide
             REQUIRE( load( recooked, "height.png" ) );
             check( recooked );
             CHECK( countEntries( ".dvdtex" ) == 1u );
+        }
+    }
+
+    TEST_CASE( "Data maps keep the source texels whatever the texture cache holds", "[image_data][dds_cache][terrain][vegetation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const bool upperLeftOrigin = GENERATE( false, true );
+        INFO( "Upper left origin: " << upperLeftOrigin );
+        ImageTools::OnStartup( upperLeftOrigin );
+        SCOPE_EXIT
+        {
+            ImageTools::OnStartup( false );
+        };
+
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
+                                                ( "divide-data-map-" + std::to_string( suffix ) );
+        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
+        const ResourcePath path{ directory.string() };
+        const ResourcePath cacheDirectory = ImageTools::DDSCache::CacheDirectory( path );
+        SCOPE_EXIT
+        {
+            const FileError removeError = removeDirectory( path );
+            DIVIDE_UNUSED( removeError );
+            const FileError removeCacheError = removeDirectory( cacheDirectory );
+            DIVIDE_UNUSED( removeCacheError );
+        };
+
+        Application app;
+        PlatformContext context{ app };
+        TaskPool& pool = context.taskPool( ImageTools::DDSCache::ConversionPool() );
+        REQUIRE( pool.init( 1u ) );
+        SCOPE_EXIT
+        {
+            pool.shutdown();
+        };
+
+        // A top-down 32-bit TGA. Every channel holds unrelated noise, which block compression cannot keep
+        constexpr U16 extent = 16u;
+        constexpr size_t headerSize = 18u;
+        std::vector<U8> file( headerSize + to_size( extent ) * extent * 4u, 0u );
+        file[2]  = 2u;
+        file[12] = to_U8( extent );
+        file[14] = to_U8( extent );
+        file[16] = 32u;
+        file[17] = 0x28u;
+        std::vector<U8> expected( file.size() - headerSize, 0u );
+        std::mt19937 generator{ 7u };
+        for ( U16 y = 0u; y < extent; ++y )
+        {
+            const U16 row = upperLeftOrigin ? y : to_U16( extent - 1u - y );
+            for ( U16 x = 0u; x < extent; ++x )
+            {
+                U8* bgra = &file[headerSize + (to_size( y ) * extent + x) * 4u];
+                U8* rgba = &expected[(to_size( row ) * extent + x) * 4u];
+                for ( U8 channel = 0u; channel < 4u; ++channel )
+                {
+                    rgba[channel] = to_U8( generator() & 0xFFu );
+                }
+                bgra[0] = rgba[2];
+                bgra[1] = rgba[1];
+                bgra[2] = rgba[0];
+                bgra[3] = rgba[3];
+            }
+        }
+        REQUIRE( writeFile( path, "map.tga", file.data(), file.size(), FileType::BINARY ) == FileError::NONE );
+
+        const auto checkLoad = [&]()
+        {
+            ImageTools::ImageData map;
+            REQUIRE( map.loadDataMap( context, path, "map.tga" ) );
+            REQUIRE( map.layerCount() == 1u );
+            CHECK( map.format() == GFXImageFormat::RGBA );
+            CHECK( map.dataType() == GFXDataFormat::UNSIGNED_BYTE );
+            REQUIRE( map.dimensions( 0u ) == vec3<U16>( extent, extent, 1u ) );
+            REQUIRE( map.imageLayers().front().getMip( 0u )->_size == expected.size() );
+            CHECK( std::memcmp( map.data( 0u, 0u ), expected.data(), expected.size() ) == 0 );
+        };
+
+        SECTION( "Without an entry, then from the entry that load wrote" )
+        {
+            U64 sourceHash = 0u;
+            REQUIRE( SourceIndex::ContentHash( path / "map.tga", sourceHash ) );
+            const string entryName = ImageTools::UncompressedCacheFileName( "map.tga",            //sourceName
+                                                                            false,                //srgb
+                                                                            !upperLeftOrigin,     //flipRows
+                                                                            false,                //alphaChannelTransparency
+                                                                            GFXDataFormat::COUNT, //requestedFormat
+                                                                            0u,                   //refWidth
+                                                                            0u,                   //refHeight
+                                                                            sourceHash );         //sourceHash
+            REQUIRE_FALSE( fileExists( cacheDirectory / entryName ) );
+            checkLoad();
+            REQUIRE( fileExists( cacheDirectory / entryName ) );
+            checkLoad();
+        }
+
+        SECTION( "With the lossy entry of the same source as a texture" )
+        {
+            ImageTools::ImportOptions options{};
+            options._alphaChannelTransparency = false;
+            options._waitForDDSConversion     = true;
+            ImageTools::ImageData texture;
+            REQUIRE( texture.loadFromFile( context,     //context
+                                           false,       //srgb
+                                           0u,          //refWidth
+                                           0u,          //refHeight
+                                           path,        //path
+                                           "map.tga",   //name
+                                           options ) ); //options
+            REQUIRE( texture.format() == GFXImageFormat::BC7 );
+            const vector<U8>& lossyTexels = texture.imageLayers().front().decompressedData();
+            REQUIRE( lossyTexels.size() == expected.size() );
+            REQUIRE( std::memcmp( lossyTexels.data(), expected.data(), expected.size() ) != 0 );
+
+            checkLoad();
+            checkLoad();
         }
     }
 
@@ -2059,6 +2232,30 @@ namespace Divide
             CHECK( data.format() == GFXImageFormat::RGBA );
             CHECK( data.mipCount() == 1u );
             CHECK( data.dimensions( 0u, 0u ).width == 8u );
+        }
+
+        SECTION( "A colour image with one or two channels becomes RGBA" )
+        {
+            for ( const bool isGrey : { true, false } )
+            {
+                INFO( "one channel " << isGrey );
+                ImageTools::ImportOptions options{};
+                ImageTools::ImageData data;
+                REQUIRE( data.loadFromFile( context,                                          //context
+                                            true,                                             //srgb
+                                            0u,                                               //refWidth
+                                            0u,                                               //refHeight
+                                            path,                                             //path
+                                            isGrey ? "authored_BC4.dds" : "authored_BC5.dds", //name
+                                            options ) );                                      //options
+                CHECK( data.format() == GFXImageFormat::RGBA );
+                CHECK( data.mipCount() == 5u );
+                const UColour4 dark = data.getColour( 0, 0 );
+                CHECK( to_I32( dark.r ) == Catch::Approx( 16 ).margin( 12 ) );
+                CHECK( to_I32( dark.g ) == Catch::Approx( isGrey ? dark.r : 40 ).margin( isGrey ? 0 : 12 ) );
+                CHECK( dark.b == ( isGrey ? dark.r : 0u ) );
+                CHECK( dark.a == 255u );
+            }
         }
     }
 
