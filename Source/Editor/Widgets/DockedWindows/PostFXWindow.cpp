@@ -549,7 +549,7 @@ namespace
             {
                 dirty = true;
             }
-            if (Util::SliderFloat("Strode Z Cutoff", &strideZCutoff, 0.01f, 1000.0f))
+            if (Util::SliderFloat("Stride Z Cutoff", &strideZCutoff, 0.01f, 1000.0f))
             {
                 dirty = true;
             }
@@ -586,6 +586,12 @@ namespace
                 static_cast<SSRPreRenderOperator&>(*op).parametersChanged();
                 context().config().changed(true);
             }
+        }
+
+        if (ImGui::CollapsingHeader("Heat Haze"))
+        {
+            checkBox(FilterType::FILTER_HEAT_HAZE);
+            ImGui::TextDisabled("Add a Heat Haze component to a node to place a volume");
         }
 
         if (ImGui::CollapsingHeader("Volumetric Scattering"))
