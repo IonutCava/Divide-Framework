@@ -6,10 +6,10 @@
 
 #if !defined(NODE_PREVIEW_STUDIO)
 #include "lightInput.cmn"
-#include "scatteringPhase.cmn"
 #include "spotAttenuation.cmn"
 #endif
 
+#include "scatteringPhase.cmn"
 #include "IBL.frag"
 
 #if defined(SHADING_MODE_PBR)
