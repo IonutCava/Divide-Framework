@@ -978,34 +978,7 @@ namespace Divide
         _editorSampler._wrapW = TextureWrap::CLAMP_TO_EDGE;
         _editorSampler._anisotropyLevel = 0u;
 
-        TextureDescriptor editorDescriptor
-        {
-            ._mipMappingState = MipMappingState::OFF
-        };
-
-        RenderTargetDescriptor editorDesc = {};
-        editorDesc._attachments.emplace_back(InternalRTAttachmentDescriptor
-        {
-            editorDescriptor, _editorSampler, RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::ALBEDO
-        });
-
-        editorDesc._resolution = { 1u, 1u };
-        editorDesc._name       = "Node_Preview";
-
-        TextureDescriptor depthDescriptor
-        {
-            ._dataType = GFXDataFormat::FLOAT_32,
-            ._packing = GFXImagePacking::DEPTH,
-            ._baseFormat = GFXImageFormat::RED,
-            ._mipMappingState = MipMappingState::OFF
-        };
-
-        editorDesc._attachments.emplace_back(InternalRTAttachmentDescriptor
-        {
-            depthDescriptor, _editorSampler, RTAttachmentType::DEPTH, RTColourAttachmentSlot::SLOT_0
-        });
-
-        _nodePreviewRTHandle = _context.gfx().renderTargetPool().allocateRT( editorDesc );
+        _nodePreviewRTHandle = createPreviewTarget( "Node_Preview" );
 
         PushImGuiContext(editorContext);
         _systemTheme.store( SDL_GetSystemTheme(), std::memory_order_relaxed );
@@ -1031,6 +1004,27 @@ namespace Divide
 
         const ImVec4& backgroundColour = editorContext->Style.Colors[ImGuiCol_WindowBg];
         return FColour4{ backgroundColour.x, backgroundColour.y, backgroundColour.z, 1.f };
+    }
+
+    RenderTargetHandle Editor::createPreviewTarget( const std::string_view name ) const
+    {
+        TextureDescriptor colour
+        {
+            ._mipMappingState = MipMappingState::OFF
+        };
+        TextureDescriptor depth
+        {
+            ._dataType = GFXDataFormat::FLOAT_32,
+            ._packing = GFXImagePacking::DEPTH,
+            ._baseFormat = GFXImageFormat::RED,
+            ._mipMappingState = MipMappingState::OFF
+        };
+
+        RenderTargetDescriptor descriptor{};
+        descriptor._attachments.emplace_back( InternalRTAttachmentDescriptor{ colour, _editorSampler, RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::ALBEDO } );
+        descriptor._attachments.emplace_back( InternalRTAttachmentDescriptor{ depth, _editorSampler, RTAttachmentType::DEPTH, RTColourAttachmentSlot::SLOT_0 } );
+        descriptor._name = name;
+        return _context.gfx().renderTargetPool().allocateRT( descriptor );
     }
 
     void Editor::close()
@@ -1821,7 +1815,6 @@ namespace Divide
             }
 
             _nodePreviewHasNode = subject != nullptr;
-            Attorney::ProjectManagerEditor::editorPreviewNode( sMgr.get(), subject != nullptr ? _previewNodeGUID : 0 );
             if ( subject != nullptr )
             {
                 const BoundingSphere bounds = SceneGraph::GetBounds( subject );
@@ -1843,6 +1836,26 @@ namespace Divide
             {
                 _framedPreviewGUID = -1;
             }
+
+            // The stage draws one view per frame
+            _previewView = {};
+            MaterialPreview& materialPreview = materialWindow()->preview();
+            _materialPreviewTurn = materialPreview.needsRender() && ( subject == nullptr || !_materialPreviewTurn );
+            if ( _materialPreviewTurn )
+            {
+                _previewView = materialPreview.nextView();
+            }
+            else if ( subject != nullptr )
+            {
+                _previewView = PreviewView
+                {
+                    ._camera = nodePreviewCamera(),
+                    ._detachedRoot = previewMeshNode(),
+                    ._nodeGUID = _previewNodeGUID,
+                    ._target = _nodePreviewRTHandle._targetID
+                };
+            }
+            Attorney::ProjectManagerEditor::editorPreviewNode( sMgr.get(), _previewView._nodeGUID );
 
             updateEditorCamera( Time::MicrosecondsToSeconds<F32>( deltaTimeUS ) );
 
@@ -2163,6 +2176,10 @@ namespace Divide
         {
             explorer->frameEnded();
         }
+        if ( MaterialWindow* materials = materialWindow() )
+        {
+            materials->preview().frameEnded();
+        }
 
         if ( running() )
         {
@@ -2173,6 +2190,7 @@ namespace Divide
                  size.x > 0 && size.y > 0 && size != _nodePreviewRTHandle._rt->getResolution() )
             {
                 _nodePreviewRTHandle._rt->resize( size.x, size.y );
+                _materialPreviewTurn = true; // The resized target is empty, so its turn comes next
                 NodePreviewWindow::ResizeCamera( *_nodePreviewCamera, to_F32( size.x ) / size.y );
             }
         }
@@ -3559,6 +3577,12 @@ namespace Divide
         }
 
         Attorney::GizmoEditor::onWindowSizeChange(_gizmo.get(), params);
+
+        // Frames can be dropped while the window resizes
+        if ( MaterialWindow* materials = materialWindow() )
+        {
+            materials->preview().redraw();
+        }
     }
 
     void Editor::onResolutionChange( const SizeChangeParams& params )
@@ -3713,6 +3737,11 @@ namespace Divide
     {
         _previewNodeGUID    = _framedPreviewGUID = -1;
         _nodePreviewHasNode = false;
+        _previewView        = {};
+        if ( MaterialWindow* materials = materialWindow() )
+        {
+            materials->preview().release();
+        }
         if ( auto* explorer = static_cast<ContentExplorerWindow*>( _dockedWindows[to_base( WindowType::ContentExplorer )].get() ) )
         {
             explorer->clearMeshPreview();
