@@ -116,8 +116,8 @@
 		<maxAnisotropicFilteringLevel>16</maxAnisotropicFilteringLevel>
 		<!-- Environment probe resolution. Clamped between 16 and 4096 and rounded to a power of 2 -->
 		<reflectionProbeResolution>128</reflectionProbeResolution>
-		<!-- Planar reflector resolution. Clamped between 16 and 4096 and rounded to a power of 2 -->
-		<reflectionPlaneResolution>256</reflectionPlaneResolution>
+		<!-- Short side of planar reflection and refraction targets, which keep the render aspect ratio. Clamped between 16 and 4096 and never longer than the render resolution allows -->
+		<reflectionPlaneResolution>1024</reflectionPlaneResolution>
 		<!-- Scene content in planar reflections and environment probes. SSR remains independent. -->
 		<reflection>
 			<includeGrass>true</includeGrass>
@@ -247,6 +247,9 @@
 				<exposure>0.2</exposure>
 				<sampleCount>64</sampleCount>
 			</godRays>
+			<heatHaze>
+				<enabled>true</enabled>
+			</heatHaze>
 			<volumetricScattering>
 				<enabled>true</enabled>
 				<resolutionScale>2</resolutionScale>
@@ -287,6 +290,18 @@
 					<FadeDistance>0.99000001</FadeDistance>
 				</HalfRes>
 			</ssao>
+			<screenSpaceShadows>
+				<enabled>true</enabled>
+				<!-- between 4 and 64 -->
+				<sampleCount>8</sampleCount>
+				<!-- between 1 and 16 -->
+				<rayCount>4</rayCount>
+				<strength>0.600000024</strength>
+				<!-- metres -->
+				<reach>0.5</reach>
+				<thickness>0.100000001</thickness>
+				<fadeDistance>40</fadeDistance>
+			</screenSpaceShadows>
 		</postFX>
 		<shadowMapping>
 			<enabled>true</enabled>

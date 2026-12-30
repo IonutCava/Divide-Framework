@@ -1,5 +1,5 @@
 // Copyright (c) 2026 DIVIDE-Studio
-#include "Headers/JoltWaterVolumes.h"
+#include "Headers/JoltFluidVolumes.h"
 
 #include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
 
@@ -39,7 +39,7 @@ namespace Divide
         }
     }
 
-    void JoltWaterVolumes::Volume::queueWake() noexcept
+    void JoltFluidVolumes::Volume::queueWake() noexcept
     {
         if (!_valid)
         {
@@ -58,7 +58,7 @@ namespace Divide
         }
     }
 
-    U32 JoltWaterVolumes::acquire()
+    U32 JoltFluidVolumes::acquire()
     {
         U32 slot = 0u;
         if (!_freeSlots.empty())
@@ -77,7 +77,7 @@ namespace Divide
         return slot;
     }
 
-    void JoltWaterVolumes::release(const U32 slot) noexcept
+    void JoltFluidVolumes::release(const U32 slot) noexcept
     {
         if (slot >= _volumes.size() || !_volumes[slot]._inUse)
         {
@@ -93,7 +93,7 @@ namespace Divide
         _freeSlots.push_back(slot);
     }
 
-    bool JoltWaterVolumes::update(const U32 slot, const BoundingBox& worldBounds, const PhysicsFluidSettings& settings) noexcept
+    bool JoltFluidVolumes::update(const U32 slot, const BoundingBox& worldBounds, const PhysicsFluidSettings& settings) noexcept
     {
         if (slot >= _volumes.size() || !_volumes[slot]._inUse)
         {
@@ -122,7 +122,7 @@ namespace Divide
         return volume._valid;
     }
 
-    void JoltWaterVolumes::setActive(const U32 slot, const bool state) noexcept
+    void JoltFluidVolumes::setActive(const U32 slot, const bool state) noexcept
     {
         if (slot < _volumes.size() && _volumes[slot]._inUse && _volumes[slot]._active != state)
         {
@@ -131,7 +131,7 @@ namespace Divide
         }
     }
 
-    void JoltWaterVolumes::setShown( const U32 slot, const bool state ) noexcept
+    void JoltFluidVolumes::setShown( const U32 slot, const bool state ) noexcept
     {
         if ( slot < _volumes.size() && _volumes[slot]._inUse )
         {
@@ -139,7 +139,7 @@ namespace Divide
         }
     }
 
-    U32 JoltWaterVolumes::applyBuoyancy(JPH::PhysicsSystem& physics,
+    U32 JoltFluidVolumes::applyBuoyancy(JPH::PhysicsSystem& physics,
                                         const JPH::BroadPhaseLayerFilter& broadPhaseFilter,
                                         const JPH::ObjectLayerFilter& objectFilter,
                                         const F32 deltaTimeSec)
@@ -209,7 +209,7 @@ namespace Divide
         return buoyantBodies;
     }
 
-    F32 JoltWaterVolumes::submergedFraction(const float3& feet, const F32 height) const noexcept
+    F32 JoltFluidVolumes::submergedFraction(const float3& feet, const F32 height) const noexcept
     {
         if (!(height > 0.f))
         {
@@ -230,7 +230,7 @@ namespace Divide
         return fraction;
     }
 
-    U32 JoltWaterVolumes::activeCount() const noexcept
+    U32 JoltFluidVolumes::activeCount() const noexcept
     {
         U32 count = 0u;
         for (const Volume& volume : _volumes)

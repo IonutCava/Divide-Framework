@@ -13,6 +13,7 @@
 
 #include "Editor/Headers/Editor.h"
 #include "Editor/Headers/FieldEditStarts.h"
+#include "Editor/Headers/NodeCreator.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Graphs/Headers/SceneNode.h"
 #include "Graphs/Headers/SceneGraph.h"
@@ -30,6 +31,7 @@
 #include "Core/Math/BoundingVolumes/Headers/BoundingSphere.h"
 #include "Core/Math/BoundingVolumes/Headers/OBB.h"
 #include "Editor/Widgets/Headers/ImGuiExtensions.h"
+#include "Utility/Headers/Localization.h"
 
 #include <IconsForkAwesome.h>
 #include <imgui_internal.h>
@@ -117,6 +119,40 @@ namespace Divide
             editor.registerUndoEntry( undo );
         }
 
+        [[nodiscard]] bool HasFixedUsage( const SceneGraphNode& node )
+        {
+            switch ( node.getNode().type() )
+            {
+                case SceneNodeType::TYPE_SUBMESH:
+                case SceneNodeType::TYPE_TERRAIN:
+                case SceneNodeType::TYPE_WATER:
+                case SceneNodeType::TYPE_SKY:
+                case SceneNodeType::TYPE_INFINITEPLANE:
+                case SceneNodeType::TYPE_VEGETATION: return true;
+                default: return node.parent() == nullptr || node.generated();
+            }
+        }
+
+        void NodesToChange( const SceneGraphNode& node, const NodeUsageContext usage, vector<I64>& guidsOut )
+        {
+            if ( node.usageContext() != usage )
+            {
+                guidsOut.push_back( node.getGUID() );
+            }
+
+            const SceneGraphNode::ChildContainer& children = node.getChildren();
+            SharedLock<SharedMutex> r_lock( children._lock );
+            for ( U32 i = 0u; i < children._count; ++i )
+            {
+                const SceneGraphNode& child = *children._data[i];
+                const bool ownPart = child.generated() || child.getNode().type() == SceneNodeType::TYPE_SUBMESH;
+                if ( ownPart || usage == NodeUsageContext::NODE_DYNAMIC )
+                {
+                    NodesToChange( child, usage, guidsOut );
+                }
+            }
+        }
+
         bool IsRequiredComponentType( SceneGraphNode* selection, const ComponentType componentType )
         {
             if ( selection != nullptr )
@@ -153,7 +189,7 @@ namespace Divide
             {
                 ImGui::PushStyleColor( ImGuiCol_Text, Util::ThemeColours::Current()._paused );
             }
-            const bool open = Util::BeginCombo( "Debug view", TypeUtil::MaterialDebugFlagToString( crtView ), ImGuiComboFlags_HeightLarge );
+            const bool open = Util::BeginCombo( LOCALE_TEXT( "EDITOR_PROP_DEBUG_VIEW" ), TypeUtil::MaterialDebugFlagToString( crtView ), ImGuiComboFlags_HeightLarge );
             if ( shown )
             {
                 ImGui::PopStyleColor();
@@ -182,14 +218,14 @@ namespace Divide
             }
             if ( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
             {
-                const char* tooltip = "Shows this material alone in a debug view. Never saved.";
+                const char* tooltip = LOCALE_TEXT( "EDITOR_PROP_DEBUG_VIEW_TIP" );
                 if ( !supported )
                 {
-                    tooltip = "The shaders of this material have no debug views.";
+                    tooltip = LOCALE_TEXT( "EDITOR_PROP_DEBUG_VIEW_UNSUPPORTED_TIP" );
                 }
                 else if ( !available )
                 {
-                    tooltip = "Debug > BRDF Settings shows a view on the whole scene. Turn it off first.";
+                    tooltip = LOCALE_TEXT( "EDITOR_PROP_DEBUG_VIEW_BLOCKED_TIP" );
                 }
                 ImGui::SetTooltip( "%s", tooltip );
             }
@@ -233,7 +269,7 @@ namespace Divide
         {
             const char* modeStr = TypeUtil::CameraModeToString( cam->mode() );
             ImGui::PushID( modeStr );
-            ImGui::LabelText( "", "Camera Mode: [ %s ]", modeStr );
+            ImGui::LabelText( "", LOCALE_TEXT( "EDITOR_PROP_CAMERA_MODE" ), modeStr );
             ImGui::PopID();
 
             ImGui::Separator();
@@ -246,7 +282,7 @@ namespace Divide
 
                 float3 eye = cam->snapshot()._eye;
                 EditorComponentField camField = {};
-                camField._name = "Eye";
+                camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_EYE" );
                 camField._labels = CamMoveLabels;
                 camField._basicType = PushConstantType::VEC3;
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
@@ -266,9 +302,9 @@ namespace Divide
 
                 vec3<Angle::DEGREES_F> euler = cam->euler();
                 EditorComponentField camField = {};
-                camField._name = "Euler";
+                camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_EULER" );
                 camField._labels = CamRotateLabels;
-                camField._tooltip = "Change camera orientation using euler angles( degrees).\nP = Pitch, Y = Yaw, R = Roll";
+                camField._tooltip = LOCALE_TEXT( "EDITOR_PROP_CAM_EULER_TIP" );
                 camField._basicType = PushConstantType::VEC3;
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
@@ -285,8 +321,8 @@ namespace Divide
             {
                 F32 speed = cam->speedFactor().move;
                 EditorComponentField camField = {};
-                camField._name = "Move speed";
-                camField._tooltip = "Metres per second";
+                camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_MOVE_SPEED" );
+                camField._tooltip = LOCALE_TEXT( "EDITOR_PROP_CAM_MOVE_SPEED_TIP" );
                 camField._range = { std::min( speed, Config::EditorCamera::MIN_SPEED ), Config::EditorCamera::MAX_SPEED };
                 camField._resetValue = Config::EditorCamera::DEFAULT_SPEED;
                 camField._basicType = PushConstantType::FLOAT;
@@ -304,7 +340,7 @@ namespace Divide
             {
                 F32 speed = cam->speedFactor().zoom;
                 EditorComponentField camField = {};
-                camField._name = "Zoom speed";
+                camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_ZOOM_SPEED" );
                 camField._range = { std::min( speed, Config::EditorCamera::MIN_SPEED ), Config::EditorCamera::MAX_SPEED };
                 camField._resetValue = Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT )->speedFactor().zoom;
                 camField._basicType = PushConstantType::FLOAT;
@@ -321,8 +357,8 @@ namespace Divide
             {
                 F32 speed = cam->speedFactor().turn;
                 EditorComponentField camField = {};
-                camField._name = "Turn speed";
-                camField._tooltip = "Degrees per second, for the arrow keys and gamepads";
+                camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_TURN_SPEED" );
+                camField._tooltip = LOCALE_TEXT( "EDITOR_PROP_CAM_TURN_SPEED_TIP" );
                 camField._range = { std::min( speed, 1.f ), 360.f };
                 camField._resetValue = Config::EditorCamera::KEY_TURN_SPEED;
                 camField._basicType = PushConstantType::FLOAT;
@@ -339,7 +375,7 @@ namespace Divide
             {
                 float3 fwd = cam->viewMatrix().getForwardDirection();
                 EditorComponentField camField = {};
-                camField._name = "Forward";
+                camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_FORWARD" );
                 camField._basicType = PushConstantType::VEC3;
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = true;
@@ -351,7 +387,7 @@ namespace Divide
                 F32 aspect = cam->snapshot()._aspectRatio;
                 EditorComponentField camField = {};
                 camField._resetValue = defaultCamera->snapshot()._aspectRatio;
-                camField._name = "Aspect";
+                camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_ASPECT" );
                 camField._basicType = PushConstantType::FLOAT;
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
@@ -366,7 +402,7 @@ namespace Divide
             {
                 F32 verticalFoV = cam->snapshot()._fov;
                 EditorComponentField camField = {};
-                camField._name = "FoV (vertical)";
+                camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_FOV_VERTICAL" );
                 camField._resetValue = Config::EditorCamera::VERTICAL_FOV_DEGREES;
                 camField._basicType = PushConstantType::FLOAT;
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
@@ -388,7 +424,7 @@ namespace Divide
                 camField._readOnly = false;
                 camField._undoOwnerGUID = target._guid;
 
-                camField._name = "Near plane";
+                camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_NEAR_PLANE" );
                 camField._data = &zPlanes.min;
                 camField._resetValue = defaultZPlanes.min;
                 camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
@@ -397,7 +433,7 @@ namespace Divide
                 } );
                 sceneChanged = processField( camField ) || sceneChanged;
 
-                camField._name = "Far plane";
+                camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_FAR_PLANE" );
                 camField._data = &zPlanes.max;
                 camField._resetValue = defaultZPlanes.max;
                 camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
@@ -410,7 +446,7 @@ namespace Divide
             {
                 float4 orthoRect = cam->orthoRect();
                 EditorComponentField camField = {};
-                camField._name = "Ortho";
+                camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_ORTHO" );
                 camField._basicType = PushConstantType::VEC4;
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
@@ -425,7 +461,7 @@ namespace Divide
             {
                 mat4<F32> viewMatrix = cam->viewMatrix();
                 EditorComponentField worldMatrixField = {};
-                worldMatrixField._name = "View Matrix";
+                worldMatrixField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_VIEW_MATRIX" );
                 worldMatrixField._basicType = PushConstantType::MAT4;
                 worldMatrixField._type = EditorComponentFieldType::PUSH_TYPE;
                 worldMatrixField._readOnly = true;
@@ -441,7 +477,7 @@ namespace Divide
                 projMatrixField._basicType = PushConstantType::MAT4;
                 projMatrixField._type = EditorComponentFieldType::PUSH_TYPE;
                 projMatrixField._readOnly = true;
-                projMatrixField._name = "Projection Matrix";
+                projMatrixField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_PROJ_MATRIX" );
                 projMatrixField._data = &projMatrix;
                 if ( processBasicField( projMatrixField ) )
                 {
@@ -452,7 +488,7 @@ namespace Divide
                 ImGui::Separator();
                 bool drawFustrum = g_debugFrustums.find( camID ) != eastl::cend( g_debugFrustums );
                 ImGui::PushID( to_I32( camID ) * 123456 );
-                if ( ImGui::Checkbox( "Draw debug frustum", &drawFustrum ) )
+                if ( ImGui::Checkbox( LOCALE_TEXT( "EDITOR_PROP_CAM_DRAW_FRUSTUM" ), &drawFustrum ) )
                 {
                     if ( drawFustrum )
                     {
@@ -466,14 +502,14 @@ namespace Divide
                 if ( drawFustrum )
                 {
                     auto& [frust, colour, realtime] = g_debugFrustums[camID];
-                    ImGui::Checkbox( "Update realtime", &realtime );
-                    const bool update = realtime || ImGui::Button( "Update frustum" );
+                    ImGui::Checkbox( LOCALE_TEXT( "EDITOR_PROP_CAM_UPDATE_REALTIME" ), &realtime );
+                    const bool update = realtime || ImGui::Button( LOCALE_TEXT( "EDITOR_PROP_CAM_UPDATE_FRUSTUM" ) );
                     if ( update )
                     {
                         frust = cam->getFrustum();
                     }
                     ImGui::PushID( cam->resourceName().c_str() );
-                    Util::ColorEdit3( "Frust Colour", colour );
+                    Util::ColorEdit3( LOCALE_TEXT( "EDITOR_PROP_CAM_FRUSTUM_COLOUR" ), colour );
                     ImGui::PopID();
                 }
                 ImGui::PopID();
@@ -483,7 +519,7 @@ namespace Divide
                 {
                     F32 radius = cam->maxRadius();
                     EditorComponentField camField = {};
-                    camField._name = "MAX Radius";
+                    camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_MAX_RADIUS" );
                     camField._basicType = PushConstantType::FLOAT;
                     camField._type = EditorComponentFieldType::PUSH_TYPE;
                     camField._readOnly = false;
@@ -498,7 +534,7 @@ namespace Divide
                 {
                     F32 radius = cam->minRadius();
                     EditorComponentField camField = {};
-                    camField._name = "MIN Radius";
+                    camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_MIN_RADIUS" );
                     camField._basicType = PushConstantType::FLOAT;
                     camField._type = EditorComponentFieldType::PUSH_TYPE;
                     camField._readOnly = false;
@@ -513,7 +549,7 @@ namespace Divide
                 {
                     F32 radius = cam->curRadius();
                     EditorComponentField camField = {};
-                    camField._name = "Current Radius";
+                    camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_CURRENT_RADIUS" );
                     camField._basicType = PushConstantType::FLOAT;
                     camField._type = EditorComponentFieldType::PUSH_TYPE;
                     camField._readOnly = false;
@@ -592,7 +628,7 @@ namespace Divide
             const bool open = ImGui::CollapsingHeader( fieldName, ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth | ( fieldWasOpen || fieldAlwaysOpen ? ImGuiTreeNodeFlags_DefaultOpen : 0u ) );
             if ( ImGui::BeginPopupContextItem() )
             {
-                if ( ImGui::MenuItem( ICON_FK_SEARCH" Inspect memory" ) )
+                if ( ImGui::MenuItem( ImGui::LocalisedIconLabel( ICON_FK_SEARCH, LOCALE_TEXT( "EDITOR_PROP_INSPECT_MEMORY" ) ).c_str() ) )
                 {
                     Attorney::EditorGeneralWidget::inspectMemory( _context.editor(), std::make_pair( comp, sizeof( EditorComponent ) ) );
                 }
@@ -616,7 +652,7 @@ namespace Divide
                 if ( !isLockedField && comp->componentType() != ComponentType::COUNT && !IsRequiredComponentType( sgnNode, comp->componentType() ) )
                 {
                     ImGui::SameLine( xOffset );
-                    if ( ImGui::Button( ICON_FK_MINUS" REMOVE", ImVec2( smallButtonWidth, 20 ) ) )
+                    if ( ImGui::Button( ImGui::LocalisedIconLabel( ICON_FK_MINUS, LOCALE_TEXT( "EDITOR_PROP_REMOVE_BTN" ) ).c_str(), ImVec2( smallButtonWidth, 20 ) ) )
                     {
                         Attorney::EditorGeneralWidget::inspectMemory( _context.editor(), std::make_pair( nullptr, 0 ) );
 
@@ -644,7 +680,7 @@ namespace Divide
                 ImGui::PopID();
                 if ( ImGui::IsItemHovered() )
                 {
-                    ImGui::SetTooltip( "Always keep this component visible in the editor regardless of the currently selected scene node" );
+                    ImGui::SetTooltip( "%s", LOCALE_TEXT( "EDITOR_PROP_LOCK_COMP_TIP" ) );
                     skipAutoTooltip( true );
                 }
                 ImGui::Separator();
@@ -652,6 +688,10 @@ namespace Divide
                 PointLightComponent* point = comp->componentType() == ComponentType::POINT_LIGHT ? sgnNode->get<PointLightComponent>() : nullptr;
                 for ( EditorComponentField& field : fields )
                 {
+                    if ( field._hidden )
+                    {
+                        continue;
+                    }
                     if ( point != nullptr )
                     {
                         const RectangleEmitter& panel = point->rectangle();
@@ -679,7 +719,9 @@ namespace Divide
                     const EnvironmentProbeComponent* probe = sgnNode->get<EnvironmentProbeComponent>();
                     if ( probe != nullptr )
                     {
-                       ImGui::Text("Probe ID: %d", probe->getGUID());
+                        Str<128> probeText;
+                        Util::StringFormatTo( probeText, LOCALE_TEXT( "EDITOR_PROP_PROBE_ID" ), probe->getGUID() );
+                        ImGui::TextUnformatted( probeText.c_str() );
                     }
                 }
                 Light* light = nullptr;
@@ -699,9 +741,9 @@ namespace Divide
                 {
                     if ( light->castsShadows() )
                     {
-                        if ( ImGui::CollapsingHeader( "Light Shadow Settings", ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth ) )
+                        if ( ImGui::CollapsingHeader( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_PROP_LIGHT_SHADOW_SETTINGS" ), "Light Shadow Settings" ).c_str(), ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth ) )
                         {
-                            ImGui::Text( "Shadow Offset: %d", to_U32( light->getShadowArrayOffset() ) );
+                            ImGui::Text( LOCALE_TEXT( "EDITOR_PROP_SHADOW_OFFSET" ), to_U32( light->getShadowArrayOffset() ) );
 
                             switch ( light->getLightType() )
                             {
@@ -749,7 +791,7 @@ namespace Divide
                         }
                     }
 
-                    if ( ImGui::CollapsingHeader( "Scene Shadow Settings", ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth ) )
+                    if ( ImGui::CollapsingHeader( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_PROP_SCENE_SHADOW_SETTINGS" ), "Scene Shadow Settings" ).c_str(), ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth ) )
                     {
                         auto& projectManager = context().kernel().projectManager();
                         Scene* activeScene = projectManager->activeProject()->getActiveScene();
@@ -758,7 +800,7 @@ namespace Divide
                         {
                             F32 bleedBias = activeSceneState->lightBleedBias();
                             EditorComponentField tempField = {};
-                            tempField._name = "Light bleed bias";
+                            tempField._name = LOCALE_TEXT( "EDITOR_PROP_LIGHT_BLEED_BIAS" );
                             tempField._basicType = PushConstantType::FLOAT;
                             tempField._type = EditorComponentFieldType::PUSH_TYPE;
                             tempField._readOnly = false;
@@ -779,7 +821,7 @@ namespace Divide
                         {
                             F32 shadowVariance = activeSceneState->minShadowVariance();
                             EditorComponentField tempField = {};
-                            tempField._name = "Minimum variance";
+                            tempField._name = LOCALE_TEXT( "EDITOR_PROP_MIN_SHADOW_VARIANCE" );
                             tempField._basicType = PushConstantType::FLOAT;
                             tempField._type = EditorComponentFieldType::PUSH_TYPE;
                             tempField._readOnly = false;
@@ -813,6 +855,123 @@ namespace Divide
             }
         }
         return sceneChanged;
+    }
+
+    bool PropertyWindow::drawStaticToggle( const SceneGraphNode& sgnNode )
+    {
+        const bool parentMoves = sgnNode.parent() != nullptr && sgnNode.parent()->usageContext() == NodeUsageContext::NODE_DYNAMIC;
+        const bool fixed = HasFixedUsage( sgnNode );
+
+        bool isStatic = sgnNode.usageContext() == NodeUsageContext::NODE_STATIC;
+        ImGui::BeginDisabled( fixed || ( parentMoves && !isStatic ) );
+        const bool changed = ImGui::Checkbox( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_PROP_STATIC" ), "Static" ).c_str(), &isStatic );
+        ImGui::EndDisabled();
+        if ( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
+        {
+            ImGui::SetTooltip( "%s", fixed         ? LOCALE_TEXT( "EDITOR_PROP_STATIC_TIP_FIXED" )
+                                     : parentMoves ? LOCALE_TEXT( "EDITOR_PROP_STATIC_TIP_PARENT_MOVES" )
+                                                   : LOCALE_TEXT( "EDITOR_PROP_STATIC_TIP_DEFAULT" ) );
+            skipAutoTooltip( true );
+        }
+        if ( !changed )
+        {
+            return false;
+        }
+
+        vector<I64> guids;
+        NodesToChange( sgnNode, isStatic ? NodeUsageContext::NODE_STATIC : NodeUsageContext::NODE_DYNAMIC, guids );
+
+        UndoEntry<bool> undo = {};
+        undo._type = PushConstantType::BOOL;
+        undo._name = LOCALE_TEXT( "EDITOR_PROP_STATIC" );
+        undo._ownerGUID = sgnNode.get<TransformComponent>()->editorComponent().getGUID();
+        undo._oldVal = !isStatic;
+        undo._newVal = isStatic;
+        undo._dataSetter = [this, guids]( const bool& value )
+        {
+            for ( const I64 guid : guids )
+            {
+                if ( SceneGraphNode* target = node( guid ) )
+                {
+                    SetUsageUnderParent( *target, value ? NodeUsageContext::NODE_STATIC : NodeUsageContext::NODE_DYNAMIC );
+                }
+            }
+        };
+        undo._dataSetter( isStatic );
+        _parent.registerUndoEntry( undo );
+        return true;
+    }
+
+    bool PropertyWindow::drawSunToggle( const SceneGraphNode& sgnNode )
+    {
+        DirectionalLightComponent* light = sgnNode.get<DirectionalLightComponent>();
+        if ( light == nullptr )
+        {
+            return false;
+        }
+
+        Scene* activeScene = context().kernel().projectManager()->activeProject()->getActiveScene();
+        const DirectionalLightComponent* currentSun = activeScene->findSun();
+        bool isSun = currentSun == light;
+        const bool changed = ImGui::Checkbox( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_PROP_USE_AS_SUN" ), "Use as sun" ).c_str(), &isSun );
+        if ( ImGui::IsItemHovered() )
+        {
+            const bool replacesSun = currentSun != nullptr && currentSun != light;
+            if ( replacesSun )
+            {
+                ImGui::SetTooltip( LOCALE_TEXT( "EDITOR_PROP_USE_AS_SUN_TIP_REPLACES" ), currentSun->sgn()->name().c_str() );
+            }
+            else
+            {
+                ImGui::SetTooltip( "%s", LOCALE_TEXT( "EDITOR_PROP_USE_AS_SUN_TIP" ) );
+            }
+            skipAutoTooltip( true );
+        }
+        if ( !changed )
+        {
+            return false;
+        }
+
+        UndoEntry<I64> undo = {};
+        undo._name = LOCALE_TEXT( "EDITOR_PROP_USE_AS_SUN" );
+        undo._ownerGUID = light->editorComponent().getGUID();
+        undo._oldVal = currentSun != nullptr ? currentSun->sgn()->getGUID() : I64{ -1 };
+        undo._newVal = isSun ? sgnNode.getGUID() : I64{ -1 };
+        undo._dataSetter = [this,
+                            activeScene,
+                            becameSun     = isSun,
+                            lightGUID     = sgnNode.getGUID(),
+                            transform     = sgnNode.get<TransformComponent>()->getLocalValues(),
+                            colour        = light->getDiffuseColour(),
+                            castsShadows  = light->castsShadows(),
+                            oldSunGUID    = undo._oldVal,
+                            oldSunShadows = currentSun != nullptr && currentSun->castsShadows()]( const I64& sunGUID )
+        {
+            const SceneGraphNode* sunNode = node( sunGUID );
+            if ( sunNode == nullptr && sunGUID == lightGUID )
+            {
+                return;
+            }
+            DirectionalLightComponent* sun = sunNode != nullptr ? sunNode->get<DirectionalLightComponent>() : nullptr;
+            activeScene->setSun( sun );
+            if ( sun != nullptr && sunGUID == oldSunGUID )
+            {
+                sun->castsShadows( oldSunShadows ); // The link to the sky turned them on
+            }
+
+            // The day and night cycle changed these while the light was the sun
+            const SceneGraphNode* formerSun = becameSun && sunGUID != lightGUID ? node( lightGUID ) : nullptr;
+            if ( formerSun != nullptr )
+            {
+                DirectionalLightComponent* formerLight = formerSun->get<DirectionalLightComponent>();
+                formerLight->setDiffuseColour( colour );
+                formerLight->castsShadows( castsShadows );
+                formerSun->get<TransformComponent>()->setTransform( transform );
+            }
+        };
+        undo._dataSetter( undo._newVal );
+        _parent.registerUndoEntry( undo );
+        return true;
     }
 
     void PropertyWindow::drawInternal()
@@ -866,7 +1025,7 @@ namespace Divide
                     }
                     if ( ImGui::IsItemHovered() )
                     {
-                        ImGui::SetTooltip( "Shows or hides this node and its children" );
+                        ImGui::SetTooltip( "%s", LOCALE_TEXT( "EDITOR_PROP_NODE_ACTIVE_TIP" ) );
                         skipAutoTooltip( true );
                     }
 
@@ -885,7 +1044,7 @@ namespace Divide
                     }
                     if ( ImGui::IsItemHovered() )
                     {
-                        ImGui::SetTooltip( "When ticked, prevents selection of a different node" );
+                        ImGui::SetTooltip( "%s", LOCALE_TEXT( "EDITOR_PROP_SELECTION_LOCK_TIP" ) );
                         skipAutoTooltip( true );
                     }
                     if ( selectionLocked )
@@ -894,11 +1053,9 @@ namespace Divide
                     }
                     ImGui::Separator();
 
-                    // Root
-                    if ( sgnNode->parent() == nullptr )
-                    {
-                        ImGui::Separator();
-                    }
+                    sceneChanged = drawStaticToggle( *sgnNode ) || sceneChanged;
+                    sceneChanged = drawSunToggle( *sgnNode ) || sceneChanged;
+                    ImGui::Separator();
 
                     EditorComponent* nodeComp = sgnNode->node()->editorComponent();
                     if ( nodeComp != nullptr && lockedGUID != nodeComp->getGUID() && printComponent( sgnNode, nodeComp, xOffset, smallButtonWidth))
@@ -918,7 +1075,7 @@ namespace Divide
                     ImGui::NewLine();
                     ImGui::NewLine();
                     ImGui::SameLine( ImGui::GetWindowSize().x * 0.5f - (buttonWidth * 0.5f) );
-                    if ( ImGui::Button( ICON_FK_FLOPPY_O" Save Node", ImVec2( buttonWidth, 25 ) ) )
+                    if ( ImGui::Button( ImGui::LocalisedIconLabel( ICON_FK_FLOPPY_O, LOCALE_TEXT( "EDITOR_PROP_SAVE_NODE" ) ).c_str(), ImVec2( buttonWidth, 25 ) ) )
                     {
                         Attorney::EditorPropertyWindow::saveNode( _parent, sgnNode );
                     }
@@ -953,12 +1110,12 @@ namespace Divide
                 return missing;
             };
 
-            constexpr const char* addLabel = ICON_FK_PLUS" Add component";
+            const Str<256> addLabel = ImGui::LocalisedIconLabel( ICON_FK_PLUS, LOCALE_TEXT( "EDITOR_PROP_ADD_COMPONENT" ) );
             ImGui::NewLine();
             ImGui::Separator();
             ImGui::NewLine();
-            ImGui::SameLine( ImGui::GetWindowSize().x - ImGui::CalcTextSize( addLabel ).x - ImGui::GetStyle().FramePadding.x * 2.f - 20.f );
-            if ( ImGui::Button( addLabel ) )
+            ImGui::SameLine( ImGui::GetWindowSize().x - ImGui::CalcTextSize( addLabel.c_str() ).x - ImGui::GetStyle().FramePadding.x * 2.f - 20.f );
+            if ( ImGui::Button( addLabel.c_str() ) )
             {
                 ImGui::OpenPopup( "COMP_SELECTION_GROUP" );
             }
@@ -986,7 +1143,7 @@ namespace Divide
         else
         {
             ImGui::Separator();
-            ImGui::Text( "Please select a scene node \n to inspect its properties" );
+            ImGui::TextUnformatted( LOCALE_TEXT( "EDITOR_PROP_SELECT_NODE_HINT" ) );
             ImGui::Separator();
         }
 
@@ -1007,7 +1164,7 @@ namespace Divide
     SceneGraphNode* PropertyWindow::node( const I64 guid ) const
     {
         Scene* activeScene = context().kernel().projectManager()->activeProject()->getActiveScene();
-        return activeScene->sceneGraph()->findNode( guid );
+        return activeScene->sceneGraph()->findNode( Attorney::EditorGeneralWidget::nodeCreator( _parent ).currentGUID( guid ) );
     }
 
     bool PropertyWindow::processField( EditorComponentField& field )
@@ -1106,7 +1263,7 @@ namespace Divide
                                 else
                                 {
                                     typeUndo._type = PushConstantType::UINT;
-                                    typeUndo._name = "Drop Down Selection";
+                                    typeUndo._name = LOCALE_TEXT( "EDITOR_PROP_UNDO_DROPDOWN" );
                                     typeUndo._oldVal = crtMode;
                                     typeUndo._newVal = n;
                                     typeUndo._dataSetter = [&field]( const U32& data )
@@ -1158,7 +1315,7 @@ namespace Divide
                 };
                 {
                     EditorComponentField bbField = {};
-                    bbField._name = "Min ";
+                    bbField._name = LOCALE_TEXT( "EDITOR_PROP_BB_MIN" );
                     bbField._basicType = PushConstantType::VEC3;
                     bbField._type = EditorComponentFieldType::PUSH_TYPE;
                     bbField._readOnly = field._readOnly;
@@ -1176,7 +1333,7 @@ namespace Divide
                 }
                 {
                     EditorComponentField bbField = {};
-                    bbField._name = "Max ";
+                    bbField._name = LOCALE_TEXT( "EDITOR_PROP_BB_MAX" );
                     bbField._basicType = PushConstantType::VEC3;
                     bbField._type = EditorComponentFieldType::PUSH_TYPE;
                     bbField._readOnly = field._readOnly;
@@ -1194,7 +1351,7 @@ namespace Divide
                 }
                 {
                     EditorComponentField bbField = {};
-                    bbField._name = "Half Extents ";
+                    bbField._name = LOCALE_TEXT( "EDITOR_PROP_BB_HALF_EXTENTS" );
                     bbField._basicType = PushConstantType::VEC3;
                     bbField._type = EditorComponentFieldType::PUSH_TYPE;
                     bbField._readOnly = true;
@@ -1204,7 +1361,7 @@ namespace Divide
                 }
                 {
                     EditorComponentField bbField = {};
-                    bbField._name = "Center ";
+                    bbField._name = LOCALE_TEXT( "EDITOR_PROP_BB_CENTER" );
                     bbField._basicType = PushConstantType::VEC3;
                     bbField._type = EditorComponentFieldType::PUSH_TYPE;
                     bbField._readOnly = true;
@@ -1223,7 +1380,7 @@ namespace Divide
                 OBB::OBBAxis axis = obb.axis();
                 {
                     EditorComponentField bbField = {};
-                    bbField._name = "Center ";
+                    bbField._name = LOCALE_TEXT( "EDITOR_PROP_BB_CENTER" );
                     bbField._basicType = PushConstantType::VEC3;
                     bbField._type = EditorComponentFieldType::PUSH_TYPE;
                     bbField._readOnly = true;
@@ -1233,7 +1390,7 @@ namespace Divide
                 }
                 {
                     EditorComponentField bbField = {};
-                    bbField._name = "Half Extents ";
+                    bbField._name = LOCALE_TEXT( "EDITOR_PROP_BB_HALF_EXTENTS" );
                     bbField._basicType = PushConstantType::VEC3;
                     bbField._type = EditorComponentFieldType::PUSH_TYPE;
                     bbField._readOnly = true;
@@ -1244,7 +1401,7 @@ namespace Divide
                 for ( U8 i = 0; i < 3; ++i )
                 {
                     EditorComponentField bbField = {};
-                    Util::StringFormatTo( bbField._name, "Axis [ {} ]", i );
+                    Util::StringFormatTo( bbField._name, LOCALE_TEXT( "EDITOR_PROP_OBB_AXIS" ), i );
                     bbField._basicType = PushConstantType::VEC3;
                     bbField._type = EditorComponentFieldType::PUSH_TYPE;
                     bbField._readOnly = true;
@@ -1274,7 +1431,7 @@ namespace Divide
                 };
                 {
                     EditorComponentField bbField = {};
-                    bbField._name = "Center ";
+                    bbField._name = LOCALE_TEXT( "EDITOR_PROP_BB_CENTER" );
                     bbField._basicType = PushConstantType::VEC3;
                     bbField._type = EditorComponentFieldType::PUSH_TYPE;
                     bbField._readOnly = field._readOnly;
@@ -1292,7 +1449,7 @@ namespace Divide
                 }
                 {
                     EditorComponentField bbField = {};
-                    bbField._name = "Radius ";
+                    bbField._name = LOCALE_TEXT( "EDITOR_PROP_BB_RADIUS" );
                     bbField._basicType = PushConstantType::FLOAT;
                     bbField._type = EditorComponentFieldType::PUSH_TYPE;
                     bbField._readOnly = field._readOnly;
@@ -1386,7 +1543,7 @@ namespace Divide
         };
 
         const Util::DrawReturnValue positionResult =
-            Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Position", pos._v, positionFlags );
+            Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, LOCALE_TEXT( "EDITOR_PROP_TRANSFORM_POSITION" ), pos._v, positionFlags );
         if ( positionResult.wasChanged )
         {
             ret = true;
@@ -1398,7 +1555,7 @@ namespace Divide
             const TransformUndoState<float3> before{ start->_authored, start->_values._translation, start->_simulationRun };
             const TransformUndoState<float3> after{ Attorney::EditorPropertyWindow::GetAuthoredTransform( _parent, node ), pos, run };
             RegisterTransformUndo<float3>( _parent,                                                   //editor
-                                           "Transform position",                                      //name
+                                           LOCALE_TEXT( "EDITOR_PROP_UNDO_TRANSFORM_POS" ),           //name
                                            before,                                                    //oldVal
                                            after,                                                     //newVal
                                            undoOwnerGUID,                                             //ownerGUID
@@ -1412,7 +1569,7 @@ namespace Divide
         }
 
         const Util::DrawReturnValue rotationResult =
-            Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Rotation", &rot.x.value, rotationFlags );
+            Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, LOCALE_TEXT( "EDITOR_PROP_TRANSFORM_ROTATION" ), &rot.x.value, rotationFlags );
         if ( rotationResult.wasChanged )
         {
             ret = true;
@@ -1424,7 +1581,7 @@ namespace Divide
             const TransformUndoState<vec3<Angle::DEGREES_F>> before{ start->_authored, Angle::to_DEGREES( start->_values._orientation.getEuler() ), start->_simulationRun };
             const TransformUndoState<vec3<Angle::DEGREES_F>> after{ Attorney::EditorPropertyWindow::GetAuthoredTransform( _parent, node ), rot, run };
             RegisterTransformUndo<vec3<Angle::DEGREES_F>>( _parent,                                                                   //editor
-                                                           "Transform rotation",                                                      //name
+                                                           LOCALE_TEXT( "EDITOR_PROP_UNDO_TRANSFORM_ROT" ),                           //name
                                                            before,                                                                    //oldVal
                                                            after,                                                                     //newVal
                                                            undoOwnerGUID,                                                             //ownerGUID
@@ -1442,11 +1599,11 @@ namespace Divide
         Util::DrawReturnValue scaleResult;
         if ( nonUniformScalingEnabled )
         {
-            scaleResult = Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Scale", scale._v, scaleFlags, 1.f );
+            scaleResult = Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, LOCALE_TEXT( "EDITOR_PROP_TRANSFORM_SCALE" ), scale._v, scaleFlags, 1.f );
         }
         else
         {
-            scaleResult = Util::DrawVec<F32, 1, true>( ImGuiDataType_Float, "Scale", scale._v, scaleFlags, 1.f );
+            scaleResult = Util::DrawVec<F32, 1, true>( ImGuiDataType_Float, LOCALE_TEXT( "EDITOR_PROP_TRANSFORM_SCALE" ), scale._v, scaleFlags, 1.f );
             if ( scaleResult.wasChanged )
             {
                 scale.z = scale.y = scale.x;
@@ -1471,7 +1628,7 @@ namespace Divide
             const TransformUndoState<ScaleUndoState> before{ start->_authored, ScaleUndoState{ start->_values._scale, start->_scalingMode }, start->_simulationRun };
             const TransformUndoState<ScaleUndoState> after{ Attorney::EditorPropertyWindow::GetAuthoredTransform( _parent, node ), ScaleUndoState{ Attorney::TransformComponentPropertyWindow::PendingLocalValues( *transform )._scale, transform->scalingMode() }, run };
             RegisterTransformUndo<ScaleUndoState>( _parent,                                                           //editor
-                                                   "Transform scale",                                                 //name
+                                                   LOCALE_TEXT( "EDITOR_PROP_UNDO_TRANSFORM_SCALE" ),                 //name
                                                    before,                                                            //oldVal
                                                    after,                                                             //newVal
                                                    undoOwnerGUID,                                                     //ownerGUID
@@ -1488,14 +1645,14 @@ namespace Divide
         }
 
         ImGui::BeginDisabled( scaleReadOnly );
-        if ( ImGui::Checkbox( "Non-uniform scaling", &nonUniformScalingEnabled ) )
+        if ( ImGui::Checkbox( LOCALE_TEXT( "EDITOR_PROP_NON_UNIFORM_SCALING" ), &nonUniformScalingEnabled ) )
         {
             const TransformComponent::ScalingMode newMode = nonUniformScalingEnabled ? TransformComponent::ScalingMode::NON_UNIFORM : TransformComponent::ScalingMode::UNIFORM;
             // Keyboard activation reports a checkbox toggle on key-down while the item stays active, so RegisterUndo's
             // IsItemDeactivatedAfterEdit path would drop it; both mode checkboxes record their change directly.
             UndoEntry<U32> undo = {};
             undo._type = PushConstantType::UINT;
-            undo._name = "Non-uniform scaling";
+            undo._name = LOCALE_TEXT( "EDITOR_PROP_NON_UNIFORM_SCALING" );
             undo._ownerGUID     = undoOwnerGUID;
             undo._oldVal = to_U32( scalingMode );
             undo._newVal = to_U32( newMode );
@@ -1510,7 +1667,7 @@ namespace Divide
         }
         if ( ImGui::IsItemHovered() )
         {
-            ImGui::SetTooltip( "Toggle per-axis independent scale values.\nAllow shear/tear/squash/etc.\nBreaks the scene hierarchy in many ways but should be fine for leaf nodes" );
+            ImGui::SetTooltip( "%s", LOCALE_TEXT( "EDITOR_PROP_NON_UNIFORM_SCALING_TIP" ) );
             skipAutoTooltip( true );
         }
 
@@ -1519,12 +1676,12 @@ namespace Divide
         ImGui::BeginDisabled( rotationReadOnly );
         const TransformComponent::RotationMode rotationMode = transform->rotationMode();
         bool parentRelativeRotations = rotationMode == TransformComponent::RotationMode::RELATIVE_TO_PARENT;
-        if (ImGui::Checkbox("Parent-relative rotations", &parentRelativeRotations))
+        if (ImGui::Checkbox( LOCALE_TEXT( "EDITOR_PROP_PARENT_RELATIVE_ROT" ), &parentRelativeRotations))
         {
             const TransformComponent::RotationMode newMode = parentRelativeRotations ? TransformComponent::RotationMode::RELATIVE_TO_PARENT : TransformComponent::RotationMode::LOCAL;
             UndoEntry<U32> undo = {};
             undo._type = PushConstantType::UINT;
-            undo._name = "Parent-relative rotations";
+            undo._name = LOCALE_TEXT( "EDITOR_PROP_PARENT_RELATIVE_ROT" );
             undo._ownerGUID     = undoOwnerGUID;
             undo._oldVal = to_U32( rotationMode );
             undo._newVal = to_U32( newMode );
@@ -1539,21 +1696,21 @@ namespace Divide
         }
         if (ImGui::IsItemHovered())
         {
-            ImGui::SetTooltip("If enabled, the child objects will rotate AROUND the parent object's center as opposed to their own local center.\nExample: Solar sytem: In parent-relative mode, rotating the sun parent object will rotate the child planet objects around it.");
+            ImGui::SetTooltip( "%s", LOCALE_TEXT( "EDITOR_PROP_PARENT_RELATIVE_ROT_TIP" ) );
             skipAutoTooltip(true);
         }
 
         ImGui::EndDisabled();
 
         ImGui::BeginDisabled( transformReadOnly || rotationReadOnly || scaleReadOnly );
-        if ( ImGui::Button( ICON_FK_UNDO" RESET", ImVec2( 90.f, 20 ) ) )
+        if ( ImGui::Button( ImGui::LocalisedIconLabel( ICON_FK_UNDO, LOCALE_TEXT( "EDITOR_PROP_RESET_BTN" ) ).c_str(), ImVec2( 90.f, 20 ) ) )
         {
             transform->reset();
             const AuthoredTransform authoredAfter = commitEdit( to_base( TransformType::ALL ) );
             const TransformUndoState<TransformValues> before{ authoredBefore, transformValues, run };
             const TransformUndoState<TransformValues> after{ authoredAfter, Attorney::TransformComponentPropertyWindow::PendingLocalValues( *transform ), run };
             RegisterTransformUndo<TransformValues>( _parent,                                                            //editor
-                                                    "Transform Reset",                                                  //name
+                                                    LOCALE_TEXT( "EDITOR_PROP_UNDO_TRANSFORM_RESET" ),                  //name
                                                     before,                                                             //oldVal
                                                     after,                                                              //newVal
                                                     undoOwnerGUID,                                                      //ownerGUID
@@ -1577,14 +1734,14 @@ namespace Divide
         auto look = materialWindow.savedLook( *node.get<RenderingComponent>() ); // "Receives Shadows" next to this card changes the material
         DIVIDE_UNUSED( look );
 
-        ImGui::Text( "Material: %s", MaterialWindow::ShadingName( material ) );
-        if ( ImGui::Button( ICON_FK_PAINT_BRUSH " Edit Material...", ImVec2( -FLT_MIN, 0.f ) ) )
+        ImGui::Text( LOCALE_TEXT( "EDITOR_PROP_MATERIAL_LABEL" ), MaterialWindow::ShadingName( material ) );
+        if ( ImGui::Button( ImGui::LocalisedIconLabel( ICON_FK_PAINT_BRUSH, LOCALE_TEXT( "EDITOR_PROP_EDIT_MATERIAL" ) ).c_str(), ImVec2( -FLT_MIN, 0.f ) ) )
         {
             materialWindow.editMaterial( node.getGUID() );
         }
         if ( ImGui::IsItemHovered() )
         {
-            ImGui::SetTooltip( "Opens %s in the Material window", material.resourceName().c_str() );
+            ImGui::SetTooltip( LOCALE_TEXT( "EDITOR_PROP_EDIT_MATERIAL_TIP" ), material.resourceName().c_str() );
         }
         DrawDebugViewList( _context.gfx().materialDebugFlag(), material );
     }
