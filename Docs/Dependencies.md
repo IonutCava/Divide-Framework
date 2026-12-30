@@ -131,7 +131,8 @@ The packs' bark textures are replaced by maps made from these scans, all
 
 Each set is 1024 pixels square, with OpenGL normals and with occlusion in red, roughness
 in green and no metalness in blue. The 1:2 scans are joined with a mirrored copy of
-themselves to fill the square. `birch_foot` wraps the lowest two metres of a birch: rough
+themselves to fill the square. The materials darken the birch bark to half and the oak bark
+to four fifths, so sunlit trunks do not look white. `birch_foot` wraps the lowest two metres of a birch: rough
 dark bark at the ground that breaks up into the white bark above.
 
 On the meshes, the bark UVs are rescaled to the scans' proportions and turned so the scans
