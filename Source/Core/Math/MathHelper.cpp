@@ -285,11 +285,13 @@ bool IntersectCircles(const Circle& cA, const Circle& cB, float2* pointsOut) noe
 
 F32 SRGBToLinear( const F32 value ) noexcept
 {
+    // sRGB decoding, IEC 61966-2-1
     return value <= 0.04045f ? value / 12.92f : std::pow( ( value + 0.055f ) / 1.055f, 2.4f );
 }
 
 F32 LinearToSRGB( const F32 value ) noexcept
 {
+    // sRGB encoding, IEC 61966-2-1
     return value <= 0.0031308f ? value * 12.92f : 1.055f * std::pow( value, 1.f / 2.4f ) - 0.055f;
 }
 
