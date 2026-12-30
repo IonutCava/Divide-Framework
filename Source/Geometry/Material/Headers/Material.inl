@@ -82,6 +82,11 @@ inline bool Material::isAlphaTested() const noexcept
     return hasTransparency() && properties().overrides().alphaTested();
 }
 
+inline bool Material::hasAlphaTestedDepthPass( const RenderStage stage ) const noexcept
+{
+    return HasAlphaTestedDepthPass( stage ) && isAlphaTested();
+}
+
 inline bool Material::isReflective() const noexcept
 {
     return properties().metallic() > 0.05f &&
@@ -118,12 +123,6 @@ inline const ShaderProgramInfo& Material::debugShaderInfo(const RenderStagePass 
 inline const Material::TextureInfo& Material::getTextureInfo(const TextureSlot usage) const
 {
     return _textures[to_base(usage)];
-}
-
-inline const char* Material::textureSlotName( const TextureSlot textureUsageSlot ) const noexcept
-{
-    const char* label = _textures[to_base( textureUsageSlot )]._label;
-    return label != nullptr ? label : Names::textureSlot[to_base( textureUsageSlot )];
 }
 
 inline const ModuleDefines& Material::shaderDefines(const ShaderType type) const

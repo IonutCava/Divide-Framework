@@ -287,7 +287,7 @@ struct VKPipelineCacheKey
     U32 _colourWrite{ 0u };
     VKRenderingSignature _rendering{};
 
-    [[nodiscard]] static VKPipelineCacheKey From( const Pipeline& pipeline, const VKRenderingSignature& rendering, bool dynamicBlendState ) noexcept;
+    [[nodiscard]] static VKPipelineCacheKey From( const Pipeline& pipeline, const VKRenderingSignature& rendering ) noexcept;
     bool operator==( const VKPipelineCacheKey& ) const noexcept = default;
 };
 
@@ -558,7 +558,6 @@ struct VKPerWindowState
     struct VKDynamicState
     {
         RenderStateBlock _block{};
-        RTBlendStates _blendStates{};
         bool _frontFaceInverted{ false };
         bool _isSet{ false };
 
@@ -617,6 +616,8 @@ struct VKStateTracker
 
     U8 _activeMSAASamples{ 1u };
     bool _pushConstantsValid{ false };
+    /// The active camera is mirrored (see RenderAPIWrapper::setFrontFaceFlipped)
+    bool _frontFaceFlipped{ false };
 
     bool* _enabledAPIDebugging;
     bool* _assertOnAPIError;

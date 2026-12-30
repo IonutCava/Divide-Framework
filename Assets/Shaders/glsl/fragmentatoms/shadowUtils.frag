@@ -31,13 +31,13 @@ struct CSMShadowProperties
     vec4  dvd_shadowLightSoftness;
     // xyz = volumetric in-scatter colour (zero = no scattering), w = 1 when scattering
     vec4  dvd_shadowLightScattering;
-    // xyz = world-space light travel direction
+    // xyz = world-space light travel direction, w = 1 when the clouds shade the light
     vec4  dvd_shadowLightDirection;
     vec4  dvd_shadowLightPosition[MAX_CSM_SPLITS_PER_LIGHT];
     mat4  dvd_shadowLightVP[MAX_CSM_SPLITS_PER_LIGHT];
 };
 
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, LIGHT_SHADOW, std430) coherent ACCESS_R buffer dvd_ShadowBlock
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, LIGHT_SHADOW, std430) ACCESS_R buffer dvd_ShadowBlock
 {
     PointShadowProperties dvd_PointShadowTransforms[MAX_SHADOW_CASTING_POINT_LIGHTS];
     SpotShadowProperties dvd_SpotShadowTransforms[MAX_SHADOW_CASTING_SPOT_LIGHTS];

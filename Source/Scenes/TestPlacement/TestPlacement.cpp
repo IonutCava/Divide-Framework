@@ -267,7 +267,6 @@ void TestPlacement::updateSceneStateInternal(const U64 deltaTimeUS)
     }
     if (census == nullptr)
     {
-        // A fixture that placed nothing fails every case: say so where a smoke run looks
         Console::errorfn("TestPlacement: the terrain kept no vegetation census, so no placement case could be checked");
         return;
     }

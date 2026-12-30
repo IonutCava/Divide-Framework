@@ -36,6 +36,7 @@
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/PostFX/Headers/PreRenderOperator.h"
 #include "Platform/Video/Headers/Commands.h"
+#include "Platform/Video/Headers/UniformDataSnapshots.h"
 
 namespace Divide {
 
@@ -54,7 +55,10 @@ class SSRPreRenderOperator final : public PreRenderOperator {
    private:
      Handle<ShaderProgram> _ssrShader = INVALID_HANDLE<ShaderProgram>;
      GFX::BindPipelineCommand _pipelineCmd;
+     /// Settings every view shares
      UniformData _uniforms;
+     /// All views are recorded before the first one is submitted, so each view's commands read their own copy
+     UniformDataSnapshots _viewUniforms{ Config::MAX_LOCAL_PLAYER_COUNT };
      mat4<F32> _projToPixelBasis;
      float2 _cachedZPlanes = VECTOR2_UNIT;
      bool _constantsDirty = true;
