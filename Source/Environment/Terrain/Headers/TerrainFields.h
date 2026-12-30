@@ -34,16 +34,11 @@ struct TerrainFieldSettings
     static constexpr F32 MAX_SMOOTHING = 256.f;
     static constexpr F32 MIN_WATER_FADE = 0.01f;
 
-    /// Distance over which slope and hollow are measured. Ground features smaller than this do not show in them.
-    F32 _smoothing = 12.f;
-    /// Height of the water surface, in the terrain's own heights. Read only with _hasWater.
-    F32 _waterLevel = 0.f;
-    /// Distance from the shoreline at which the water no longer wets the ground
-    F32 _waterReach = 40.f;
-    /// Height above the water level at which the water no longer wets the ground
-    F32 _waterRise = 6.f;
-    /// False for a terrain without water: nothing is near water and only hollows are wet
-    bool _hasWater = false;
+    F32 _smoothing = 12.f; ///< Distance over which slope and hollow are measured. Ground features smaller than this do not show in them.
+    F32 _waterLevel = 0.f; ///< Height of the water surface, in the terrain's own heights. Read only with _hasWater.
+    F32 _waterReach = 40.f; ///< Distance from the shoreline at which the water no longer wets the ground
+    F32 _waterRise = 6.f; ///< Height above the water level at which the water no longer wets the ground
+    bool _hasWater = false; ///< False for a terrain without water: nothing is near water and only hollows are wet
 
     [[nodiscard]] bool operator==( const TerrainFieldSettings& ) const = default;
 };

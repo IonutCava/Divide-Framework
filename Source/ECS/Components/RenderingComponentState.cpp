@@ -4,7 +4,6 @@
 #include "Headers/BoundsComponent.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Graphs/Headers/SceneGraph.h"
-#include "Core/Headers/Configuration.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
@@ -72,18 +71,23 @@ std::optional<bool> RenderingComponent::drawStateOverride(const RenderStagePass 
     return _drawStateOverrides.drawStateOverride(stagePass);
 }
 
+void RenderingComponent::invalidateSceneLighting() const
+{
+    _parentSGN->invalidateWorldAO();
+    if (const BoundsComponent* bounds = _parentSGN->get<BoundsComponent>(); bounds != nullptr)
+    {
+        _parentSGN->sceneGraph()->invalidateShadowBounds(*_parentSGN, bounds->getBoundingSphere(),
+            _parentSGN->usageContext() == NodeUsageContext::NODE_STATIC);
+    }
+}
+
 void RenderingComponent::setDrawStateOverride(const RenderStagePass stagePass, const bool state)
 {
     const U64 revision = _drawStateOverrides.coverageRevision();
     _drawStateOverrides.setDrawStateOverride(stagePass, state);
     if (revision != _drawStateOverrides.coverageRevision())
     {
-        _parentSGN->sceneGraph()->invalidateWorldAO();
-        if (const BoundsComponent* bounds = _parentSGN->get<BoundsComponent>(); bounds != nullptr)
-        {
-            _parentSGN->sceneGraph()->invalidateShadowBounds(*_parentSGN, bounds->getBoundingSphere(),
-                _parentSGN->usageContext() == NodeUsageContext::NODE_STATIC);
-        }
+        invalidateSceneLighting();
     }
 }
 
@@ -93,12 +97,7 @@ void RenderingComponent::clearDrawStateOverride(const RenderStagePass stagePass)
     _drawStateOverrides.clearDrawStateOverride(stagePass);
     if (revision != _drawStateOverrides.coverageRevision())
     {
-        _parentSGN->sceneGraph()->invalidateWorldAO();
-        if (const BoundsComponent* bounds = _parentSGN->get<BoundsComponent>(); bounds != nullptr)
-        {
-            _parentSGN->sceneGraph()->invalidateShadowBounds(*_parentSGN, bounds->getBoundingSphere(),
-                _parentSGN->usageContext() == NodeUsageContext::NODE_STATIC);
-        }
+        invalidateSceneLighting();
     }
 }
 
@@ -110,9 +109,11 @@ bool RenderingComponent::hasTransparency() const
 bool RenderingComponent::worldAOContributor() const
 {
     const SceneNodeType type = _nodeType;
-    if (_parentSGN->hasFlag(SceneGraphNode::Flags::LOADING) ||
+    if (_parentSGN->isDetached() ||
+        _parentSGN->hasFlag(SceneGraphNode::Flags::LOADING) ||
         !_parentSGN->hasFlag(SceneGraphNode::Flags::ACTIVE) ||
         !renderOptionEnabled(RenderOptions::IS_VISIBLE) ||
+        _viewAttachment.attached() ||
         !IsShadowCaster(type, renderOptionEnabled(RenderOptions::CAST_SHADOWS)))
     {
         return false;
@@ -138,12 +139,7 @@ bool RenderingComponent::worldAOContributor() const
 }
 
 void RenderingComponent::toggleRenderOption(RenderOptions option, bool state, bool recursive) {
-    // Children can differ from this node, for example when they were added after it changed
-    if (recursive)
-    {
-        ForEachChildRenderable(*_parentSGN, [option, state](RenderingComponent& child) { child.toggleRenderOption(option, state, true); });
-    }
-
+    // Before the children: a node that another thread adds meanwhile copies the new value
     if (renderOptionEnabled(option) != state)
     {
         const bool previouslyCastShadows = renderOptionEnabled(RenderOptions::CAST_SHADOWS);
@@ -162,10 +158,82 @@ void RenderingComponent::toggleRenderOption(RenderOptions option, bool state, bo
 
         onRenderOptionChanged(option, state);
     }
+
+    // Children can differ from this node, for example when they were added after it changed
+    if (recursive)
+    {
+        ForEachChildRenderable(*_parentSGN, [option, state](RenderingComponent& child) { child.toggleRenderOption(option, state, true); });
+    }
+}
+
+void RenderingComponent::loadRenderOption( const RenderOptions option, const bool state )
+{
+    toggleRenderOption( option, state, false );
+    ForEachChildRenderable( *_parentSGN, [option, state]( RenderingComponent& child )
+    {
+        if ( !child._parentSGN->savedWithScene() )
+        {
+            child.toggleRenderOption( option, state );
+        }
+    } );
+}
+
+void RenderingComponent::copyParentRenderOptions()
+{
+    const SceneGraphNode* parent = _parentSGN->parent();
+    while ( parent != nullptr && !parent->HasComponents( ComponentType::RENDERING ) )
+    {
+        parent = parent->parent();
+    }
+    if ( parent != nullptr )
+    {
+        const RenderingComponent* source = parent->get<RenderingComponent>();
+        for ( const RenderOptions option : { RenderOptions::IS_VISIBLE, RenderOptions::CAST_SHADOWS, RenderOptions::RECEIVE_SHADOWS } )
+        {
+            // Again if another thread changed the parent in between
+            do
+            {
+                toggleRenderOption( option, source->renderOptionEnabled( option ), false );
+            }
+            while ( renderOptionEnabled( option ) != source->renderOptionEnabled( option ) );
+        }
+    }
+}
+
+EditorComponentField::UndoSetter RenderingComponent::makeRenderOptionUndoSetter( const RenderOptions option, const bool newState )
+{
+    // Only the nodes that the edit is about to change, so that the others keep their own state
+    vector<I64> changedNodes;
+    const auto collect = [option, newState, &changedNodes]( const auto& self, const RenderingComponent& renderable ) -> void
+    {
+        if ( renderable.renderOptionEnabled( option ) != newState )
+        {
+            changedNodes.push_back( renderable._parentSGN->getGUID() );
+        }
+        ForEachChildRenderable( *renderable._parentSGN, [&self]( RenderingComponent& child ) { self( self, child ); } );
+    };
+    collect( collect, *this );
+
+    return [this, option, changedNodes = MOV( changedNodes )]( const void* data )
+    {
+        const bool state = *static_cast<const bool*>( data );
+        for ( const I64 guid : changedNodes )
+        {
+            const SceneGraphNode* node = _parentSGN->sceneGraph()->findNodeByGUID( guid );
+            if ( node != nullptr && node->HasComponents( ComponentType::RENDERING ) )
+            {
+                node->get<RenderingComponent>()->toggleRenderOption( option, state, false );
+            }
+        }
+    };
 }
 
 bool RenderingComponent::renderOptionEnabled(const RenderOptions option) const noexcept
 {
+    if (option == RenderOptions::RECEIVE_SHADOWS && _materialInstance != INVALID_HANDLE<Material>)
+    {
+        return Get(_materialInstance)->properties().receivesShadows(); // Saved with the material, so a loaded file changes it there
+    }
     return _renderMask & to_base(option);
 }
 
@@ -173,16 +241,12 @@ void RenderingComponent::onRenderOptionChanged(const RenderOptions option, const
 {
     if ( option == RenderOptions::CAST_SHADOWS || option == RenderOptions::IS_VISIBLE )
     {
-        _parentSGN->sceneGraph()->invalidateWorldAO();
+        _parentSGN->invalidateWorldAO();
     }
     switch (option)
     {
       case RenderOptions::RECEIVE_SHADOWS:
       {
-          if (state && !_config.rendering.shadowMapping.enabled) {
-              toggleRenderOption(RenderOptions::RECEIVE_SHADOWS, false);
-              return;
-          }
           if (_materialInstance != INVALID_HANDLE<Material>)
           {
               Get(_materialInstance)->properties().receivesShadows(state);

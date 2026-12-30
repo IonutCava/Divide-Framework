@@ -213,7 +213,8 @@ struct Configuration final : XML::IXMLSerializable {
             {
                 bool adaptive = true;
                 F32 manualExposureFactor = 1.f;
-                F32 minLogLuminance = -4.f;
+                /// The light meter's range, in log2 luminance. The minimum also limits how far adaptive exposure can brighten a dark scene.
+                F32 minLogLuminance = -5.f;
                 F32 maxLogLuminance = 3.f;
                 F32 tau = 1.1f;
                 string mappingFunction = "ACES_PER_CHANNEL";
@@ -237,12 +238,17 @@ struct Configuration final : XML::IXMLSerializable {
                 F32 focalDepth = 10.0f;
                 F32 focalLength = 12.0f;
                 string fStop = "f/1.4";
+                string blurType = "STANDARD";
                 F32 ndofstart = 1.0f;
                 F32 ndofdist = 2.0f;
                 F32 fdofstart = 1.0f;
                 F32 fdofdist = 3.0f;
                 F32 vignout = 1.3f;
                 F32 vignin = 0.0f;
+                F32 highlights = 0.5f;
+                F32 discRim = 0.f;
+                F32 catEye = 0.f;
+                U8 blades = 0u;
                 bool autoFocus = true;
                 bool vignetting = false;
                 bool debugFocus = false;
@@ -308,19 +314,12 @@ struct Configuration final : XML::IXMLSerializable {
             /// Contact shadows from the sun, traced through the depth buffer. Scenes can override strength and reach.
             struct ScreenSpaceShadows
             {
-                /// Share of the sun's direct light a full shadow removes. Below 1 because the blades and leaves that cast most of
-                /// these shadows let some light through.
-                F32 strength = 0.6f;
-                /// Longest shadow ray, in metres
-                F32 reach = 0.5f;
-                /// Assumed depth of an occluder, in metres. Thicker finds more shadows and adds halos behind thin geometry.
-                F32 thickness = 0.1f;
-                /// View distance at which the effect has faded out, in metres
-                F32 fadeDistance = 40.f;
-                /// Most depth samples per ray. Every ray starts its samples elsewhere, so more rays need fewer samples each.
-                U8 sampleCount = 8u;
-                /// Rays per pixel. The main quality and cost control: several rays soften a shadow away from its caster.
-                U8 rayCount = 4u;
+                F32 strength = 0.6f; ///< Share of the sun's light a full shadow removes. Below 1, as leaves let light through
+                F32 reach = 0.5f; ///< Longest shadow ray, in metres
+                F32 thickness = 0.1f; ///< Assumed depth of an occluder, in metres. Thicker adds halos behind thin geometry
+                F32 fadeDistance = 40.f; ///< View distance at which the effect has faded out, in metres
+                U8 sampleCount = 8u; ///< Most depth samples per ray. More rays need fewer samples each
+                U8 rayCount = 4u; ///< Rays per pixel. The main quality and cost control
                 bool enabled = true;
             } screenSpaceShadows;
         } postFX = {};

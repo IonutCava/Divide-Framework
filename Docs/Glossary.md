@@ -19,11 +19,14 @@ For source locations, use the [component map](Architecture/index.md).
 | Generated node | A scene graph node that a model creates for its own hierarchy on load. Saves mark it `generated="true"`, and loading applies the saved state to the model's node instead of creating another. |
 | `SGNComponent` | An ECS component attached to a scene graph node. |
 | Scene View | The editor viewport for the active scene. |
+| Gameplay camera | A player's camera, or the scene's override for it. Only gameplay writes it. |
+| Display camera | The camera a view renders and picks through: the editor camera while editing, otherwise the gameplay camera. |
 | Solution Explorer | The editor's tree of scene objects. |
 | `PXDevice` | The engine's physics service. |
-| Physics play tools | The editor build's tool for dragging, poking and spawning physics bodies in a running scene (`PhysicsPlayTools`). |
+| Physics play tools | The editor build's tool for dragging, poking and spawning physics bodies in a running scene that opts in (`PhysicsPlayTools`). |
 | Selection pick | A point or rectangle query that finds the nodes a player or the editor can select, with collision shapes hiding what is behind them (`SelectionPicker`). |
 | Highlight channel | The outline colour of a node: hover, selection or one a game assigns, such as a team (`Config::Stencil`). |
+| Unique material | A material that "Apply to all" on another object leaves alone (`Material::unique`). |
 | `SFXDevice` | The engine's sound and music service. |
 | `Script` | An isolated Luau environment for a script and its engine bindings. |
 

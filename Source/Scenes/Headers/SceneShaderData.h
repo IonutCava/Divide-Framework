@@ -64,11 +64,9 @@ class SceneShaderData
         float4 _windDetails = VECTOR4_ZERO;
         // x - elapsed game time (ms), y - elapsed app time (ms), z - material debug flag, w - game time at the rendered frame (s)
         float4 _appData = {0.f, 0.f, to_F32(MaterialDebugFlag::COUNT), 0.f};
-        // See WindGustShaderData
-        float4 _windGust = VECTOR4_ZERO;
+        float4 _windGust = VECTOR4_ZERO; // See WindGustShaderData
         float4 _windGustRange = VECTOR4_ZERO;
-        // x - sun intensity, y - parallax quality in bits 0-1, self-shadow enable in bit 2, z - dusk (see Sun::Dusk), w - unused
-        float4 _sunDetails = VECTOR4_ZERO;
+        float4 _sunDetails = VECTOR4_ZERO; // x - sun intensity, y - parallax quality in bits 0-1, self-shadow enable in bit 2, z - dusk (see Sun::Dusk), w - unused
         FogDetails _fogDetails{};
         WaterBodyData _waterEntities[GLOBAL_WATER_BODIES_COUNT] = {};
         // x,y - how far the wind has carried the clouds, z - height of the clouds' underside, w - strength (0 = off)
