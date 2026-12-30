@@ -84,7 +84,7 @@ inline bool Material::isAlphaTested() const noexcept
 
 inline bool Material::hasAlphaTestedDepthPass( const RenderStage stage ) const noexcept
 {
-    return HasAlphaTestedDepthPass( stage ) && isAlphaTested();
+    return HasAlphaTestedDepthPass( stage ) && isAlphaTested() && !writesReliefDepth( stage );
 }
 
 inline bool Material::isReflective() const noexcept

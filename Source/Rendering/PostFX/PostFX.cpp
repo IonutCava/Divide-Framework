@@ -1,6 +1,7 @@
 
 
 #include "Headers/PostFX.h"
+#include "Geometry/Material/Headers/MaterialEnums.h"
 #include "Headers/PreRenderOperator.h"
 #include "CustomOperators/Headers/PostAAPreRenderOperator.h"
 
@@ -10,6 +11,7 @@
 #include "Core/Time/Headers/ApplicationTimer.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 
+#include "Geometry/Material/Headers/Material.h"
 #include "Geometry/Shapes/Predefined/Headers/Quad3D.h"
 #include "Managers/Headers/ProjectManager.h"
 
@@ -214,6 +216,12 @@ namespace Divide
                         GFX::CommandBuffer& bufferInOut )
     {
         const Memory::ScopedAllocationTag allocationTag{ Memory::AllocationPhase::POST_PROCESSING };
+        // Preserve the diagnostic payload through the linear screen to sRGB back-buffer copy.
+        const MaterialDebugFlag view = context().gfx().materialDebugFlag();
+        if ( DebugViewEncodesData( view ) )
+        {
+            return;
+        }
         GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "PostFX: Apply";
         GFX::EnqueueCommand( bufferInOut, _setCameraCmd );
 
@@ -334,6 +342,7 @@ namespace Divide
     {
         Configuration& config = context().config();
         auto& postFX = config.rendering.postFX;
+        const bool sceneNormalsRead = ReadsSceneNormals( config );
 
         const auto store = [&config]( bool& setting, const bool value )
         {
@@ -377,6 +386,16 @@ namespace Divide
             case FilterType::FILTER_COUNT:
             default: break;
         }
+
+        if ( sceneNormalsRead != ReadsSceneNormals( config ) )
+        {
+            Material::RecomputeShaders();
+        }
+    }
+
+    bool PostFX::ReadsSceneNormals( const Configuration& config ) noexcept
+    {
+        return config.rendering.postFX.ssr.enabled || config.rendering.postFX.ssao.enable;
     }
 
     void PostFX::idle( [[maybe_unused]] const Configuration& config, [[maybe_unused]] const U64 deltaTimeUSGame )
