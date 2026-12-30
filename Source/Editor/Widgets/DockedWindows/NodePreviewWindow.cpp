@@ -35,7 +35,7 @@ namespace Divide
             constexpr std::array<const char*, 3u> lines
             {
                 "Select a scene node",
-                "or a mesh in",
+                "or a mesh or image in",
                 "Content Explorer."
             };
 
@@ -48,6 +48,20 @@ namespace Divide
                 const ImVec2 size = ImGui::CalcTextSize( line );
                 drawList->AddText( ImVec2( centreX - size.x * 0.5f, y ), ImGui::GetColorU32( ImGuiCol_Text ), line );
                 y += lineHeight;
+            }
+        }
+
+        void DrawPreviewTexture( const Handle<Texture> image )
+        {
+            const ImVec2 cursor    = ImGui::GetCursorPos();
+            const ImVec2 available = ImGui::GetContentRegionAvail();
+            const ImVec2 imageSize( to_F32( Get( image )->width() ), to_F32( Get( image )->height() ) );
+            const F32    scale     = std::min( available.x / imageSize.x, available.y / imageSize.y );
+            if ( scale > 0.f )
+            {
+                const bool flipImages = !ImageTools::UseUpperLeftOrigin();
+                ImGui::SetCursorPos( cursor + ( available - imageSize * scale ) * 0.5f );
+                ImGui::Image( to_TexID( image ), imageSize * scale, { 0.f, flipImages ? 1.f : 0.f }, { 1.f, flipImages ? 0.f : 1.f } );
             }
         }
     }
@@ -126,6 +140,11 @@ namespace Divide
         {
             _imageMin     = _imageMax = ImVec2( 0.f, 0.f );
             _sceneRect[0] = _sceneRect[1] = {};
+            if ( _parent.previewTexture() != INVALID_HANDLE<Texture> )
+            {
+                DrawPreviewTexture( _parent.previewTexture() );
+                return;
+            }
             const ImRect& contentRect = ImGui::GetCurrentWindow()->ContentRegionRect;
             DrawEmptyPreviewMessage( { to_I32( contentRect.Min.x ), to_I32( contentRect.Min.y ),
                                        to_I32( contentRect.GetWidth() ), to_I32( contentRect.GetHeight() ) } );
