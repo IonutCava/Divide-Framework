@@ -1359,6 +1359,17 @@ namespace Divide
             CHECK( clutter[0]._patchSize == 0.f );
         }
 
+        SECTION( "A tiny patch size becomes the smallest one, and zero stays off" )
+        {
+            XML::Document node;
+            addClutter( node.root(), "tiny.png" ).setAttribute( "patchSize", 0.000001f );
+            addClutter( node.root(), "off.png" ).setAttribute( "patchSize", 0.f );
+            REQUIRE( ParseGrassClutter( node.root(), clutter, "test" ) );
+            REQUIRE( clutter.size() == 2u );
+            CHECK( clutter[0]._patchSize == GrassClutterEntry::MIN_PATCH_SIZE );
+            CHECK( clutter[1]._patchSize == 0.f );
+        }
+
         SECTION( "A card reads its own sheen and has none without one" )
         {
             XML::Document node;
