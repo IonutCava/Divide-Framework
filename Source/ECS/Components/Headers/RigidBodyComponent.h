@@ -75,7 +75,7 @@ class SceneGraph;
         void physicsCollisionGroup(PhysicsGroup group);
 
         /// Replaces the node's own shape. The body becomes static and ignores the node's transform.
-        /// Call it on the main thread, outside a physics step.
+        /// Call it on the main thread, outside a physics step. The old body stays until the next frame start.
         void manualColliders( vector<ManualCollider> colliders );
         [[nodiscard]] std::span<const ManualCollider> manualColliders() const noexcept { return _manualColliders; }
 
@@ -170,6 +170,7 @@ class SceneGraph;
         PhysicsGroup _appliedCollisionGroup = PhysicsGroup::GROUP_COUNT;
         U8 _rejectedSubmeshColliderModes = 0u;
         bool _geometryRejected = false;
+        bool _rebuildBody = false;
         bool _nonStaticTerrainGroupLogged = false;
     END_COMPONENT(RigidBody)
 

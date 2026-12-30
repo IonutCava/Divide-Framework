@@ -136,7 +136,7 @@ namespace Divide {
 
     void RigidBodyComponent::manualColliders( vector<ManualCollider> colliders )
     {
-        _rigidBody.reset(); // RigidBodySystem builds the new one at frame start
+        _rebuildBody      = true;
         _geometryRejected = false;
         _manualColliders  = MOV( colliders );
         if ( !_manualColliders.empty() )
