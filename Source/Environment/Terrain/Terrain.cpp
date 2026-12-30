@@ -314,7 +314,7 @@ namespace
             std::shared_ptr<ImageTools::ImageData> image = maps.load( context, terrainLocation, exclusion._file );
             if ( image == nullptr )
             {
-                Console::errorfn( "Terrain [ {} ] cannot read its exclusion map [ {} ]. Vegetation grows as if the map excluded nothing.", terrainName, exclusion._file );
+                Console::errorfn( LOCALE_STR( "ERROR_TERRAIN_CANNOT_READ_EXCLUSION_MAP" ), terrainName, exclusion._file );
                 continue;
             }
             exclusionMaps.push_back( PlacementExclusionMap

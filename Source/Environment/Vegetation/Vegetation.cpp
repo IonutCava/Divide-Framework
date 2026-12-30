@@ -1978,7 +1978,7 @@ namespace Divide
         const VegetationPlacementRules& rules = _descriptor.placementRules;
         const TerrainFields fields = _descriptor.parentTerrain->environmentFields( rules._fields, pool );
         std::shared_ptr<const GrassSuitability> suitability = std::make_shared<const GrassSuitability>( BuildGrassSuitability( rules._grass, fields ) );
-        Console::printfn( "Vegetation [ {} ] measured its terrain for the grass placement rules in {:.1f} ms", resourceName().c_str(), Time::App::ElapsedMilliseconds() - startTime );
+        Console::printfn( LOCALE_STR( "LOG_VEGETATION_MEASURED_TERRAIN_FOR_GRASS_RULES" ), resourceName().c_str(), Time::App::ElapsedMilliseconds() - startTime );
         return suitability;
     }
 
