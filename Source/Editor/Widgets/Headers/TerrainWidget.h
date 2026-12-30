@@ -4,6 +4,7 @@
 #ifndef DVD_EDITOR_TERRAIN_WIDGET_H_
 #define DVD_EDITOR_TERRAIN_WIDGET_H_
 
+#include "GroundMaterialWidget.h"
 #include "ImageField.h"
 #include "Environment/Terrain/Headers/TerrainFolder.h"
 
@@ -29,8 +30,9 @@ namespace Divide
         {
             void reset( const TerrainSettings& settings );
 
-            TerrainSettings _settings;
-            ImageFields     _images;
+            TerrainSettings                          _settings;
+            ImageFields                              _images;
+            std::optional<std::pair<size_t, size_t>> _newMaterialFor; ///< The blend map and channel that asked for one
         };
 
         struct FolderName
@@ -44,28 +46,29 @@ namespace Divide
         };
 
         void drawSaveAs( const string& folder, I64 nodeGUID );
-        void drawSettings( Form& form, bool hasHeights ) const;
-        void drawLayers( TerrainBlendMap& blendMap ) const;
+        void drawSettings( Form& form, bool hasHeights );
+        void drawLayers( Form& form, size_t blendMapIndex );
 
     private:
-        TerrainEditor&  _terrainEditor;
-        NodeCreator&    _nodeCreator;
-        Form            _new;
-        Form            _edited;
-        TerrainSettings _saved;                ///< What the files of the edited terrain hold
-        vector<string>  _folders;
-        vector<string>  _materials;
-        FolderName      _newName;
-        FolderName      _copyName;
-        string          _editedFolder;
-        size_t          _selectedFolder  = 0u; ///< 0 for a new one, then one per folder
-        I64             _parentGUID      = -1;
-        U32             _changeCount     = 0u;
-        bool            _dialogRequested = false;
-        bool            _editable        = false;
-        bool            _isCreating      = false;
-        bool            _isApplying      = false;
-        bool            _isTall          = false; ///< The dialog has room for the settings of a new terrain
+        TerrainEditor&       _terrainEditor;
+        NodeCreator&         _nodeCreator;
+        GroundMaterialWidget _newMaterial;
+        Form                 _new;
+        Form                 _edited;
+        TerrainSettings      _saved;                ///< What the files of the edited terrain hold
+        vector<string>       _folders;
+        vector<string>       _materials;
+        FolderName           _newName;
+        FolderName           _copyName;
+        string               _editedFolder;
+        size_t               _selectedFolder  = 0u; ///< 0 for a new one, then one per folder
+        I64                  _parentGUID      = -1;
+        U32                  _changeCount     = 0u;
+        bool                 _dialogRequested = false;
+        bool                 _editable        = false;
+        bool                 _isCreating      = false;
+        bool                 _isApplying      = false;
+        bool                 _isTall          = false; ///< The dialog has room for the settings of a new terrain
     };
 
     FWD_DECLARE_MANAGED_CLASS( TerrainWidget );

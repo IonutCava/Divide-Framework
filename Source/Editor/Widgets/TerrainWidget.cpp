@@ -46,8 +46,9 @@ namespace Divide
     TerrainWidget::TerrainWidget( PlatformContext& context, TerrainEditor& terrainEditor, NodeCreator& nodeCreator ) noexcept
         : _terrainEditor( terrainEditor )
         , _nodeCreator( nodeCreator )
-        , _new{ ._settings = {}, ._images = ImageFields{ context } }
-        , _edited{ ._settings = {}, ._images = ImageFields{ context } }
+        , _newMaterial( context )
+        , _new{ ._settings = {}, ._images = ImageFields{ context }, ._newMaterialFor = {} }
+        , _edited{ ._settings = {}, ._images = ImageFields{ context }, ._newMaterialFor = {} }
     {
     }
 
@@ -55,6 +56,7 @@ namespace Divide
     {
         _settings = settings;
         _images.forgetDialog();
+        _newMaterialFor.reset();
     }
 
     void TerrainWidget::FolderName::reset( const std::string_view base )
@@ -297,7 +299,7 @@ namespace Divide
         ImGui::EndPopup();
     }
 
-    void TerrainWidget::drawSettings( Form& form, const bool hasHeights ) const
+    void TerrainWidget::drawSettings( Form& form, const bool hasHeights )
     {
         TerrainSettings& settings = form._settings;
 
@@ -332,7 +334,7 @@ namespace Divide
             const char* hint = blendMap._file.empty() ? "No image: the red channel everywhere" : blendMap._file.c_str();
             DrawFieldLabel( "Image" );
             form._images.draw( hint, BLEND_MAP_FILTER, "Choose a blend map", Paths::g_heightmapLocation, blendMap._source );
-            drawLayers( blendMap );
+            drawLayers( form, i );
             if ( settings._blendMaps.size() > 1u && ImGui::Button( ICON_FK_TRASH " Remove blend map" ) )
             {
                 removed = i;
@@ -352,9 +354,23 @@ namespace Divide
             settings._blendMaps.emplace_back();
         }
         ImGui::EndDisabled();
+
+        if ( form._newMaterialFor.has_value() )
+        {
+            if ( const std::optional<string> created = _newMaterial.drawDialog() )
+            {
+                const auto [blendMapIndex, channel] = *form._newMaterialFor;
+                _materials = GroundMaterialNames();
+                settings._blendMaps[blendMapIndex]._layers[channel]._material = *created;
+            }
+            if ( !_newMaterial.isOpen() )
+            {
+                form._newMaterialFor.reset();
+            }
+        }
     }
 
-    void TerrainWidget::drawLayers( TerrainBlendMap& blendMap ) const
+    void TerrainWidget::drawLayers( Form& form, const size_t blendMapIndex )
     {
         constexpr std::array<const char*, 4> channelLabels = { "Red", "Green", "Blue", "Alpha" };
 
@@ -369,7 +385,7 @@ namespace Divide
 
         for ( size_t channel = 0u; channel < channelLabels.size(); ++channel )
         {
-            TerrainGroundLayer& layer = blendMap._layers[channel];
+            TerrainGroundLayer& layer = form._settings._blendMaps[blendMapIndex]._layers[channel];
             ImGui::PushID( to_I32( channel ) );
 
             ImGui::TableNextColumn();
@@ -378,12 +394,15 @@ namespace Divide
 
             ImGui::TableNextColumn();
             ImGui::SetNextItemWidth( -FLT_MIN );
+            bool createMaterial = false;
             if ( Util::BeginCombo( "##material", layer._material.empty() ? "None" : layer._material.c_str() ) )
             {
                 if ( ImGui::Selectable( "None", layer._material.empty() ) )
                 {
                     layer._material.clear();
                 }
+                createMaterial = ImGui::Selectable( ICON_FK_PLUS " New ground material..." );
+                ImGui::Separator();
                 for ( const string& material : _materials )
                 {
                     if ( ImGui::Selectable( material.c_str(), material == layer._material ) )
@@ -392,6 +411,11 @@ namespace Divide
                     }
                 }
                 ImGui::EndCombo();
+            }
+            if ( createMaterial )
+            {
+                _newMaterial.openDialog();
+                form._newMaterialFor = { blendMapIndex, channel };
             }
 
             ImGui::TableNextColumn();
