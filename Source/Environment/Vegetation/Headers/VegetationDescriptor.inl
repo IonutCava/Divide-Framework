@@ -45,7 +45,7 @@ inline F32 ReadVegetationTuning( const std::optional<std::string_view> text, con
     F32 value = fallback;
     if ( !XML::ParseValue( *text, value ) )
     {
-        Console::warnfn( "Vegetation setting [ {} ] has value [ {} ], which is not a number. Using [ {} ] instead.", key, *text, fallback );
+        Console::warnfn( LOCALE_STR( "WARN_VEGETATION_SETTING_HAS_VALUE_WHICH_NOT" ), key, *text, fallback );
         return fallback;
     }
     return value;
@@ -60,7 +60,7 @@ inline F32 ClampVegetationTuning( const char* name, const F32 value, const F32 f
     }
 
     const F32 clamped = std::isfinite( value ) ? std::clamp( value, minValue, maxValue ) : fallback;
-    Console::warnfn( "Vegetation setting [ {} ] = [ {} ] in {} is outside [ {}, {} ]. Using [ {} ].", name, value, source, minValue, maxValue, clamped );
+    Console::warnfn( LOCALE_STR( "WARN_VEGETATION_SETTING_OUTSIDE_USING" ), name, value, source, minValue, maxValue, clamped );
     return clamped;
 }
 
@@ -192,6 +192,7 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
 
     for ( U8 i = 0; i < descriptor.treeRotations.size(); ++i )
     {
+        Util::Hash_combine( hash, descriptor.trunkDimensions[i].x, descriptor.trunkDimensions[i].y );
         Util::Hash_combine( hash,
                             descriptor.treeRotations[i].x,
                             descriptor.treeRotations[i].y,

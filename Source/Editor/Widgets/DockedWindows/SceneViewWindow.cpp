@@ -168,25 +168,25 @@ namespace Divide
 
         [[nodiscard]] const char* CopyTooltip( const bool play,
                                                const SceneViewCamera::PoseAccess access,
-                                               const bool toEditor ) noexcept
+                                               const bool toEditor )
         {
             if ( play )
             {
-                return "Camera copies are available while paused or stopped.";
+                return LOCALE_TEXT( "EDITOR_SCENEVIEW_COPY_PAUSED_ONLY" );
             }
 
             switch ( access )
             {
                 case SceneViewCamera::PoseAccess::WRITABLE:
-                    return toEditor ? "Copy the player's camera position and orientation to the editor camera once. The editor camera keeps its lens.\nUse Link to keep them in sync."
-                                    : "Copy the editor camera's position and orientation to the player's own camera once. The player keeps its lens.\nUse Link to keep them in sync.";
+                    return toEditor ? LOCALE_TEXT( "EDITOR_SCENEVIEW_COPY_TO_EDITOR" )
+                                    : LOCALE_TEXT( "EDITOR_SCENEVIEW_COPY_TO_PLAYER" );
                 case SceneViewCamera::PoseAccess::NO_CAMERA:
-                    return "There is no player camera.";
+                    return LOCALE_TEXT( "EDITOR_SCENEVIEW_COPY_NO_PLAYER_CAM" );
                 case SceneViewCamera::PoseAccess::OVERRIDDEN:
-                    return "The scene's gameplay camera override controls the player's camera, so it is not overwritten.";
+                    return LOCALE_TEXT( "EDITOR_SCENEVIEW_COPY_OVERRIDDEN" );
                 case SceneViewCamera::PoseAccess::DRIVEN:
-                    return toEditor ? "The editor camera is scripted or driven by a camera track."
-                                    : "The player's camera is scripted, target-driven or driven by a camera track, so it is not overwritten.";
+                    return toEditor ? LOCALE_TEXT( "EDITOR_SCENEVIEW_COPY_EDITOR_DRIVEN" )
+                                    : LOCALE_TEXT( "EDITOR_SCENEVIEW_COPY_PLAYER_DRIVEN" );
                 default: break;
             }
             return "";
@@ -326,18 +326,18 @@ namespace Divide
             return pressed;
         }
 
-        [[nodiscard]] const char* StateName( const SimulationState state ) noexcept
+        [[nodiscard]] const char* StateName( const SimulationState state )
         {
             switch ( state )
             {
                 case SimulationState::PLAYING:
-                    return "Playing";
+                    return LOCALE_TEXT( "EDITOR_SCENEVIEW_STATE_PLAYING" );
                 case SimulationState::PAUSED:
-                    return "Paused";
+                    return LOCALE_TEXT( "EDITOR_SCENEVIEW_STATE_PAUSED" );
                 default:
                     break;
             }
-            return "Stopped";
+            return LOCALE_TEXT( "EDITOR_SCENEVIEW_STATE_STOPPED" );
         }
 
         [[nodiscard]] const ImVec4& StateColour( const SimulationState state ) noexcept
@@ -354,7 +354,10 @@ namespace Divide
             return Util::ThemeColours::Current()._danger;
         }
 
-        constexpr const char* g_resetPopupName = ICON_FK_EXCLAMATION_TRIANGLE " Reset simulation###ResetSimulation";
+        [[nodiscard]] Str<256> ResetPopupName()
+        {
+            return ImGui::LocalisedIconLabel( ICON_FK_EXCLAMATION_TRIANGLE, LOCALE_TEXT( "EDITOR_SCENEVIEW_RESET_POPUP_TITLE" ), "ResetSimulation" );
+        }
     }
 
     RenderTargetID SceneViewWindow::GameViewRenderTarget() noexcept
@@ -431,8 +434,8 @@ namespace Divide
             return;
         }
 
-        std::array<char, 32> text{};
-        ImFormatString( text.data(), text.size(), "Camera speed %.3g m/s", _parent.editorCamera()->speedFactor().move );
+        std::array<char, 64> text{};
+        ImFormatString( text.data(), text.size(), LOCALE_TEXT( "EDITOR_SCENEVIEW_CAMERA_SPEED" ), _parent.editorCamera()->speedFactor().move );
 
         const F32 padding = ImGui::GetFontSize() * 0.6f;
         const ImVec2 size = ImGui::CalcTextSize( text.data() ) + ImVec2( padding, padding ) * 2.f;
@@ -470,19 +473,29 @@ namespace Divide
         const F32 regionMin = ImGui::GetCursorPosX();
         const F32 regionMax = std::max( regionMin + 1.f, window->ContentRegionRect.Max.x - window->Pos.x + window->Scroll.x - ToolbarInset() );
         const F32 availableWidth = regionMax - regionMin;
-        constexpr std::array<const char*, 5> labels
+        const std::array<Str<256>, 5> labelBuffers
         {
-            ICON_FK_PLAY " Play###PlaybackButton", ICON_FK_PAUSE " Pause###PlaybackButton",
-            ICON_FK_UNDO " Reset###PlaybackButton",
-            ICON_FK_STEP_FORWARD " +1 frame###PlaybackButton", ICON_FK_FAST_FORWARD " +1 s###PlaybackButton"
+            ImGui::LocalisedIconLabel( ICON_FK_PLAY, LOCALE_TEXT( "EDITOR_SCENEVIEW_PLAY" ), "PlaybackButton" ),
+            ImGui::LocalisedIconLabel( ICON_FK_PAUSE, LOCALE_TEXT( "EDITOR_SCENEVIEW_PAUSE" ), "PlaybackButton" ),
+            ImGui::LocalisedIconLabel( ICON_FK_UNDO, LOCALE_TEXT( "EDITOR_COMMON_RESET" ), "PlaybackButton" ),
+            ImGui::LocalisedIconLabel( ICON_FK_STEP_FORWARD, LOCALE_TEXT( "EDITOR_SCENEVIEW_STEP_FRAME" ), "PlaybackButton" ),
+            ImGui::LocalisedIconLabel( ICON_FK_FAST_FORWARD, LOCALE_TEXT( "EDITOR_SCENEVIEW_STEP_SECOND" ), "PlaybackButton" )
         };
-        constexpr std::array<const char*, 5> compactLabels
+        const std::array<const char*, 5> labels
+        {
+            labelBuffers[0].c_str(), labelBuffers[1].c_str(), labelBuffers[2].c_str(), labelBuffers[3].c_str(), labelBuffers[4].c_str()
+        };
+        const Str<256> compactFrame = ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_SCENEVIEW_STEP_FRAME" ), "PlaybackButton" );
+        const Str<256> compactSecond = ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_SCENEVIEW_STEP_SECOND" ), "PlaybackButton" );
+        const std::array<const char*, 5> compactLabels
         {
             ICON_FK_PLAY "###PlaybackButton", ICON_FK_PAUSE "###PlaybackButton",
             ICON_FK_UNDO "###PlaybackButton",
-            "+1 frame###PlaybackButton", "+1 s###PlaybackButton"
+            compactFrame.c_str(), compactSecond.c_str()
         };
-        const F32 stateWidth = std::max( { StateChipWidth( "Playing" ), StateChipWidth( "Paused" ), StateChipWidth( "Stopped" ) } );
+        const F32 stateWidth = std::max( { StateChipWidth( LOCALE_TEXT( "EDITOR_SCENEVIEW_STATE_PLAYING" ) ),
+                                           StateChipWidth( LOCALE_TEXT( "EDITOR_SCENEVIEW_STATE_PAUSED" ) ),
+                                           StateChipWidth( LOCALE_TEXT( "EDITOR_SCENEVIEW_STATE_STOPPED" ) ) } );
         const auto groupWidth = [&]( const auto& buttonLabels )
         {
             F32 width = style.ItemSpacing.x * to_F32( buttonLabels.size() - 1u );
@@ -566,17 +579,17 @@ namespace Divide
             }
             if ( i == 4u && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
             {
-                ImGui::SetTooltip( "Advance the simulation by one second (%u fixed simulation ticks). Available while paused or stopped.", TICKS_PER_SECOND );
+                ImGui::SetTooltip( LOCALE_TEXT( "EDITOR_SCENEVIEW_TIP_STEP_SECOND_TICKS" ), TICKS_PER_SECOND );
             }
             else
             {
-                constexpr std::array<const char*, 5> tooltips
+                const std::array<const char*, 5> tooltips
                 {
-                    "Play the simulation",
-                    "Pause the simulation and keep its state",
-                    "Stop the simulation and restore the supported scene state in place. Deleted nodes are not recreated. Editor changes are kept.",
-                    "Advance the simulation by one frame. Available while paused or stopped.",
-                    "Advance the simulation by one second of fixed simulation ticks. Available while paused or stopped."
+                    LOCALE_TEXT( "EDITOR_SCENEVIEW_TIP_PLAY" ),
+                    LOCALE_TEXT( "EDITOR_SCENEVIEW_TIP_PAUSE" ),
+                    LOCALE_TEXT( "EDITOR_SCENEVIEW_TIP_RESET" ),
+                    LOCALE_TEXT( "EDITOR_SCENEVIEW_TIP_STEP_FRAME" ),
+                    LOCALE_TEXT( "EDITOR_SCENEVIEW_TIP_STEP_SECOND" )
                 };
                 ItemTooltip( tooltips[i] );
             }
@@ -587,7 +600,7 @@ namespace Divide
 
         const Camera* effectiveCamera = Attorney::EditorSceneViewWindow::effectiveSceneViewCamera(_parent);
         const bool hasCamera = effectiveCamera != nullptr && effectiveCamera->resourceName().length() > 0u;
-        const char* fullName = hasCamera ? effectiveCamera->resourceName().c_str() : "No camera";
+        const char* fullName = hasCamera ? effectiveCamera->resourceName().c_str() : LOCALE_TEXT( "EDITOR_SCENEVIEW_NO_CAMERA" );
         constexpr size_t maxShownCharacters = 28u;
         std::array<char, maxShownCharacters + 4u> shownName{};
         if (std::strlen(fullName) > maxShownCharacters)
@@ -600,7 +613,8 @@ namespace Divide
             std::memcpy(shownName.data(), fullName, std::strlen(fullName) + 1u);
         }
 
-        const F32 captionWidth = ImGui::GetFont()->CalcTextSizeA( fontSize * 0.8f, FLT_MAX, 0.f, "CAMERA" ).x;
+        const char* cameraCaption = LOCALE_TEXT( "EDITOR_SCENEVIEW_GROUP_CAMERA" );
+        const F32 captionWidth = ImGui::GetFont()->CalcTextSizeA( fontSize * 0.8f, FLT_MAX, 0.f, cameraCaption ).x;
         const bool showCaption = captionWidth + style.ItemSpacing.x + fontSize * 3.f <= availableWidth;
         const F32 captionSpace = showCaption ? captionWidth + style.ItemSpacing.x : 0.f;
         const F32 cameraChipWidth = std::min( StateChipWidth( shownName.data() ), availableWidth - captionSpace );
@@ -611,18 +625,13 @@ namespace Divide
         ImGui::BeginGroup();
         if ( showCaption )
         {
-            GroupLabel("CAMERA", rowHeight);
+            GroupLabel( cameraCaption, rowHeight );
         }
         StateChip(shownName.data(), hasCamera ? Util::ThemeColours::Current()._accent : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), rowHeight, cameraChipWidth);
         ImGui::EndGroup();
         if ( effectiveCamera == _parent.editorCamera() )
         {
-            ItemTooltip( "Right mouse button: look around. Hold it and use W A S D to fly, Q and E for down and up,\n"
-                         "Shift to fly faster and the wheel to change the speed\n"
-                         "Alt + left mouse button: orbit\n"
-                         "Middle mouse button: pan\n"
-                         "Wheel: move closer or further away\n"
-                         "F: show the selected nodes, or the whole scene if there are none" );
+            ItemTooltip( LOCALE_TEXT( "EDITOR_SCENEVIEW_TIP_CAMERA_CONTROLS" ) );
         }
         else
         {
@@ -643,13 +652,19 @@ namespace Divide
         const F32 groupGap = ImGui::GetFontSize();
 
         ImGui::BeginGroup();
-        GroupLabel("TOOLS", rowHeight);
+        GroupLabel( LOCALE_TEXT( "EDITOR_SCENEVIEW_GROUP_TOOLS" ), rowHeight );
         if (play)
         {
             ImGui::BeginDisabled();
         }
         constexpr std::array<const char*, 4> toolLabels{ ICON_FK_MOUSE_POINTER, ICON_FK_ARROWS, ICON_FK_REPEAT, ICON_FK_EXPAND };
-        constexpr std::array<const char*, 4> toolTooltips{ "Select (Q)", "Translate (W)", "Rotate (E)", "Scale (R)" };
+        const std::array<const char*, 4> toolTooltips
+        {
+            LOCALE_TEXT( "EDITOR_SCENEVIEW_TOOL_SELECT" ),
+            LOCALE_TEXT( "EDITOR_SCENEVIEW_TOOL_TRANSLATE" ),
+            LOCALE_TEXT( "EDITOR_SCENEVIEW_TOOL_ROTATE" ),
+            LOCALE_TEXT( "EDITOR_SCENEVIEW_TOOL_SCALE" )
+        };
         const I32 clickedTool = SegmentedButtons("##Tools", toolLabels, toolTooltips, activeTool + 1);
         if ( clickedTool >= 0 )
         {
@@ -662,13 +677,21 @@ namespace Divide
         }
 
         ImGui::SameLine(0.f, groupGap);
-        GroupLabel("SPACE", rowHeight);
+        GroupLabel( LOCALE_TEXT( "EDITOR_SCENEVIEW_GROUP_SPACE" ), rowHeight );
         if (transformLocked)
         {
             ImGui::BeginDisabled();
         }
-        constexpr std::array<const char*, 2> spaceLabels{ "Local", "World" };
-        constexpr std::array<const char*, 2> spaceTooltips{ "Transform along the node's own axes", "Transform along the world axes" };
+        const std::array<const char*, 2> spaceLabels
+        {
+            LOCALE_TEXT( "EDITOR_SCENEVIEW_SPACE_LOCAL" ),
+            LOCALE_TEXT( "EDITOR_SCENEVIEW_SPACE_WORLD" )
+        };
+        const std::array<const char*, 2> spaceTooltips
+        {
+            LOCALE_TEXT( "EDITOR_SCENEVIEW_SPACE_LOCAL_TIP" ),
+            LOCALE_TEXT( "EDITOR_SCENEVIEW_SPACE_WORLD_TIP" )
+        };
         const I32 clickedSpace = SegmentedButtons("##Space", spaceLabels, spaceTooltips, settings.currentGizmoMode == ImGuizmo::LOCAL ? 0 : 1);
         if (clickedSpace >= 0)
         {
@@ -682,18 +705,24 @@ namespace Divide
         {
             ImGui::SameLine(0.f, groupGap);
             ImGui::AlignTextToFramePadding();
-            ImGui::TextColored(Util::ThemeColours::Current()._paused, ICON_FK_LOCK " Editing locked while playing");
+            const Str<256> lockedLabel = ImGui::LocalisedIconLabel( ICON_FK_LOCK, LOCALE_TEXT( "EDITOR_SCENEVIEW_LOCKED_PLAYING" ) );
+            ImGui::TextColored( Util::ThemeColours::Current()._paused, "%s", lockedLabel.c_str() );
         }
         ImGui::EndGroup();
 
         const F32 axisRowTop = AlignSection(_sectionWidths[to_base(Section::TRANSFORM_CENTRE)], 0.5f);
         ImGui::BeginGroup();
-        GroupLabel("AXIS", rowHeight);
+        GroupLabel( LOCALE_TEXT( "EDITOR_SCENEVIEW_GROUP_AXIS" ), rowHeight );
         if (transformLocked)
         {
             ImGui::BeginDisabled();
         }
-        constexpr const char* axisTooltips[] = { "X axis only", "Y axis only", "Z axis only" };
+        const char* axisTooltips[] =
+        {
+            LOCALE_TEXT( "EDITOR_SCENEVIEW_AXIS_X_TIP" ),
+            LOCALE_TEXT( "EDITOR_SCENEVIEW_AXIS_Y_TIP" ),
+            LOCALE_TEXT( "EDITOR_SCENEVIEW_AXIS_Z_TIP" )
+        };
         for (U8 axis = 1u; axis <= 3u; ++axis)
         {
             if (axis > 1u)
@@ -711,14 +740,14 @@ namespace Divide
         }
         ImGui::SameLine();
         PushSelectedStyle(settings.currentAxisSelected == 0u);
-        if (button(true, "All", "All axes"))
+        if ( button( true, LOCALE_TEXT( "EDITOR_SCENEVIEW_AXIS_ALL" ), LOCALE_TEXT( "EDITOR_SCENEVIEW_AXIS_ALL_TIP" ) ) )
         {
             SelectAxis(settings, 0u);
         }
         PopSelectedStyle();
 
         SectionDivider(axisRowTop, rowHeight);
-        ImGui::Checkbox("Snap", &settings.useSnap);
+        ImGui::Checkbox( LOCALE_TEXT( "EDITOR_SCENEVIEW_SNAP" ), &settings.useSnap );
         const I32 snapTool = ActiveTool(settings);
         if (settings.useSnap && snapTool >= 0)
         {
@@ -771,7 +800,7 @@ namespace Divide
 
         const F32 viewRowTop = AlignSection(_sectionWidths[to_base(Section::TRANSFORM_RIGHT)], 1.f);
         ImGui::BeginGroup();
-        GroupLabel( "VIEW", rowHeight );
+        GroupLabel( LOCALE_TEXT( "EDITOR_SCENEVIEW_GROUP_VIEW" ), rowHeight );
         const SceneViewCamera::CameraPair cameras        = Attorney::EditorSceneViewWindow::SceneViewCameras( _parent );
         const SceneViewCamera::PoseAccess playerToEditor = cameras.access( true );
         const SceneViewCamera::PoseAccess editorToPlayer = cameras.access( false );
@@ -795,19 +824,19 @@ namespace Divide
         const bool                        isLinked   = Attorney::EditorSceneViewWindow::IsCameraLinkEnabled( _parent );
 
         const char* linkTooltip = canLink
-            ? "Link position and orientation. The first player follows the editor while editing.\n"
-              "During Play the editor follows gameplay. Reset turns Link off."
+            ? LOCALE_TEXT( "EDITOR_SCENEVIEW_LINK_TIP" )
             : CopyTooltip( false, linkAccess, play );
         PushSelectedStyle( isLinked );
+        const Str<256> linkLabel = ImGui::LocalisedIconLabel( isLinked ? ICON_FK_LINK : ICON_FK_CHAIN_BROKEN, LOCALE_TEXT( "EDITOR_SCENEVIEW_LINK" ), "CameraLink" );
         if ( button( isLinked || canLink,
-                     isLinked ? ICON_FK_LINK " Link###CameraLink" : ICON_FK_CHAIN_BROKEN " Link###CameraLink",
+                     linkLabel.c_str(),
                      linkTooltip ) )
         {
             Attorney::EditorSceneViewWindow::SetCameraLinkEnabled( _parent, !isLinked );
         }
         PopSelectedStyle();
         ImGui::SameLine();
-        if ( button( !play, ICON_FK_HOME, "Show the whole scene (F with nothing selected)" ) )
+        if ( button( !play, ICON_FK_HOME, LOCALE_TEXT( "EDITOR_SCENEVIEW_FRAME_SCENE_TIP" ) ) )
         {
             Attorney::EditorSceneViewWindow::frameScene( _parent );
         }
@@ -815,7 +844,8 @@ namespace Divide
         SectionDivider(viewRowTop, rowHeight);
         const bool gridEnabled = _parent.infiniteGridEnabledScene();
         PushSelectedStyle(gridEnabled);
-        if (button(true, ICON_FK_TH " Grid", "Toggle the editor XZ grid on/off.\nGrid sizing is controlled in the \"Editor options\" window (under \"File\" in the menu bar)"))
+        const Str<256> gridLabel = ImGui::LocalisedIconLabel( ICON_FK_TH, LOCALE_TEXT( "EDITOR_SCENEVIEW_GRID" ) );
+        if ( button( true, gridLabel.c_str(), LOCALE_TEXT( "EDITOR_SCENEVIEW_GRID_TIP" ) ) )
         {
             _parent.infiniteGridEnabledScene(!gridEnabled);
         }
@@ -831,12 +861,13 @@ namespace Divide
             return;
         }
 
-        Util::OpenCenteredPopup( g_resetPopupName );
+        const Str<256> resetPopupName = ResetPopupName();
+        Util::OpenCenteredPopup( resetPopupName.c_str() );
 
-        if ( ImGui::BeginPopupModal( g_resetPopupName, nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
+        if ( ImGui::BeginPopupModal( resetPopupName.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
         {
-            ImGui::TextUnformatted( "Restores the supported scene state in place." );
-            ImGui::TextDisabled( "Deleted nodes are not recreated. Editor changes are kept. The player camera returns to the pose captured at Play." );
+            ImGui::TextUnformatted( LOCALE_TEXT( "EDITOR_SCENEVIEW_RESET_POPUP_BODY" ) );
+            ImGui::TextDisabled( "%s", LOCALE_TEXT( "EDITOR_SCENEVIEW_RESET_POPUP_NOTE" ) );
             ImGui::Spacing();
             ImGui::Separator();
             ImGui::Spacing();
@@ -844,13 +875,14 @@ namespace Divide
             const F32 buttonWidth = ImGui::GetFontSize() * 8.f;
             bool close = ImGui::IsKeyPressed( ImGuiKey_Escape ) ||
                          _resetSceneGUID != Attorney::EditorSceneViewWindow::ActiveSceneGUID( _parent );
-            if ( Util::CancelButton( "Cancel", ImVec2( buttonWidth, 0 ) ) )
+            if ( Util::CancelButton( LOCALE_TEXT( "EDITOR_COMMON_CANCEL" ), ImVec2( buttonWidth, 0 ) ) )
             {
                 close = true;
             }
             ImGui::SetItemDefaultFocus();
             ImGui::SameLine();
-            if ( !close && Util::ConfirmButton( ICON_FK_UNDO " Reset", ImVec2( buttonWidth, 0 ) ) )
+            const Str<256> resetLabel = ImGui::LocalisedIconLabel( ICON_FK_UNDO, LOCALE_TEXT( "EDITOR_COMMON_RESET" ) );
+            if ( !close && Util::ConfirmButton( resetLabel.c_str(), ImVec2( buttonWidth, 0 ) ) )
             {
                 _parent.setSimulationState( SimulationState::STOPPED );
                 close = true;
