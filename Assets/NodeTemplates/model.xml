@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<!-- Empty: a model keeps the rotation and scale its file gives it -->
+<TRANSFORM />
+<NAVIGATION />
+<BOUNDS />
+<RENDERING />
+<NETWORKING />
+<SELECTION />
