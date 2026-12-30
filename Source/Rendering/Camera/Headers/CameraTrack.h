@@ -2,6 +2,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "Core/Math/Headers/Easing.h"
+#include "Rendering/PostFX/Headers/DepthOfFieldBlur.h"
 
 namespace Divide
 {
@@ -136,6 +137,8 @@ namespace Divide
         [[nodiscard]] std::span<const I64> targetNodes() const noexcept;
 
         PROPERTY_RW( CameraPath, eyePath, CameraPath::LINEAR );
+        /// The look of the depth of field keys. Unset keeps the shared look.
+        PROPERTY_RW( std::optional<DepthOfFieldBlur>, depthOfFieldBlur );
 
       private:
         void addRotationKeyInternal( CameraRotationKey&& key );

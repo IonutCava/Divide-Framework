@@ -44,13 +44,6 @@ class VKDevice final : NonCopyable, NonMovable
         VKDevice( vkb::Instance& instance, VkSurfaceKHR targetSurface, std::string_view preferredGPUUUID, std::string_view preferredGPUName );
         ~VKDevice();
 
-        [[nodiscard]] static constexpr bool HasRequiredDynamicState3Features( const VkPhysicalDeviceExtendedDynamicState3FeaturesEXT& features ) noexcept
-        {
-            return features.extendedDynamicState3ColorBlendEnable &&
-                   features.extendedDynamicState3ColorBlendEquation &&
-                   features.extendedDynamicState3ColorWriteMask;
-        }
-
         [[nodiscard]] static constexpr bool CanEnableDeviceFault( const bool smokeMode,
                                                                    const bool extensionPresent,
                                                                    const bool featureSupported ) noexcept
@@ -71,6 +64,8 @@ class VKDevice final : NonCopyable, NonMovable
         [[nodiscard]] VkResult        queuePresent(QueueType queue, const VkPresentInfoKHR& presentInfo) const;
         [[nodiscard]] VkResult        waitIdle() const;
         void writeDeviceFaultInfo( std::FILE* output ) const noexcept;
+        /// Reads the current GPU time in timestamp ticks. Returns false when the device cannot report it.
+        [[nodiscard]] bool            readGPUClock( U64& ticksOut ) const noexcept;
 
         struct ScopedSmokeTimelineOp final : NonCopyable, NonMovable
         {
@@ -96,7 +91,6 @@ class VKDevice final : NonCopyable, NonMovable
         PROPERTY_R_IW(U32, maxCustomBorderColourSamplers, 0u);
         PROPERTY_R_IW(bool, supportsMaintenance7, false);
         PROPERTY_R_IW(bool, supportsMaintenance9, false);
-        PROPERTY_R_IW(bool, supportsDynamicExtension3, false);
         PROPERTY_R_IW(bool, supportsCustomBorderColours, false);
         PROPERTY_R_IW(bool, supportsDescriptorBuffers, false);
         PROPERTY_R_IW(bool, supportsMeshShaders, false);
@@ -120,6 +114,7 @@ class VKDevice final : NonCopyable, NonMovable
         vkb::Device _device{}; // Vulkan device for commands
         vkb::PhysicalDevice _physicalDevice{}; // GPU chosen as the default device
         GPUSelectionState _gpuSelection{};
+        PFN_vkGetCalibratedTimestampsKHR _getCalibratedTimestamps{ nullptr };
         U32 _presentQueueIndex{ INVALID_VK_QUEUE_INDEX };
         bool _deviceFaultEnabled{ false };
         bool _deviceFaultVendorBinary{ false };
