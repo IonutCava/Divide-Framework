@@ -171,7 +171,7 @@ namespace Divide
         const ResourcePath templatePath = Paths::g_nodeTemplatesLocation / (string{ info._templateName } + ".xml");
         if ( !XML::readXML( templatePath, added->_state ) )
         {
-            showMessage( Util::StringFormat( "ERROR: Couldn't read [ {} ]", templatePath.string() ), true );
+            showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_ERR_READ_TEMPLATE" ), templatePath.string() ), true );
             return nullptr;
         }
         return added;
@@ -195,7 +195,7 @@ namespace Divide
             added->_modelPath = modelPath;
             added->_state.root().ensureChild( "model" ).setText( modelPath );
             queueAdd( added );
-            showMessage( Util::StringFormat( "Loading [ {} ] ...", modelPath ), false );
+            showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_LOADING_MODEL" ), modelPath ), false );
         }
     }
 
@@ -257,7 +257,7 @@ namespace Divide
         }
         if ( request._modelState == RequestQueue::ModelState::FAILED )
         {
-            showMessage( Util::StringFormat( "ERROR: Couldn't load [ {} ]", added._modelPath ), true );
+            showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_ERR_LOAD_MODEL" ), added._modelPath ), true );
             return;
         }
 
@@ -275,7 +275,7 @@ namespace Divide
         {
             if ( sceneGraph.findNodeByGUID( added->_nodeGUID ) == nullptr )
             {
-                showMessage( Util::StringFormat( "[ {} ] was deleted, so it can't be added again", added->_name ), true );
+                showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_DELETED_CANNOT_READD" ), added->_name ), true );
             }
             return;
         }
@@ -284,7 +284,7 @@ namespace Divide
         SceneGraphNode* parent = sceneGraph.findNodeByGUID( currentGUID( added->_parentGUID ) );
         if ( parent == nullptr )
         {
-            showMessage( "ERROR: The node to add to is no longer in the scene", true );
+            showMessage( LOCALE_TEXT( "EDITOR_ADD_NODE_PARENT_GONE" ), true );
             return;
         }
         if ( const char* reason = NodeKindBlockedReason( added->_kind, addContext( *parent ) ) )
@@ -315,7 +315,7 @@ namespace Divide
                                                      XMLChildLoadPath( ADDED_NODE_LOAD_PATH, _addedCount++ ) );
         if ( node == nullptr )
         {
-            showMessage( Util::StringFormat( "ERROR: Couldn't add [ {} ]", added->_name ), true );
+            showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_ERR_ADD" ), added->_name ), true );
             return;
         }
         if ( added->_wasAdded )
@@ -373,7 +373,7 @@ namespace Divide
         selectNode( *node );
         Attorney::EditorNodeCreator::onNodeTransformEdited( _parent, *node );
         Attorney::EditorNodeCreator::registerUnsavedSceneChanges( _parent );
-        showMessage( Util::StringFormat( "Added [ {} ] to [ {} ]", added->_name, parent->name() ), false );
+        showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_ADDED" ), added->_name, parent->name() ), false );
     }
 
     void NodeCreator::removeNode( Scene& scene, AddedNode& added )
@@ -382,12 +382,12 @@ namespace Divide
         SceneGraphNode* node = added._inScene ? sceneGraph.findNodeByGUID( added._nodeGUID ) : nullptr;
         if ( node == nullptr )
         {
-            showMessage( Util::StringFormat( "[ {} ] is no longer in the scene", added._name ), true );
+            showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_GONE" ), added._name ), true );
             return;
         }
         if ( HasAddedChildren( *node ) )
         {
-            showMessage( Util::StringFormat( "[ {} ] stays: other nodes were added to it", added._name ), true );
+            showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_HAS_CHILDREN" ), added._name ), true );
             return;
         }
 
@@ -453,7 +453,7 @@ namespace Divide
     void NodeCreator::registerUndo( const Scene& scene, const std::shared_ptr<AddedNode>& added )
     {
         UndoEntry<bool> undo = {};
-        undo._name = Util::StringFormat( "Add {}", added->_name );
+        undo._name = Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_UNDO_ADD" ), added->_name );
         undo._ownerGUID = scene.getGUID();
         undo._oldVal = false;
         undo._newVal = true;
@@ -472,7 +472,7 @@ namespace Divide
         {
             const Scene* activeScene = Attorney::EditorNodeCreator::activeScene( _parent );
             const SceneGraphNode* node = activeScene != nullptr ? activeScene->sceneGraph()->findNodeByGUID( added->_nodeGUID ) : nullptr;
-            return node != nullptr && HasAddedChildren( *node ) ? Util::StringFormat( "Can't undo adding [ {} ] while it contains other nodes", node->name() ) : string{};
+            return node != nullptr && HasAddedChildren( *node ) ? Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_UNDO_BLOCKED_CHILDREN" ), node->name() ) : string{};
         };
         _parent.registerUndoEntry( undo );
     }

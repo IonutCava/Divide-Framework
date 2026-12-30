@@ -3,6 +3,7 @@
 #include "Headers/SamplerDescriptor.h"
 #include "Utility/Headers/XMLNode.h"
 #include "Platform/Video/Headers/RenderStateBlock.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -25,7 +26,7 @@ namespace Divide
             }
 
             const std::string_view fallbackName = fallback == Enum::COUNT ? "none" : names[to_base( fallback )];
-            Console::warnfn( "Sampler XML: unknown {} '{}', using {}.", field, *name, fallbackName );
+            Console::warnfn( LOCALE_STR( "WARN_TEXTURE_SAMPLER_XML_UNKNOWN_USING" ), field, *name, fallbackName );
             return fallback;
         }
 

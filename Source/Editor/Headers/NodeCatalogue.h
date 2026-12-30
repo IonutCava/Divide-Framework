@@ -68,6 +68,7 @@ namespace Divide
     struct NodeKindInfo
     {
         const char* _label = "";
+        U64 _labelKey = 0u;
         const char* _nodeName = ""; ///< Empty for models: they take the name of their file
         const char* _icon = "";
         const char* _templateName = ""; ///< Node file in Paths::g_nodeTemplatesLocation, without its extension
@@ -81,6 +82,7 @@ namespace Divide
     struct NodeKindGroupInfo
     {
         const char* _label = "";
+        U64 _labelKey = 0u;
         const char* _icon = "";
         NodeKindGroup _parent = NodeKindGroup::TOP;
     };
@@ -98,9 +100,11 @@ namespace Divide
 
     [[nodiscard]] const NodeKindInfo& GetNodeKindInfo( NodeKind kind ) noexcept;
     [[nodiscard]] const NodeKindGroupInfo& GetNodeKindGroupInfo( NodeKindGroup group ) noexcept;
+    [[nodiscard]] const char* GetNodeKindLabel( NodeKind kind );
+    [[nodiscard]] const char* GetNodeKindGroupLabel( NodeKindGroup group );
 
     /// Shown to the user. nullptr if the kind can be added
-    [[nodiscard]] const char* NodeKindBlockedReason( NodeKind kind, const NodeAddContext& context ) noexcept;
+    [[nodiscard]] const char* NodeKindBlockedReason( NodeKind kind, const NodeAddContext& context );
 
     /// "Box", then "Box 2", "Box 3"...
     [[nodiscard]] Str<64> UniqueNodeName( std::string_view base, const DELEGATE<bool, std::string_view>& isTaken );
