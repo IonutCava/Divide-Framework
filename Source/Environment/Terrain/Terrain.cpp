@@ -313,7 +313,7 @@ namespace
             placementMaps._forestMask = maps.load( context, terrainLocation, rules._forest._file );
             if ( placementMaps._forestMask == nullptr )
             {
-                Console::errorfn( "Terrain [ {} ] cannot read its forest mask [ {} ]. Its trees grow as if it had no forest.", terrainName, rules._forest._file );
+                Console::errorfn( LOCALE_STR( "ERROR_TERRAIN_CANNOT_READ_FOREST_MASK" ), terrainName, rules._forest._file );
             }
         }
 

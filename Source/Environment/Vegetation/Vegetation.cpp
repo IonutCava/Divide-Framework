@@ -2048,7 +2048,7 @@ namespace Divide
         const float2 texelSize{ (bounds._max.x - bounds._min.x) / FIELD_SIZE, (bounds._max.z - bounds._min.z) / FIELD_SIZE };
         std::shared_ptr<const ForestFields> forest = std::make_shared<const ForestFields>(
             BuildForestFields( SampleForestMask( *_placementMaps._forestMask, rules._forest._channelMask, FIELD_SIZE ), texelSize, rules._forest ) );
-        Console::printfn( "Vegetation [ {} ] grew its forest from the terrain's mask in {:.1f} ms", resourceName().c_str(), Time::App::ElapsedMilliseconds() - startTime );
+        Console::printfn( LOCALE_STR( "LOG_VEGETATION_GREW_FOREST" ), resourceName().c_str(), Time::App::ElapsedMilliseconds() - startTime );
         return forest;
     }
 
@@ -2299,7 +2299,7 @@ namespace Divide
 
         constexpr D64 MiB = 1024. * 1024.;
         const D64 clumpBytes = 2. * sizeof( VegetationData );
-        Console::printfn( "Vegetation [ {} ] holds {} grass clumps of {} chunks in {:.1f} MiB of buffers ({:.1f} MiB if every chunk filled its pattern)",
+        Console::printfn( LOCALE_STR( "LOG_VEGETATION_GRASS_BUFFER_SIZE" ),
                           resourceName().c_str(), std::accumulate( placedCounts.begin(), placedCounts.end(), 0u ), chunkCount, elementCount * clumpBytes / MiB,
                           to_D64( _maxGrassInstances ) * to_D64( chunkCount ) * clumpBytes / MiB );
     }
