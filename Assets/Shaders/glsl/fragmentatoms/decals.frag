@@ -129,6 +129,19 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
 #endif
     bool normalChanged = false;
 
+#if defined( DECAL_NORMALS_FROM_PRE_PASS )
+    // Decals that only write normals still cast relief shadows, or cover those of older decals
+#if defined( PARALLAX_OFF )
+    const bool keepNormalOnly = false;
+#elif defined( MATERIAL_DEBUG_VIEWS )
+    const bool keepNormalOnly = dvd_ParallaxQuality > 0;
+#elif defined( DECAL_RELIEF_SHADOW )
+    const bool keepNormalOnly = dvd_ParallaxQuality > 0 && dvd_ParallaxSelfShadow && dvd_ReceivesShadows( materialData );
+#else
+    const bool keepNormalOnly = false;
+#endif
+#endif
+
     // The slice is stored newest first; blending runs oldest first so newer decals land on top
     while ( candidates != 0u )
     {
@@ -173,7 +186,8 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
             continue;
         }
 #elif defined( DECAL_NORMALS_FROM_PRE_PASS )
-        if ( colourLayer == DECAL_NO_LAYER && surfaceLayer == DECAL_NO_LAYER )
+        const bool writesNormal = normalLayer != DECAL_NO_LAYER || ( definition._layers & DECAL_PROJECTED_NORMAL ) != 0u;
+        if ( colourLayer == DECAL_NO_LAYER && surfaceLayer == DECAL_NO_LAYER && !( keepNormalOnly && writesNormal ) )
         {
             continue;
         }
