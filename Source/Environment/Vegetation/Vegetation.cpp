@@ -2414,7 +2414,7 @@ namespace Divide
         {
             treesByMesh.append( Util::StringFormat( "{}{}", mesh == 0u ? "" : ", ", census->total( VegetationPlacementKind::TREES, 1u << mesh ) ) );
         }
-        Console::printfn( "Vegetation [ {} ] placed {} trees and undergrowth ({} by mesh) and {} grass clumps",
+        Console::printfn( LOCALE_STR( "LOG_VEGETATION_PLACED" ),
                           resourceName().c_str(),
                           census->total( VegetationPlacementKind::TREES ),
                           treesByMesh.c_str(),

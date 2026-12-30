@@ -93,7 +93,7 @@ namespace Divide
             }
             if ( (available & PlacementFieldBit( response._field )) == 0u )
             {
-                Console::warnfn( "Vegetation placement in {} has a <{}> response to [ {} ], a field this rule cannot read: forest and edge need a <forest> with a mask, rock needs a <rock> with an image, canopy needs a <treeRule> with a crownRadius for a tree, not for undergrowth, and trees, which make the canopy, never read it. Ignoring the response.", source, node.name(), fieldName );
+                Console::warnfn( LOCALE_STR( "WARN_VEGETATION_PLACEMENT_RESPONSE_FIELD_MISSING" ), source, node.name(), fieldName );
                 return std::nullopt;
             }
 
@@ -245,7 +245,7 @@ namespace Divide
                     return static_cast<TreeLayer>( i );
                 }
             }
-            Console::warnfn( "Vegetation placement in {} has a <treeRule> with a layer [ {} ] that is neither trees nor undergrowth. Reading it as trees.", source, name );
+            Console::warnfn( LOCALE_STR( "WARN_VEGETATION_PLACEMENT_TREE_RULE_UNKNOWN_LAYER" ), source, name );
             return TreeLayer::TREES;
         }
 
@@ -316,7 +316,7 @@ namespace Divide
                 }
                 else if ( node.attribute( "align" ).has_value() || node.attribute( "sink" ).has_value() )
                 {
-                    Console::warnfn( "Vegetation placement in {} aligns or sinks mesh {}, which is no undergrowth. Trees stand upright on the ground. Ignoring it.", source, *mesh + 1u );
+                    Console::warnfn( LOCALE_STR( "WARN_VEGETATION_PLACEMENT_TREE_CANNOT_ALIGN_OR_SINK" ), source, *mesh + 1u );
                 }
                 ReadResponses( node, "habitat", rule._habitat, available, source );
                 ReadResponses( node, "size", rule._size, available, source );

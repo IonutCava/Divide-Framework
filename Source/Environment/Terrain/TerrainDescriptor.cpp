@@ -289,7 +289,7 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
             const std::optional<bool> sways = treeMesh.tryAttribute<bool>( "wind" );
             if ( !sways && treeMesh.attribute( "wind" ).has_value() )
             {
-                Console::warnfn( "Terrain descriptor {} gives treeMesh{} a wind that is neither true nor false. The wind moves it.", terrainDescriptorPath.string().c_str(), j );
+                Console::warnfn( LOCALE_STR( "WARN_TERRAIN_TREE_MESH_WIND_NOT_A_BOOLEAN" ), terrainDescriptorPath.string().c_str(), j );
             }
             AddVariableF( descriptor, Util::StringFormat( "treeSways{}", j ), sways.value_or( true ) ? 1.f : 0.f );
         }
