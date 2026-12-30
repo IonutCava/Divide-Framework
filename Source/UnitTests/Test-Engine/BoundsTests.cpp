@@ -196,7 +196,7 @@ namespace Divide
 
     TEST_CASE( "Camera copies keep the source's projection", "[camera]" )
     {
-        // Depth is left out because it follows the depth convention. Perspective gives w = -z, orthographic w = 1.
+        // Depth is left out because it follows the depth convention. A perspective projection gives w = -z, an orthographic one w = 1.
         const auto checkProjected = []( const mat4<F32>& projection, const float3& viewPoint, const float2& clipXY, const F32 clipW )
         {
             CAPTURE( viewPoint.x, viewPoint.y, viewPoint.z );
@@ -354,7 +354,7 @@ namespace Divide
             CHECK( copy.snapshot()._hasCustomProjection );
             CHECK( copy.snapshot()._projectionCrop == float4{ -1.f, -1.f, 0.f, 0.f } );
             checkSameMatrix( copy.snapshot()._projectionMatrix, source.snapshot()._projectionMatrix );
-            // Uncropped, (1, 1, -2) lands on x = 0.35, y = 1.45 with w = 2. The quarter doubles both and adds w.
+            // Uncropped, (1, 1, -2) lands on x = 0.35, y = 1.45 with w = 2. The lower left quarter doubles both and adds w.
             checkProjected( copy.snapshot()._projectionMatrix, float3{ 1.f, 1.f, -2.f }, float2{ 2.7f, 4.9f }, 2.f );
 
             // Dropping the crop returns the matrix that was set
