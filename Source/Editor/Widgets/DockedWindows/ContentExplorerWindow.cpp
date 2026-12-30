@@ -37,7 +37,7 @@ namespace Divide {
         };
 
         constexpr const char* g_imageExtensions[] = {
-            "png", "jpg", "jpeg", "tga", "raw", "dds"
+            "png", "jpg", "jpeg", "tga", "bmp", "raw", "dds"
         };
 
         constexpr const char* g_soundExtensions[] = {
@@ -591,6 +591,10 @@ namespace Divide {
                         {
                             _previewTexture = tex;
                             previewTexture = true;
+                        }
+                        if ( ImGui::IsItemActive() && Util::IsImageFile( file._path ) )
+                        {
+                            Util::DragImageFile( dir._path / file._path );
                         }
                     }
                     else if (format != GeometryFormat::COUNT)

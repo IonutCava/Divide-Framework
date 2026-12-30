@@ -2177,6 +2177,30 @@ namespace Divide
             CHECK( data.mipCount() == 1u );
             CHECK( data.dimensions( 0u, 0u ).width == 8u );
         }
+
+        SECTION( "A colour image with one or two channels becomes RGBA" )
+        {
+            for ( const bool isGrey : { true, false } )
+            {
+                INFO( "one channel " << isGrey );
+                ImageTools::ImportOptions options{};
+                ImageTools::ImageData data;
+                REQUIRE( data.loadFromFile( context,                                          //context
+                                            true,                                             //srgb
+                                            0u,                                               //refWidth
+                                            0u,                                               //refHeight
+                                            path,                                             //path
+                                            isGrey ? "authored_BC4.dds" : "authored_BC5.dds", //name
+                                            options ) );                                      //options
+                CHECK( data.format() == GFXImageFormat::RGBA );
+                CHECK( data.mipCount() == 5u );
+                const UColour4 dark = data.getColour( 0, 0 );
+                CHECK( to_I32( dark.r ) == Catch::Approx( 16 ).margin( 12 ) );
+                CHECK( to_I32( dark.g ) == Catch::Approx( isGrey ? dark.r : 40 ).margin( isGrey ? 0 : 12 ) );
+                CHECK( dark.b == ( isGrey ? dark.r : 0u ) );
+                CHECK( dark.a == 255u );
+            }
+        }
     }
 
     TEST_CASE( "Alpha-weighted mips keep the colour of the opaque texels", "[image_data][texture_compression]" )

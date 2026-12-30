@@ -702,6 +702,7 @@ namespace Divide
             SavePhysicsSceneSettings( pt, state()->physicsSettings() );
             pt.ensureChild("physicsPlayTools").setAttribute("enabled", state()->physicsPlayToolsEnabled());
             SaveSceneToneMapSettings( pt, state()->renderState().toneMapSettings() );
+            ScreenSpaceShadows::SaveSceneScreenSpaceShadowSettings( pt, state()->renderState().screenSpaceShadowSettings() );
             for ( U8 i = 0u; i < Config::MAX_LOCAL_PLAYER_COUNT; ++i )
             {
                 if ( _scenePlayers[i] == nullptr )
@@ -757,6 +758,7 @@ namespace Divide
             }
 
             SaveSceneFog( pt, state()->renderState().fogDetails() );
+            SaveSceneNightFogColour( pt, state()->renderState().nightFogColour() );
 
             pt.ensureChild("lod").ensureChild("lodThresholds").setAttribute("x", state()->renderState().lodThresholds().x);
             pt.ensureChild("lod").ensureChild("lodThresholds").setAttribute("y", state()->renderState().lodThresholds().y);
@@ -819,6 +821,7 @@ namespace Divide
             _icon.clear();
             state()->physicsSettings( PhysicsSceneSettings{} );
             state()->renderState().toneMapSettings( SceneToneMapSettings{} );
+            state()->renderState().screenSpaceShadowSettings( SceneScreenSpaceShadowSettings{} );
             sceneGraph()->loadFromXML( ResourcePath{ "assets.xml" });
             loadMusicPlaylist( sceneLocation, "musicPlaylist.xml", this, config );
             return true;
@@ -842,6 +845,7 @@ namespace Divide
         state()->physicsSettings( LoadPhysicsSceneSettings( pt ) );
         state()->physicsPlayToolsEnabled( pt.child("physicsPlayTools").attribute("enabled", false) );
         state()->renderState().toneMapSettings( LoadSceneToneMapSettings( pt ) );
+        state()->renderState().screenSpaceShadowSettings( ScreenSpaceShadows::LoadSceneScreenSpaceShadowSettings( pt ) );
         state()->lightBleedBias( pt.child("shadowing").attribute("lightBleedBias", state()->lightBleedBias()) );
         state()->minShadowVariance( pt.child("shadowing").attribute("minShadowVariance", state()->minShadowVariance()) );
 
@@ -860,6 +864,7 @@ namespace Divide
         fogDefaults._colourAndDensity.set( config.rendering.fogColour, config.rendering.fogDensity );
         fogDefaults._colourSunScatter.a = config.rendering.fogScatter;
         state()->renderState().fogDetails( LoadSceneFog( pt, fogDefaults ) );
+        state()->renderState().nightFogColour( LoadSceneNightFogColour( pt ) );
 
         vec4<U16> lodThresholds( config.rendering.lodThresholds );
 
@@ -2731,14 +2736,12 @@ namespace Divide
                 _dayNightData._sunLight->sgn()->get<TransformComponent>()->setDirection( sunDirection );
             }
 
-            if ( updateSun || updateProbes )
+            // The direction the sky is drawn with, which a rotated parent changes too
+            const float3 toSun = -getSunDirection();
+            if ( updateProbes || SkyLightOutdated( _dayNightData._skyLightSunDirection, toSun ) )
             {
-                const float3 toSun = _dayNightData._skyInstance->getSunDirection();
-                if ( updateProbes || SkyLightOutdated( _dayNightData._skyLightSunDirection, toSun ) )
-                {
-                    _dayNightData._skyLightSunDirection = toSun;
-                    SceneEnvironmentProbePool::SkyLightNeedsRefresh( true );
-                }
+                _dayNightData._skyLightSunDirection = toSun;
+                SceneEnvironmentProbePool::SkyLightNeedsRefresh( true );
             }
 
             if ( updateProbes && _envProbePool != nullptr )
@@ -3338,7 +3341,7 @@ namespace Divide
     {
         if ( _dayNightData._sunLight != nullptr )
         {
-            return _dayNightData._sunLight->sgn()->get<TransformComponent>()->getLocalDirection();
+            return _dayNightData._sunLight->sgn()->get<TransformComponent>()->getWorldDirection();
         }
 
         return float3(WORLD_Y_NEG_AXIS);
@@ -3352,6 +3355,11 @@ namespace Divide
         }
 
         return {};
+    }
+
+    F32 Scene::getHazeDarkness() const noexcept
+    {
+        return _dayNightData._skyInstance != nullptr ? Sun::HazeDarkness( getCurrentSunDetails().altitude ) : 0.f;
     }
 
     Atmosphere Scene::getCurrentAtmosphere() const noexcept
