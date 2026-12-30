@@ -174,8 +174,8 @@ struct Configuration final : XML::IXMLSerializable {
     {
         U8 MSAASamples = 0u;
         U8 maxAnisotropicFilteringLevel = 16;
-        U16 reflectionProbeResolution = 256;
-        U16 reflectionPlaneResolution = 512;
+        U16 reflectionProbeResolution = 256; ///< Face size of probe and cube reflector captures, rounded up to a power of two
+        U16 reflectionPlaneResolution = 1024; ///< Short side of planar targets. See GFXDevice::PlanarTargetResolution
         struct Reflection
         {
             // Viewer-relative distance caps (world units) for vegetation in planar reflection/refraction passes. 0 = use scene distance.
@@ -288,6 +288,10 @@ struct Configuration final : XML::IXMLSerializable {
                 F32 exposure = 0.2f;
                 U8 sampleCount = 64u;
             } godRays;
+            struct HeatHaze
+            {
+                bool enabled = true;
+            } heatHaze;
             struct VolumetricScattering
             {
                 // Long enough for scene depth, short enough that distant lit haze does not wash out nearby shafts.

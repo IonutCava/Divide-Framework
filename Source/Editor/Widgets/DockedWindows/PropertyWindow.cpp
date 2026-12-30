@@ -13,6 +13,7 @@
 
 #include "Editor/Headers/Editor.h"
 #include "Editor/Headers/FieldEditStarts.h"
+#include "Editor/Headers/NodeCreator.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Graphs/Headers/SceneNode.h"
 #include "Graphs/Headers/SceneGraph.h"
@@ -115,6 +116,40 @@ namespace Divide
                 return;
             }
             editor.registerUndoEntry( undo );
+        }
+
+        [[nodiscard]] bool HasFixedUsage( const SceneGraphNode& node )
+        {
+            switch ( node.getNode().type() )
+            {
+                case SceneNodeType::TYPE_SUBMESH:
+                case SceneNodeType::TYPE_TERRAIN:
+                case SceneNodeType::TYPE_WATER:
+                case SceneNodeType::TYPE_SKY:
+                case SceneNodeType::TYPE_INFINITEPLANE:
+                case SceneNodeType::TYPE_VEGETATION: return true;
+                default: return node.parent() == nullptr || node.generated();
+            }
+        }
+
+        void NodesToChange( const SceneGraphNode& node, const NodeUsageContext usage, vector<I64>& guidsOut )
+        {
+            if ( node.usageContext() != usage )
+            {
+                guidsOut.push_back( node.getGUID() );
+            }
+
+            const SceneGraphNode::ChildContainer& children = node.getChildren();
+            SharedLock<SharedMutex> r_lock( children._lock );
+            for ( U32 i = 0u; i < children._count; ++i )
+            {
+                const SceneGraphNode& child = *children._data[i];
+                const bool ownPart = child.generated() || child.getNode().type() == SceneNodeType::TYPE_SUBMESH;
+                if ( ownPart || usage == NodeUsageContext::NODE_DYNAMIC )
+                {
+                    NodesToChange( child, usage, guidsOut );
+                }
+            }
         }
 
         bool IsRequiredComponentType( SceneGraphNode* selection, const ComponentType componentType )
@@ -652,6 +687,10 @@ namespace Divide
                 PointLightComponent* point = comp->componentType() == ComponentType::POINT_LIGHT ? sgnNode->get<PointLightComponent>() : nullptr;
                 for ( EditorComponentField& field : fields )
                 {
+                    if ( field._hidden )
+                    {
+                        continue;
+                    }
                     if ( point != nullptr )
                     {
                         const RectangleEmitter& panel = point->rectangle();
@@ -815,6 +854,116 @@ namespace Divide
         return sceneChanged;
     }
 
+    bool PropertyWindow::drawStaticToggle( const SceneGraphNode& sgnNode )
+    {
+        const bool parentMoves = sgnNode.parent() != nullptr && sgnNode.parent()->usageContext() == NodeUsageContext::NODE_DYNAMIC;
+        const bool fixed = HasFixedUsage( sgnNode );
+
+        bool isStatic = sgnNode.usageContext() == NodeUsageContext::NODE_STATIC;
+        ImGui::BeginDisabled( fixed || ( parentMoves && !isStatic ) );
+        const bool changed = ImGui::Checkbox( "Static", &isStatic );
+        ImGui::EndDisabled();
+        if ( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
+        {
+            ImGui::SetTooltip( fixed         ? "Set by the type of this node"
+                               : parentMoves ? "Its parent can move, so this node can't be static"
+                                             : "Tick for nodes that never move while the game runs.\nWhether physics moves a node is set by its Collision Group" );
+            skipAutoTooltip( true );
+        }
+        if ( !changed )
+        {
+            return false;
+        }
+
+        vector<I64> guids;
+        NodesToChange( sgnNode, isStatic ? NodeUsageContext::NODE_STATIC : NodeUsageContext::NODE_DYNAMIC, guids );
+
+        UndoEntry<bool> undo = {};
+        undo._type = PushConstantType::BOOL;
+        undo._name = "Static";
+        undo._ownerGUID = sgnNode.get<TransformComponent>()->editorComponent().getGUID();
+        undo._oldVal = !isStatic;
+        undo._newVal = isStatic;
+        undo._dataSetter = [this, guids]( const bool& value )
+        {
+            for ( const I64 guid : guids )
+            {
+                if ( SceneGraphNode* target = node( guid ) )
+                {
+                    SetUsageUnderParent( *target, value ? NodeUsageContext::NODE_STATIC : NodeUsageContext::NODE_DYNAMIC );
+                }
+            }
+        };
+        undo._dataSetter( isStatic );
+        _parent.registerUndoEntry( undo );
+        return true;
+    }
+
+    bool PropertyWindow::drawSunToggle( const SceneGraphNode& sgnNode )
+    {
+        DirectionalLightComponent* light = sgnNode.get<DirectionalLightComponent>();
+        if ( light == nullptr )
+        {
+            return false;
+        }
+
+        Scene* activeScene = context().kernel().projectManager()->activeProject()->getActiveScene();
+        const DirectionalLightComponent* currentSun = activeScene->findSun();
+        bool isSun = currentSun == light;
+        const bool changed = ImGui::Checkbox( "Use as sun", &isSun );
+        if ( ImGui::IsItemHovered() )
+        {
+            const bool replacesSun = currentSun != nullptr && currentSun != light;
+            ImGui::SetTooltip( "The sky moves this light and sets its colour with the time of day.\nA scene has one sun at most%s%s", replacesSun ? ". It is now " : "", replacesSun ? currentSun->sgn()->name().c_str() : "" );
+            skipAutoTooltip( true );
+        }
+        if ( !changed )
+        {
+            return false;
+        }
+
+        UndoEntry<I64> undo = {};
+        undo._name = "Use as sun";
+        undo._ownerGUID = light->editorComponent().getGUID();
+        undo._oldVal = currentSun != nullptr ? currentSun->sgn()->getGUID() : I64{ -1 };
+        undo._newVal = isSun ? sgnNode.getGUID() : I64{ -1 };
+        undo._dataSetter = [this,
+                            activeScene,
+                            becameSun     = isSun,
+                            lightGUID     = sgnNode.getGUID(),
+                            transform     = sgnNode.get<TransformComponent>()->getLocalValues(),
+                            colour        = light->getDiffuseColour(),
+                            castsShadows  = light->castsShadows(),
+                            oldSunGUID    = undo._oldVal,
+                            oldSunShadows = currentSun != nullptr && currentSun->castsShadows()]( const I64& sunGUID )
+        {
+            const SceneGraphNode* sunNode = node( sunGUID );
+            if ( sunNode == nullptr && sunGUID == lightGUID )
+            {
+                return;
+            }
+            DirectionalLightComponent* sun = sunNode != nullptr ? sunNode->get<DirectionalLightComponent>() : nullptr;
+            activeScene->setSun( sun );
+            if ( sun != nullptr && sunGUID == oldSunGUID )
+            {
+                sun->castsShadows( oldSunShadows ); // The link to the sky turned them on
+            }
+
+            // The day and night cycle changed these while the light was the sun
+            const SceneGraphNode* formerSun = becameSun && sunGUID != lightGUID ? node( lightGUID ) : nullptr;
+            if ( formerSun != nullptr )
+            {
+                DirectionalLightComponent* formerLight = formerSun->get<DirectionalLightComponent>();
+                formerLight->setDiffuseColour( colour );
+                formerLight->castsShadows( castsShadows );
+                formerSun->get<TransformComponent>()->setTransform( transform );
+            }
+        };
+        undo._dataSetter( undo._newVal );
+        _parent.registerUndoEntry( undo );
+        return true;
+    }
+
     void PropertyWindow::drawInternal()
     {
         PROFILE_SCOPE_AUTO( Divide::Profiler::Category::GUI );
@@ -894,11 +1043,9 @@ namespace Divide
                     }
                     ImGui::Separator();
 
-                    // Root
-                    if ( sgnNode->parent() == nullptr )
-                    {
-                        ImGui::Separator();
-                    }
+                    sceneChanged = drawStaticToggle( *sgnNode ) || sceneChanged;
+                    sceneChanged = drawSunToggle( *sgnNode ) || sceneChanged;
+                    ImGui::Separator();
 
                     EditorComponent* nodeComp = sgnNode->node()->editorComponent();
                     if ( nodeComp != nullptr && lockedGUID != nodeComp->getGUID() && printComponent( sgnNode, nodeComp, xOffset, smallButtonWidth))
@@ -1007,7 +1154,7 @@ namespace Divide
     SceneGraphNode* PropertyWindow::node( const I64 guid ) const
     {
         Scene* activeScene = context().kernel().projectManager()->activeProject()->getActiveScene();
-        return activeScene->sceneGraph()->findNode( guid );
+        return activeScene->sceneGraph()->findNode( Attorney::EditorGeneralWidget::nodeCreator( _parent ).currentGUID( guid ) );
     }
 
     bool PropertyWindow::processField( EditorComponentField& field )

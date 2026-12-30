@@ -752,9 +752,6 @@ void IMPrimitive::getCommandBuffer(const mat4<F32>& worldMatrix, GFX::CommandBuf
     {
         const bool useTexture = TargetType( _texture ) != TextureType::COUNT;
 
-        _basePipelineDescriptor._shaderProgramHandle = useTexture ? _context.imShaders()->imWorldShader()
-                                                                  : _context.imShaders()->imWorldShaderNoTexture();
-
         DIVIDE_ASSERT(_basePipelineDescriptor._shaderProgramHandle != INVALID_HANDLE<ShaderProgram>, "IMPrimitive error: Draw call received without a valid shader defined!");
 
         uniforms.set(_ID("dvd_WorldMatrix"), PushConstantType::MAT4, worldMatrix);

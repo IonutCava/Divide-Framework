@@ -3,6 +3,7 @@
 #include "Core/Headers/RenderResolution.h"
 #include "Headers/Editor.h"
 
+#include "Headers/NodeCreator.h"
 #include "Headers/Utils.h"
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/Application.h"
@@ -22,6 +23,7 @@
 #include "Editor/Widgets/DockedWindows/Headers/PropertyWindow.h"
 #include "Editor/Widgets/DockedWindows/Headers/SceneViewWindow.h"
 #include "Editor/Widgets/DockedWindows/Headers/SolutionExplorerWindow.h"
+#include "Editor/Widgets/Headers/AddNodeMenu.h"
 #include "Editor/Widgets/Headers/EditorOptionsWindow.h"
 #include "Editor/Widgets/Headers/ImGuiExtensions.h"
 #include "Editor/Widgets/Headers/MenuBar.h"
@@ -308,6 +310,8 @@ namespace Divide
         _menuBar = std::make_unique<MenuBar>( context, true );
         _statusBar = std::make_unique<StatusBar>( context );
         _optionsWindow = std::make_unique<EditorOptionsWindow>( context );
+        _nodeCreator = std::make_unique<NodeCreator>( *this );
+        _addNodeMenu = std::make_unique<AddNodeMenu>( *_nodeCreator );
 
         _undoManager         = std::make_unique<UndoManager>( 25 );
         g_windowManager      = &context.app().windowManager();
@@ -535,9 +539,13 @@ namespace Divide
             blend.blendSrc( BlendProperty::SRC_ALPHA );
             blend.blendDest( BlendProperty::INV_SRC_ALPHA );
             blend.blendOp( BlendOperation::ADD );
+            // Adds to the alpha: see overlayAlpha.cmn
+            blend.blendSrcAlpha( BlendProperty::ONE );
+            blend.blendDestAlpha( BlendProperty::ONE );
+            blend.blendOpAlpha( BlendOperation::ADD );
 
             _axisGizmoPipelineDesc._stateBlock = _context.gfx().getNoDepthTestBlock();
-            _axisGizmoPipelineDesc._shaderProgramHandle = _context.gfx().imShaders()->imWorldShaderNoTexture();
+            _axisGizmoPipelineDesc._shaderProgramHandle = _context.gfx().imShaders()->imOverlayShaderNoTexture();
         }
 
         _infiniteGridPrimitive = _context.gfx().newIMP( "Editor Infinite Grid" );
@@ -978,34 +986,7 @@ namespace Divide
         _editorSampler._wrapW = TextureWrap::CLAMP_TO_EDGE;
         _editorSampler._anisotropyLevel = 0u;
 
-        TextureDescriptor editorDescriptor
-        {
-            ._mipMappingState = MipMappingState::OFF
-        };
-
-        RenderTargetDescriptor editorDesc = {};
-        editorDesc._attachments.emplace_back(InternalRTAttachmentDescriptor
-        {
-            editorDescriptor, _editorSampler, RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::ALBEDO
-        });
-
-        editorDesc._resolution = { 1u, 1u };
-        editorDesc._name       = "Node_Preview";
-
-        TextureDescriptor depthDescriptor
-        {
-            ._dataType = GFXDataFormat::FLOAT_32,
-            ._packing = GFXImagePacking::DEPTH,
-            ._baseFormat = GFXImageFormat::RED,
-            ._mipMappingState = MipMappingState::OFF
-        };
-
-        editorDesc._attachments.emplace_back(InternalRTAttachmentDescriptor
-        {
-            depthDescriptor, _editorSampler, RTAttachmentType::DEPTH, RTColourAttachmentSlot::SLOT_0
-        });
-
-        _nodePreviewRTHandle = _context.gfx().renderTargetPool().allocateRT( editorDesc );
+        _nodePreviewRTHandle = createPreviewTarget( "Node_Preview" );
 
         PushImGuiContext(editorContext);
         _systemTheme.store( SDL_GetSystemTheme(), std::memory_order_relaxed );
@@ -1033,13 +1014,34 @@ namespace Divide
         return FColour4{ backgroundColour.x, backgroundColour.y, backgroundColour.z, 1.f };
     }
 
+    RenderTargetHandle Editor::createPreviewTarget( const std::string_view name ) const
+    {
+        TextureDescriptor colour
+        {
+            ._mipMappingState = MipMappingState::OFF
+        };
+        TextureDescriptor depth
+        {
+            ._dataType = GFXDataFormat::FLOAT_32,
+            ._packing = GFXImagePacking::DEPTH,
+            ._baseFormat = GFXImageFormat::RED,
+            ._mipMappingState = MipMappingState::OFF
+        };
+
+        RenderTargetDescriptor descriptor{};
+        descriptor._attachments.emplace_back( InternalRTAttachmentDescriptor{ colour, _editorSampler, RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::ALBEDO } );
+        descriptor._attachments.emplace_back( InternalRTAttachmentDescriptor{ depth, _editorSampler, RTAttachmentType::DEPTH, RTColourAttachmentSlot::SLOT_0 } );
+        descriptor._name = name;
+        return _context.gfx().renderTargetPool().allocateRT( descriptor );
+    }
+
     void Editor::close()
     {
         _cameraLinkEnabled = false;
         processInput(false);
         releaseIsolatedMouseButtons();
         onUnloadActiveScene();
-        for ( resolveModelSpawns(); !_modelSpawns.empty(); resolveModelSpawns() )
+        for ( _nodeCreator->processRequests(); _nodeCreator->busy(); _nodeCreator->processRequests() )
         {
             PlatformContextIdleCall();
             std::this_thread::yield();
@@ -1541,11 +1543,10 @@ namespace Divide
         if ( !state )
         {
             stopCameraDrag();
-            _modelSpawns.cancel();
             _cameraDragButtons = 0u;
             // The menu bar is the drag area of a borderless window, and it is gone while the editor is closed
             _context.mainWindow().customChromeDragArea( {} );
-            static_cast<ContentExplorerWindow*>( _dockedWindows[to_base( WindowType::ContentExplorer )].get() )->clearMeshPreview();
+            static_cast<ContentExplorerWindow*>( _dockedWindows[to_base( WindowType::ContentExplorer )].get() )->clearPreview();
             _context.kernel().applyMainWindowChrome( false );
             // Held keys keep their owner; the Kernel routes a closed editor's key events to settle them
             _keyRouting.suspend();
@@ -1821,7 +1822,6 @@ namespace Divide
             }
 
             _nodePreviewHasNode = subject != nullptr;
-            Attorney::ProjectManagerEditor::editorPreviewNode( sMgr.get(), subject != nullptr ? _previewNodeGUID : 0 );
             if ( subject != nullptr )
             {
                 const BoundingSphere bounds = SceneGraph::GetBounds( subject );
@@ -1843,6 +1843,27 @@ namespace Divide
             {
                 _framedPreviewGUID = -1;
             }
+
+            // The stage draws one view per frame
+            _previewView = {};
+            MaterialPreview& materialPreview = materialWindow()->preview();
+            _materialPreviewTurn = materialPreview.needsRender() && ( subject == nullptr || !_materialPreviewTurn );
+            if ( _materialPreviewTurn )
+            {
+                _previewView = materialPreview.nextView();
+            }
+            else if ( subject != nullptr )
+            {
+                _previewView = PreviewView
+                {
+                    ._camera = nodePreviewCamera(),
+                    ._detachedRoot = previewMeshNode(),
+                    ._nodeGUID = _previewNodeGUID,
+                    ._target = _nodePreviewRTHandle._targetID,
+                    ._background = nodePreviewBGColour()
+                };
+            }
+            Attorney::ProjectManagerEditor::editorPreviewNode( sMgr.get(), _previewView._nodeGUID );
 
             updateEditorCamera( Time::MicrosecondsToSeconds<F32>( deltaTimeUS ) );
 
@@ -1959,7 +1980,7 @@ namespace Divide
             ImGui::ShowDemoWindow( &_showSampleWindow );
         }
 
-        renderModelSpawnModal();
+        _addNodeMenu->drawModelPicker();
 
         if (readOnly)
         {
@@ -2156,12 +2177,16 @@ namespace Divide
 
     bool Editor::frameEnded( [[maybe_unused]] const FrameEvent& evt ) noexcept
     {
-        resolveModelSpawns();
+        _nodeCreator->processRequests();
 
         // Hiding the editor can leave a cancelled load to drain after its callback returns.
         if ( auto* explorer = static_cast<ContentExplorerWindow*>( _dockedWindows[to_base( WindowType::ContentExplorer )].get() ) )
         {
             explorer->frameEnded();
+        }
+        if ( MaterialWindow* materials = materialWindow() )
+        {
+            materials->preview().frameEnded();
         }
 
         if ( running() )
@@ -2173,6 +2198,7 @@ namespace Divide
                  size.x > 0 && size.y > 0 && size != _nodePreviewRTHandle._rt->getResolution() )
             {
                 _nodePreviewRTHandle._rt->resize( size.x, size.y );
+                _materialPreviewTurn = true; // The resized target is empty, so its turn comes next
                 NodePreviewWindow::ResizeCamera( *_nodePreviewCamera, to_F32( size.x ) / size.y );
             }
         }
@@ -2478,6 +2504,12 @@ namespace Divide
         return explorer != nullptr ? explorer->previewMeshNode() : nullptr;
     }
 
+    Handle<Texture> Editor::previewTexture() const noexcept
+    {
+        const auto* explorer = static_cast<ContentExplorerWindow*>( _dockedWindows[to_base( WindowType::ContentExplorer )].get() );
+        return explorer != nullptr ? explorer->previewTexture() : INVALID_HANDLE<Texture>;
+    }
+
     void Editor::selectionChangeCallback( const PlayerIndex idx, const std::span<SceneGraphNode* const> nodes )
     {
         if ( idx != 0 )
@@ -2496,7 +2528,7 @@ namespace Divide
         }
         if ( auto* explorer = static_cast<ContentExplorerWindow*>( _dockedWindows[to_base( WindowType::ContentExplorer )].get() ) )
         {
-            explorer->clearMeshPreview();
+            explorer->clearPreview();
         }
         _previewNodeGUID = -1;
         for ( SceneGraphNode* node : nodes )
@@ -2760,6 +2792,11 @@ namespace Divide
             return false;
         }
 
+        if ( const string reason = _undoManager->undoBlockedReason(); !reason.empty() )
+        {
+            showStatusMessage( reason, Time::SecondsToMilliseconds<F32>( 3.0f ), true );
+            return false;
+        }
         if ( _undoManager->Undo() )
         {
             if ( _undoManager->lastActionEditsScene() )
@@ -3559,6 +3596,12 @@ namespace Divide
         }
 
         Attorney::GizmoEditor::onWindowSizeChange(_gizmo.get(), params);
+
+        // Frames can be dropped while the window resizes
+        if ( MaterialWindow* materials = materialWindow() )
+        {
+            materials->preview().redraw();
+        }
     }
 
     void Editor::onResolutionChange( const SizeChangeParams& params )
@@ -3701,7 +3744,7 @@ namespace Divide
 
     void Editor::onUnloadActiveScene()
     {
-        _modelSpawns.cancel();
+        _nodeCreator->cancel();
         clearNodePreview();
         if ( MaterialWindow* materials = materialWindow() )
         {
@@ -3713,9 +3756,14 @@ namespace Divide
     {
         _previewNodeGUID    = _framedPreviewGUID = -1;
         _nodePreviewHasNode = false;
+        _previewView        = {};
+        if ( MaterialWindow* materials = materialWindow() )
+        {
+            materials->preview().release();
+        }
         if ( auto* explorer = static_cast<ContentExplorerWindow*>( _dockedWindows[to_base( WindowType::ContentExplorer )].get() ) )
         {
-            explorer->clearMeshPreview();
+            explorer->clearPreview();
             explorer->frameEnded();
         }
     }
@@ -3732,7 +3780,7 @@ namespace Divide
         const bool sceneChanged = newScene == nullptr || newScene->getGUID() != _activeSceneUndoGUID;
         if ( sceneChanged )
         {
-            _modelSpawns.cancel();
+            _nodeCreator->cancel();
             unsavedSceneChanges( false );
         }
         _activeSceneUndoGUID = newScene == nullptr ? I64{ -1 } : newScene->getGUID();
@@ -3993,255 +4041,11 @@ namespace Divide
         return closed;
     }
 
-    bool Editor::modalModelSpawn( const Handle<Mesh> mesh,
-                                  const bool showSpawnModalFirst,
-                                  const float3& scale,
-                                  const float3& position )
-    {
-        if ( mesh == INVALID_HANDLE<Mesh> || _simulationState == SimulationState::PLAYING )
-        {
-            return false;
-        }
-
-        PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
-
-        ModelSpawnRequest request
-        {
-            ._transform
-            {
-                ._translation = position,
-                ._scale       = scale
-            },
-            ._mesh      = mesh,
-            ._showModal = showSpawnModalFirst
-        };
-
-        if ( !showSpawnModalFirst )
-        {
-            if ( const Camera* view = effectiveSceneViewCamera() )
-            {
-                request._transform._orientation = view->snapshot()._orientation;
-            }
-        }
-        _modelSpawns.push( MOV( request ) );
-
-        return true;
-    }
-
-    void Editor::requestModelSpawn( string assetName, const bool showSpawnModalFirst )
-    {
-        showStatusMessage( "Loading mesh", Time::SecondsToMilliseconds<F32>( 3 ), false );
-        if ( _modelSpawns.loading( assetName ) )
-        {
-            return;
-        }
-
-        ModelSpawnRequest request{ ._assetName = MOV( assetName ), ._showModal = showSpawnModalFirst };
-        if ( !showSpawnModalFirst )
-        {
-            if ( const Camera* view = effectiveSceneViewCamera() )
-            {
-                request._transform._translation = view->snapshot()._eye;
-                request._transform._orientation = view->snapshot()._orientation;
-            }
-        }
-        _modelSpawns.push( MOV( request ) );
-    }
-
-    void Editor::resolveModelSpawns()
-    {
-        const auto load = [this]( const string& assetName )
-        {
-            return ContentExplorerWindow::LoadModel( assetName, _modelSpawnLoadTasks );
-        };
-        const auto inspect = [this]( const Handle<Mesh> mesh )
-        {
-            const ResourceState state = ResourceCache::Inspect( mesh )._state;
-            if ( state == ResourceState::RES_LOADED )
-            {
-                return ModelSpawnQueue::LoadState::LOADED;
-            }
-            // A failed mesh stays in use until its load callback has run
-            const bool loading = IsLoading( state ) || _modelSpawnLoadTasks.load( std::memory_order_acquire ) != 0u;
-            return loading ? ModelSpawnQueue::LoadState::LOADING : ModelSpawnQueue::LoadState::FAILED;
-        };
-        const auto release = []( Handle<Mesh>& mesh )
-        {
-            DestroyResource( mesh );
-        };
-
-        if ( _modelSpawns.resolve( load, inspect, release ) > 0u )
-        {
-            showStatusMessage( "Could not load mesh", Time::SecondsToMilliseconds<F32>( 3 ), true );
-        }
-        if ( _simulationState == SimulationState::PLAYING )
-        {
-            return;
-        }
-
-        for ( const ModelSpawnRequest* next = _modelSpawns.front(); next != nullptr && !next->_showModal; next = _modelSpawns.front() )
-        {
-            ModelSpawnRequest model = _modelSpawns.takeFront();
-            const Scene* activeScene = _context.kernel().projectManager()->activeProject()->getActiveScene();
-            if ( spawnGeometry( *activeScene->sceneGraph()->getRoot(), model ) )
-            {
-                unsavedSceneChanges( true );
-            }
-            else
-            {
-                DestroyResource( model._mesh );
-            }
-        }
-    }
-
-    void Editor::renderModelSpawnModal()
-    {
-        PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
-
-        static bool uniformScaling = true;
-        using ReturnTypeOfName = std::remove_cvref_t<std::invoke_result_t<decltype(&Resource::resourceName), Resource>>;
-        static char inputBuf[ReturnTypeOfName::kMaxSize + 2] = {};
-
-        ModelSpawnRequest* const front = _modelSpawns.front();
-        if ( front == nullptr || !front->_showModal || _simulationState == SimulationState::PLAYING )
-        {
-            // An open modal keeps blocking the other windows after its request is gone
-            if ( ImGui::IsPopupOpen( "Spawn Entity" ) && ImGui::BeginPopupModal( "Spawn Entity" ) )
-            {
-                ImGui::CloseCurrentPopup();
-                ImGui::EndPopup();
-            }
-            inputBuf[0] = '\0';
-            return;
-        }
-        if ( !ImGui::IsPopupOpen( "Spawn Entity" ) && ImGui::IsPopupOpen( "", ImGuiPopupFlags_AnyPopupId ) )
-        {
-            // Two modals that open every frame close each other, so wait for the other popup
-            return;
-        }
-        ModelSpawnRequest& modelSpawn = *front;
-
-        Util::OpenCenteredPopup( "Spawn Entity" );
-        if ( ImGui::BeginPopupModal( "Spawn Entity", nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
-        {
-            DIVIDE_ASSERT(modelSpawn._mesh != INVALID_HANDLE<Mesh> );
-            if ( Util::IsEmptyOrNull( inputBuf ) )
-            {
-                const std::string_view assetName = Get( modelSpawn._mesh )->resourceName().c_str();
-                const std::string_view fileName  = assetName.substr( assetName.find_last_of( '/' ) + 1u );
-                const size_t           length    = fileName.copy( inputBuf, std::size( inputBuf ) - 1u );
-                inputBuf[length] = '\0';
-            }
-            ImGui::Text( "Spawn [ %s ]?", inputBuf );
-            ImGui::Separator();
-
-            ImGui::Text( "Scale:" ); ImGui::SameLine();
-            if ( uniformScaling )
-            {
-                if ( Util::InputFloat("##Scale:", &modelSpawn._transform._scale.x, 0.f, 0.f, "%.5f") )
-                {
-                    modelSpawn._transform._scale.set(std::max(modelSpawn._transform._scale.x, EPSILON_F32));
-                }
-            }
-            else
-            {
-                if ( Util::InputScalarN( "##Scale:",                     //label
-                                         ImGuiDataType_Float,            //dataType
-                                         modelSpawn._transform._scale._v, //data
-                                         3,                              //components
-                                         nullptr,                        //step
-                                         nullptr,                        //stepFast
-                                         "%.5f" ) )                      //format
-                {
-                    modelSpawn._transform._scale = Max(modelSpawn._transform._scale, VECTOR3_EPSILON);
-                }
-            }
-            if (ImGui::Checkbox("Uniform scaling", &uniformScaling))
-            {
-            }
-
-            ImGui::Text( "Position:" ); ImGui::SameLine();
-            if ( Util::InputScalarN( "##Position:", ImGuiDataType_Float, modelSpawn._transform._translation._v, 3 ) )
-            {
-            }
-
-            vec3<Angle::DEGREES_F> rotation = Angle::to_DEGREES(modelSpawn._transform._orientation.getEuler());
-            ImGui::Text( "Rotation (euler):" ); ImGui::SameLine();
-            if ( Util::InputScalarN( "##Rotation (euler):", ImGuiDataType_Float, &rotation.x.value, 3 ) )
-            {
-                modelSpawn._transform._orientation.fromEuler(Angle::to_RADIANS(rotation));
-            }
-            ImGui::Text( "Name:" ); ImGui::SameLine();
-            if ( Util::InputText( "##Name:",
-                                   inputBuf,
-                                   IM_ARRAYSIZE( inputBuf ),
-                                   ImGuiInputTextFlags_EnterReturnsTrue ) )
-            {
-            }
-
-            ImGui::Separator();
-            const bool cancelled = Util::CancelButton( "Cancel", ImVec2( 120, 0 ) );
-            if ( cancelled )
-            {
-                ImGui::CloseCurrentPopup();
-                inputBuf[0] = '\0';
-            }
-
-            ImGui::SetItemDefaultFocus();
-            ImGui::SameLine();
-            if ( Util::ConfirmButton( "Yes", ImVec2( 120, 0 ) ) )
-            {
-                ImGui::CloseCurrentPopup();
-                inputBuf[0] = '\0';
-
-                modelSpawn._showModal = false;
-            }
-
-            if ( cancelled )
-            {
-                ModelSpawnRequest cancelledSpawn = _modelSpawns.takeFront();
-                DestroyResource( cancelledSpawn._mesh );
-            }
-
-            ImGui::EndPopup();
-        }
-    }
-
     void Editor::showStatusMessage( const std::string_view message,
                                     const F32 durationMS,
                                     const bool error ) const noexcept
     {
         _statusBar->showMessage( message, durationMS, error );
-    }
-
-    bool Editor::spawnGeometry( SceneGraphNode& root, const ModelSpawnRequest& model ) const
-    {
-        PROFILE_SCOPE_AUTO(Profiler::Category::Scene);
-
-        constexpr U32 normalMask = to_base( ComponentType::TRANSFORM ) |
-                                   to_base( ComponentType::BOUNDS ) |
-                                   to_base( ComponentType::NETWORKING ) |
-                                   to_base( ComponentType::RENDERING ) |
-                                   to_base( ComponentType::SELECTION);
-
-        if (model._mesh != INVALID_HANDLE<Mesh>)
-        {
-            SceneGraphNodeDescriptor nodeDescriptor = {};
-            nodeDescriptor._name = Get(model._mesh)->resourceName().c_str();
-            nodeDescriptor._componentMask = normalMask;
-            nodeDescriptor._nodeHandle = FromHandle(model._mesh);
-
-            nodeDescriptor._persistOnReset = true;
-            const SceneGraphNode* node = root.addChildNode( nodeDescriptor );
-            if ( node != nullptr )
-            {
-                node->get<TransformComponent>()->setTransform(model._transform);
-                onNodeTransformEdited( *node, to_base( TransformType::ALL ) );
-                return true;
-            }
-        }
-
-        return false;
     }
 
     const ProjectIDs& Editor::getProjectList() const noexcept
