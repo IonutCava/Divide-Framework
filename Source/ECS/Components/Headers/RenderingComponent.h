@@ -154,20 +154,6 @@ using RenderCallback = DELEGATE<bool, RenderCbkParams&, GFX::CommandBuffer&, GFX
 
 using DrawCommandContainer = vector<IndirectIndexedDrawCommand>;
 
-/// Visits the nearest matching node on every branch below the given one. tryVisit returns false for nodes to look below,
-/// such as the transform nodes an imported model has between its root and its submeshes.
-template<typename Node, typename ForEachChild, typename TryVisit>
-void VisitNearestDescendants(const Node& node, const ForEachChild& forEachChild, const TryVisit& tryVisit)
-{
-    forEachChild(node, [&](Node& child)
-    {
-        if (!tryVisit(child))
-        {
-            VisitNearestDescendants(child, forEachChild, tryVisit);
-        }
-    });
-}
-
 BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     friend class Attorney::RenderingCompRenderPass;
     friend class Attorney::RenderingCompGFXDevice;
