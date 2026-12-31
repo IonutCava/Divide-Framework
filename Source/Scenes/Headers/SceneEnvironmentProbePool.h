@@ -154,6 +154,8 @@ public:
 
     [[nodiscard]] static bool SkyLightNeedsRefresh() noexcept;
                   static void SkyLightNeedsRefresh(bool state) noexcept;
+    /// Changes with every new sky light or lookup table for it
+    [[nodiscard]] static U32  SkyLightRevision() noexcept;
 
     [[nodiscard]] static U16  SkyProbeLayerIndex() noexcept;
     /// The prefiltered mip that holds full roughness. Shaders scale roughness by it to pick a mip.
@@ -184,6 +186,7 @@ protected:
     static vector<DebugView_ptr> s_debugViews;
     static bool s_debuggingSkyLight;
     static bool s_skyLightNeedsRefresh;
+    static U32 s_skyLightRevision;
     /// A content revision is waiting for the sky light to be captured again
     static bool s_skyLightStale;
 
