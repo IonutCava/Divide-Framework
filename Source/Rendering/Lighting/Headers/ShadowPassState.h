@@ -114,10 +114,11 @@ namespace Divide
     }
 
     // Vertical span a level renders, bottom then top. The margin leaves room for casters outside the static height range, and a
-    // ceiling cuts into it. A ceiling below the ground would leave nothing to render, so it stops there.
+    // ceiling cuts into it. It is at least a metre high, so the projection stays valid.
     [[nodiscard]] constexpr std::array<F32, 2> WorldAOVerticalSpan(const WorldAOCacheKey& key, const F32 margin) noexcept
     {
-        return { key._height[0] - margin, std::clamp(key._ceiling, key._height[0], key._height[1] + margin) };
+        const F32 top = std::min(key._ceiling, key._height[1] + margin);
+        return { std::min(key._height[0] - margin, top - 1.f), top };
     }
 
     // Level centres sit on whole texels, so a recentred level rasterises unmoved geometry onto the same texels.

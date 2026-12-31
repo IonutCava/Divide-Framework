@@ -487,9 +487,12 @@ namespace Divide
         CHECK(WorldAOVerticalSpan(key, 50.f) == Span{ -60.f, 90.f });
         key._ceiling = 12.f;
         CHECK(WorldAOVerticalSpan(key, 50.f) == Span{ -60.f, 12.f });
+        // A moving roof can also sit below everything static
+        key._ceiling = -20.f;
+        CHECK(WorldAOVerticalSpan(key, 50.f) == Span{ -60.f, -20.f });
         // The span never turns over
         key._ceiling = -500.f;
-        CHECK(WorldAOVerticalSpan(key, 50.f) == Span{ -60.f, -10.f });
+        CHECK(WorldAOVerticalSpan(key, 50.f) == Span{ -501.f, -500.f });
     }
 
     TEST_CASE("The world AO ceiling round-trips through scene XML and rejects bad values", "[scene][worldAO][xml]")
@@ -505,7 +508,7 @@ namespace Divide
         SaveSceneWorldAOCeiling(scene.root(), F32_MAX);
         CHECK_FALSE(scene.root().child("options").child("worldAOCeiling").valid());
 
-        for (const std::string_view value : { "inf", "nan", "high" })
+        for (const std::string_view value : { "inf", "nan", "high", "-100000000" })
         {
             CAPTURE(value);
             scene.root().ensureChild("options").ensureChild("worldAOCeiling").setText(value);

@@ -44,8 +44,9 @@ namespace Divide
             return F32_MAX;
         }
 
+        constexpr F32 MAX_CEILING_HEIGHT = 1e6f; // metres, beyond which F32 loses the detail below a metre
         const std::optional<F32> ceiling = node.tryValue<F32>();
-        if ( !ceiling || !std::isfinite( *ceiling ) )
+        if ( !ceiling || !( std::abs( *ceiling ) <= MAX_CEILING_HEIGHT ) )
         {
             Console::warnfn( LOCALE_STR( "WARN_SCENE_INVALID_WORLD_AO_CEILING" ) );
             return F32_MAX;
