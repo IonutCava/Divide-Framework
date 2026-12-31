@@ -2,6 +2,8 @@
 
 #include "UnitTests/unitTestCommon.h"
 
+#include "Core/Math/Headers/TransformInterface.h"
+
 namespace Divide
 {
 
@@ -202,5 +204,98 @@ TEST_CASE( "Quaternion compare treats a non-unit quat as equal to itself", "[mat
     CHECK_FALSE( nearIdentity == tilted );
 }
 
+TEST_CASE( "Euler angles of a quaternion describe the same rotation", "[math_vectors_test]" )
+{
+    using Degrees = vec3<Angle::DEGREES_F>;
+
+    const auto rotation = []( const Degrees& euler ) { return quatf( Angle::to_RADIANS( euler ) ); };
+
+    // The same rotation has two quaternions of opposite sign
+    const auto difference = []( const quatf& a, const quatf& b )
+    {
+        return std::min( ( a._elements - b._elements ).length(), ( a._elements + b._elements ).length() );
+    };
+
+    F32 largest = 0.f;
+    for ( I32 pitch = -180; pitch <= 180; pitch += 15 )
+    {
+        for ( const F32 yaw : { -90.f, -89.999f, -89.97f, -89.f, -45.f, 0.f, 30.f, 88.f, 89.99f, 90.f, 135.f, 180.f } )
+        {
+            for ( I32 roll = -180; roll <= 180; roll += 15 )
+            {
+                const quatf original = rotation( Degrees( to_F32( pitch ), yaw, to_F32( roll ) ) );
+                largest = std::max( largest, difference( original, quatf( original.getEuler() ) ) );
+            }
+        }
+    }
+    CHECK( largest < 2e-5f );
+
+    // Angles from a scene file come back as they were written
+    for ( const Degrees& written : { Degrees( -58, 90, 0 ), Degrees( -90, -90, 0 ), Degrees( 0, 0, 90 ), Degrees( 20, 40, -60 ) } )
+    {
+        const Degrees read = Angle::to_DEGREES( rotation( written ).getEuler() );
+        CAPTURE( written.x, written.y, written.z, read.x, read.y, read.z );
+        CHECK( ( read - written ).length() < 1e-2f );
+    }
+}
+
+TEST_CASE( "An object at rest stays in place at every blend between two ticks", "[math_vectors_test]" )
+{
+    const float3 corner{ 20.f, 5.f, -20.f };
+    F32 longest = 0.f, farthest = 0.f;
+    for ( I32 yaw = -180; yaw <= 180; yaw += 5 )
+    {
+        const vec3<Angle::DEGREES_F> euler( 0.f, to_F32( yaw ), 20.f );
+        TransformValues rest{ ._orientation = quatf( Angle::to_RADIANS( euler ) ) };
+        rest._orientation.normalize();
+        longest = std::max( longest, std::abs( rest._orientation.magnitude() - 1.f ) );
+
+        const float3 expected = Rotate( corner, rest._orientation );
+        for ( I32 step = 0; step <= 10; ++step )
+        {
+            const TransformValues blended = Lerp( rest, rest, to_F32( step ) * 0.1f );
+            farthest = std::max( farthest, ( Rotate( corner, blended._orientation ) - expected ).length() );
+        }
+    }
+    CHECK( longest < 1e-6f );
+    CHECK( farthest < 1e-4f );
+}
+
+TEST_CASE( "sRGB colour channels convert to linear light and back", "[math_vectors_test]" )
+{
+    CHECK( Util::SRGBToLinear( 0.f ) == 0.f );
+    CHECK( Util::SRGBToLinear( 1.f ) == Catch::Approx( 1.f ) );
+    CHECK( Util::SRGBToLinear( 0.5f ) == Catch::Approx( 0.21404f ).epsilon( 1e-4 ) );
+    CHECK( Util::LinearToSRGB( 0.18f ) == Catch::Approx( 0.46136f ).epsilon( 1e-4 ) );
+
+    F32 previous = -1.f;
+    for ( U32 byte = 0u; byte < 256u; ++byte )
+    {
+        CAPTURE( byte );
+        const F32 linear = Util::SRGBToLinear( to_F32( byte ) / 255.f );
+        CHECK( linear > previous );
+        CHECK( std::lround( Util::LinearToSRGB( linear ) * 255.f ) == to_I32( byte ) );
+        previous = linear;
+    }
+}
+
+TEST_CASE( "Whole colours convert between sRGB and linear light like their channels", "[math_vectors_test]" )
+{
+    const FColour4 colour{ 0.02f, 0.5f, 0.9f, 0.3f };
+
+    const FColour4 linear = Util::SRGBToLinear( colour );
+    CHECK( linear.r == Catch::Approx( Util::SRGBToLinear( colour.r ) ) );
+    CHECK( linear.g == Catch::Approx( Util::SRGBToLinear( colour.g ) ) );
+    CHECK( linear.b == Catch::Approx( Util::SRGBToLinear( colour.b ) ) );
+    CHECK( linear.a == colour.a );
+    CHECK( Util::SRGBToLinear( colour.rgb ).compare( linear.rgb, 1e-6f ) );
+
+    const FColour4 encoded = Util::LinearToSRGB( colour );
+    CHECK( encoded.r == Catch::Approx( Util::LinearToSRGB( colour.r ) ) );
+    CHECK( encoded.g == Catch::Approx( Util::LinearToSRGB( colour.g ) ) );
+    CHECK( encoded.b == Catch::Approx( Util::LinearToSRGB( colour.b ) ) );
+    CHECK( encoded.a == colour.a );
+    CHECK( Util::LinearToSRGB( colour.rgb ).compare( encoded.rgb, 1e-6f ) );
+}
 
 } //namespace Divide

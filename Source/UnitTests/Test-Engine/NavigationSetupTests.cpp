@@ -52,6 +52,11 @@ namespace Divide
         CHECK( TerrainHeightCacheName( "a.b", "heightfield.raw", dims, range, 1u, false ) !=
                TerrainHeightCacheName( "a_b", "heightfield.raw", dims, range, 1u, false ) );
 
+        // Old caches are found by the terrain folder
+        CHECK( SameTerrainHeightSource( main, TerrainHeightCacheName( "Main", "heightfield.raw", vec2<U16>{ 128u, 64u }, float2{ 0.f, 6.f }, 2u, true ) ) );
+        CHECK_FALSE( SameTerrainHeightSource( main, featureTests ) );
+        CHECK_FALSE( SameTerrainHeightSource( main, "Main_Main_vegetation_grass_1_00000000000000ff.cache" ) );
+
         // Same descriptor but a different grid or altitude range must not share a cache either
         CHECK( main != TerrainHeightCacheName( "Main", "heightfield.raw", vec2<U16>{ 128u, 64u }, range, 1u, false ) );
         CHECK( main != TerrainHeightCacheName( "Main", "heightfield.raw", dims, float2{ 0.f, 6.f }, 1u, false ) );
@@ -321,6 +326,7 @@ namespace Divide
     TEST_CASE( "NavigationComponent fields round-trip through scene XML", "[navmesh][serialization]" )
     {
         platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         Application app;
         PlatformContext context{ app };
         EditorComponent component{ context, ComponentType::NAVIGATION, "NAVIGATION" };
@@ -381,15 +387,20 @@ namespace Divide
         NavSceneSnapshot snapshot;
         {
             NavGeometryEntry boxEntry;
+            boxEntry._nodePathHash = 2u;
             boxEntry._detailLevel = MeshDetailLevel::BOUNDINGBOX;
             boxEntry._areaType = SamplePolyAreas::SAMPLE_AREA_OBSTACLE;
             BoundingBox bb;
             bb.set( float3( -1.f, 0.f, -1.f ), float3( 1.f, 2.f, 1.f ) );
             boxEntry._boxPoints = bb.getPoints();
             snapshot._entries.push_back( MOV( boxEntry ) );
+            NavGeometryEntry sibling = snapshot._entries.front();
+            sibling._boxPoints[0].x += 1.f;
+            snapshot._entries.push_back( MOV( sibling ) );
         }
         {
             NavGeometryEntry meshEntry;
+            meshEntry._nodePathHash = 1u;
             meshEntry._detailLevel = MeshDetailLevel::MAXIMUM;
             meshEntry._areaType = SamplePolyAreas::SAMPLE_POLYAREA_GROUND;
             meshEntry._worldMatrix = mat4<F32>( float3( 3.f, 0.f, -2.f ), float3( 2.f, 1.f, 2.f ) );
@@ -415,12 +426,15 @@ namespace Divide
 
         NavModelData serial;
         NavModelData parallel;
-        REQUIRE( BuildModelData( snapshot, serial, nullptr ) );
-        REQUIRE( BuildModelData( snapshot, parallel, &pool ) );
+        snapshot.sortByNodePath();
+        REQUIRE( BuildModelData( snapshot, serial, 0.f, nullptr ) );
+        std::ranges::reverse( snapshot._entries );
+        snapshot.sortByNodePath();
+        REQUIRE( BuildModelData( snapshot, parallel, 0.f, &pool ) );
 
         REQUIRE( serial.getVertCount() == parallel.getVertCount() );
         REQUIRE( serial.getTriCount() == parallel.getTriCount() );
-        CHECK( serial.getVertCount() == 8u + Config::Navigation::PARALLEL_GEOMETRY_VERTEX_THRESHOLD + 64u );
+        CHECK( serial.getVertCount() == 16u + Config::Navigation::PARALLEL_GEOMETRY_VERTEX_THRESHOLD + 64u );
         CHECK( std::equal( serial.getVerts(), serial.getVerts() + to_size( serial.getVertCount() ) * 3u, parallel.getVerts() ) );
         CHECK( std::equal( serial.getTris(), serial.getTris() + to_size( serial.getTriCount() ) * 3u, parallel.getTris() ) );
         CHECK( serial.getAreaTypes() == parallel.getAreaTypes() );

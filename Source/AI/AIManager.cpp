@@ -5,7 +5,11 @@
 #include "AI/PathFinding/NavMeshes/Headers/NavMesh.h"
 #include "Core/Headers/TaskPool.h"
 #include "ECS/Components/Headers/BoundsComponent.h"
+#include "Graphs/Headers/SceneGraph.h"
 #include "Graphs/Headers/SceneGraphNode.h"
+#include "Graphs/Headers/SceneNode.h"
+#include "Managers/Headers/ProjectManager.h"
+#include "Scenes/Headers/Scene.h"
 
 #include <algorithm>
 #include <cmath>
@@ -51,6 +55,9 @@ void AIManager::destroy()
         pendingCandidates.swap(_pendingCandidates);
         deferredReplacements.swap(_deferredReplacements);
         _deferredReadyRadii.clear();
+        _requestedNavMeshes = 0u;
+        _settledNavMeshes   = 0u;
+        _failedNavMeshes    = 0u;
         for (NavMeshMap::value_type& entry : pendingCandidates)
         {
             if (entry.second != nullptr)
@@ -65,6 +72,7 @@ void AIManager::destroy()
     {
         LockGuard<Mutex> w_lock(_updateMutex);
         _aiTeams.clear();
+        _incompleteNavMeshes = 0u;
     }
 
     NavMeshMap navMeshes;
@@ -99,7 +107,7 @@ void AIManager::update(const U64 deltaTimeUS) {
             /// Lock the entities during update() adding or deleting entities is
             /// suspended until this returns
             LockGuard<Mutex> r_lock(_updateMutex);
-            if (!_aiTeams.empty() && !_pauseUpdate && !_rebuildGate) {
+            if (!_aiTeams.empty() && !_pauseUpdate && !_rebuildGate && _incompleteNavMeshes == 0u) {
                 _updating = true;
                 _updatingThread.store(std::this_thread::get_id(), std::memory_order_release);
                 if (_sceneCallback) {
@@ -120,6 +128,12 @@ void AIManager::update(const U64 deltaTimeUS) {
         flushDeferredNavMeshWork();
         _previousTimeUS = _currentTimeUS;
         _running = false;
+    }
+
+    // Also without game time, so a paused scene gets its mesh
+    if ( !shouldStop() )
+    {
+        startRequestedNavMeshes();
     }
 }
 
@@ -265,11 +279,16 @@ void AIManager::navMeshReady(const AIEntity::PresetAgentRadius radius)
     {
         team.second->addCrowd(radius, navMesh);
     }
+    if (navMesh->isComplete())
+    {
+        clearIncompleteNavMesh(radius);
+    }
 }
 
 bool AIManager::replaceNavMesh(const AIEntity::PresetAgentRadius radius, std::unique_ptr<Navigation::NavigationMesh>&& candidate)
 {
-    if (candidate == nullptr || !candidate->isReady())
+    // Crowds only attach to a complete mesh, so an incomplete candidate would leave every team without one.
+    if (candidate == nullptr || !candidate->isComplete())
     {
         return false;
     }
@@ -326,6 +345,8 @@ bool AIManager::replaceNavMesh(const AIEntity::PresetAgentRadius radius, std::un
                 std::remove(_deferredReadyRadii.begin(), _deferredReadyRadii.end(), radius),
                 _deferredReadyRadii.end());
 
+            clearNavMeshRequest( radius );
+
             std::unique_ptr<Navigation::NavigationMesh>& slot = _navMeshes[radius];
             previous = MOV(slot);
             slot = MOV(candidate);
@@ -335,6 +356,7 @@ bool AIManager::replaceNavMesh(const AIEntity::PresetAgentRadius radius, std::un
         {
             team.second->addCrowd(radius, navMesh);
         }
+        clearIncompleteNavMesh(radius);
     }
 
     // Destroy displaced meshes after crowds stopped referencing them and all locks were released.
@@ -484,8 +506,10 @@ bool AIManager::destroyNavMesh(const AIEntity::PresetAgentRadius radius)
         {
             team.second->removeCrowd(radius);
         }
+        clearIncompleteNavMesh(radius);
 
         LockGuard<SharedMutex> navMeshLock(_navMeshMutex);
+        clearNavMeshRequest( radius );
         const NavMeshMap::iterator pendingIt = _pendingCandidates.find(radius);
         if (pendingIt != std::end(_pendingCandidates))
         {
@@ -539,6 +563,136 @@ bool AIManager::destroyNavMesh(const AIEntity::PresetAgentRadius radius)
     return destroyed;
 }
 
+bool AIManager::requestNavMesh( const AIEntity::PresetAgentRadius radius )
+{
+    if ( isBuildingNavMesh( radius ) )
+    {
+        return false;
+    }
+
+    LockGuard<SharedMutex> navMeshLock( _navMeshMutex );
+    if ( (_requestedNavMeshes & RadiusBit( radius )) == 0u )
+    {
+        clearNavMeshRequest( radius );
+        _requestedNavMeshes |= RadiusBit( radius );
+    }
+    return true;
+}
+
+NavMeshStatus AIManager::navMeshStatus( const AIEntity::PresetAgentRadius radius ) const
+{
+    if ( isBuildingNavMesh( radius ) )
+    {
+        return NavMeshStatus::BUILDING;
+    }
+
+    SharedLock<SharedMutex> navMeshLock( _navMeshMutex );
+    if ( (_requestedNavMeshes & RadiusBit( radius )) != 0u )
+    {
+        return NavMeshStatus::WAITING;
+    }
+    if ( (_failedNavMeshes & RadiusBit( radius )) != 0u )
+    {
+        return NavMeshStatus::FAILED;
+    }
+
+    const NavMeshMap::const_iterator it = _navMeshes.find( radius );
+    const bool isReady = it != std::end( _navMeshes ) && it->second != nullptr && it->second->isComplete();
+    return isReady ? NavMeshStatus::READY : NavMeshStatus::NONE;
+}
+
+bool AIManager::isSceneReady() const
+{
+    const auto hasLoaded = []( const SceneGraphNode* node )
+    {
+        return node->getNode().getState() == ResourceState::RES_LOADED;
+    };
+    return _parentScene.loadComplete() &&
+           std::ranges::all_of( _parentScene.sceneGraph()->getNodesByType( SceneNodeType::TYPE_TERRAIN ), hasLoaded );
+}
+
+bool AIManager::isReplacingNavMesh( const AIEntity::PresetAgentRadius radius ) const
+{
+    const auto isForRadius = [radius]( const DeferredReplacement& item )
+    {
+        return item._radius == radius;
+    };
+    SharedLock<SharedMutex> navMeshLock( _navMeshMutex );
+    return _pendingCandidates.find( radius ) != std::end( _pendingCandidates ) ||
+           std::ranges::any_of( _deferredReplacements, isForRadius );
+}
+
+bool AIManager::isBuildingNavMesh( const AIEntity::PresetAgentRadius radius ) const
+{
+    const auto isForRadius = [radius]( const RegionRebuildRequest& request )
+    {
+        return request._radius == radius;
+    };
+    {
+        LockGuard<Mutex> rebuildLock( _rebuildMutex );
+        if ( (_rebuildActive && isForRadius( _activeRebuild )) ||
+             std::ranges::any_of( _pendingRebuilds, isForRadius ) )
+        {
+            return true;
+        }
+    }
+    if ( isReplacingNavMesh( radius ) )
+    {
+        return true;
+    }
+
+    SharedLock<SharedMutex> navMeshLock( _navMeshMutex );
+    const NavMeshMap::const_iterator it = _navMeshes.find( radius );
+    return it != std::end( _navMeshes ) && it->second != nullptr && it->second->isBuilding();
+}
+
+void AIManager::startRequestedNavMeshes()
+{
+    U8 requested = 0u;
+    {
+        LockGuard<SharedMutex> navMeshLock( _navMeshMutex );
+        if ( _requestedNavMeshes == 0u )
+        {
+            return;
+        }
+
+        // The bounds of a terrain that has just loaded are resolved by the next scene update
+        const U8 settled = isSceneReady() ? _requestedNavMeshes : U8{ 0u };
+        requested = to_U8( std::exchange( _settledNavMeshes, settled ) & settled );
+    }
+
+    for ( U8 i = 0u; i < to_base( AIEntity::PresetAgentRadius::COUNT ); ++i )
+    {
+        const AIEntity::PresetAgentRadius radius = static_cast<AIEntity::PresetAgentRadius>( i );
+        if ( (requested & RadiusBit( radius )) == 0u || isBuildingNavMesh( radius ) )
+        {
+            continue;
+        }
+
+        {
+            LockGuard<SharedMutex> navMeshLock( _navMeshMutex );
+            clearNavMeshRequest( radius );
+        }
+
+        const auto onFinished = [this, radius]( const bool replaced )
+        {
+            if ( !replaced )
+            {
+                LockGuard<SharedMutex> navMeshLock( _navMeshMutex );
+                _failedNavMeshes |= RadiusBit( radius );
+            }
+        };
+
+        Navigation::DivideRecast& recast = *_parentScene.parent().parent().recast();
+        auto candidate = std::make_unique<Navigation::NavigationMesh>( _parentScene.context(), recast, _parentScene );
+        candidate->setFileName( _parentScene.resourceName() );
+        if ( !replaceNavMeshAsync( radius, MOV( candidate ), _parentScene.sceneGraph()->getRoot(), onFinished ) )
+        {
+            onFinished( false );
+        }
+    }
+}
+
 bool AIManager::requestNavMeshRegionRebuild(const AIEntity::PresetAgentRadius radius,
                                             SceneGraphNode* root,
                                             const BoundingBox& changedBounds,
@@ -565,7 +719,8 @@ bool AIManager::requestNavMeshRegionRebuild(const AIEntity::PresetAgentRadius ra
     }
 
     if (const Navigation::NavigationMesh* existing = getNavMesh(radius);
-        existing == nullptr || !existing->isReady() || existing->isFullBuildInProgress())
+        existing == nullptr || !existing->isReady() || existing->isFullBuildInProgress() ||
+        isReplacingNavMesh( radius ))
     {
         return false;
     }
@@ -588,6 +743,7 @@ bool AIManager::requestNavMeshRegionRebuild(const AIEntity::PresetAgentRadius ra
 
         LockGuard<Mutex> w_lock(_rebuildMutex);
         if (_destroyingAll ||
+            isReplacingNavMesh( radius ) ||
             std::find(_destroyingNavMeshes.begin(), _destroyingNavMeshes.end(), radius) != _destroyingNavMeshes.end())
         {
             return false;
@@ -721,16 +877,36 @@ void AIManager::runRegionRebuild(const AIEntity::PresetAgentRadius radius,
         success = navMesh->rebuildRegion(root, bounds, *snapshot);
     }
 
-    if (!_rebuildCancel)
     {
-        // A failed tile commit can still leave the navmesh partially updated, so refresh crowds unless cancelled.
         LockGuard<Mutex> updateLock(_updateMutex);
-        for (AITeamMap::value_type& team : _aiTeams)
+        // Read once: a cancel that lands after this read finds the crowds already refreshed.
+        if (_rebuildCancel)
         {
-            team.second->removeCrowd(radius);
-            if (navMesh != nullptr && navMesh->isReady())
+            // The cancel may have arrived too late to stop the edit, so the mesh may have changed under crowds that
+            // were not refreshed. AI stays suspended until the canceller removes or replaces those crowds.
+            _incompleteNavMeshes |= RadiusBit(radius);
+        }
+        else
+        {
+            // A failed edit may have changed some tiles or published a new mesh, so refresh crowds.
+            // Crowds stay detached from a mesh a failed tile commit left incomplete, until a later edit or build replaces it.
+            for (AITeamMap::value_type& team : _aiTeams)
             {
-                team.second->addCrowd(radius, navMesh);
+                team.second->removeCrowd(radius);
+                if (navMesh != nullptr && navMesh->isComplete())
+                {
+                    team.second->addCrowd(radius, navMesh);
+                }
+            }
+
+            // Agents without a crowd cannot take destinations, so AI waits for a repair instead of acting on them
+            if (navMesh != nullptr && navMesh->isReady() && !navMesh->isComplete())
+            {
+                _incompleteNavMeshes |= RadiusBit(radius);
+            }
+            else
+            {
+                clearIncompleteNavMesh(radius);
             }
         }
     }

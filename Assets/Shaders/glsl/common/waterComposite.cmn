@@ -8,23 +8,29 @@
 #define WATER_FRESNEL(COS_THETA) (WATER_FRESNEL_F0 + (1.f - WATER_FRESNEL_F0) * WATER_POWER5(1.f - (COS_THETA)))
 #define WATER_WAVE_OFFSET(WAVE_NORMAL, SURFACE_NORMAL, NOISE_FACTOR) \
     (((WAVE_NORMAL) - (SURFACE_NORMAL)) * (NOISE_FACTOR))
+#ifndef WATER_MIN
+#define WATER_MIN(A, B) min((A), (B))
+#endif
+#define WATER_WAVE_RELIEF 0.032f // Height range of the two summed wave layers, as a fraction of a texture tile
+#define WATER_WAVE_MAX_SHIFT 0.16f // Longest horizontal march through the waves, in texture tiles
+// The relief to march, in texture tiles: less near the horizon, where the march is longest, and near the surface, so that it starts in front of the eye
+#define WATER_WAVE_DEPTH(HEIGHT_SCALE, FACING, EYE_HEIGHT) \
+    WATER_MIN(WATER_WAVE_RELIEF * (HEIGHT_SCALE), WATER_MIN(WATER_WAVE_MAX_SHIFT * (FACING), (EYE_HEIGHT)))
+// Flattens the waves as a pixel, measured in texture tiles, grows to the size of a crest
+#define WATER_WAVE_FADE(PIXEL_SIZE) (1.f - WATER_SMOOTHSTEP(0.01f, 0.04f, (PIXEL_SIZE)))
 #define WATER_COMPOSITE(REFRACTION, REFLECTION, FRESNEL) \
     ((REFRACTION) * (1.f - (FRESNEL)) + (REFLECTION) * (FRESNEL))
 
-// Match sky.glsl's twilight blend. The sunless scene fallback puts the sun overhead.
 #ifndef WATER_SATURATE
 #define WATER_SATURATE(X) clamp((X), 0.f, 1.f)
 #endif
-#define WATER_NIGHT_WEIGHT(SUN_HEIGHT) WATER_SATURATE(2.95f * (0.15f - (SUN_HEIGHT)))
+// NIGHT_WEIGHT is SKY_NIGHT_WEIGHT from skyTwilight.cmn. The sunless scene fallback puts the sun overhead.
 #define WATER_DAYLIGHT(NIGHT_WEIGHT) (1.f - (NIGHT_WEIGHT))
 #define WATER_NIGHT_FLOOR 0.01f
 #define WATER_MOONLIGHT(NIGHT_WEIGHT) (WATER_NIGHT_FLOOR * (NIGHT_WEIGHT))
-// Keep the far horizon moonlit until sunrise, then reach the authored fog
-// colour at the same elevation where the sky finishes its twilight blend.
 #ifndef WATER_SMOOTHSTEP
 #define WATER_SMOOTHSTEP(LO, HI, X) smoothstep((LO), (HI), (X))
 #endif
-#define WATER_FOG_LIGHT(SUN_HEIGHT) (WATER_NIGHT_FLOOR + (1.f - WATER_NIGHT_FLOOR) * WATER_SMOOTHSTEP(0.f, 0.15f, SUN_HEIGHT))
 #define WATER_HIGHLIGHT_WEIGHT(SUN_HEIGHT, COSINE, DAY, NIGHT) ((COSINE) > 0.f ? (DAY) * WATER_SATURATE((SUN_HEIGHT) / 0.15f) : (NIGHT) * WATER_SATURATE(-(SUN_HEIGHT) / 0.15f))
 
 // Foam where the water meets a surface. The refraction pass stores the edge in its alpha channel: 1 where the refracted
@@ -34,6 +40,19 @@
 #define WATER_FOAM_FEATHER 0.2f
 #define WATER_FOAM(EDGE, NOISE, INTENSITY) \
     ((INTENSITY) * (EDGE) * WATER_SMOOTHSTEP(1.f - (EDGE) - WATER_FOAM_FEATHER, 1.f - (EDGE) + WATER_FOAM_FEATHER, (NOISE)))
+
+// Small waves wash the foam in and out. PHASE runs from 0 to 1 and starts over: a thin line of foam comes in from the outer end
+// of the band, reaches the contact as the band is at its widest, and the band draws back until the next one.
+#define WATER_SWASH_SECONDS 4.5f
+#define WATER_SWASH_DRAW_BACK 0.75f
+#define WATER_SWASH_LINE_WIDTH 0.2f
+#define WATER_SWASH_PULSE(PHASE) (4.f * (PHASE) * (1.f - (PHASE)))
+#define WATER_SWASH_BAND(EDGE, PHASE) \
+    WATER_SATURATE(1.f - (1.f - (EDGE)) / (1.f - WATER_SWASH_DRAW_BACK * WATER_SWASH_PULSE(PHASE)))
+#define WATER_SWASH_LINE(EDGE, PHASE) \
+    (WATER_SATURATE(1.f - abs((EDGE) - (PHASE)) / WATER_SWASH_LINE_WIDTH) * WATER_SWASH_PULSE(PHASE) * WATER_SATURATE((EDGE) / WATER_SWASH_LINE_WIDTH))
+#define WATER_SWASH(EDGE, PHASE) max(WATER_SWASH_BAND(EDGE, PHASE), WATER_SWASH_LINE(EDGE, PHASE))
+
 // Diffuse albedo of the foam, which the water shader lights like any other surface
 #define WATER_FOAM_ALBEDO 0.8f
 

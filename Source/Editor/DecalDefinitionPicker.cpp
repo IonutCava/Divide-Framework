@@ -5,6 +5,7 @@
 #include "ECS/Components/Headers/DecalComponent.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Rendering/Decals/Headers/DecalDefinitionAsset.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -91,7 +92,7 @@ namespace Divide
 
         EditorComponentField picker = {};
         picker._name                = PICKER_FIELD_NAME;
-        picker._tooltip             = "Choose a definition from Assets/Decals. New definitions load at frame end.";
+        picker._tooltip             = LOCALE_TEXT( "EDITOR_PROP_DECAL_PICK_TIP" );
         picker._type                = EditorComponentFieldType::DROPDOWN_TYPE;
         picker._basicType           = PushConstantType::UINT;
         picker._range               = { 0.f, to_F32( _names.size() ) };
@@ -124,13 +125,13 @@ namespace Divide
         };
         picker._displayNameGetter = [this]( const U32 index, void* ) noexcept
         {
-            return index < _names.size() ? _names[index].c_str() : "(not in Assets/Decals)";
+            return index < _names.size() ? _names[index].c_str() : LOCALE_TEXT( "EDITOR_PROP_DECAL_NOT_LISTED" );
         };
         editor.registerField( MOV( picker ) );
 
         EditorComponentField button = {};
         button._name                = RESCAN_FIELD_NAME;
-        button._tooltip             = "List the definition files in Assets/Decals again";
+        button._tooltip             = LOCALE_TEXT( "EDITOR_PROP_DECAL_RESCAN_TIP" );
         button._type                = EditorComponentFieldType::BUTTON;
         button._serialise           = false;
         button._buttonEditsScene    = false;

@@ -107,8 +107,7 @@ namespace Divide
         /// Discover picker entries at scene load, off the frame thread.
         void prepareDefinitionPicker();
 
-        /// Editor builds: draws the box and projection direction of every selected decal. Run it after syncToPool, so the
-        /// box matches what the decal draws with. The debug primitives outlive a few frames, so once per fixed step is enough.
+        /// Editor builds: draws the box and projection direction of every selected decal. Call after syncToPool.
         void drawSelectedBoxes( GFXDevice& gfxInOut, bool editMode );
 
     private:
@@ -122,8 +121,7 @@ namespace Divide
         vector<DecalComponent*> _pendingRegistrations;
         U64 _reconciledGeneration{ U64_MAX };
         std::unique_ptr<DecalDefinitionPicker> _picker;
-        /// The pool's definition generation this system last resolved names against
-        U32 _definitionGeneration{ 0u };
+        U32 _definitionGeneration{ 0u }; ///< Of the pool, when names were last resolved
         /// Some components found the authored slots full and register when one is released
         bool _awaitingSlots{ false };
         bool _reportedSlotsFull{ false };

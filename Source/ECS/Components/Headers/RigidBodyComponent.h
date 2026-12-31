@@ -34,9 +34,11 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #define DVD_RIGID_BODY_COMPONENT_H_
 
 #include "SGNComponent.h"
+#include "Physics/Headers/ManualCollider.h"
 #include "Physics/Headers/PhysicsAsset.h"
 
 namespace Divide {
+class SceneGraph;
 
     enum class PhysicsGroup : U8 {
         GROUP_STATIC = 0,
@@ -71,6 +73,12 @@ namespace Divide {
         ~RigidBodyComponent() override;
 
         void physicsCollisionGroup(PhysicsGroup group);
+
+        /// Replaces the node's own shape. The body becomes static and ignores the node's transform.
+        /// Call it on the main thread, outside a physics step. The old body stays until the next frame start.
+        void manualColliders( vector<ManualCollider> colliders );
+        [[nodiscard]] std::span<const ManualCollider> manualColliders() const noexcept { return _manualColliders; }
+
         void loadFromXML(const XML::Node& pt) override;
 
         /// Write-back generation in which the simulation last moved this node's body; 0 without a body
@@ -81,19 +89,31 @@ namespace Divide {
 
         void onCollision(const RigidBodyComponent& collider);
 
-        void onCollisionCbk(const DELEGATE<void, const RigidBodyComponent&>& cbk) { _collisionCbk = cbk; }
+        /// The scene graph only searches for collisions that involve a node with a callback. Pass an empty delegate to stop listening.
+        /// Call it between scene updates, not from a task or from inside a collision callback.
+        void onCollisionCbk( const DELEGATE<void, const RigidBodyComponent&>& cbk );
+        [[nodiscard]] bool hasCollisionCbk() const noexcept { return static_cast<bool>(_collisionCbk); }
 
         PROPERTY_R(PhysicsGroup, physicsCollisionGroup, PhysicsGroup::GROUP_COUNT);
         PROPERTY_R(bool, isKinematic, false);
+        PROPERTY_RW(bool, showCollider, false);
         PROPERTY_RW(StaticSubmeshCollider, staticSubmeshCollider, StaticSubmeshCollider::NONE);
 
         class Attorney
         {
+            friend class Divide::SceneGraph;
+            static void SetSimulationActive( RigidBodyComponent& body, const bool active )
+            {
+                if ( body._rigidBody != nullptr )
+                {
+                    body._rigidBody->sceneActive( active );
+                }
+            }
             friend class PhysicsJolt;
             friend class JoltTerrainColliderGate;
             friend class Terrain;
-            static bool terrainGeometryRejected(const RigidBodyComponent& body) noexcept { return body._terrainGeometryRejected; }
-            static void rejectTerrainGeometry(RigidBodyComponent& body, const bool rejected = true) noexcept { body._terrainGeometryRejected = rejected; }
+            static bool geometryRejected( const RigidBodyComponent& body ) noexcept { return body._geometryRejected; }
+            static void rejectGeometry( RigidBodyComponent& body, const bool rejected = true ) noexcept { body._geometryRejected = rejected; }
             /// Returns whether the body was already rejected. Only a rejected terrain allocates the record.
             static bool setTerrainTransformRejected(RigidBodyComponent& body, const bool rejected, const TerrainPoseKey& pose = {}, const U64 heightRevision = 0u)
             {
@@ -137,9 +157,11 @@ namespace Divide {
 
       private:
         bool filterCollision(const RigidBodyComponent& collider);
+        [[nodiscard]] bool isAlwaysStatic() const;
 
       private:
         DELEGATE<void, const RigidBodyComponent&> _collisionCbk;
+        vector<ManualCollider> _manualColliders;
         PhysicsAsset_uptr _rigidBody;
         /// Set only while a terrain collider is rejected for its transform, so other bodies pay one pointer
         std::unique_ptr<TerrainPoseRejection> _terrainPoseRejection;
@@ -147,7 +169,8 @@ namespace Divide {
         /// Group last applied to _rigidBody; RigidBodySystem applies changes at frame start
         PhysicsGroup _appliedCollisionGroup = PhysicsGroup::GROUP_COUNT;
         U8 _rejectedSubmeshColliderModes = 0u;
-        bool _terrainGeometryRejected = false;
+        bool _geometryRejected = false;
+        bool _rebuildBody = false;
         bool _nonStaticTerrainGroupLogged = false;
     END_COMPONENT(RigidBody)
 
