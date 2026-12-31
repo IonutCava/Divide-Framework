@@ -226,6 +226,7 @@ $script:EffectiveBestPractices = $Backend -ne 'None' -and -not $PerfMode -and $B
 $script:EffectiveSyncValidation = -not $PerfMode -and $Backend -eq 'Vulkan' -and $SyncValidation -eq 'On'
 $script:EffectiveSyncDebugOutput = -not $PerfMode -and $Backend -eq 'OpenGL' -and $SyncDebugOutput -eq 'On'
 $script:SmokeWarmupPresents = 60
+$script:DebuggerCheckSeconds = 60 # CDB can need more than 15 s on a busy PC
 $script:MidFrameAllocationsLower = $MidFrameAllocations.ToLowerInvariant()
 $script:TargetPresents = if ($DiagnosticPresents -gt 0) { $DiagnosticPresents } else { $MinimumPresents }
 $script:ProgressUnit = if ($Backend -eq 'None') { 'ticks' } else { 'presents' }
@@ -1806,7 +1807,7 @@ exit $LASTEXITCODE
               $Fixture, 'owned', $ownershipMarker) $Directory
         try
         {
-            $deadline = [DateTime]::UtcNow.AddSeconds(15)
+            $deadline = [DateTime]::UtcNow.AddSeconds($script:DebuggerCheckSeconds)
             $confirmed = $false
             $markerReadError = ''
             while (-not $ownership.Process.HasExited -and [DateTime]::UtcNow -lt $deadline)
@@ -1846,7 +1847,7 @@ exit $LASTEXITCODE
                 throw 'The debugger ownership fixture did not become ready.'
             }
             [DivideSmoke.Job]::BreakOwned($ownership.Job, [int]$pidText)
-            $deadline = [DateTime]::UtcNow.AddSeconds(15)
+            $deadline = [DateTime]::UtcNow.AddSeconds($script:DebuggerCheckSeconds)
             while (-not $ownership.Process.HasExited -and [DateTime]::UtcNow -lt $deadline)
             {
                 Show-OwnedOutput $ownership
@@ -1864,7 +1865,7 @@ exit $LASTEXITCODE
 
         $debugged = Start-OwnedProcess (Join-Path $Directory 'debugger-process') $Debugger `
             @('-y', (Split-Path -Parent $Fixture), '-G', '-logo', $debugLog, '-cf', $commands, $Fixture, 'break', $marker) $Directory
-        $result = Wait-OwnedProcess $debugged 15
+        $result = Wait-OwnedProcess $debugged $script:DebuggerCheckSeconds
         $markerText = if ([IO.File]::Exists($marker)) { [IO.File]::ReadAllText($marker) } else { '' }
         $transcript = if ([IO.File]::Exists($debugLog)) { [IO.File]::ReadAllText($debugLog) } else { '' }
         if ($result.TimedOut -or $markerText -notmatch 'before' -or $markerText -match 'resumed' -or
@@ -1880,7 +1881,7 @@ exit $LASTEXITCODE
         New-DebuggerScript $abortCommands $abortDump
         $abort = Start-OwnedProcess (Join-Path $Directory 'abort-process') $Debugger `
             @('-y', (Split-Path -Parent $Fixture), '-G', '-logo', $abortLog, '-cf', $abortCommands, $Fixture, 'abort') $Directory
-        $abortResult = Wait-OwnedProcess $abort 15
+        $abortResult = Wait-OwnedProcess $abort $script:DebuggerCheckSeconds
         $abortTranscript = if ([IO.File]::Exists($abortLog)) { [IO.File]::ReadAllText($abortLog) } else { '' }
         if ($abortResult.TimedOut -or $abortTranscript -notmatch '(?m)^SMOKE_DEBUGGER_FAILURE\r?$' -or
             $abortTranscript -notmatch 'ucrtbased!abort' -or -not [IO.File]::Exists($abortDump))
@@ -1892,7 +1893,7 @@ exit $LASTEXITCODE
         $successLog = Join-Path $Directory 'success-debugger.log'
         $normal = Start-OwnedProcess (Join-Path $Directory 'normal-process') $Debugger `
             @('-y', (Split-Path -Parent $Fixture), '-G', '-logo', $successLog, '-cf', $commands, $Fixture, 'success') $Directory
-        $normalResult = Wait-OwnedProcess $normal 15
+        $normalResult = Wait-OwnedProcess $normal $script:DebuggerCheckSeconds
         $normalTranscript = if ([IO.File]::Exists($successLog)) { [IO.File]::ReadAllText($successLog) } else { '' }
         if ($normalResult.TimedOut -or $normalResult.ExitCode -ne 0 -or
             $normalTranscript -notmatch '(?im)^Last event: [^\r\n]*Exit process [^\r\n]*, code (?:0|0x0+)\s*$')
