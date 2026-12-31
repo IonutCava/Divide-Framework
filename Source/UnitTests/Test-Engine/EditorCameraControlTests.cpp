@@ -393,6 +393,17 @@ namespace Divide
             CheckProjection( camera );
         }
 
+        SECTION( "The near plane never moves the far plane" )
+        {
+            constexpr F32 CLOSE_FAR_PLANE = 0.05f;
+            camera.setProjection( float4{ -5.f, 5.f, -5.f, 5.f }, float2{ 0.01f, CLOSE_FAR_PLANE } );
+            SetCameraLens( camera, CameraLensField::NEAR_PLANE, 0.1f );
+            CHECK( snapshot._zPlanes.min > 0.f );
+            CHECK( snapshot._zPlanes.min < CLOSE_FAR_PLANE );
+            CHECK( snapshot._zPlanes.max == CLOSE_FAR_PLANE );
+            CheckProjection( camera );
+        }
+
         SECTION( "Far plane" )
         {
             const F32 nearPlane = GENERATE( 0.1f, 50.f, 5.0e8f );

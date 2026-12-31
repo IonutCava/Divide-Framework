@@ -316,8 +316,10 @@ namespace Divide
             case CameraLensField::VERTICAL_FOV: return { MIN_VERTICAL_FOV_DEGREES, MAX_VERTICAL_FOV_DEGREES };
             case CameraLensField::NEAR_PLANE:
             {
-                const F32 farPlane = std::min( zPlanes.max, MAX_FAR_PLANE );
-                return { Camera::s_minNearZ, std::max( farPlane - MinClipRange( farPlane ), Camera::s_minNearZ ) };
+                const F32 farPlane     = std::min( zPlanes.max, MAX_FAR_PLANE );
+                const F32 clipRange    = std::min( MinClipRange( farPlane ), std::abs( farPlane ) * 0.5f );
+                const F32 maxNearPlane = farPlane - clipRange;
+                return { std::min( Camera::s_minNearZ, maxNearPlane ), maxNearPlane };
             }
             case CameraLensField::FAR_PLANE:
             {
@@ -330,18 +332,25 @@ namespace Divide
         DIVIDE_UNEXPECTED_CALL();
     }
 
+    F32 CameraLens( const Camera& camera, const CameraLensField field ) noexcept
+    {
+        const CameraSnapshot& snapshot = camera.snapshot();
+        switch ( field )
+        {
+            case CameraLensField::ASPECT_RATIO: return snapshot._aspectRatio;
+            case CameraLensField::VERTICAL_FOV: return snapshot._fov.value;
+            case CameraLensField::NEAR_PLANE:   return snapshot._zPlanes.min;
+            case CameraLensField::FAR_PLANE:    return snapshot._zPlanes.max;
+            default: break;
+        }
+
+        DIVIDE_UNEXPECTED_CALL();
+    }
+
     void SetCameraLens( Camera& camera, const CameraLensField field, const F32 value )
     {
-        const float2 zPlanes = camera.snapshot()._zPlanes;
-        const float2 limits  = CameraLensLimits( field, zPlanes );
-        const F32    clamped = CLAMPED( value, limits.min, limits.max );
-        if ( field == CameraLensField::NEAR_PLANE )
-        {
-            const F32 minFarPlane = CameraLensLimits( CameraLensField::FAR_PLANE, { clamped, zPlanes.max } ).min;
-            SetZPlanes( camera, { clamped, std::max( zPlanes.max, minFarPlane ) } );
-            return;
-        }
-        WriteLens( camera, field, clamped );
+        const float2 limits = CameraLensLimits( field, camera.snapshot()._zPlanes );
+        WriteLens( camera, field, CLAMPED( value, limits.min, limits.max ) );
     }
 
     void RestoreCameraLens( Camera& camera, const CameraLensField field, const F32 value )

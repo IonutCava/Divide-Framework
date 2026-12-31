@@ -34,15 +34,20 @@ namespace Divide
         }
     };
 
-    /// Edits are clamped to the limits. Undo brings back the value from before the edit, whatever it was
+    /// Needs the field's data pointer. Edits are clamped to the limits.
+    /// Undo brings back the value from before the edit, whatever it was
     template<CameraLensField Lens>
     void BindCameraLensField( EditorComponentField& field, const CameraEditTarget& target )
     {
         field._undoOwnerGUID = target._guid;
-        field._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
+        field._dataSetter = [target, shown = static_cast<F32*>( field._data )]( const void* data, void* )
         {
-            SetCameraLens( live, Lens, value );
-        } );
+            if ( Camera* camera = target.find() )
+            {
+                SetCameraLens( *camera, Lens, *static_cast<const F32*>( data ) );
+                *shown = CameraLens( *camera, Lens );
+            }
+        };
         field._undoDataSetterFactory = [target]( const void* oldValue, [[maybe_unused]] const void* newValue )
         {
             return [target, original = *static_cast<const F32*>( oldValue )]( const void* data )

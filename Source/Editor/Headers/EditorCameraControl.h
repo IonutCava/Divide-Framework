@@ -77,6 +77,7 @@ namespace Divide
 
     /// Lowest and highest value that gives a camera with these clip planes a usable projection
     [[nodiscard]] float2 CameraLensLimits( CameraLensField field, float2 zPlanes ) noexcept;
+    [[nodiscard]] F32 CameraLens( const Camera& camera, CameraLensField field ) noexcept;
     /// Clamps the value to the limits
     void SetCameraLens( Camera& camera, CameraLensField field, F32 value );
     /// For undo: the value may be outside the limits, but is clamped if the other clip plane has moved past it

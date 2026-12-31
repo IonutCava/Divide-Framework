@@ -537,12 +537,15 @@ namespace Divide
         SCOPE_EXIT { Camera::DestroyCamera( camera ); };
         camera->setProjection( float4{ -5.f, 5.f, -5.f, 5.f }, float2{ ORIGINAL_NEAR_PLANE, 80.f } );
 
+        F32 shown = ORIGINAL_NEAR_PLANE;
         EditorComponentField field{};
+        field._data = &shown;
         BindCameraLensField<CameraLensField::NEAR_PLANE>( field, CameraEditTarget{ _ID( name ), camera->getGUID() } );
         const auto setter = field._undoDataSetterFactory( &ORIGINAL_NEAR_PLANE, &TYPED_NEAR_PLANE );
 
         field._dataSetter( &TYPED_NEAR_PLANE, nullptr );
         CHECK( camera->snapshot()._zPlanes.min == Camera::s_minNearZ );
+        CHECK( shown == Camera::s_minNearZ );
         setter( &ORIGINAL_NEAR_PLANE );
         CHECK( camera->snapshot()._zPlanes.min == ORIGINAL_NEAR_PLANE );
         setter( &TYPED_NEAR_PLANE );
