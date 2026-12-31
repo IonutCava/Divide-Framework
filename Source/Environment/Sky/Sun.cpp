@@ -220,10 +220,12 @@ D64 SunClock::secondsSince( const SunClock& other ) const noexcept
 {
     using Config::DayNight::SECONDS_PER_DAY;
 
+    constexpr D64 ROUNDING = 1e-3;
+
     const D64 days         = to_D64( _dateTime.tm_yday - other._dateTime.tm_yday );
     const D64 apart        = days * SECONDS_PER_DAY + secondsOfDay() - other.secondsOfDay();
     const D64 passed       = std::remainder( apart, DAYS_PER_YEAR * SECONDS_PER_DAY );
-    const bool isWithinDay = std::abs( passed ) < SECONDS_PER_DAY + 1.0;
+    const bool isWithinDay = std::abs( passed ) < SECONDS_PER_DAY + ROUNDING;
     return isWithinDay ? std::remainder( passed, SECONDS_PER_DAY ) : passed;
 }
 

@@ -481,6 +481,12 @@ namespace Divide
         CHECK( ClockAt( DATE, 13.0 * HOUR + DAY ).secondsSince( noon ) == DAY + HOUR );
         CHECK( noon.secondsSince( ClockAt( DATE, 13.0 * HOUR + DAY ) ) == -DAY - HOUR );
 
+        // From a time between two steps to just over a day later
+        SunClock advanced = ClockAt( DATE, 0.0 );
+        REQUIRE( advanced.advance( 4.5 ) );
+        const D64 passed = ClockAt( DATE, DAY + 4.8 ).secondsSince( advanced );
+        CHECK_THAT( passed, Catch::Matchers::WithinAbs( DAY + 0.3, 1e-3 ) );
+
         // Over midnight, on the same date, on the next one and over the end of the year
         const SunClock late = ClockAt( DATE, 23.0 * HOUR );
         CHECK( ClockAt( DATE, HOUR ).secondsSince( late ) == 2.0 * HOUR );
