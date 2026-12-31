@@ -1862,6 +1862,15 @@ namespace Divide
                 CHECK( listed() == Nodes{ glass } );
             }
 
+            SECTION( "Not while it is hidden" )
+            {
+                using RenderOptions = RenderingComponent::RenderOptions;
+                mirror->get<RenderingComponent>()->toggleRenderOption( RenderOptions::IS_VISIBLE, false );
+                CHECK( listed() == Nodes{ glass } );
+                mirror->get<RenderingComponent>()->toggleRenderOption( RenderOptions::IS_VISIBLE, true );
+                CHECK( listed() == Nodes{ mirror, glass } );
+            }
+
             SECTION( "Not while the simulation has it removed" )
             {
                 scene.simulationBaseline().begin( 1u );
