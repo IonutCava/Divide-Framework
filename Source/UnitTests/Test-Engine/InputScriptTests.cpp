@@ -31,13 +31,11 @@ namespace Divide
             InputState _state{ InputState::COUNT };
         };
 
-        /// Captures what a player delivers and, optionally, feeds it to a recorder on the target's current tick
         class CaptureTarget final : public InputAggregatorInterface
         {
           public:
             vector<DeliveredInput> _delivered;
             vector<JoystickEvent> _joystickEvents;
-            /// Runs after each delivery, like a consumer callback reacting to the event
             std::function<void( const DeliveredInput& )> _onDelivered;
             InputRecorder* _recorder{ nullptr };
             U64 _tick{ 0u };
@@ -141,7 +139,7 @@ namespace Divide
             event._joystick = slot;
             event._elementIndex = axis;
             event._axisMovement[0] = value;
-            event._axisMovement[1] = 8000;
+            event._axisMovement[1] = Config::Input::AXIS_DEADZONE;
             return event;
         }
 
@@ -164,8 +162,6 @@ namespace Divide
             return event;
         }
 
-        /// The gate may rewrite a key event; tests that do not look at it pass a copy. Without a target, what the gate delivers
-        /// is dropped.
         [[nodiscard]] bool AdmitKey( DeviceInputGate& gate, KeyEvent event, const bool playbackRunning, InputAggregatorInterface* target = nullptr )
         {
             CaptureTarget unused{};
@@ -390,7 +386,6 @@ namespace Divide
         CHECK( reparsed._durationTicks == authored._durationTicks );
         CHECK( reparsed._startsMidSession );
         CHECK( written.find( "wait 3 ticks\n" ) != std::string::npos );
-        // Seconds are written as whole ticks
         CHECK( written.find( "wait 0." ) == std::string::npos );
         // A wheel amount is written only where it differs from the whole ticks
         CHECK( written.find( "wheel 1 -1\n" ) != std::string::npos );
@@ -556,7 +551,6 @@ namespace Divide
         // Pressed again later, a chord modifier is ordinary input
         recorder.observeKey( Key( KeyCode::KC_LSHIFT, InputState::PRESSED, LSHIFT ), 14u );
         recorder.observeKey( Key( KeyCode::KC_LSHIFT, InputState::RELEASED ), 15u );
-        // The chord pressed to stop
         recorder.observeKey( Key( KeyCode::KC_RCONTROL, InputState::PRESSED, to_base( KeyModifier::RCTRL ) ), 20u );
         recorder.observeKey( Key( KeyCode::KC_RSHIFT, InputState::PRESSED, to_base( KeyModifier::RCTRL ) | to_base( KeyModifier::RSHIFT ) ), 20u );
 
@@ -643,7 +637,6 @@ namespace Divide
             CHECK( events[i]._code == to_base( keys[i] ) );
             CHECK( events[i]._state == InputState::PRESSED );
             CHECK( events[i]._tick == i );
-            // Only what the recording pressed is released
             CHECK( events[3u + i]._state == InputState::RELEASED );
             CHECK( events[3u + i]._code == to_base( keys[i] ) );
         }
@@ -775,7 +768,6 @@ namespace Divide
         const InputScript script = Parse( "\xEF\xBB\xBFinputscript 1\npress Q\n" );
         REQUIRE( script._events.size() == 1u );
         CHECK( script._events[0]._code == to_base( KeyCode::KC_Q ) );
-        // Only at the start
         CHECK( ParseError( "inputscript 1\n\xEF\xBB\xBFpress Q\n" ).starts_with( "line 2:" ) );
     }
 
@@ -923,7 +915,6 @@ namespace Divide
         CHECK( target._delivered[2]._state == InputState::RELEASED );
         CHECK_FALSE( gate.held().any() );
 
-        // During the playback everything from the devices is dropped
         CHECK_FALSE( AdmitKey( gate, Key( KeyCode::KC_W, InputState::PRESSED, LSHIFT, true ), true ) );
         CHECK_FALSE( AdmitKey( gate, Key( KeyCode::KC_LSHIFT, InputState::RELEASED ), true ) );
         CHECK_FALSE( AdmitKey( gate, Key( KeyCode::KC_D, InputState::PRESSED ), true ) );
@@ -946,7 +937,6 @@ namespace Divide
         CHECK( AdmitKey( gate, Key( KeyCode::KC_W, InputState::RELEASED ), false ) );
         CHECK_FALSE( gate.swallowed().any() );
 
-        // Once a release is swallowed, the next press and release pass as usual
         CHECK( AdmitKey( gate, Key( KeyCode::KC_D, InputState::PRESSED ), false ) );
         CHECK( AdmitKey( gate, Key( KeyCode::KC_D, InputState::RELEASED ), false ) );
         CHECK_FALSE( gate.held().any() );
@@ -983,6 +973,7 @@ namespace Divide
         CHECK( target._joystickEvents[2]._type == JoystickElementType::AXIS_MOVE );
         CHECK( target._joystickEvents[2]._elementIndex == 0u );
         CHECK( target._joystickEvents[2]._axisMovement[0] == 0 );
+        CHECK( target._joystickEvents[2]._axisMovement[1] == Config::Input::AXIS_DEADZONE );
 
         CHECK_FALSE( gate.admitJoystick( PadAxis( SLOT, PAD, 0u, -30000 ), true ) );
         CHECK_FALSE( gate.admitJoystick( PadButton( SLOT, PAD, PRESSED_DURING, InputState::PRESSED ), true ) );
@@ -1047,7 +1038,6 @@ namespace Divide
         CHECK( error.starts_with( "line 3:" ) );
         CHECK( error.find( "steps of repeated lines and look ticks" ) != std::string::npos );
 
-        // One long look still compiles
         const InputScript script = Parse( "inputscript 1\nlook counts 0 0 over 3600\n" );
         CHECK( script._durationTicks == 3600u * TICKS_PER_SECOND );
     }
@@ -1188,7 +1178,6 @@ namespace Divide
         CHECK( target._delivered[2]._code == to_base( MouseButton::MB_Right ) );
         CHECK( target._delivered[2]._deviceIndex == 2u );
 
-        // The player, at the end of a script
         CaptureTarget played{};
         InputPlayer player{};
         REQUIRE( player.start( Parse( "inputscript 1\npress mouse:Left dev=1\npress mouse:Right dev=2\nmove 0 0 0 0 dev=3\n" ), 0u, 0u, 0u ) == InputPlaybackError::NONE );
@@ -1199,7 +1188,6 @@ namespace Divide
         CHECK( played._delivered[4]._code == to_base( MouseButton::MB_Right ) );
         CHECK( played._delivered[4]._deviceIndex == 2u );
 
-        // The recorder, when it stops
         InputRecorder recorder{};
         REQUIRE( recorder.start( {} ) );
         recorder.observeMouseButton( Button( MouseButton::MB_Left, InputState::PRESSED, 1u ), 0u );
@@ -1260,7 +1248,6 @@ namespace Divide
         CHECK( target._delivered[1]._modMask == ( LSHIFT | to_base( KeyModifier::RCTRL ) ) );
         CHECK_FALSE( gate.swallowed().any() );
 
-        // Their releases now pass
         CHECK( AdmitKey( gate, Key( KeyCode::KC_RCONTROL, InputState::RELEASED, LSHIFT ), false, &target ) );
         CHECK( AdmitKey( gate, Key( KeyCode::KC_LSHIFT, InputState::RELEASED ), false, &target ) );
 

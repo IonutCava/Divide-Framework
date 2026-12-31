@@ -18,8 +18,7 @@ namespace Divide::Input
         constexpr size_t RELEASE_RESERVE = Config::InputRecording::MAX_RELEASE_EVENTS;
         static_assert( RELEASE_RESERVE >= 256u + to_base( MouseButton::COUNT ), "A stopped recording releases every key and button" );
 
-        /// Coordinates and wheel amounts in thousandths, limited to what a script can hold (the parser reads +/- I32_MAX).
-        /// NaN becomes 0.
+        /// Limited to what a script can hold: the parser reads +/- I32_MAX
         [[nodiscard]] I32 ToThousandths( const F32 value ) noexcept
         {
             const D64 scaled = std::round( to_D64( value ) * INPUT_COORDINATE_SCALE );
@@ -35,7 +34,6 @@ namespace Divide::Input
             return to_F32( thousandths ) / to_F32( INPUT_COORDINATE_SCALE );
         }
 
-        /// The keys and buttons events leave held and, optionally, the device that pressed each
         [[nodiscard]] HeldInput Replay( const vector<RecordedInputEvent>& events, HeldInputDevices* devicesOut = nullptr ) noexcept
         {
             HeldInput held{};
@@ -109,10 +107,8 @@ namespace Divide::Input
             return recorded;
         }
 
-        /// Where and how the releases of held input are stamped
         struct ReleaseContext
         {
-            /// Each release names the device that pressed its key or button
             const HeldInputDevices* _devices{ nullptr };
             I32 _cursorX{ 0 };
             I32 _cursorY{ 0 };
@@ -120,7 +116,6 @@ namespace Divide::Input
             U16 _lockBits{ 0u };
         };
 
-        /// The keys behind the KeyModifier bits that are not locks
         constexpr std::array MODIFIER_KEYS{ KeyCode::KC_LSHIFT, KeyCode::KC_RSHIFT, KeyCode::KC_LCONTROL, KeyCode::KC_RCONTROL,
                                             KeyCode::KC_LMENU,  KeyCode::KC_RMENU,  KeyCode::KC_LWIN,     KeyCode::KC_RWIN };
 
@@ -129,8 +124,7 @@ namespace Divide::Input
             return KeyModifierForKey( static_cast<KeyCode>( key ) ) != 0u;
         }
 
-        /// Calls emit with a release for every held key, modifier keys last, and then every held button. Each carries the
-        /// modifier keys still held after it plus the lock bits.
+        /// Modifier keys go last, so the other releases still carry them
         template<typename Emit>
         void EmitReleases( HeldInput held, const ReleaseContext& context, Emit&& emit )
         {
@@ -329,8 +323,7 @@ namespace Divide::Input
         _isRecording = true;
         _isFull = false;
 
-        // What is held now becomes presses on the first tick: modifier keys first, so every later press carries them, then the
-        // other keys in key code order and then the buttons
+        // Modifier keys go first, so every later press carries them
         HeldInput pressed{};
         for ( const bool modifierPass : { true, false } )
         {
@@ -491,7 +484,6 @@ namespace Divide::Input
             _events.resize( kept );
         }
 
-        // Release everything the recorded stream still holds so a playback never leaves input down
         HeldInputDevices streamDevices{};
         const HeldInput streamHeld = Replay( _events, &streamDevices );
         ReleaseContext context{};
@@ -673,7 +665,6 @@ namespace Divide::Input
 
     bool DeviceInputGate::admitMouseMove( const MouseMoveEvent& event, const bool playbackRunning ) noexcept
     {
-        // Moves carry no modifier mask, so nothing is delivered
         RecordedInputEvent recorded = FromMouseMoveEvent( event );
         return admit( recorded, playbackRunning, nullptr, nullptr );
     }
@@ -682,7 +673,6 @@ namespace Divide::Input
     {
         if ( event._type == RecordedInputType::COUNT )
         {
-            // Unnamed keys and unknown buttons are not tracked
             return !playbackRunning;
         }
 
@@ -699,7 +689,6 @@ namespace Divide::Input
 
         if ( playbackRunning )
         {
-            // A press dropped now leaves a release (and repeats) to swallow later; a release ends that
             _swallowed.apply( event );
             _heldDevices.apply( event );
             return false;
@@ -708,12 +697,10 @@ namespace Divide::Input
         {
             if ( event._state == InputState::RELEASED )
             {
-                // The consumers never saw this press, or already saw it released
                 _swallowed.apply( event );
                 return false;
             }
-            // The key is still down after the playback (a repeat) or its release went missing (a new press). Either way the
-            // consumers get a first press, and the key is held as usual from here.
+            // Still down after the playback, or its release went missing: the consumers get a first press
             RecordedInputEvent swallowEnds = event;
             swallowEnds._state = InputState::RELEASED;
             _swallowed.apply( swallowEnds );
@@ -778,7 +765,6 @@ namespace Divide::Input
             const bool pressed = event._state == InputState::PRESSED;
             if ( playbackRunning )
             {
-                // A press dropped now leaves a release to swallow later; a release ends that
                 gamepad._swallowedButtons.set( element, pressed );
                 return false;
             }
@@ -835,7 +821,7 @@ namespace Divide::Input
             event._type = JoystickElementType::AXIS_MOVE;
             event._state = InputState::COUNT;
             event._axisMovement[0] = 0;
-            event._axisMovement[1] = 0;
+            event._axisMovement[1] = Config::Input::AXIS_DEADZONE;
             for ( size_t axis = 0u; axis < GamepadState::MAX_AXES; ++axis )
             {
                 if ( held._axes[axis] != 0 )

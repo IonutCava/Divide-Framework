@@ -91,8 +91,7 @@ struct MouseButtonEvent final : MouseEvent
 
     explicit MouseButtonEvent(DisplayWindow* sourceWindow, U32 deviceIndex) noexcept;
 
-    /// KeyModifier bits held when the button changed state
-    PROPERTY_RW(U16, modMask, 0u);
+    PROPERTY_RW(U16, modMask, 0u); ///< KeyModifier bits
     PROPERTY_RW(InputState, pressedState, InputState::COUNT);
     PROPERTY_RW(MouseButton, button, MouseButton::MB_Left);
     PROPERTY_RW(U8, numCliks, 0u);

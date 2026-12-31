@@ -3,7 +3,7 @@
 // The ".inputscript" text form. One statement per line; '#' starts a comment; keywords and names are case-insensitive.
 //
 //   inputscript 1                header, first statement
-//   tick-rate 30                 optional; must match TICKS_PER_SECOND
+//   tick-rate 60                 optional; must match TICKS_PER_SECOND
 //   window 1920 1080             optional; window units that absolute mouse coordinates refer to
 //   start mid-session            optional; recorded from a running session
 //   look-scale 0.06              optional; degrees per mouse count for 'look yaw/pitch'
@@ -71,7 +71,6 @@ namespace Divide::Input
             { "Mode",   KeyModifier::MODE   }
         } };
 
-        /// Device indices are tracked separately for the keyboard and the mouse
         enum class DeviceKind : U8
         {
             KEYBOARD = 0u,
@@ -94,8 +93,7 @@ namespace Divide::Input
         {
             HeldInput _held;
             std::array<U32, to_base( DeviceKind::COUNT )> _devices{};
-            /// Thousandths of a window unit
-            I32 _cursorX{ 0 };
+            I32 _cursorX{ 0 }; ///< Thousandths of a window unit
             I32 _cursorY{ 0 };
             U16 _lockBits{ 0u };
 
@@ -105,7 +103,6 @@ namespace Divide::Input
                 _cursorY = to_I32( windowHeight ) * INPUT_COORDINATE_SCALE / 2;
             }
 
-            /// The modifier mask an event gets without mods=
             [[nodiscard]] U16 impliedMask( const RecordedInputEvent& event ) const noexcept
             {
                 HeldInput after = _held;
@@ -359,7 +356,6 @@ namespace Divide::Input
 
         struct KeyNameEntry
         {
-            /// The SDL key name with spaces written as '_', as scripts spell it
             std::array<char, 32> _name{};
             std::array<char, 32> _lowerName{};
             size_t _length{ 0u };
@@ -394,7 +390,6 @@ namespace Divide::Input
             return table;
         }
 
-        /// Built on first use; SDL_GetKeyName needs no initialised subsystem
         [[nodiscard]] const KeyNameTable& KeyNames()
         {
             static const KeyNameTable s_table = BuildKeyNameTable();
@@ -411,7 +406,6 @@ namespace Divide::Input
             return true;
         }
 
-        /// Where a line starts in the script text. The parser scans forward and keeps no index of lines.
         struct ScriptPosition
         {
             size_t _offset{ 0u };
@@ -420,8 +414,7 @@ namespace Divide::Input
 
         struct RepeatBlock
         {
-            /// The first line of the body
-            ScriptPosition _body{};
+            ScriptPosition _body{}; ///< The first line of the body
             size_t _repeatLineNumber{ 0u };
             U32 _remaining{ 0u };
         };
@@ -445,7 +438,6 @@ namespace Divide::Input
             [[nodiscard]] bool positionOption( std::string_view token, RecordedInputEvent& eventInOut );
             [[nodiscard]] bool addEvent( RecordedInputEvent event, bool hasExplicitMask );
             [[nodiscard]] bool addWait( U32 ticks );
-            /// Charges expansion work against the parse budget; fails once it runs out
             [[nodiscard]] bool spendSteps( size_t steps );
             [[nodiscard]] bool fail( std::string_view message );
             [[nodiscard]] bool noMoreTokens( LineTokens& tokens, std::string_view statement );
@@ -455,9 +447,7 @@ namespace Divide::Input
             std::string _error{};
             vector<RepeatBlock> _repeats{};
             size_t _lineNumber{ 0u };
-            /// Steps left before the parse gives up: every line visit, including each pass through a repeat body, and every
-            /// tick of a 'look ... over' spends one
-            size_t _stepsLeft{ 0u };
+            size_t _stepsLeft{ 0u }; ///< Every line visit and every tick of a 'look ... over' spends one
             U32 _tick{ 0u };
             F32 _lookScale{ 0.f };
             bool _hasHeader{ false };
@@ -989,7 +979,6 @@ namespace Divide::Input
             RepeatBlock& block = _repeats.back();
             if ( --block._remaining > 0u )
             {
-                // Run the body again from the line after 'repeat'
                 nextInOut = block._body;
                 return true;
             }

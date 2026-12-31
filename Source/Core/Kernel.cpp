@@ -1764,7 +1764,7 @@ void Kernel::shutdown()
 
     if ( _inputRecorder.isRecording() )
     {
-        Console::warnfn( "Input recording: the engine is shutting down, so the recording ends here." );
+        Console::warnfn( LOCALE_STR( "WARN_KERNEL_INPUT_RECORDING_ENDS_AT_SHUTDOWN" ) );
         finishInputRecording( nullptr );
     }
 
@@ -1900,7 +1900,7 @@ bool Kernel::onKeyInternal( Input::KeyEvent& argInOut )
                 return true;
             }
         }
-        // The gate may deliver presses of modifier keys that come back after a playback; they must not pass through it again
+        // The gate may deliver presses of its own; they must not pass through it again
         _deliveringScriptedInput = true;
         const bool admitted = _deviceInputGate.admitKey( argInOut, _inputPlayer.isRunning(), *this, &_platformContext.mainWindow() );
         _deliveringScriptedInput = false;
@@ -2005,7 +2005,6 @@ bool Kernel::onMouseButtonInternal( Input::MouseButtonEvent& argInOut )
 {
     if ( !_deliveringScriptedInput )
     {
-        // The gate may deliver presses of modifier keys that come back after a playback; they must not pass through it again
         _deliveringScriptedInput = true;
         const bool admitted = _deviceInputGate.admitMouseButton( argInOut, _inputPlayer.isRunning(), *this, &_platformContext.mainWindow() );
         _deliveringScriptedInput = false;
@@ -2255,14 +2254,14 @@ void Kernel::startHotkeyRecording()
 {
     if ( !userDataEnabled() )
     {
-        Console::warnfn( "Input recording: this session does not write user data, so the hotkey cannot save a recording." );
+        Console::warnfn( LOCALE_STR( "WARN_KERNEL_INPUT_RECORDING_NO_USER_DATA" ) );
         return;
     }
 
     const Scene* scene = _projectManager->activeProject() != nullptr ? _projectManager->activeProject()->getActiveScene() : nullptr;
     if ( scene == nullptr )
     {
-        Console::warnfn( "Input recording: no active scene to record." );
+        Console::warnfn( LOCALE_STR( "WARN_KERNEL_INPUT_RECORDING_NO_ACTIVE_SCENE" ) );
         return;
     }
 
@@ -2277,18 +2276,17 @@ void Kernel::startHotkeyRecording()
     std::array<char, 32> stamp{};
     if ( !hasLocalTime || std::strftime( stamp.data(), stamp.size(), "%Y%m%d-%H%M%S", &localTime ) == 0u )
     {
-        Console::errorfn( "Input recording: cannot read the local time to name the recording." );
+        Console::errorfn( LOCALE_STR( "ERROR_KERNEL_INPUT_RECORDING_NO_LOCAL_TIME" ) );
         return;
     }
 
-    // A second recording within the same second gets a numbered name instead of replacing the first
     constexpr U32 MAX_SUFFIX = Config::InputRecording::MAX_RECORDING_NAME_SUFFIX;
     string fileName = Util::StringFormat( "{}.inputscript", stamp.data() );
     for ( U32 suffix = 2u; fileExists( directory, fileName.c_str() ); ++suffix )
     {
         if ( suffix > MAX_SUFFIX )
         {
-            Console::errorfn( "Input recording: {} already holds {} recordings named {}; not starting another.", directory, MAX_SUFFIX, stamp.data() );
+            Console::errorfn( LOCALE_STR( "ERROR_KERNEL_INPUT_RECORDING_TOO_MANY_WITH_NAME" ), directory, MAX_SUFFIX, stamp.data() );
             return;
         }
         fileName = Util::StringFormat( "{}-{}.inputscript", stamp.data(), suffix );
@@ -2296,7 +2294,7 @@ void Kernel::startHotkeyRecording()
 
     if ( !beginInputRecording( directory, fileName, true, &_recordingHotkey ) )
     {
-        Console::warnfn( "Input recording: cannot start while input is recording or playing back." );
+        Console::warnfn( LOCALE_STR( "WARN_KERNEL_INPUT_RECORDING_BUSY" ) );
     }
 }
 
@@ -2332,7 +2330,7 @@ bool Kernel::beginInputRecording( const ResourcePath& targetPath, const std::str
 
     _inputRecordingPath = targetPath;
     _inputRecordingFile = string{ fileName };
-    Console::printfn( "Input recording started on tick {} ({}x{} window units).", _simulationTick, windowSize.width, windowSize.height );
+    Console::printfn( LOCALE_STR( "LOG_KERNEL_INPUT_RECORDING_STARTED" ), _simulationTick, windowSize.width, windowSize.height );
     return true;
 }
 
@@ -2347,21 +2345,21 @@ bool Kernel::finishInputRecording( const Input::RecordingHotkey* hotkey )
 
     if ( stats._stoppedEarly )
     {
-        Console::warnfn( "Input recording stopped early: its buffer of {} events is full.", Config::InputRecording::MAX_EVENTS );
+        Console::warnfn( LOCALE_STR( "WARN_KERNEL_INPUT_RECORDING_BUFFER_FULL" ), Config::InputRecording::MAX_EVENTS );
     }
     if ( stats._skippedEvents > 0u )
     {
-        Console::warnfn( "Input recording left out {} gamepad, joystick, text or unnamed key events.", stats._skippedEvents );
+        Console::warnfn( LOCALE_STR( "WARN_KERNEL_INPUT_RECORDING_SKIPPED_EVENTS" ), stats._skippedEvents );
     }
 
     std::string error;
     if ( !Input::SaveInputScript( script, _inputRecordingPath, _inputRecordingFile.c_str(), error ) )
     {
-        Console::errorfn( "Input recording could not be saved to {}/{}: {}", _inputRecordingPath, _inputRecordingFile, error );
+        Console::errorfn( LOCALE_STR( "ERROR_KERNEL_INPUT_RECORDING_NOT_SAVED" ), _inputRecordingPath, _inputRecordingFile, error );
         return false;
     }
 
-    Console::printfn( "Input recording saved to {}/{} ({} events over {} ticks).", _inputRecordingPath, _inputRecordingFile, stats._eventCount, script._durationTicks );
+    Console::printfn( LOCALE_STR( "LOG_KERNEL_INPUT_RECORDING_SAVED" ), _inputRecordingPath, _inputRecordingFile, stats._eventCount, script._durationTicks );
     return true;
 }
 
@@ -2384,9 +2382,8 @@ Input::InputPlaybackError Kernel::startInputPlayback( Input::InputScript script 
     const Input::InputPlaybackError error = _inputPlayer.start( MOV( script ), _simulationTick, windowSize.width, windowSize.height );
     if ( error == Input::InputPlaybackError::NONE )
     {
-        Console::printfn( "Input playback started on tick {} ({} ops over {} ticks).", _simulationTick, _inputPlayer.script()._ops.size(), _inputPlayer.script()._durationTicks );
+        Console::printfn( LOCALE_STR( "LOG_KERNEL_INPUT_PLAYBACK_STARTED" ), _simulationTick, _inputPlayer.script()._ops.size(), _inputPlayer.script()._durationTicks );
 
-        // The playback owns input now: device keys and buttons held from before must not stay down for the consumers
         const bool wasDelivering = std::exchange( _deliveringScriptedInput, true );
         _deviceInputGate.releaseHeld( *this, &_platformContext.mainWindow() );
         _deliveringScriptedInput = wasDelivering;
@@ -2401,11 +2398,11 @@ void Kernel::stopInputPlayback()
         return;
     }
 
-    // May run from a callback of an event the player is delivering, so restore the flag instead of clearing it
+    // May run from a callback of an event the player is delivering
     const bool wasDelivering = std::exchange( _deliveringScriptedInput, true );
     _inputPlayer.stop( *this, &_platformContext.mainWindow() );
     _deliveringScriptedInput = wasDelivering;
-    Console::printfn( "Input playback stopped on tick {}.", _simulationTick );
+    Console::printfn( LOCALE_STR( "LOG_KERNEL_INPUT_PLAYBACK_STOPPED" ), _simulationTick );
 }
 
 void Kernel::updateInputPlayback()
@@ -2419,10 +2416,9 @@ void Kernel::updateInputPlayback()
     _inputPlayer.update( _simulationTick, *this, &_platformContext.mainWindow() );
     _deliveringScriptedInput = wasDelivering;
 
-    // A callback of a delivered event that stopped it early went through stopInputPlayback, which logged that
     if ( _inputPlayer.state() == Input::InputPlaybackState::FINISHED )
     {
-        Console::printfn( "Input playback finished on tick {}.", _simulationTick );
+        Console::printfn( LOCALE_STR( "LOG_KERNEL_INPUT_PLAYBACK_FINISHED" ), _simulationTick );
     }
 }
 

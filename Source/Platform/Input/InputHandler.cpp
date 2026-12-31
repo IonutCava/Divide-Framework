@@ -279,8 +279,6 @@ bool InputHandler::onSDLEvent(SDL_Event event)
         case SDL_EVENT_GAMEPAD_AXIS_MOTION:
         case SDL_EVENT_JOYSTICK_AXIS_MOTION:
         {
-            constexpr I16 DEFAULT_DEADZONE = 8000;
-
             const bool isJoystick = event.type == SDL_EVENT_JOYSTICK_AXIS_MOTION;
 
             JoystickEvent arg(eventWindow, isJoystick ? event.jaxis.which : event.gaxis.which, isJoystick);
@@ -288,7 +286,7 @@ bool InputHandler::onSDLEvent(SDL_Event event)
             arg._joystick = _gamepadSlots.find(arg._deviceIndex);
             arg._elementIndex = isJoystick ? event.jaxis.axis : event.gaxis.axis;
             arg._axisMovement[0] = isJoystick ? event.jaxis.value : event.gaxis.value;
-            arg._axisMovement[1] = DEFAULT_DEADZONE;
+            arg._axisMovement[1] = Config::Input::AXIS_DEADZONE;
             return _eventListener.onJoystickAxisMoved(arg);
         };
         case SDL_EVENT_JOYSTICK_BALL_MOTION:
