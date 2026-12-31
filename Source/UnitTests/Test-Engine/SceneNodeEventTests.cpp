@@ -32,6 +32,7 @@
 #include "Platform/Video/Headers/RenderPackage.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Rendering/Lighting/Headers/LightPool.h"
 #include "Rendering/RenderPass/Headers/RenderPassCuller.h"
 #include "Scenes/Headers/Scene.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
@@ -1810,6 +1811,12 @@ namespace Divide
             light.setDiffuseColour( FColour3{ 1.f, 0.5f, 0.25f } );
             CHECK( refreshes() );
             CHECK_FALSE( refreshes() );
+            scene.lightPool()->toggleLightType( LightType::DIRECTIONAL, false );
+            CHECK( refreshes() );
+            CHECK( scene.sunIntensity() == 0.f );
+            CHECK_FALSE( refreshes() );
+            scene.lightPool()->toggleLightType( LightType::DIRECTIONAL, true );
+            CHECK( refreshes() );
             static_cast<Light&>( light ).enabled( false );
             CHECK( refreshes() );
             CHECK_FALSE( refreshes() );
