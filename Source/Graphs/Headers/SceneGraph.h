@@ -122,10 +122,13 @@ class SceneGraph final : NonCopyable,
     void updateStaticGeometryBounds();
     [[nodiscard]] bool staticGeometryBounds(BoundingBox& boundsOut) const noexcept;
     /// Refreshes world AO if it draws the node, and the cached static shadows if the node is or was a static caster
-    void invalidateWorldAO(const SceneGraphNode& node, bool previouslyStatic = false) noexcept;
+    void invalidateWorldAO(const SceneGraphNode& node, bool previouslyStatic = false,
+                           bool previouslyCastShadows = false) noexcept;
     void invalidateWorldAO() noexcept { _worldAORevision.fetch_add(1u, std::memory_order_relaxed); }
     [[nodiscard]] U64 worldAORevision() const noexcept { return _worldAORevision.load(std::memory_order_relaxed); }
-    void invalidateStaticShadows() noexcept { _staticShadowRevision.fetch_add(1u, std::memory_order_relaxed); }
+    /// Refreshes the cached static shadows if the node is or was a static caster
+    void invalidateStaticShadows(const SceneGraphNode& node, bool previouslyStatic = false,
+                                 bool previouslyCastShadows = false) noexcept;
     [[nodiscard]] U64 staticShadowRevision() const noexcept { return _staticShadowRevision.load(std::memory_order_relaxed); }
     /// Changes whenever a node is destroyed or gains or loses a component, so callers that cache node or
     /// component pointers know to revalidate them

@@ -668,6 +668,23 @@ namespace Divide
             check( "show", true, isStatic, [&rendering]() { rendering.toggleRenderOption( RenderOptions::IS_VISIBLE, true ); } );
             check( "stop drawing", isLarge, isStatic, [node]() { node->getNode().renderState().drawState( false ); } );
             check( "draw again", isLarge, isStatic, [node]() { node->getNode().renderState().drawState( true ); } );
+            check( "lock shadow LoD", isLarge, isStatic, [&rendering]() { rendering.lockLoD( RenderStage::SHADOW, 2u ); } );
+            check( "lock the same shadow LoD", false, false, [&rendering]() { rendering.lockLoD( RenderStage::SHADOW, 2u ); } );
+            check( "lock display LoD", false, false, [&rendering]() { rendering.lockLoD( RenderStage::DISPLAY, 1u ); } );
+            check( "lock every LoD", isLarge, isStatic, [&rendering]() { rendering.lockLoD( 1u ); } );
+            check( "unlock shadow LoD", isLarge, isStatic, [&rendering]() { rendering.unlockLoD( RenderStage::SHADOW ); } );
+            check( "unlock every other LoD", false, false, [&rendering]() { rendering.unlockLoD(); } );
+            check( "lower the maximum range", isLarge, isStatic, [&rendering]() { rendering.setMaxRenderRange( 100.f ); } );
+            check( "raise the minimum range", isLarge, isStatic, [&rendering]() { rendering.setMinRenderRange( 1.f ); } );
+            check( "set the same range", false, false, [&rendering]() { rendering.setRenderRange( 1.f, 100.f ); } );
+            check( "hide geometry", isLarge, isStatic, [&rendering]() { rendering.toggleRenderOption( RenderOptions::RENDER_GEOMETRY, false ); } );
+            check( "show geometry", isLarge, isStatic, [&rendering]() { rendering.toggleRenderOption( RenderOptions::RENDER_GEOMETRY, true ); } );
+            check( "show wireframe", isLarge, isStatic, [&rendering]() { rendering.toggleRenderOption( RenderOptions::RENDER_WIREFRAME, true ); } );
+            check( "stop casting", true, isStatic, [&rendering]() { rendering.toggleRenderOption( RenderOptions::CAST_SHADOWS, false ); } );
+            check( "hide without a shadow", true, false, [&rendering]() { rendering.toggleRenderOption( RenderOptions::IS_VISIBLE, false ); } );
+            check( "show without a shadow", true, false, [&rendering]() { rendering.toggleRenderOption( RenderOptions::IS_VISIBLE, true ); } );
+            check( "move without a shadow", false, false, [&transform]() { transform.setPosition( float3( 7.f, 0.f, 0.f ) ); } );
+            check( "cast again", true, isStatic, [&rendering]() { rendering.toggleRenderOption( RenderOptions::CAST_SHADOWS, true ); } );
             check( "deactivate", true, isStatic, [node]() { node->clearFlag( Flags::ACTIVE ); } );
             check( "activate", true, isStatic, [node]() { node->setFlag( Flags::ACTIVE ); } );
             check( "shrink", isLarge, isStatic, [&resize]() { resize( SMALL_CASTER_EXTENT * 0.5f ); } );
@@ -678,6 +695,23 @@ namespace Divide
                 REQUIRE( node->parent()->removeChildNode( node, false, false ) );
                 graph.destroySceneGraphNode( node );
             } );
+
+            SceneGraphNode* nonCaster = nullptr;
+            check( "create a node that never casts", true, false, [&graph, &nonCaster, usage]()
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = "NonCaster";
+                descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ "NonCaster" } ) );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) | to_base( ComponentType::RENDERING );
+                descriptor._usageContext  = usage;
+                nonCaster = graph.getRoot()->addChildNode( descriptor );
+                REQUIRE( nonCaster != nullptr );
+            } );
+            RenderingComponent& nonCasterRendering = *nonCaster->get<RenderingComponent>();
+            check( "hide a node that never casts", true, false, [&nonCasterRendering]() { nonCasterRendering.toggleRenderOption( RenderOptions::IS_VISIBLE, false ); } );
+            check( "show a node that never casts", true, false, [&nonCasterRendering]() { nonCasterRendering.toggleRenderOption( RenderOptions::IS_VISIBLE, true ); } );
+            check( "limit the range of a node that never casts", false, false, [&nonCasterRendering]() { nonCasterRendering.setMaxRenderRange( 100.f ); } );
+            check( "deactivate a node that never casts", true, false, [nonCaster]() { nonCaster->clearFlag( Flags::ACTIVE ); } );
         } );
     }
 

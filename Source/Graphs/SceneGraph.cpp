@@ -186,16 +186,24 @@ namespace Divide
         _staticGeometryRevision.fetch_add( 1u, std::memory_order_relaxed );
     }
 
-    void SceneGraph::invalidateWorldAO( const SceneGraphNode& node, const bool previouslyStatic ) noexcept
+    void SceneGraph::invalidateWorldAO( const SceneGraphNode& node, const bool previouslyStatic,
+                                        const bool previouslyCastShadows ) noexcept
     {
         const RenderingComponent* rendering = node.get<RenderingComponent>();
         if (rendering != nullptr && rendering->affectsWorldAO())
         {
             invalidateWorldAO();
         }
-        if ( (previouslyStatic || node.usageContext() == NodeUsageContext::NODE_STATIC) && IsShadowCaster( node ) )
+        invalidateStaticShadows( node, previouslyStatic, previouslyCastShadows );
+    }
+
+    void SceneGraph::invalidateStaticShadows( const SceneGraphNode& node, const bool previouslyStatic,
+                                              const bool previouslyCastShadows ) noexcept
+    {
+        const bool isStatic = previouslyStatic || node.usageContext() == NodeUsageContext::NODE_STATIC;
+        if ( isStatic && IsShadowCaster( node, previouslyCastShadows ) )
         {
-            invalidateStaticShadows();
+            _staticShadowRevision.fetch_add( 1u, std::memory_order_relaxed );
         }
     }
 
@@ -222,7 +230,7 @@ namespace Divide
         {
             return;
         }
-        invalidateWorldAO( node, previousStatic );
+        invalidateWorldAO( node, previousStatic, previouslyCastShadows );
         const BoundsComponent* bounds = node.get<BoundsComponent>();
         if ( bounds != nullptr && IsShadowCaster(node, previouslyCastShadows) )
         {

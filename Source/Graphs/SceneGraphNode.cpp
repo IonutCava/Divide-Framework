@@ -111,6 +111,11 @@ void SceneGraphNode::RemoveSGNComponentInternal(SGNComponent* comp)
         return;
     }
 
+    if (comp->type() == ComponentType::ANIMATION || comp->type() == ComponentType::RENDERING)
+    {
+        invalidateWorldAO();
+    }
+
     dvd_erase_if(Hacks._components, [comp](const SGNComponent* it) noexcept { return it == comp; });
 
     _componentMask &= ~to_U32(comp->type());
@@ -155,10 +160,6 @@ void SceneGraphNode::RemoveSGNComponentInternal(SGNComponent* comp)
         {
             _sceneGraph->parentScene().onSunRemoved(*this);
         }
-    }
-    if (comp->type() == ComponentType::ANIMATION || comp->type() == ComponentType::RENDERING)
-    {
-        invalidateWorldAO();
     }
 }
 
@@ -269,15 +270,12 @@ SceneGraphNode::~SceneGraphNode()
     RemoveAllComponents();
 }
 
-void SceneGraphNode::invalidateWorldAO() const noexcept
+void SceneGraphNode::invalidateWorldAO( const bool previouslyCastShadows ) const noexcept
 {
     if (_sceneGraph != nullptr && !isDetached())
     {
         _sceneGraph->invalidateWorldAO();
-        if (usageContext() == NodeUsageContext::NODE_STATIC)
-        {
-            _sceneGraph->invalidateStaticShadows();
-        }
+        _sceneGraph->invalidateStaticShadows( *this, false, previouslyCastShadows );
     }
 }
 

@@ -251,8 +251,8 @@ namespace Divide
 
         void changeUsageContext( const NodeUsageContext& newContext );
 
-        /// Refreshes world AO whatever the node draws, and the cached static shadows if the node is static
-        void invalidateWorldAO() const noexcept;
+        /// Refreshes world AO whatever the node draws, and the cached static shadows if the node is a static caster
+        void invalidateWorldAO( bool previouslyCastShadows = false ) const noexcept;
 
         /// General purpose flag management. Certain flags propagate to children (e.g. selection)!
         void setFlag( Flags flag, bool recursive = true );

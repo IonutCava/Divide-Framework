@@ -213,16 +213,16 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     /// For a new node that is not saved, so no file can give it its own values
                   void copyParentRenderOptions();
 
-                         void             setMinRenderRange(F32 minRange)                        noexcept;
-                         void             setMaxRenderRange(F32 maxRange)                        noexcept;
-                  inline void             setRenderRange(const F32 minRange, const F32 maxRange) noexcept { setMinRenderRange(minRange); setMaxRenderRange(maxRange); }
-    [[nodiscard]] inline float2        renderRange()                                    const noexcept { return _renderRange; }
+                         void             setMinRenderRange(F32 minRange);
+                         void             setMaxRenderRange(F32 maxRange);
+                  inline void             setRenderRange(const F32 minRange, const F32 maxRange) { setMinRenderRange(minRange); setMaxRenderRange(maxRange); }
+    [[nodiscard]] inline float2           renderRange()                                    const noexcept { return _renderRange; }
 
     [[nodiscard]] inline bool lodLocked(const RenderStage stage)   const noexcept { return _lodLockLevels[to_base(stage)].first; }
-                  inline void lockLoD(const U8 level)                             { _lodLockLevels.fill({ true, level }); }
-                  inline void unlockLoD()                                         { _lodLockLevels.fill({ false, U8_ZERO }); }
-                  inline void lockLoD(const RenderStage stage, U8 level) noexcept { _lodLockLevels[to_base(stage)] = { true, level }; }
-                  inline void unlockLoD(const RenderStage stage)         noexcept { _lodLockLevels[to_base(stage)] = { false, U8_ZERO }; }
+                         void lockLoD(U8 level);
+                         void unlockLoD();
+                         void lockLoD(RenderStage stage, U8 level);
+                         void unlockLoD(RenderStage stage);
     [[nodiscard]]          U8 getLoDLevel(RenderStage renderStage) const noexcept;
     [[nodiscard]]          U8 getLoDLevel(const F32 distSQtoCenter, RenderStage renderStage, vec4<U16> lodThresholds);
     /// The LoD level the display stage last drew: the selected level, clamped to the mesh's own levels. With several players, the last view prepared wins.
@@ -369,6 +369,9 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     void updateNearestProbes(const float3& position);
     /// Redraws cached shadows and world ambient occlusion around this node
     void invalidateSceneLighting() const;
+    /// Redraws cached shadows around this node, and world ambient occlusion if that holds the node
+    void invalidateShadows(bool previouslyCastShadows = false) const;
+    void setLoDLock(RenderStage stage, std::pair<bool, U8> lock);
  
     void onParentUsageChanged(NodeUsageContext context) const;
     void OnData(const ECS::CustomEvent& data) override;
