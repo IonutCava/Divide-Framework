@@ -13,6 +13,7 @@
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Scenes/Headers/Scene.h"
 #include "ECS/Components/Headers/TransformComponent.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide {
     constexpr U16 BYTE_BUFFER_VERSION = 1u;
@@ -267,7 +268,7 @@ namespace Divide {
                             const std::optional<U32> value = entry.tryValue<U32>();
                             if (!value || *value < to_U32(field._range.x) || *value >= to_U32(field._range.y))
                             {
-                                Console::errorfn("Invalid dropdown value '{}' for {}.{}", entry.text(), _name.c_str(), entry.name());
+                                Console::errorfn(LOCALE_STR( "ERROR_ECS_INVALID_DROPDOWN_VALUE" ), entry.text(), _name.c_str(), entry.name());
                             }
                             else
                             {
@@ -278,7 +279,11 @@ namespace Divide {
                     case EditorComponentFieldType::SLIDER_TYPE:
                     case EditorComponentFieldType::PUSH_TYPE:
                     {
-                        loadFieldFromXML(field, entry);
+                        // Another field may already hold the value, like the direction and the transform of a light
+                        if (entry.valid())
+                        {
+                            loadFieldFromXML(field, entry);
+                        }
                     } break;
                     case EditorComponentFieldType::TRANSFORM:
                     {
@@ -507,640 +512,97 @@ namespace Divide {
         }
     }
 
-    void EditorComponent::saveFieldToXML(const EditorComponentField& field, const XML::Node& entry) const
+    void EditorComponent::saveFieldToXML( const EditorComponentField& field, const XML::Node& entry ) const
     {
+        if ( field.visitNumericType(
+                [&field, &entry]<typename Scalar>()
+                {
+                    entry.setValue( field.get<Scalar>() );
+                },
+                [&field, &entry]<typename VecType, typename Scalar, size_t N>()
+                {
+                    saveVector<VecType, N>( entry, field );
+                },
+                [&field, &entry]<typename MatType, typename Scalar, size_t N>()
+                {
+                    saveMatrix<MatType, N>( entry, field );
+                } ) )
+        {
+            return;
+        }
 
-        switch (field._basicType)
+        switch ( field._basicType )
         {
             case PushConstantType::BOOL:
             {
-                entry.setValue(field.get<bool>());
-            } break;
-            case PushConstantType::INT:
-            {
-                switch (field._basicTypeSize)
-                {
-                    case PushConstantSize::QWORD: entry.setValue(field.get<I64>()); break;
-                    case PushConstantSize::DWORD: entry.setValue(field.get<I32>()); break;
-                    case PushConstantSize::WORD:  entry.setValue(field.get<I16>()); break;
-                    case PushConstantSize::BYTE:  entry.setValue(field.get<I8>()); break;
-                    default:                      DIVIDE_UNEXPECTED_CALL();
-                }
-            } break;
-            case PushConstantType::UINT:
-            {
-                switch (field._basicTypeSize)
-                {
-                    case PushConstantSize::QWORD: entry.setValue(field.get<U64>()); break;
-                    case PushConstantSize::DWORD: entry.setValue(field.get<U32>()); break;
-                    case PushConstantSize::WORD:  entry.setValue(field.get<U16>()); break;
-                    case PushConstantSize::BYTE:  entry.setValue(field.get<U8>()); break;
-                    default:                      DIVIDE_UNEXPECTED_CALL();
-                }
-            } break;
-            case PushConstantType::FLOAT:
-            {
-                entry.setValue(field.get<F32>());
-            } break;
-            case PushConstantType::DOUBLE:
-            {
-                entry.setValue(field.get<D64>());
-            } break;
-            case PushConstantType::IVEC2:
-            {
-                switch (field._basicTypeSize)
-                {
-                    case PushConstantSize::QWORD:
-                    {
-                        saveVector<vec2<I64>, 2>(entry, field);
-                    } break;
-                    case PushConstantSize::DWORD:
-                    {
-                        saveVector<int2, 2>(entry, field);
-                    } break;
-                    case PushConstantSize::WORD:
-                    {
-                        saveVector<vec2<I16>, 2>(entry, field);
-                    } break;
-                    case PushConstantSize::BYTE:
-                    {
-                        saveVector<vec2<I8>, 2>(entry, field);
-                    } break;
-                    default: DIVIDE_UNEXPECTED_CALL();
-                }
-            } break;
-            case PushConstantType::IVEC3:
-            {
-                switch (field._basicTypeSize)
-                {
-                    case PushConstantSize::QWORD:
-                    {
-                        saveVector<vec3<I64>, 3>(entry, field);
-                    } break;
-                    case PushConstantSize::DWORD:
-                    {
-                        saveVector<vec3<I32>, 3>(entry, field);
-                    } break;
-                    case PushConstantSize::WORD:
-                    {
-                        saveVector<vec3<I16>, 3>(entry, field);
-                    } break;
-                    case PushConstantSize::BYTE:
-                    {
-                        saveVector<vec3<I8>, 3>(entry, field);
-                    } break;
-                    default: DIVIDE_UNEXPECTED_CALL();
-                }
-            } break;
-            case PushConstantType::IVEC4:
-            {
-               switch (field._basicTypeSize)
-               {
-                    case PushConstantSize::QWORD:
-                    {
-                        saveVector<vec4<I64>, 4>(entry, field);
-                    } break;
-                    case PushConstantSize::DWORD:
-                    {
-                        saveVector<int4, 4>(entry, field);
-                    } break;
-                    case PushConstantSize::WORD:
-                    {
-                        saveVector<vec4<I16>, 4>(entry, field);
-                    } break;
-                    case PushConstantSize::BYTE:
-                    {
-                        saveVector<vec4<I8>, 4>(entry, field);
-                    } break;
-                    default: DIVIDE_UNEXPECTED_CALL();
-                }
-            } break;
-            case PushConstantType::UVEC2:
-            {
-                switch (field._basicTypeSize)
-                {
-                    case PushConstantSize::QWORD:
-                    {
-                        saveVector<vec2<U64>, 2>(entry, field);
-                    } break;
-                    case PushConstantSize::DWORD:
-                    {
-                        saveVector<uint2, 2>(entry, field);
-                    } break;
-                    case PushConstantSize::WORD:
-                    {
-                        saveVector<vec2<U16>, 2>(entry, field);
-                    } break;
-                    case PushConstantSize::BYTE:
-                    {
-                        saveVector<vec2<U8>, 2>(entry, field);
-                    } break;
-                    default: DIVIDE_UNEXPECTED_CALL();
-                }
-            } break;
-            case PushConstantType::UVEC3:
-            {
-                switch (field._basicTypeSize)
-                {
-                    case PushConstantSize::QWORD:
-                    {
-                        saveVector<vec3<U64>, 3>(entry, field);
-                    } break;
-                    case PushConstantSize::DWORD:
-                    {
-                        saveVector<uint3, 3>(entry, field);
-                    } break;
-                    case PushConstantSize::WORD:
-                    {
-                        saveVector<vec3<U16>, 3>(entry, field);
-                    } break;
-                    case PushConstantSize::BYTE:
-                    {
-                        saveVector<vec3<U8>, 3>(entry, field);
-                    } break;
-                    default: DIVIDE_UNEXPECTED_CALL();
-                }
-            } break;
-            case PushConstantType::UVEC4:
-            {
-                switch (field._basicTypeSize)
-                {
-                    case PushConstantSize::QWORD:
-                    {
-                        saveVector<vec4<U64>, 4>(entry, field);
-                    } break;
-                    case PushConstantSize::DWORD:
-                    {
-                        saveVector<uint4, 4>(entry, field);
-                    } break;
-                    case PushConstantSize::WORD:
-                    {
-                        saveVector<vec4<U16>, 4>(entry, field);
-                    } break;
-                    case PushConstantSize::BYTE:
-                    {
-                        saveVector<vec4<U8>, 4>(entry, field);
-                    } break;
-                    default: DIVIDE_UNEXPECTED_CALL();
-                }
-            } break;
-            case PushConstantType::VEC2:
-            {
-                saveVector<float2, 2>(entry, field);
-            } break;
-            case PushConstantType::VEC3:
-            {
-                saveVector<float3, 3>(entry, field);
-            } break;
-            case PushConstantType::VEC4:
-            {
-                saveVector<float4, 4>(entry, field);
-            } break;
-            case PushConstantType::DVEC2:
-            {
-                saveVector<vec2<D64>, 2>(entry, field);
-            } break;
-            case PushConstantType::DVEC3:
-            {
-                saveVector<vec3<D64>, 3>(entry, field);
-            } break;
-            case PushConstantType::DVEC4:
-            {
-                saveVector<vec4<D64>, 4>(entry, field);
-            } break;
-            case PushConstantType::IMAT2:
-            {
-                switch (field._basicTypeSize) {
-                    case PushConstantSize::QWORD:
-                    {
-                        saveMatrix<mat2<I64>, 2>(entry, field);
-                    } break;
-                    case PushConstantSize::DWORD:
-                    {
-                        saveMatrix<mat2<I32>, 2>(entry, field);
-                    } break;
-                    case PushConstantSize::WORD:
-                    {
-                        saveMatrix<mat2<I16>, 2>(entry, field);
-                    } break;
-                    case PushConstantSize::BYTE:
-                    {
-                        saveMatrix<mat2<I8>, 2>(entry, field);
-                    } break;
-                    default: DIVIDE_UNEXPECTED_CALL();
-                }
-            } break;
-            case PushConstantType::IMAT3:
-            {
-                switch (field._basicTypeSize)
-                {
-                    case PushConstantSize::QWORD:
-                    {
-                        saveMatrix<mat3<I64>, 3>(entry, field);
-                    } break;
-                    case PushConstantSize::DWORD:
-                    {
-                        saveMatrix<mat3<I32>, 3>(entry, field);
-                    } break;
-                    case PushConstantSize::WORD:
-                    {
-                        saveMatrix<mat3<I16>, 3>(entry, field);
-                    } break;
-                    case PushConstantSize::BYTE:
-                    {
-                        saveMatrix<mat3<I8>, 3>(entry, field);
-                    } break;
-                    default: DIVIDE_UNEXPECTED_CALL();
-                }
-            } break;
-            case PushConstantType::IMAT4:
-            {
-                 switch (field._basicTypeSize)
-                 {
-                    case PushConstantSize::QWORD:
-                    {
-                        saveMatrix<mat4<I64>, 4>(entry, field);
-                    } break;
-                    case PushConstantSize::DWORD:
-                    {
-                        saveMatrix<mat4<I32>, 4>(entry, field);
-                    } break;
-                    case PushConstantSize::WORD:
-                    {
-                        saveMatrix<mat4<I16>, 4>(entry, field);
-                    } break;
-                    case PushConstantSize::BYTE:
-                    {
-                        saveMatrix<mat4<I8>, 4>(entry, field);
-                    } break;
-                    default: DIVIDE_UNEXPECTED_CALL();
-                }
-            } break;
-            case PushConstantType::UMAT2:
-            {
-                switch (field._basicTypeSize)
-                {
-                    case PushConstantSize::QWORD:
-                    {
-                        saveMatrix<mat2<U64>, 2>(entry, field);
-                    } break;
-                    case PushConstantSize::DWORD:
-                    {
-                        saveMatrix<mat2<U32>, 2>(entry, field);
-                    } break;
-                    case PushConstantSize::WORD:
-                    {
-                        saveMatrix<mat2<U16>, 2>(entry, field);
-                    } break;
-                    case PushConstantSize::BYTE:
-                    {
-                        saveMatrix<mat2<U8>, 2>(entry, field);
-                    } break;
-                    default: DIVIDE_UNEXPECTED_CALL();
-                }
-            } break;
-            case PushConstantType::UMAT3:
-            {
-                switch (field._basicTypeSize)
-                {
-                    case PushConstantSize::QWORD:
-                    {
-                        saveMatrix<mat3<U64>, 3>(entry, field);
-                    } break;
-                    case PushConstantSize::DWORD:
-                    {
-                        saveMatrix<mat3<U32>, 3>(entry, field);
-                    } break;
-                    case PushConstantSize::WORD:
-                    {
-                        saveMatrix<mat3<U16>, 3>(entry, field);
-                    } break;
-                    case PushConstantSize::BYTE:
-                    {
-                        saveMatrix<mat3<U8>, 3>(entry, field);
-                    } break;
-                    default: DIVIDE_UNEXPECTED_CALL();
-                }
-            } break;
-            case PushConstantType::UMAT4:
-            {
-                switch (field._basicTypeSize)
-                {
-                    case PushConstantSize::QWORD:
-                    {
-                        saveMatrix<mat4<U64>, 4>(entry, field);
-                    } break;
-                    case PushConstantSize::DWORD:
-                    {
-                        saveMatrix<mat4<U32>, 4>(entry, field);
-                    } break;
-                    case PushConstantSize::WORD:
-                    {
-                        saveMatrix<mat4<U16>, 4>(entry, field);
-                    } break;
-                    case PushConstantSize::BYTE:
-                    {
-                        saveMatrix<mat4<U8>, 4>(entry, field);
-                    } break;
-                    default: DIVIDE_UNEXPECTED_CALL();
-                }
-            } break;
-            case PushConstantType::MAT2:
-            {
-                saveMatrix<mat2<F32>, 2>(entry, field);
-            } break;
-            case PushConstantType::MAT3:
-            {
-                saveMatrix<mat3<F32>, 3>(entry, field);
-            } break;
-            case PushConstantType::MAT4:
-            {
-                saveMatrix<mat4<F32>, 4>(entry, field);
-            } break;
-            case PushConstantType::DMAT2:
-            {
-                saveMatrix<mat2<D64>, 2>(entry, field);
-            } break;
-            case PushConstantType::DMAT3:
-            {
-                saveMatrix<mat3<D64>, 3>(entry, field);
-            } break;
-            case PushConstantType::DMAT4:
-            {
-                saveMatrix<mat4<D64>, 4>(entry, field);
+                entry.setValue( field.get<bool>() );
             } break;
             case PushConstantType::FCOLOUR3:
             {
                 FColour3 data = {};
-                field.get<FColour3>(data);
-                entry.setAttribute("r", data.r);
-                entry.setAttribute("g", data.g);
-                entry.setAttribute("b", data.b);
+                field.get<FColour3>( data );
+                entry.setAttribute( "r", data.r );
+                entry.setAttribute( "g", data.g );
+                entry.setAttribute( "b", data.b );
             } break;
             case PushConstantType::FCOLOUR4:
             {
                 FColour4 data = {};
-                field.get<FColour4>(data);
-                entry.setAttribute("r", data.r);
-                entry.setAttribute("g", data.g);
-                entry.setAttribute("b", data.b);
-                entry.setAttribute("a", data.a);
+                field.get<FColour4>( data );
+                entry.setAttribute( "r", data.r );
+                entry.setAttribute( "g", data.g );
+                entry.setAttribute( "b", data.b );
+                entry.setAttribute( "a", data.a );
             } break;
             default: break;
         }
     }
 
-    void EditorComponent::loadFieldFromXML(EditorComponentField& field, const XML::Node& entry)
+    void EditorComponent::loadFieldFromXML( EditorComponentField& field, const XML::Node& entry )
     {
-        
-        switch (field._basicType)
+        if ( field.visitNumericType(
+                [&field, &entry]<typename Scalar>()
+                {
+                    field.set<Scalar>( GetClamped<Scalar>( field, entry ) );
+                },
+                [&field, &entry]<typename VecType, typename Scalar, size_t N>()
+                {
+                    loadVector<VecType, N>( entry, field );
+                },
+                [&field, &entry]<typename MatType, typename Scalar, size_t N>()
+                {
+                    loadMatrix<MatType, N>( entry, field );
+                } ) )
+        {
+            return;
+        }
+
+        switch ( field._basicType )
         {
             case PushConstantType::BOOL:
             {
                 // Setting the current value again could still change child nodes
-                if (const std::optional<bool> val = entry.tryValue<bool>(); val)
+                if ( const std::optional<bool> val = entry.tryValue<bool>(); val )
                 {
-                    field.set<bool>(*val);
+                    field.set<bool>( *val );
                 }
-            } break;
-            case PushConstantType::INT:
-            {
-                switch (field._basicTypeSize)
-                {
-                    case PushConstantSize::QWORD: field.set<I64>(GetClamped<I64>(field, entry)); break;
-                    case PushConstantSize::DWORD: field.set<I32>(GetClamped<I32>(field, entry)); break;
-                    case PushConstantSize::WORD:  field.set<I16>(GetClamped<I16>(field, entry)); break;
-                    case PushConstantSize::BYTE:  field.set<I8> (GetClamped<I8>(field, entry)); break;
-                    default: DIVIDE_UNEXPECTED_CALL();
-                }
-            } break;
-            case PushConstantType::UINT:
-            {
-                switch (field._basicTypeSize)
-                {
-                    case PushConstantSize::QWORD: field.set<U64>(GetClamped<U64>(field, entry)); break;
-                    case PushConstantSize::DWORD: field.set<U32>(GetClamped<U32>(field, entry)); break;
-                    case PushConstantSize::WORD:  field.set<U16>(GetClamped<U16>(field, entry)); break;
-                    case PushConstantSize::BYTE:  field.set<U8> (GetClamped<U8>(field, entry)); break;
-                    default: DIVIDE_UNEXPECTED_CALL();
-                }
-            } break;
-            case PushConstantType::FLOAT:
-            {
-                field.set<F32>(GetClamped<F32>(field, entry));
-            } break;
-            case PushConstantType::DOUBLE:
-            {
-                field.set<D64>(GetClamped<D64>(field, entry));
-            } break;
-            case PushConstantType::IVEC2:
-            {
-                switch (field._basicTypeSize)
-                {
-                    case PushConstantSize::QWORD: loadVector<vec2<I64>, 2>(entry, field); break;
-                    case PushConstantSize::DWORD: loadVector<int2, 2>(entry, field); break;
-                    case PushConstantSize::WORD:  loadVector<vec2<I16>, 2>(entry, field); break;
-                    case PushConstantSize::BYTE:  loadVector<vec2<I8>,  2>(entry, field); break;
-                    case PushConstantSize::COUNT:
-                    default:                      DIVIDE_UNEXPECTED_CALL();
-                }
-            } break;
-            case PushConstantType::IVEC3:
-            {
-                switch (field._basicTypeSize)
-                {
-                    case PushConstantSize::QWORD: loadVector<vec3<I64>, 3>(entry, field); break;
-                    case PushConstantSize::DWORD: loadVector<vec3<I32>, 3>(entry, field); break;
-                    case PushConstantSize::WORD:  loadVector<vec3<I16>, 3>(entry, field); break;
-                    case PushConstantSize::BYTE:  loadVector<vec3<I8>,  3>(entry, field); break;
-                    case PushConstantSize::COUNT:
-                    default:                      DIVIDE_UNEXPECTED_CALL();
-                }
-            } break;
-            case PushConstantType::IVEC4:
-            {
-                switch (field._basicTypeSize)
-                {
-                    case PushConstantSize::QWORD: loadVector<vec4<I64>, 4>(entry, field); break;
-                    case PushConstantSize::DWORD: loadVector<int4, 5>(entry, field); break;
-                    case PushConstantSize::WORD:  loadVector<vec4<I16>, 4>(entry, field); break;
-                    case PushConstantSize::BYTE:  loadVector<vec4<I8>,  4>(entry, field); break;
-                    case PushConstantSize::COUNT:
-                    default:                      DIVIDE_UNEXPECTED_CALL();
-                }
-            } break;
-            case PushConstantType::UVEC2:
-            {
-                switch (field._basicTypeSize)
-                {
-                    case PushConstantSize::QWORD: loadVector<vec2<U64>, 2>(entry, field); break;
-                    case PushConstantSize::DWORD: loadVector<uint2, 2>(entry, field); break;
-                    case PushConstantSize::WORD:  loadVector<vec2<U16>, 2>(entry, field); break;
-                    case PushConstantSize::BYTE:  loadVector<vec2<U8>,  2>(entry, field); break;
-                    case PushConstantSize::COUNT:
-                    default:                      DIVIDE_UNEXPECTED_CALL();
-                }
-            } break;
-            case PushConstantType::UVEC3:
-            {
-                switch (field._basicTypeSize)
-                {
-                    case PushConstantSize::QWORD: loadVector<vec3<U64>, 3>(entry, field); break;
-                    case PushConstantSize::DWORD: loadVector<uint3, 3>(entry, field); break;
-                    case PushConstantSize::WORD:  loadVector<vec3<U16>, 3>(entry, field); break;
-                    case PushConstantSize::BYTE:  loadVector<vec3<U8>,  3>(entry, field); break;
-                    case PushConstantSize::COUNT:
-                    default:                      DIVIDE_UNEXPECTED_CALL();
-                }
-            } break;
-            case PushConstantType::UVEC4:
-            {
-                switch (field._basicTypeSize)
-                {
-                    case PushConstantSize::QWORD: loadVector<vec4<U64>, 4>(entry, field); break;
-                    case PushConstantSize::DWORD: loadVector<uint4, 4>(entry, field); break;
-                    case PushConstantSize::WORD:  loadVector<vec4<U16>, 4>(entry, field); break;
-                    case PushConstantSize::BYTE:  loadVector<vec4<U8>,  4>(entry, field); break;
-                    case PushConstantSize::COUNT:
-                    default:                      DIVIDE_UNEXPECTED_CALL();
-                }
-            } break;
-            case PushConstantType::VEC2:
-            {
-                loadVector<float2, 2>(entry, field);
-            } break;
-            case PushConstantType::VEC3:
-            {
-                loadVector<float3, 3>(entry, field);
-            } break;
-            case PushConstantType::VEC4:
-            {
-                loadVector<float4, 4>(entry, field);
-            } break;
-            case PushConstantType::DVEC2:
-            {
-                loadVector<vec2<D64>, 2>(entry, field);
-            } break;
-            case PushConstantType::DVEC3:
-            {
-                loadVector<vec3<D64>, 3>(entry, field);
-            } break;
-            case PushConstantType::DVEC4:
-            {
-                loadVector<vec4<D64>, 4>(entry, field);
-            } break;
-            case PushConstantType::IMAT2:
-            {
-                switch (field._basicTypeSize)
-                {
-                    case PushConstantSize::QWORD: loadMatrix<mat2<I64>, 2>(entry, field); break;
-                    case PushConstantSize::DWORD: loadMatrix<mat2<I32>, 2>(entry, field); break;
-                    case PushConstantSize::WORD:  loadMatrix<mat2<I16>, 2>(entry, field); break;
-                    case PushConstantSize::BYTE:  loadMatrix<mat2<I8>,  2>(entry, field); break;
-                    case PushConstantSize::COUNT:
-                    default:                      DIVIDE_UNEXPECTED_CALL();
-                }
-            } break;
-            case PushConstantType::IMAT3:
-            {
-                switch (field._basicTypeSize)
-                {
-                    case PushConstantSize::QWORD: loadMatrix<mat3<I64>, 3>(entry, field); break;
-                    case PushConstantSize::DWORD: loadMatrix<mat3<I32>, 3>(entry, field); break;
-                    case PushConstantSize::WORD:  loadMatrix<mat3<I16>, 3>(entry, field); break;
-                    case PushConstantSize::BYTE:  loadMatrix<mat3<I8>,  3>(entry, field); break;
-                    case PushConstantSize::COUNT:
-                    default:                      DIVIDE_UNEXPECTED_CALL();
-                }
-            } break;
-            case PushConstantType::IMAT4:
-            {
-                switch (field._basicTypeSize)
-                {
-                    case PushConstantSize::QWORD: loadMatrix<mat4<I64>, 4>(entry, field); break;
-                    case PushConstantSize::DWORD: loadMatrix<mat4<I32>, 4>(entry, field); break;
-                    case PushConstantSize::WORD:  loadMatrix<mat4<I16>, 4>(entry, field); break;
-                    case PushConstantSize::BYTE:  loadMatrix<mat4<I8>,  4>(entry, field); break;
-                    case PushConstantSize::COUNT:
-                    default:                      DIVIDE_UNEXPECTED_CALL();
-                }
-            } break;
-            case PushConstantType::UMAT2:
-            {
-               switch (field._basicTypeSize)
-               {
-                    case PushConstantSize::QWORD: loadMatrix<mat2<U64>, 2>(entry, field); break;
-                    case PushConstantSize::DWORD: loadMatrix<mat2<U32>, 2>(entry, field); break;
-                    case PushConstantSize::WORD:  loadMatrix<mat2<U16>, 2>(entry, field); break;
-                    case PushConstantSize::BYTE:  loadMatrix<mat2<U8>,  2>(entry, field);  break;
-                    case PushConstantSize::COUNT:
-                    default:                      DIVIDE_UNEXPECTED_CALL();
-                }
-            } break;
-            case PushConstantType::UMAT3:
-            {
-               switch (field._basicTypeSize)
-               {
-                    case PushConstantSize::QWORD: loadMatrix<mat3<U64>, 3>(entry, field); break;
-                    case PushConstantSize::DWORD: loadMatrix<mat3<U32>, 3>(entry, field); break;
-                    case PushConstantSize::WORD:  loadMatrix<mat3<U16>, 3>(entry, field); break;
-                    case PushConstantSize::BYTE:  loadMatrix<mat3<U8>,  3>(entry, field); break;
-                    case PushConstantSize::COUNT:
-                    default:                      DIVIDE_UNEXPECTED_CALL();
-                }
-            } break;
-            case PushConstantType::UMAT4:
-            {
-                   switch (field._basicTypeSize)
-                   {
-                    case PushConstantSize::QWORD: loadMatrix<mat4<U64>, 4>(entry, field); break;
-                    case PushConstantSize::DWORD: loadMatrix<mat4<U32>, 4>(entry, field); break;
-                    case PushConstantSize::WORD:  loadMatrix<mat4<U16>, 4>(entry, field); break;
-                    case PushConstantSize::BYTE:  loadMatrix<mat4<U8>,  4>(entry, field); break;
-                    case PushConstantSize::COUNT:
-                    default:                      DIVIDE_UNEXPECTED_CALL();
-                }
-            } break;
-            case PushConstantType::MAT2:
-            {
-                loadMatrix<mat2<F32>, 2>(entry, field);
-            } break;
-            case PushConstantType::MAT3:
-            {
-                loadMatrix<mat3<F32>, 3>(entry, field);
-            } break;
-            case PushConstantType::MAT4:
-            {
-                loadMatrix<mat4<F32>, 4>(entry, field);
-            } break;
-            case PushConstantType::DMAT2:
-            {
-                loadMatrix<mat2<D64>, 2>(entry, field);
-            } break;
-            case PushConstantType::DMAT3:
-            {
-                loadMatrix<mat3<D64>, 3>(entry, field);
-            } break;
-            case PushConstantType::DMAT4:
-            {
-                loadMatrix<mat4<D64>, 4>(entry, field);
             } break;
             case PushConstantType::FCOLOUR3:
             {
                 FColour3 data = field.get<FColour3>();
-                data.set(entry.attribute("r", data.r),
-                         entry.attribute("g", data.g),
-                         entry.attribute("b", data.b));
-                field.set<FColour3>(data);
+                data.set( entry.attribute( "r", data.r ),
+                          entry.attribute( "g", data.g ),
+                          entry.attribute( "b", data.b ) );
+                field.set<FColour3>( data );
             } break;
             case PushConstantType::FCOLOUR4:
             {
                 FColour4 data = field.get<FColour4>();
-                data.set(entry.attribute("r", data.r),
-                         entry.attribute("g", data.g),
-                         entry.attribute("b", data.b),
-                         entry.attribute("a", data.a));
-                field.set<FColour4>(data);
+                data.set( entry.attribute( "r", data.r ),
+                          entry.attribute( "g", data.g ),
+                          entry.attribute( "b", data.b ),
+                          entry.attribute( "a", data.a ) );
+                field.set<FColour4>( data );
             } break;
             default: break;
         }

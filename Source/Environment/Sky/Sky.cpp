@@ -20,6 +20,7 @@
 
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/BoundsComponent.h"
+#include "Utility/Headers/Localization.h"
 
 DISABLE_MSVC_WARNING_PUSH(4505)
 
@@ -264,45 +265,45 @@ void Sky::OnStartup( PlatformContext& context )
 
     if ( g_alwaysGenerateWeatherTextures || !fileExists( curlNoise ) )
     {
-        Console::printfn( "Generating Curl Noise 128x128 RGB" );
+        Console::printfn( LOCALE_STR( "LOG_SKY_GENERATING_CURL_NOISE_128X128_RGB" ) );
         tasks[0] = CreateTask( [fileName = curlNoise.string()]( const Task& )
                                {
                                    GenerateCurlNoise( fileName.c_str(), 128, 128 );
                                } );
         context.taskPool(TaskPoolType::HIGH_PRIORITY).enqueue( *tasks[0] );
-        Console::printfn( "Done!" );
+        Console::printfn( LOCALE_STR( "LOG_SKY_DONE" ) );
     }
     
     if ( g_alwaysGenerateWeatherTextures || !fileExists( weather ) )
     {
-        Console::printfn( "Generating Perlin Noise for LUT's" );
-        Console::printfn( "Generating weather Noise 512x512 RGB" );
+        Console::printfn( LOCALE_STR( "LOG_SKY_GENERATING_PERLIN_NOISE_LUT_S" ) );
+        Console::printfn( LOCALE_STR( "LOG_SKY_GENERATING_WEATHER_NOISE_512X512_RGB" ) );
         tasks[1] = CreateTask( [fileName = weather.string()]( const Task& )
                                {
                                    GeneratePerlinNoise( fileName.c_str(), 512, 512 );
                                } );
         context.taskPool(TaskPoolType::HIGH_PRIORITY).enqueue( *tasks[1] );
-        Console::printfn( "Done!" );
+        Console::printfn( LOCALE_STR( "LOG_SKY_DONE" ) );
     }
 
     if ( g_alwaysGenerateWeatherTextures || !fileExists( worlNoise ) )
     {
         //worley and perlin-worley are from github/sebh/TileableVolumeNoise
         //which is in turn based on noise described in 'real time rendering of volumetric cloudscapes for horizon zero dawn'
-        Console::printfn( "Generating Worley Noise {}x{}x{} RGB", worleySlices, worleySlices, worleySlices );
+        Console::printfn( LOCALE_STR( "LOG_SKY_GENERATING_WORLEY_NOISE_X_X_RGB" ), worleySlices, worleySlices, worleySlices );
         tasks[2] = CreateTask( [fileName = worlNoise.string()]( const Task& )
                                {
                                    GenerateWorleyNoise( fileName.c_str(), worleySlices, worleySlices, worleySlices );
                                } );
         context.taskPool(TaskPoolType::HIGH_PRIORITY).enqueue( *tasks[2] );
-        Console::printfn( "Done!" );
+        Console::printfn( LOCALE_STR( "LOG_SKY_DONE" ) );
     }
 
     if ( g_alwaysGenerateWeatherTextures || !fileExists( perWordNoise ) )
     {
-        Console::printfn( "Generating Perlin-Worley Noise {}x{}x{} RGBA", perlinWorleySlices, perlinWorleySlices, perlinWorleySlices);
+        Console::printfn( LOCALE_STR( "LOG_SKY_GENERATING_PERLIN_WORLEY_NOISE_X_X" ), perlinWorleySlices, perlinWorleySlices, perlinWorleySlices);
         GeneratePerlinWorleyNoise( context, perWordNoise.string().c_str(), perlinWorleySlices, perlinWorleySlices, perlinWorleySlices );
-        Console::printfn( "Done!" );
+        Console::printfn( LOCALE_STR( "LOG_SKY_DONE" ) );
     }
 
     bool keepWaiting = true;
@@ -505,13 +506,13 @@ bool Sky::load( PlatformContext& context )
         shaderDescriptor._globalDefines.emplace_back( "MIE_COEFF vec3(21.0f)" );
 
         shaderDescriptor._globalDefines.emplace_back( "SKIP_REFLECT_REFRACT", true);
-        shaderDescriptor._globalDefines.emplace_back( "dvd_NightSkyColour PushData0[0].xyz" );
+        shaderDescriptor._globalDefines.emplace_back( "dvd_NightSkyColour PushData0[0].rgb" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_RaySteps PushData0[0].w" );
-        shaderDescriptor._globalDefines.emplace_back( "dvd_MoonColour PushData0[1].xyz" );
+        shaderDescriptor._globalDefines.emplace_back( "dvd_MoonColour PushData0[1].rgb" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_MoonScale PushData0[1].w" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_UseDaySkybox ((int(PushData0[2].x) & 1) != 0)" );
-        shaderDescriptor._globalDefines.emplace_back( "dvd_IsSkyLightCapture ((int(PushData0[2].x) & 4) != 0)" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_UseNightSkybox ((int(PushData0[2].x) & 2) != 0)" );
+        shaderDescriptor._globalDefines.emplace_back( "dvd_IsSkyLightCapture ((int(PushData0[2].x) & 8) != 0)" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_CloudOffset vec2(PushData0[2].y, PushData1[3].w)" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_CloudShapeOffset PushData1[0].x" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_CloudLayerMinMaxHeight PushData0[2].zw" );
@@ -519,17 +520,17 @@ bool Sky::load( PlatformContext& context )
         shaderDescriptor._globalDefines.emplace_back( "dvd_PlanetRadius PushData0[3].y" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_CloudDensity PushData0[3].z" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_CloudCoverage PushData0[3].w" );
-        shaderDescriptor._globalDefines.emplace_back( "dvd_EnableClouds ((int(PushData0[2].x) & 8) != 0)" );
+        shaderDescriptor._globalDefines.emplace_back( "dvd_EnableClouds ((int(PushData0[2].x) & 4) != 0)" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_Exposure PushData1[0].y" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_MieEccentricity PushData1[0].z" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_Turbidity PushData1[0].w" );
-        shaderDescriptor._globalDefines.emplace_back( "dvd_RayleighColour PushData1[1].xyz" );
+        shaderDescriptor._globalDefines.emplace_back( "dvd_RayleighColour PushData1[1].rgb" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_Rayleigh PushData1[1].w" );
-        shaderDescriptor._globalDefines.emplace_back( "dvd_MieColour PushData1[2].xyz" );
+        shaderDescriptor._globalDefines.emplace_back( "dvd_MieColour PushData1[2].rgb" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_Mie PushData1[2].w" );
-        shaderDescriptor._globalDefines.emplace_back( "dvd_GroundColour PushData1[3].xyz" );
+        shaderDescriptor._globalDefines.emplace_back( "dvd_GroundColour PushData1[3].rgb" );
         // The sky light capture never needs both
-        shaderDescriptor._globalDefines.emplace_back( "dvd_GroundAlbedo PushData1[3].xyz" );
+        shaderDescriptor._globalDefines.emplace_back( "dvd_GroundAlbedo PushData1[3].rgb" );
 
         return shaderDescriptor;
     });
@@ -570,8 +571,10 @@ void Sky::setSkyShaderData( const RenderStagePass renderStagePass, PushConstants
     constantsInOut.data[0]._vec[0].set( nightSkyColour().rgb, to_F32( targetRayCount ) );
     constantsInOut.data[0]._vec[1].set( moonColour().rgb, moonScale() );
     const bool skyLight = SceneEnvironmentProbePool::IsSkyLightCapture( renderStagePass );
-    const F32 skyFlags = (useDaySkybox() ? 1.f : 0.f) + (useNightSkybox() ? 2.f : 0.f) +
-                         (skyLight ? 4.f : 0.f) + (enableProceduralClouds() ? 8.f : 0.f);
+    const F32 skyFlags = (useDaySkybox() ? 1.f : 0.f) +
+                         (useNightSkybox() ? 2.f : 0.f) +
+                         (enableProceduralClouds() ? 4.f : 0.f) +
+                         (skyLight ? 8.f : 0.f);
     constantsInOut.data[0]._vec[2].set( skyFlags, _cloudOffset.x, _atmosphere._cloudLayerMinMaxHeight.min, _atmosphere._cloudLayerMinMaxHeight.max );
     constantsInOut.data[0]._vec[3].set( _atmosphere._sunDiskSize, _atmosphere._planetRadius, _atmosphere._cloudDensity, _atmosphere._cloudCoverage );
     constantsInOut.data[1]._vec[0].set( _cloudShapeOffset, exposure(), _atmosphere._mieEccentricity, _atmosphere._turbidity );
@@ -860,7 +863,7 @@ void Sky::registerEditorFields( PlatformContext& context )
 
         EditorComponentField groundColourField = {};
         groundColourField._name = "Ground Colour";
-        groundColourField._tooltip = "Tints the visible sky below the horizon.";
+        groundColourField._tooltip = LOCALE_TEXT( "EDITOR_SKY_GROUND_COLOUR_TIP" );
         groundColourField._data = &_groundColour;
         groundColourField._type = EditorComponentFieldType::PUSH_TYPE;
         groundColourField._readOnly = false;
@@ -869,7 +872,7 @@ void Sky::registerEditorFields( PlatformContext& context )
 
         EditorComponentField groundAlbedoField = {};
         groundAlbedoField._name = "Ground Albedo";
-        groundAlbedoField._tooltip = "Average share of light the scene's ground reflects. The sky light shows this ground below the horizon.";
+        groundAlbedoField._tooltip = LOCALE_TEXT( "EDITOR_SKY_GROUND_ALBEDO_TIP" );
         groundAlbedoField._data = &_groundAlbedo;
         groundAlbedoField._type = EditorComponentFieldType::PUSH_TYPE;
         groundAlbedoField._readOnly = false;
@@ -1014,6 +1017,24 @@ void Sky::setAtmosphere( const Atmosphere& atmosphere )
     _atmosphereChanged = true;
 }
 
+void Sky::setCloudClock( const std::optional<D64> seconds ) noexcept
+{
+    if ( !seconds.has_value() )
+    {
+        _cloudClock = {};
+    }
+    else if ( !_cloudSeconds.has_value() || std::abs( *seconds - *_cloudSeconds ) > Config::DayNight::CLOCK_JUMP_SECONDS )
+    {
+        redrawCloudShadows();
+    }
+    _cloudSeconds = seconds;
+}
+
+void Sky::redrawCloudShadows() noexcept
+{
+    ++_cloudJumps;
+}
+
 Handle<Texture> Sky::activeSkyBox() const noexcept
 {
     return _skybox;
@@ -1047,7 +1068,8 @@ void Sky::PrepareCloudShadows( Sky* sky, const Light* light, const U64 sceneTime
                 ._planetRadius   = atmosphere._planetRadius,
                 ._coverage       = atmosphere._cloudCoverage,
                 ._density        = atmosphere._cloudDensity,
-                ._shapeOffset    = sky->_cloudShapeOffset
+                ._shapeOffset    = sky->_cloudShapeOffset,
+                ._jumps          = sky->_cloudJumps
             };
             const CloudTextures textures
             {
@@ -1078,13 +1100,31 @@ void Sky::sceneUpdate( const U64 deltaTimeUS, SceneGraphNode* sgn, SceneState& s
         _atmosphereChanged = false;
     }
 
-    const F32 deltaSeconds = Time::MicrosecondsToSeconds<F32>( deltaTimeUS );
-    _cloudOffset = AdvanceCloudOffset( _cloudOffset,
-                                       float2{ sceneState.windDirX(), sceneState.windDirZ() },
-                                       sceneState.windSpeed(),
-                                       _atmosphere._cloudWindSpeed,
-                                       deltaSeconds );
-    _cloudShapeOffset = AdvanceCloudShape( _cloudShapeOffset, _atmosphere._cloudShapeSpeed, deltaSeconds );
+    const float2 windDirection{ sceneState.windDirX(), sceneState.windDirZ() };
+    if ( _cloudSeconds.has_value() )
+    {
+        const float2 travelPerSecond = AdvanceCloudOffset( VECTOR2_ZERO,
+                                                           windDirection,
+                                                           sceneState.windSpeed(),
+                                                           _atmosphere._cloudWindSpeed,
+                                                           1.f );
+        const F32 shapePerSecond = AdvanceCloudShape( 0.f, _atmosphere._cloudShapeSpeed, 1.f );
+        const float3 velocity{ travelPerSecond.x, shapePerSecond, travelPerSecond.y };
+        const float3 offset = _cloudClock.update( *_cloudSeconds, velocity );
+
+        _cloudOffset      = offset.xz();
+        _cloudShapeOffset = offset.y;
+    }
+    else
+    {
+        const F32 deltaSeconds = Time::MicrosecondsToSeconds<F32>( deltaTimeUS );
+        _cloudOffset = AdvanceCloudOffset( _cloudOffset,
+                                           windDirection,
+                                           sceneState.windSpeed(),
+                                           _atmosphere._cloudWindSpeed,
+                                           deltaSeconds );
+        _cloudShapeOffset = AdvanceCloudShape( _cloudShapeOffset, _atmosphere._cloudShapeSpeed, deltaSeconds );
+    }
 
     SceneNode::sceneUpdate( deltaTimeUS, sgn, sceneState );
 }

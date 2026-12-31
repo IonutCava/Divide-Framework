@@ -185,12 +185,16 @@ class Scene : public Resource, public PlatformContextComponent {
             // Largest members first to minimise padding.
             SunClock _sunClock{};
             float3 _skyLightSunDirection = VECTOR3_ZERO; ///< Towards the sun, at the last sky light refresh
+            FColour3 _skyLightSunColour = VECTOR3_ZERO; ///< Colour set on the sun light, at the last check
             Sky* _skyInstance = nullptr;
             DirectionalLightComponent* _sunLight = nullptr;
+            std::optional<D64> _exactSecondsOfDay{}; ///< For the next update only
+            std::optional<D64> _cloudSeconds{}; ///< Unset while the clouds follow the scene's own time
             CloudDrift _cloudDrift{};
             SimpleLocation _location = { 51.4545f, -2.5879f };
             F32 _speedFactor = 1.0f;
             F32 _timeAccumulatorHour = 0.0f;
+            F32 _skyLightSunIntensity = 0.f; ///< Intensity set on the sun light, 0 when off, at the last check
             SimpleTime _time = { 13u, 30u };
             SimpleDate _date = { Config::DayNight::DEFAULT_SUN_DAY, Config::DayNight::DEFAULT_SUN_MONTH };
             bool _resetTime = true;
@@ -274,7 +278,7 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] SceneGraphNode* addSky(SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName = "");
         [[nodiscard]] SceneGraphNode* addInfPlane(SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName = "");
         [[nodiscard]] SceneGraphNode* addWater(SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName = "");
-                      void            addTerrain(SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName = "");
+        [[nodiscard]] SceneGraphNode* addTerrain(SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName = "");
         [[nodiscard]] SceneGraphNode* addParticleEmitter(std::string_view name,
                                                          std::shared_ptr<ParticleData> data,
                                                          SceneGraphNode* parentNode,
@@ -286,10 +290,17 @@ class Scene : public Resource, public PlatformContextComponent {
                                                          SceneGraphNode* parentNode,
                                                          const SceneGraphNodeDescriptor* nodeDescriptor = nullptr,
                                                          U64 xmlLoadPath = 0u);
+        /// For the end of a frame or loading, never a scene update. xmlLoadPath must be unique in the scene: it names the node's resources
+        [[nodiscard]] SceneGraphNode* addNodeFromXML(const XML::SceneNode& sceneNode, SceneGraphNode* parent, const XML::Node& nodeTree, U64 xmlLoadPath);
 #pragma endregion
 
 #pragma region Time Of Day
         void initDayNightCycle(Sky& skyInstance, DirectionalLightComponent& sunLight) noexcept;
+        void linkSkyAndSun();
+        void unlinkSkyAndSun() noexcept;
+        [[nodiscard]] DirectionalLightComponent* findSun() const; ///< Also finds a sun without a sky
+        void setSun(DirectionalLightComponent* sun);
+        void onSunRemoved(const SceneGraphNode& node) noexcept; ///< Does nothing for other nodes
 
                       /// Negative values should work
                       void setDayNightCycleTimeFactor(F32 factor) noexcept;
@@ -297,6 +308,13 @@ class Scene : public Resource, public PlatformContextComponent {
 
                       void              setTimeOfDay(const SimpleTime& time) noexcept;
         [[nodiscard]] const SimpleTime& getTimeOfDay() const noexcept;
+                      /// For a scene that drives the time itself, on every tick: replaces the next step of the day/night cycle
+                      /// without a reset. Takes seconds after midnight of the sun date. They can have fractions and run past the
+                      /// end of the day, which leaves that date alone. The sun's place depends on these two only.
+                      void              setSecondsOfDay(D64 seconds) noexcept;
+                      /// Puts the clouds where a steady wind and the scene's drift have taken them after this many seconds.
+                      /// They stay there until the next call. Without a value they move on with the scene's own time.
+                      void              setCloudClock(std::optional<D64> seconds) noexcept;
 
                       void              setSunDate(const SimpleDate& date) noexcept;
         [[nodiscard]] const SimpleDate& getSunDate() const noexcept;
@@ -310,7 +328,7 @@ class Scene : public Resource, public PlatformContextComponent {
         /// See Sun::HazeDarkness. Always 0 without a sky.
         [[nodiscard]] F32        getHazeDarkness() const noexcept;
         /// The sun light's intensity as the light pool resolves it: 0 without a sun, with the light off or after sunset
-        [[nodiscard]] F32 sunIntensity() const noexcept;
+        [[nodiscard]] F32        sunIntensity() const noexcept;
         [[nodiscard]] Atmosphere getCurrentAtmosphere() const noexcept;
                       void       setCurrentAtmosphere(const Atmosphere& atmosphere) const noexcept;
 #pragma endregion
@@ -482,6 +500,8 @@ class Scene : public Resource, public PlatformContextComponent {
         void rebuildWaterBodySlots();
         void removeWaterBodySlot(I64 guid);
         void upsertWaterBodySlot(const SceneGraphNode& node);
+        [[nodiscard]] bool waterBodiesSettled(); ///< True once, when changed water has come to rest
+        void flushVegetation();
         [[nodiscard]] bool checkCameraUnderwater(const Camera& camera) const noexcept;
         void               applySimulationReset();
         [[nodiscard]] ResourceDescriptor<Sky> makeSkyDescriptor( const SceneGraphNode& parentNode, const Str<64>& nodeName ) const;
@@ -541,6 +561,8 @@ class Scene : public Resource, public PlatformContextComponent {
         int2 _cameraLookCursorRestorePos{};
         U32 _cameraLookWindowID = 0u;
         CameraLookLock _cameraLookLock;
+        std::array<WaterBodyData, GLOBAL_WATER_BODIES_COUNT> _lastWaterBodies{};
+        U32 _waterSettleTicks = 0u; ///< Ticks until changed water counts as resting
         bool _waterBodiesDirty = true;
         bool _vegetationFinalizeDirty = true;
         bool                                                              _simulationResetPending  = false;

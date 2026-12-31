@@ -66,13 +66,16 @@ class SceneShaderData
         float4 _appData = {0.f, 0.f, to_F32(MaterialDebugFlag::COUNT), 0.f};
         float4 _windGust = VECTOR4_ZERO; // See WindGustShaderData
         float4 _windGustRange = VECTOR4_ZERO;
-        float4 _sunDetails = VECTOR4_ZERO; // x - sun intensity, y - parallax quality in bits 0-1, self-shadow enable in bit 2, z,w - unused
         FogDetails _fogDetails{};
         WaterBodyData _waterEntities[GLOBAL_WATER_BODIES_COUNT] = {};
         // x,y - how far the wind has carried the clouds, z - height of the clouds' underside, w - strength (0 = off)
         float4 _cloudShadow = VECTOR4_ZERO;
+        // Material preview: rgb - light of the sun, w - 1: lit by the scene, 0: by the studio
+        float4 _previewLight = VECTOR4_ZERO;
+        // x - intensity of the sun's light, 0 once it has set, y - parallax quality in bits 0-1, self-shadow enable in bit 2, z,w - unused
+        float4 _sunDetails = VECTOR4_ZERO;
         // Must match dvd_SceneData in sceneData.cmn
-        float4 _padding[12];
+        float4 _padding[11];
     };
     static_assert(sizeof(SceneShaderBufferData) % Config::Shaders::MAX_UNIFORM_BUFFER_OFFSET_ALIGNMENT == 0u,
                   "SceneShaderBufferData must be padded to the largest uniform buffer offset alignment");
@@ -114,7 +117,7 @@ class SceneShaderData
     void sunDetails(const float3& sunDirection, const FColour3& colour, const F32 altitude, const F32 azimuth) noexcept
     {
         if (_sceneBufferData._sunDirection.xyz != sunDirection ||
-            _sceneBufferData._sunColour.xyz != colour ||
+            _sceneBufferData._sunColour.rgb != colour ||
             !COMPARE(_sceneBufferData._sunDirection.w, altitude) ||
             !COMPARE(_sceneBufferData._sunColour.w, azimuth))
         {
@@ -124,17 +127,18 @@ class SceneShaderData
         }
     }
 
-    /// Returns true if the intensity changed
-    bool sunIntensity(const F32 intensity) noexcept
+    void sunIntensity(const F32 intensity) noexcept
     {
-        if (COMPARE(_sceneBufferData._sunDetails.x, intensity))
+        if (!COMPARE(_sceneBufferData._sunDetails.x, intensity))
         {
-            return false;
+            _sceneBufferData._sunDetails.x = intensity;
+            _sceneDataDirty = true;
         }
+    }
 
-        _sceneBufferData._sunDetails.x = intensity;
-        _sceneDataDirty = true;
-        return true;
+    [[nodiscard]] const float3& sunDirection() const noexcept
+    {
+        return _sceneBufferData._sunDirection.xyz;
     }
 
     void fogDetails(const FogDetails& details) noexcept
@@ -197,6 +201,15 @@ class SceneShaderData
         if (_sceneBufferData._cloudShadow != details)
         {
             _sceneBufferData._cloudShadow = details;
+            _sceneDataDirty = true;
+        }
+    }
+
+    void previewLight( const float4& light ) noexcept
+    {
+        if ( _sceneBufferData._previewLight != light )
+        {
+            _sceneBufferData._previewLight = light;
             _sceneDataDirty = true;
         }
     }

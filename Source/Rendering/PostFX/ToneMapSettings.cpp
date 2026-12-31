@@ -3,6 +3,7 @@
 #include "Headers/ToneMapSettings.h"
 #include "Core/Headers/Configuration.h"
 #include "Utility/Headers/XMLNode.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -25,7 +26,7 @@ namespace Divide
             return std::isfinite( value ) ? std::clamp( value, min, max ) : fallback;
         }
 
-        [[nodiscard]] float3 Sanitise( const float3& value, const F32 min, const F32 max, const float3& fallback ) noexcept
+        [[nodiscard]] FColour3 Sanitise( const FColour3& value, const F32 min, const F32 max, const FColour3& fallback ) noexcept
         {
             return { Sanitise( value.r, min, max, fallback.r ),
                      Sanitise( value.g, min, max, fallback.g ),
@@ -38,7 +39,7 @@ namespace Divide
             return value && std::isfinite( *value ) ? value : std::nullopt;
         }
 
-        [[nodiscard]] std::optional<float3> ReadFiniteColour( const XML::Node& node ) noexcept
+        [[nodiscard]] std::optional<FColour3> ReadFiniteColour( const XML::Node& node ) noexcept
         {
             const std::optional<F32> red   = node.tryAttribute<F32>( "r" );
             const std::optional<F32> green = node.tryAttribute<F32>( "g" );
@@ -47,10 +48,10 @@ namespace Divide
             {
                 return std::nullopt;
             }
-            return float3{ *red, *green, *blue };
+            return FColour3{ *red, *green, *blue };
         }
 
-        void WriteColour( const XML::Node& node, const float3& colour )
+        void WriteColour( const XML::Node& node, const FColour3& colour )
         {
             node.setAttribute( "r", colour.r );
             node.setAttribute( "g", colour.g );
@@ -89,7 +90,7 @@ namespace Divide
             }
 
             const XML::Node node = toneMap.ensureChild( "grading" );
-            const auto writeColour = [&node]( const char* name, const std::optional<float3>& field )
+            const auto writeColour = [&node]( const char* name, const std::optional<FColour3>& field )
             {
                 if ( field )
                 {
@@ -201,7 +202,7 @@ namespace Divide
         if ( ( function && !settings._function ) || ( manual && !settings._manualExposureFactor ) || ( adaptive && !settings._adaptive ) ||
              !isGradingValid )
         {
-            Console::warnfn( "Invalid scene postFX.toneMap fields will inherit global settings." );
+            Console::warnfn( LOCALE_STR( "WARN_POSTFX_INVALID_SCENE_POSTFX_TONEMAP_FIELDS_WILL" ) );
         }
         return settings;
     }
@@ -252,7 +253,7 @@ namespace Divide
                                 grading._saturation != identity._saturation || grading._vibrance != identity._vibrance;
         data._hasDisplayGrade = grading._lift != identity._lift || grading._gamma != identity._gamma || grading._gain != identity._gain;
         data._lift            = grading._lift;
-        data._inverseGamma    = float3{ 1.f } / grading._gamma;
+        data._inverseGamma    = FColour3{ 1.f } / grading._gamma;
         data._gain            = grading._gain;
         data._contrast        = grading._contrast;
         data._vibrance        = grading._vibrance;

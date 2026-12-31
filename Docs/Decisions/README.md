@@ -41,6 +41,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0035 · Vulkan uploads on the transfer queue](0035-vulkan-transfer-queue-uploads.md)
 - [0036 · Splash reveal gate and pipeline builds behind the splash](0036-splash-reveal-gate.md)
 - [0037 · Checkout layout and local state](0037-checkout-layout.md)
+- [0038 · Screen-rect fitted planar reflections](0038-screen-rect-fitted-planar-reflections.md)
 - [0039 · Colour grading in the tone map pass](0039-colour-grading-stage.md)
 - [0040 · Environment-aware vegetation placement](0040-environment-aware-vegetation-placement.md)
 - [0041 · Navigation tile cache compression](0041-navigation-tile-cache-compression.md)
@@ -64,9 +65,12 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0066 · Screen-space sun shadows](0066-screen-space-sun-shadows.md)
 - [0067 · Low-latency mode](0067-low-latency-mode.md)
 - [0068 · Post effects per local player](0068-post-effects-per-player.md)
+- [0071 · Adding scene nodes from the editor](0071-adding-scene-nodes.md)
 - [0073 · Localised refraction](0073-localised-refraction.md)
 - [0074 · Sky openness map of a terrain](0074-sky-openness-map.md)
 - [0078 · Materials are edited per object](0078-materials-per-object.md)
+- [0079 · Even frame pacing](0079-even-frame-pacing.md)
+- [0080 · Water in the navigation bake](0080-water-in-the-navigation-bake.md)
 
 ## Recording a decision
 

@@ -7,18 +7,8 @@ namespace Divide
 
 F32 ParticleRandom::range(const F32 min, const F32 max) noexcept
 {
-    _state += 0x9E3779B97F4A7C15ull;
-    if (min == max)
-    {
-        return min;
-    }
-
-    // SplitMix64. The high 24 bits map exactly to a unit interval in F32.
-    U64 bits = _state;
-    bits = (bits ^ (bits >> 30u)) * 0xBF58476D1CE4E5B9ull;
-    bits = (bits ^ (bits >> 27u)) * 0x94D049BB133111EBull;
-    bits ^= bits >> 31u;
-    return std::lerp(min, max, to_F32(bits >> 40u) * (1.f / 16777216.f));
+    const F32 unit = _stream.unit();
+    return min == max ? min : std::lerp(min, max, unit);
 }
 
 float3 ParticleRandom::range(const float3& min, const float3& max) noexcept
