@@ -68,8 +68,10 @@ class SceneShaderData
         WaterBodyData _waterEntities[GLOBAL_WATER_BODIES_COUNT] = {};
         // x,y - how far the wind has carried the clouds, z - height of the clouds' underside, w - strength (0 = off)
         float4 _cloudShadow = VECTOR4_ZERO;
+        // Material preview: rgb - light of the sun, w - 1: lit by the scene, 0: by the studio
+        float4 _previewLight = VECTOR4_ZERO;
         // Must match dvd_SceneData in sceneData.cmn
-        float4 _padding[15];
+        float4 _padding[14];
     };
     static_assert(sizeof(SceneShaderBufferData) % Config::Shaders::MAX_UNIFORM_BUFFER_OFFSET_ALIGNMENT == 0u,
                   "SceneShaderBufferData must be padded to the largest uniform buffer offset alignment");
@@ -121,6 +123,11 @@ class SceneShaderData
         }
     }
 
+    [[nodiscard]] const float3& sunDirection() const noexcept
+    {
+        return _sceneBufferData._sunDirection.xyz;
+    }
+
     void fogDetails(const FogDetails& details) noexcept
     {
         if (_sceneBufferData._fogDetails != details)
@@ -160,6 +167,15 @@ class SceneShaderData
         if (_sceneBufferData._cloudShadow != details)
         {
             _sceneBufferData._cloudShadow = details;
+            _sceneDataDirty = true;
+        }
+    }
+
+    void previewLight( const float4& light ) noexcept
+    {
+        if ( _sceneBufferData._previewLight != light )
+        {
+            _sceneBufferData._previewLight = light;
             _sceneDataDirty = true;
         }
     }
