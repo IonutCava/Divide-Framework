@@ -2169,4 +2169,10 @@ void Terrain::loadFromXML(const XML::Node& pt)
     }
 }
 
+bool Terrain::matchesXML( const XML::Node& pt ) const
+{
+    // The model is the name that the node had when the terrain was loaded
+    return pt.child( "descriptor" ).valid();
+}
+
 } //namespace Divide

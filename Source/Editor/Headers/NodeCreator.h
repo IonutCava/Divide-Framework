@@ -55,11 +55,28 @@ namespace Divide
         [[nodiscard]] NodeSet checkDuplication( std::span<const I64> nodeGUIDs ) const;
         /// Copies the nodes and everything below them, each next to its original, as one step for Undo
         void duplicate( const NodeSet& nodes );
+        [[nodiscard]] NodeSet checkRenaming( std::span<const I64> nodeGUIDs ) const;
+        /// Uses a similar name if another node has this one
+        void rename( I64 nodeGUID, std::string_view name );
         /// Undo and Redo give a node a new GUID. Takes any GUID the node had
         [[nodiscard]] I64 currentGUID( I64 nodeGUID ) const noexcept;
         /// Two nodes can share neither their name nor the file that saves them
-        [[nodiscard]] static bool IsNameTaken( const SceneGraph& sceneGraph, const SceneGraphNode& parent, std::string_view name );
-        /// Call after a move. Renames the node, and those below it, where another node already has the save file
+        [[nodiscard]] static bool IsNameTaken( const SceneGraph& sceneGraph,
+                                               const SceneGraphNode& parent,
+                                               std::string_view name,
+                                               const SceneGraphNode* skipped = nullptr );
+        struct NodeState
+        {
+            Str<64> _name;
+            I64     _nodeGUID = -1;
+        };
+        /// The node and everything below it, parents first
+        [[nodiscard]] static vector<NodeState> CaptureStates( SceneGraphNode& node );
+        /// Call SeparateSavedFiles next: other nodes can have taken the files in the meantime
+        static void RestoreStates( const SceneGraph& sceneGraph, std::span<const NodeState> states );
+        /// Gives the node the name, or a similar one that is free. Parts of a model go with it
+        static void Rename( const SceneGraph& sceneGraph, SceneGraphNode& nodeInOut, std::string_view name );
+        /// Call after a move or RestoreStates. Renames the node, and those below it, where another node already has the save file
         static void SeparateSavedFiles( const SceneGraph& sceneGraph, SceneGraphNode& movedInOut );
 
         /// Call at the end of the frame. Nodes are only added or removed while the simulation doesn't play
@@ -73,22 +90,35 @@ namespace Divide
     private:
         struct NewNode;
         struct NodeGroup;
+        struct Renaming;
+        /// Why an action isn't for these nodes
+        struct BlockedReasons
+        {
+            const char* _root      = nullptr;
+            const char* _generated = nullptr;
+            const char* _unsaved   = nullptr; ///< Null if it's for them too
+            const char* _playing   = nullptr;
+        };
         /// One of them is set
         struct Change
         {
             std::shared_ptr<NewNode>   _newNode;
             std::shared_ptr<NodeGroup> _group; ///< Nodes that leave the scene or come back
             vector<I64>                _copiedGUIDs;
+            std::shared_ptr<Renaming>  _renaming;
         };
         using RequestQueue = NodeRequestQueue<Change>;
 
         [[nodiscard]] std::shared_ptr<NewNode> createFromTemplate( NodeKind kind, I64 parentGUID ) const;
         void queueNew( const std::shared_ptr<NewNode>& newNode );
         void queueGroup( const std::shared_ptr<NodeGroup>& group, bool inScene );
+        void queueRenaming( const std::shared_ptr<Renaming>& renaming, bool isUndo );
         void applyRequest( Scene& scene, const RequestQueue::Request& request );
         void addNode( Scene& scene, NewNode& newNode );
         void removeNodes( Scene& scene, const std::shared_ptr<NodeGroup>& group );
         void copyNodes( Scene& scene, const vector<I64>& nodeGUIDs );
+        void renameNode( const Scene& scene, const std::shared_ptr<Renaming>& renaming, bool isUndo );
+        void restoreStates( const SceneGraph& sceneGraph, vector<NodeState>& statesInOut ) const;
         /// A group without a step in the history holds new copies
         void restoreNodes( Scene& scene, NodeGroup& group );
         /// False if a node below wasn't restored
@@ -98,8 +128,7 @@ namespace Divide
         [[nodiscard]] string newRemovalBlockedReason( const SceneGraph& sceneGraph, std::span<const I64> nodeGUIDs, std::span<const I64> knownLostGUIDs ) const;
         /// Empty if Undo and Redo can take the nodes out again
         [[nodiscard]] string removalBlockedReason( const NodeGroup& group ) const;
-        [[nodiscard]] NodeSet collectNodes( std::span<const I64> nodeGUIDs,
-                                            const DELEGATE<const char*, const SceneGraphNode&>& blockedReason ) const;
+        [[nodiscard]] NodeSet collectNodes( std::span<const I64> nodeGUIDs, const BlockedReasons& reasons ) const;
         static void AddGeometryBounds( const SceneGraphNode& node, const mat4<F32>& nodeMatrix, BoundingBox& boundsInOut );
         static void PlaceNode( const SceneGraphNode& node, NodePlacement placement, const float3& position );
         void selectNodes( const vector<SceneGraphNode*>& nodes ) const;

@@ -474,6 +474,8 @@ namespace Divide
         void saveNode( const SceneGraphNode* sgn );
         void loadNode( SceneGraphNode* sgn ) const;
         void updateEditorFocus();
+        /// Takes the keyboard from the scene view
+        void focusPanels();
         /// The camera the scene view renders through, or nullptr if there is no such player or camera
         [[nodiscard]] const Camera* effectiveSceneViewCamera() const noexcept;
         [[nodiscard]] PlayerIndex firstPlayer() const noexcept; ///< Slot of the player whose camera Copy and Link use

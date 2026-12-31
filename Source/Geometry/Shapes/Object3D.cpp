@@ -253,7 +253,8 @@ bool Object3D::loadCache(ByteBuffer& inputBuffer)
         {
             string tempName = {};
             inputBuffer >> tempName;
-            if (tempName != resourceName().c_str())
+            // A terrain has the name of its node, which may have changed
+            if (type() != SceneNodeType::TYPE_TERRAIN && tempName != resourceName().c_str())
             {
                 // The node uses another model since the state was saved
                 return false;

@@ -230,6 +230,7 @@ namespace Divide {
                 }
             }
             const bool isHovered = sgn->hasFlag(SceneGraphNode::Flags::HOVERED);
+            const bool isRenamed = !secondaryView && _renaming._nodeGUID == sgn->getGUID();
 
             if (!secondaryView && _nodeToReveal != nullptr && IsAncestor(*sgn, *_nodeToReveal))
             {
@@ -238,21 +239,22 @@ namespace Divide {
 
             const bool isRoot = sgn->parent() == nullptr;
             const bool isActive = sgn->hasFlag( SceneGraphNode::Flags::ACTIVE );
+            const char* chevron = wasSelected ? ICON_FK_CHEVRON_CIRCLE_LEFT : isHovered ? ICON_FK_CHEVRON_LEFT : "";
             ImGui::PushStyleColor( ImGuiCol_Text, ImGui::GetStyleColorVec4( isActive ? ImGuiCol_Text : ImGuiCol_TextDisabled ) );
             const bool nodeOpen = ImGui::TreeNodeEx((void*)(intptr_t)sgn->getGUID(),
-                                                    node_flags,
+                                                    isRenamed ? node_flags & ~ImGuiTreeNodeFlags_SpanAvailWidth : node_flags,
                                                     "%s %s %s %s",
                                                     icon == nullptr ? ICON_FK_QUESTION : icon,
-                                                    sgn->name().c_str(), 
-                                                    (modifierPressed && !isRoot) ? ICON_FK_CHECK_SQUARE_O : "",
-                                                    (wasSelected ? ICON_FK_CHEVRON_CIRCLE_LEFT : isHovered ? ICON_FK_CHEVRON_LEFT : ""));
+                                                    isRenamed ? "" : sgn->name().c_str(),
+                                                    modifierPressed && !isRoot && !isRenamed ? ICON_FK_CHECK_SQUARE_O : "",
+                                                    isRenamed ? "" : chevron);
             ImGui::PopStyleColor();
             if ( !isRoot && ImGui::IsItemHovered( ImGuiHoveredFlags_DelayNormal ) )
             {
                 ImGui::SetTooltip( isActive ? LOCALE_TEXT( "EDITOR_SE_NODE_TOOLTIP" ) : LOCALE_TEXT( "EDITOR_SE_NODE_TOOLTIP_HIDDEN" ), nodeIDX, sgn->parent()->name().c_str() );
             }
 
-            if (!secondaryView && sgn == _nodeToReveal)
+            if (!secondaryView && sgn == _nodeToReveal && !ImGui::IsItemVisible())
             {
                 ImGui::SetScrollHereY();
             }
@@ -293,6 +295,10 @@ namespace Divide {
             if (!secondaryView && ImGui::IsMouseDoubleClicked(0) && ImGui::IsItemHovered(ImGuiHoveredFlags_None))
             {
                 goToNode(sgn);
+            }
+            if (isRenamed)
+            {
+                drawRenameField(sgn->name().c_str());
             }
             return nodeOpen;
         };
@@ -404,6 +410,23 @@ namespace Divide {
         ImGui::BeginChild("SceneGraph", ImVec2(0.f, 0.f), true, ImGuiWindowFlags_HorizontalScrollbar);
         _treeFocused = ImGui::IsWindowFocused();
 
+        if (sceneValid)
+        {
+            const SceneGraph& sceneGraph = *activeScene->sceneGraph();
+            const I64 lastAddedGUID = Attorney::EditorGeneralWidget::nodeCreator(_parent).lastAddedGUID();
+            if (std::exchange(_lastAddedGUID, lastAddedGUID) != lastAddedGUID)
+            {
+                _nodeToReveal = sceneGraph.findNodeByGUID(lastAddedGUID);
+            }
+            if (_renaming._nodeGUID != -1 && !_renaming._started)
+            {
+                _nodeToReveal = sceneGraph.findNodeByGUID(_renaming._nodeGUID);
+            }
+            if (_nodeToReveal != nullptr)
+            {
+                ImGui::SetNextItemOpen(true);
+            }
+        }
         if (ImGui::TreeNodeEx(activeScene->resourceName().c_str(), ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth, "%s%s", ICON_FK_HOME, activeScene->resourceName().c_str()))
         {
             if ( sceneValid )
@@ -441,30 +464,29 @@ namespace Divide {
                 {
                     PROFILE_SCOPE("Print SceneGraph", Profiler::Category::GUI);
                     SceneGraphNode* root = activeScene->sceneGraph()->getRoot();
-                    const I64 lastAddedGUID = Attorney::EditorGeneralWidget::nodeCreator(_parent).lastAddedGUID();
-                    if (std::exchange(_lastAddedGUID, lastAddedGUID) != lastAddedGUID)
-                    {
-                        _nodeToReveal = activeScene->sceneGraph()->findNodeByGUID(lastAddedGUID);
-                    }
                     printSceneGraphNode(projectManager, root, 0, true, false, modifierPressed);
-                    _nodeToReveal = nullptr;
-                    // These lock lists of children, which stay locked while the nodes are drawn
-                    if (const SceneGraphNode* savedNode = std::exchange(_nodeToSave, nullptr))
-                    {
-                        saveNode(savedNode);
-                    }
-                    if (SceneGraphNode* loadedNode = std::exchange(_nodeToLoad, nullptr))
-                    {
-                        loadNode(loadedNode);
-                    }
-                    if (std::exchange(_removeSelection, false))
-                    {
-                        removeSelectedNodes();
-                    }
                 }
             }
 
             ImGui::TreePop();
+        }
+        _nodeToReveal = nullptr;
+        // These lock lists of children, which stay locked while the nodes are drawn
+        if (const SceneGraphNode* savedNode = std::exchange(_nodeToSave, nullptr))
+        {
+            saveNode(savedNode);
+        }
+        if (SceneGraphNode* loadedNode = std::exchange(_nodeToLoad, nullptr))
+        {
+            loadNode(loadedNode);
+        }
+        if (std::exchange(_removeSelection, false))
+        {
+            removeSelectedNodes();
+        }
+        if (!std::exchange(_renaming._drawn, false))
+        {
+            finishRenaming();
         }
 
         if (!lockExplorer && ImGui::IsWindowHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::IsAnyItemHovered())
@@ -987,12 +1009,13 @@ namespace Divide {
             const char* _id;
             const char* _shortcut;
             const char* _text;
-            const char* _countText;
+            const char* _countText; ///< Null if it's for one node
         };
         const auto drawAction = [inHierarchy]( const Action& action, const NodeCreator::NodeSet& nodes ) -> bool
         {
             const size_t count = nodes._nodeGUIDs.size();
-            const string text  = count > 1u ? Util::StringFormat( action._countText, count ) : string{ action._text };
+            const string text  = count > 1u && action._countText != nullptr ? Util::StringFormat( action._countText, count )
+                                                                            : string{ action._text };
             const Str<256> label = inHierarchy ? ImGui::LocalisedIconLabel( action._icon, text.c_str(), action._id )
                                                : ImGui::LocalisedLabel( text.c_str(), action._id );
             const bool clicked = ImGui::MenuItem( label.c_str(), action._shortcut, false, count > 0u && nodes._blockedReason == nullptr );
@@ -1004,6 +1027,18 @@ namespace Divide {
         };
 
         const NodeCreator& nodeCreator = Attorney::EditorGeneralWidget::nodeCreator( _parent );
+        const Action rename
+        {
+            ._icon      = ICON_FK_PENCIL,
+            ._id        = "Rename",
+            ._shortcut  = "F2",
+            ._text      = LOCALE_TEXT( "EDITOR_SE_RENAME" ),
+            ._countText = nullptr
+        };
+        if ( drawAction( rename, nodeCreator.checkRenaming( selectedNodes() ) ) )
+        {
+            renameSelectedNode();
+        }
         const Action duplicate
         {
             ._icon      = ICON_FK_FILES_O,
@@ -1041,6 +1076,62 @@ namespace Divide {
     {
         NodeCreator& nodeCreator = Attorney::EditorGeneralWidget::nodeCreator( _parent );
         const NodeCreator::NodeSet nodes = nodeCreator.checkDuplication( selectedNodes() );
+        return applyToNodes( nodes, [&nodeCreator, &nodes]()
+        {
+            nodeCreator.duplicate( nodes );
+        } );
+    }
+
+    bool SolutionExplorerWindow::removeSelectedNodes()
+    {
+        NodeCreator& nodeCreator = Attorney::EditorGeneralWidget::nodeCreator( _parent );
+        NodeCreator::NodeSet removal = nodeCreator.checkRemoval( selectedNodes() );
+        _removalToConfirm = {};
+        return applyToNodes( removal, [this, &nodeCreator, &removal]()
+        {
+            for ( const I64 guid : removal._nodeGUIDs )
+            {
+                for ( const SceneGraphNode* lostNode : NodeCreator::FindLostNodes( *resolveNode( guid ) ) )
+                {
+                    if ( removal._lostGUIDs.empty() )
+                    {
+                        _lostNodeName = lostNode->name();
+                    }
+                    removal._lostGUIDs.push_back( lostNode->getGUID() );
+                }
+            }
+            if ( !removal._lostGUIDs.empty() )
+            {
+                _removalToConfirm = removal;
+                _descriptor.focusOnFirstDraw = true; // This window draws the dialog
+                return;
+            }
+            nodeCreator.remove( removal );
+        } );
+    }
+
+    bool SolutionExplorerWindow::renameSelectedNode()
+    {
+        const NodeCreator::NodeSet nodes = Attorney::EditorGeneralWidget::nodeCreator( _parent ).checkRenaming( selectedNodes() );
+        return applyToNodes( nodes, [this, &nodes]()
+        {
+            const SceneGraphNode* node = resolveNode( nodes._nodeGUIDs.front() );
+            if ( node == nullptr )
+            {
+                return;
+            }
+            if ( !_filter.PassFilter( node->name().c_str() ) )
+            {
+                _filter.Clear();
+            }
+            s_onlyVisibleNodes = s_onlyVisibleNodes && Attorney::EditorSolutionExplorerWindow::isNodeInView( _parent, *node );
+            _renaming = { ._newName = node->name().c_str(), ._nodeGUID = node->getGUID(), ._drawn = true };
+            _descriptor.focusOnFirstDraw = true;
+        } );
+    }
+
+    bool SolutionExplorerWindow::applyToNodes( const NodeCreator::NodeSet& nodes, const DELEGATE<void>& action ) const
+    {
         if ( nodes._nodeGUIDs.empty() )
         {
             return false;
@@ -1052,46 +1143,41 @@ namespace Divide {
         }
         else
         {
-            nodeCreator.duplicate( nodes );
+            action();
         }
         return true;
     }
 
-    bool SolutionExplorerWindow::removeSelectedNodes()
+    void SolutionExplorerWindow::drawRenameField( const char* currentName )
     {
-        NodeCreator& nodeCreator = Attorney::EditorGeneralWidget::nodeCreator( _parent );
-        NodeCreator::NodeSet removal = nodeCreator.checkRemoval( selectedNodes() );
-        if ( removal._nodeGUIDs.empty() )
+        ImGui::SameLine( 0.f, 0.f );
+        ImGui::SetNextItemWidth( std::max( ImGui::GetContentRegionAvail().x, 8.f * ImGui::GetFontSize() ) );
+        ImGui::PushStyleVarY( ImGuiStyleVar_FramePadding, 0.f );
+        if ( !std::exchange( _renaming._started, true ) )
         {
-            return false;
+            ImGui::SetKeyboardFocusHere();
         }
+        Util::InputTextWithHint( "##Rename", currentName, _renaming._newName, ImGuiInputTextFlags_AutoSelectAll );
+        ImGui::PopStyleVar();
+        // Opening or closing the node changes the ID of the field, which then doesn't count as deactivated
+        const bool wasFocused = std::exchange( _renaming._focused, ImGui::IsItemActive() );
+        _renaming._drawn = _renaming._focused || !wasFocused;
+    }
 
-        _removalToConfirm = {};
-        if ( removal._blockedReason != nullptr )
+    void SolutionExplorerWindow::finishRenaming()
+    {
+        Renaming renaming = std::exchange( _renaming, {} );
+        const SceneGraphNode* node = resolveNode( renaming._nodeGUID );
+        // Escape puts the old name back
+        if ( node == nullptr || renaming._newName == node->name().c_str() )
         {
-            Attorney::EditorGeneralWidget::showStatusMessage( _parent, removal._blockedReason, Time::SecondsToMilliseconds<F32>( 3 ), true );
-            return true;
+            return;
         }
-
-        for ( const I64 guid : removal._nodeGUIDs )
+        const std::string& name = Util::Trim( renaming._newName );
+        if ( !name.empty() )
         {
-            for ( const SceneGraphNode* lostNode : NodeCreator::FindLostNodes( *resolveNode( guid ) ) )
-            {
-                if ( removal._lostGUIDs.empty() )
-                {
-                    _lostNodeName = lostNode->name();
-                }
-                removal._lostGUIDs.push_back( lostNode->getGUID() );
-            }
+            Attorney::EditorGeneralWidget::nodeCreator( _parent ).rename( renaming._nodeGUID, name );
         }
-        if ( !removal._lostGUIDs.empty() )
-        {
-            _removalToConfirm = MOV( removal );
-            _descriptor.focusOnFirstDraw = true; // This window draws the dialog
-            return true;
-        }
-        nodeCreator.remove( removal );
-        return true;
     }
 
     void SolutionExplorerWindow::drawRemoveNodeDialog()

@@ -228,9 +228,10 @@ namespace Divide
 
         inline string MakeFileNameSafe( const std::string_view subject )
         {
-            constexpr std::string_view InvalidFileNameStrings[10] =
+            constexpr std::string_view InvalidFileNameStrings[] =
             {
-                " ", "[", "]", "...", "..", ".", "/", "'\'", "<", ">"
+                " ", "[", "]", "...", "..", ".", "/", "\\", "<", ">", ":", "\"", "|", "?", "*",
+                "''" // Only because existing files have it replaced
             };
 
             return ReplaceString( subject, InvalidFileNameStrings, "__" );

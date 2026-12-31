@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "Core/Headers/ByteBuffer.h"
 #include "Environment/Terrain/Headers/Terrain.h"
 #include "Environment/Terrain/Headers/TerrainDescriptor.h"
 #include "Environment/Vegetation/Headers/Vegetation.h"
@@ -2669,5 +2670,22 @@ namespace Divide
         CHECK( map.at( -0.01f, 0.5f ) == TerrainLayerMap::NO_LAYER );
         CHECK( map.at( 0.5f, 1.01f ) == TerrainLayerMap::NO_LAYER );
         CHECK( TerrainLayerMap{}.at( 0.5f, 0.5f ) == TerrainLayerMap::NO_LAYER );
+    }
+
+    TEST_CASE( "A terrain takes the state that it saved before its node was renamed", "[terrain][scene_save]" )
+    {
+        const Terrain before{ ResourceDescriptor<Terrain>{ "Hills" } };
+        Terrain after{ ResourceDescriptor<Terrain>{ "Valley" } };
+
+        XML::Document document;
+        const XML::Node root = document.root();
+        root.ensureChild( "model" ).setText( "Hills" );
+        CHECK_FALSE( after.matchesXML( root ) );
+        root.ensureChild( "descriptor" ).setText( "main" );
+        CHECK( after.matchesXML( root ) );
+
+        ByteBuffer cache;
+        REQUIRE( before.saveCache( cache ) );
+        CHECK( after.loadCache( cache ) );
     }
 }
