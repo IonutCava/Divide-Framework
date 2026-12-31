@@ -428,14 +428,65 @@ namespace Divide
         clearDrawPackages();
     }
 
-    void RenderingComponent::setMinRenderRange( const F32 minRange ) noexcept
+    void RenderingComponent::setMinRenderRange( const F32 minRange )
     {
-        _renderRange.min = std::max( minRange, 0.f );
+        const F32 newMin = std::max( minRange, 0.f );
+        if ( _renderRange.min != newMin )
+        {
+            _renderRange.min = newMin;
+            invalidateShadows();
+        }
     }
 
-    void RenderingComponent::setMaxRenderRange( const F32 maxRange ) noexcept
+    void RenderingComponent::setMaxRenderRange( const F32 maxRange )
     {
-        _renderRange.max = std::min( maxRange, 1.0f * g_renderRangeLimit );
+        const F32 newMax = std::min( maxRange, 1.0f * g_renderRangeLimit );
+        if ( _renderRange.max != newMax )
+        {
+            _renderRange.max = newMax;
+            invalidateShadows();
+        }
+    }
+
+    void RenderingComponent::lockLoD( const U8 level )
+    {
+        for ( U8 s = 0u; s < to_U8( RenderStage::COUNT ); ++s )
+        {
+            lockLoD( static_cast<RenderStage>( s ), level );
+        }
+    }
+
+    void RenderingComponent::unlockLoD()
+    {
+        for ( U8 s = 0u; s < to_U8( RenderStage::COUNT ); ++s )
+        {
+            unlockLoD( static_cast<RenderStage>( s ) );
+        }
+    }
+
+    void RenderingComponent::lockLoD( const RenderStage stage, const U8 level )
+    {
+        setLoDLock( stage, { true, level } );
+    }
+
+    void RenderingComponent::unlockLoD( const RenderStage stage )
+    {
+        setLoDLock( stage, { false, U8_ZERO } );
+    }
+
+    void RenderingComponent::setLoDLock( const RenderStage stage, const std::pair<bool, U8> lock )
+    {
+        std::pair<bool, U8>& current = _lodLockLevels[to_base( stage )];
+        if ( current == lock )
+        {
+            return;
+        }
+
+        current = lock;
+        if ( stage == RenderStage::SHADOW )
+        {
+            invalidateShadows();
+        }
     }
 
     void RenderingComponent::clearDrawPackages( const RenderStage stage, const RenderPassType pass )

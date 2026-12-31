@@ -8,6 +8,7 @@
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "ECS/Components/Headers/BoundsComponent.h"
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "ECS/Components/Headers/HeatHazeComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
@@ -102,6 +103,14 @@ namespace Divide
     {
         using Attorney::EditorTestAccess;
         using Attorney::TransformComponentTestAccess;
+
+        constexpr F32 LARGE_CASTER_EXTENT = 2.f * Config::Lighting::WORLD_AO_MIN_CASTER_EXTENT;
+        constexpr F32 SMALL_CASTER_EXTENT = 0.5f * Config::Lighting::WORLD_AO_MIN_CASTER_EXTENT;
+
+        [[nodiscard]] BoundingBox CasterBounds( const F32 extent ) noexcept
+        {
+            return BoundingBox{ float3{ extent * -0.5f }, float3{ extent * 0.5f } };
+        }
 
         /// Keeps the transforms of a node from draw to draw, as the renderer does
         struct DrawnNode
@@ -569,6 +578,7 @@ namespace Divide
                 descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) | to_base( ComponentType::RENDERING );
                 node = detached ? graph.createDetachedNode( descriptor ) : graph.getRoot()->addChildNode( descriptor );
                 REQUIRE( node != nullptr );
+                node->get<BoundsComponent>()->setWorldBoundsOverride( CasterBounds( LARGE_CASTER_EXTENT ) );
                 update();
                 update();
             } );
@@ -584,7 +594,7 @@ namespace Divide
             check( "activate", false, [&]() { node->setFlag( Flags::ACTIVE ); update(); } );
             check( "shadow size", false, [&]() { node->setFlag( Flags::SHADOW_AT_ANY_SIZE ); update(); } );
             check( "move", true, [&]() { node->get<TransformComponent>()->setPosition( float3( 5.f, 0.f, 0.f ) ); update(); } );
-            check( "remove component", false, [&]() { node->RemoveComponents( to_base( ComponentType::RENDERING ) ); } );
+            check( "remove component", true, [&]() { node->RemoveComponents( to_base( ComponentType::RENDERING ) ); } );
             check( "add component", false, [&]() { node->AddComponents( to_base( ComponentType::RENDERING ), false ); } );
             check( "destroy", false, [&]()
             {
@@ -594,6 +604,130 @@ namespace Divide
                 }
                 graph.destroySceneGraphNode( node );
             } );
+        } );
+    }
+
+    TEST_CASE( "Only static casters redraw the cached static shadows, and small casters leave world AO alone", "[scene_graph][shadows][worldAO]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            using RenderOptions = RenderingComponent::RenderOptions;
+            using Flags         = SceneGraphNode::Flags;
+
+            TaskPool& updatePool = context.taskPool( TaskPoolType::HIGH_PRIORITY );
+            REQUIRE( updatePool.init( 1u ) );
+            SCOPE_EXIT
+            {
+                updatePool.shutdown();
+            };
+
+            Scene scene{ context, project, SceneEntry{ ._name = "StaticShadowTest" } };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+            Attorney::ProjectManagerTestAccess::SetActiveScene( project.parent(), scene );
+            const auto settle = [&graph, &scene]()
+            {
+                for ( U8 i = 0u; i < 4u; ++i )
+                {
+                    graph.GetECSEngine().OnFrameStart();
+                    graph.sceneUpdate( Time::MillisecondsToMicroseconds( 16u ), *scene.state() );
+                }
+            };
+            settle();
+
+            const bool isStatic = GENERATE( false, true );
+            const bool isLarge  = GENERATE( false, true );
+            CAPTURE( isStatic, isLarge );
+
+            const NodeUsageContext usage      = isStatic ? NodeUsageContext::NODE_STATIC : NodeUsageContext::NODE_DYNAMIC;
+            const NodeUsageContext otherUsage = isStatic ? NodeUsageContext::NODE_DYNAMIC : NodeUsageContext::NODE_STATIC;
+
+            const auto check = [&graph, &settle]( const char* step, const bool refreshesWorldAO, const bool redrawsStaticShadows, const auto& change )
+            {
+                CAPTURE( step );
+                const U64 worldAO       = graph.worldAORevision();
+                const U64 staticShadows = graph.staticShadowRevision();
+                change();
+                settle();
+                CHECK( (graph.worldAORevision() != worldAO) == refreshesWorldAO );
+                CHECK( (graph.staticShadowRevision() != staticShadows) == redrawsStaticShadows );
+            };
+
+            SceneGraphNode* node = nullptr;
+            const auto resize = [&node]( const F32 extent )
+            {
+                node->get<BoundsComponent>()->setWorldBoundsOverride( CasterBounds( extent ) );
+            };
+            check( "create", true, isStatic, [&graph, &node, &resize, usage, isLarge]()
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = "Caster";
+                descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<SubMesh>{ "Caster" } ) );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) | to_base( ComponentType::RENDERING );
+                descriptor._usageContext  = usage;
+                node = graph.getRoot()->addChildNode( descriptor );
+                REQUIRE( node != nullptr );
+                resize( isLarge ? LARGE_CASTER_EXTENT : SMALL_CASTER_EXTENT );
+            } );
+
+            RenderingComponent& rendering = *node->get<RenderingComponent>();
+            TransformComponent& transform = *node->get<TransformComponent>();
+            check( "nothing", false, false, []() {} );
+            check( "move", isLarge, isStatic, [&transform]() { transform.setPosition( float3( 5.f, 0.f, 0.f ) ); } );
+            check( "change usage", isLarge, true, [node, otherUsage]() { node->changeUsageContext( otherUsage ); } );
+            check( "restore usage", isLarge, true, [node, usage]() { node->changeUsageContext( usage ); } );
+            check( "hide", true, isStatic, [&rendering]() { rendering.toggleRenderOption( RenderOptions::IS_VISIBLE, false ); } );
+            check( "show", true, isStatic, [&rendering]() { rendering.toggleRenderOption( RenderOptions::IS_VISIBLE, true ); } );
+            check( "stop drawing", isLarge, isStatic, [node]() { node->getNode().renderState().drawState( false ); } );
+            check( "draw again", isLarge, isStatic, [node]() { node->getNode().renderState().drawState( true ); } );
+            check( "lock shadow LoD", isLarge, isStatic, [&rendering]() { rendering.lockLoD( RenderStage::SHADOW, 2u ); } );
+            check( "lock the same shadow LoD", false, false, [&rendering]() { rendering.lockLoD( RenderStage::SHADOW, 2u ); } );
+            check( "lock display LoD", false, false, [&rendering]() { rendering.lockLoD( RenderStage::DISPLAY, 1u ); } );
+            check( "lock every LoD", isLarge, isStatic, [&rendering]() { rendering.lockLoD( 1u ); } );
+            check( "unlock shadow LoD", isLarge, isStatic, [&rendering]() { rendering.unlockLoD( RenderStage::SHADOW ); } );
+            check( "unlock every other LoD", false, false, [&rendering]() { rendering.unlockLoD(); } );
+            check( "lower the maximum range", isLarge, isStatic, [&rendering]() { rendering.setMaxRenderRange( 100.f ); } );
+            check( "raise the minimum range", isLarge, isStatic, [&rendering]() { rendering.setMinRenderRange( 1.f ); } );
+            check( "set the same range", false, false, [&rendering]() { rendering.setRenderRange( 1.f, 100.f ); } );
+            check( "hide geometry", isLarge, isStatic, [&rendering]() { rendering.toggleRenderOption( RenderOptions::RENDER_GEOMETRY, false ); } );
+            check( "show geometry", isLarge, isStatic, [&rendering]() { rendering.toggleRenderOption( RenderOptions::RENDER_GEOMETRY, true ); } );
+            check( "show wireframe", isLarge, isStatic, [&rendering]() { rendering.toggleRenderOption( RenderOptions::RENDER_WIREFRAME, true ); } );
+            check( "stop casting", true, isStatic, [&rendering]() { rendering.toggleRenderOption( RenderOptions::CAST_SHADOWS, false ); } );
+            check( "hide without a shadow", true, false, [&rendering]() { rendering.toggleRenderOption( RenderOptions::IS_VISIBLE, false ); } );
+            check( "show without a shadow", true, false, [&rendering]() { rendering.toggleRenderOption( RenderOptions::IS_VISIBLE, true ); } );
+            check( "move without a shadow", false, false, [&transform]() { transform.setPosition( float3( 7.f, 0.f, 0.f ) ); } );
+            check( "cast again", true, isStatic, [&rendering]() { rendering.toggleRenderOption( RenderOptions::CAST_SHADOWS, true ); } );
+            check( "deactivate", true, isStatic, [node]() { node->clearFlag( Flags::ACTIVE ); } );
+            check( "activate", true, isStatic, [node]() { node->setFlag( Flags::ACTIVE ); } );
+            check( "shrink", isLarge, isStatic, [&resize]() { resize( SMALL_CASTER_EXTENT * 0.5f ); } );
+            check( "move while small", false, isStatic, [&transform]() { transform.setPosition( float3( 10.f, 0.f, 0.f ) ); } );
+            check( "grow", true, isStatic, [&resize]() { resize( LARGE_CASTER_EXTENT ); } );
+            check( "destroy", true, isStatic, [&graph, &node]()
+            {
+                REQUIRE( node->parent()->removeChildNode( node, false, false ) );
+                graph.destroySceneGraphNode( node );
+            } );
+
+            SceneGraphNode* nonCaster = nullptr;
+            check( "create a node that never casts", true, false, [&graph, &nonCaster, usage]()
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = "NonCaster";
+                descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ "NonCaster" } ) );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) | to_base( ComponentType::RENDERING );
+                descriptor._usageContext  = usage;
+                nonCaster = graph.getRoot()->addChildNode( descriptor );
+                REQUIRE( nonCaster != nullptr );
+            } );
+            RenderingComponent& nonCasterRendering = *nonCaster->get<RenderingComponent>();
+            check( "hide a node that never casts", true, false, [&nonCasterRendering]() { nonCasterRendering.toggleRenderOption( RenderOptions::IS_VISIBLE, false ); } );
+            check( "show a node that never casts", true, false, [&nonCasterRendering]() { nonCasterRendering.toggleRenderOption( RenderOptions::IS_VISIBLE, true ); } );
+            check( "limit the range of a node that never casts", false, false, [&nonCasterRendering]() { nonCasterRendering.setMaxRenderRange( 100.f ); } );
+            check( "deactivate a node that never casts", true, false, [nonCaster]() { nonCaster->clearFlag( Flags::ACTIVE ); } );
         } );
     }
 
