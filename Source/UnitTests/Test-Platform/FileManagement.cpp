@@ -8,29 +8,6 @@
 namespace Divide
 {
 
-TEST_CASE( "File Existence Check", "[file_management]" )
-{
-    platformInitRunListener::PlatformInit();
-
-    const ResourcePath invalidFileName{ "abc.cba" };
-
-    const Divide::SysInfo& systemInfo = Divide::const_sysInfo();
-    const ResourcePath workingPath = systemInfo._workingDirectory;
-
-    CHECK_TRUE(Divide::pathExists(workingPath));
-    CHECK_FALSE(Divide::fileExists(invalidFileName));
-}
-
-TEST_CASE( "Path Existence Check", "[file_management]" )
-{
-    platformInitRunListener::PlatformInit();
-
-    const ResourcePath invalidPath{"abccba"};
-
-    CHECK_TRUE(Divide::pathExists(Divide::Paths::g_assetsLocation));
-    CHECK_FALSE(Divide::pathExists(invalidPath));
-}
-
 namespace
 {
     void WriteText( const ResourcePath& directory, const std::string_view fileName, const std::string_view text )

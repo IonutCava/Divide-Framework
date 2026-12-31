@@ -424,7 +424,8 @@ void WarScene::toggleCamera(const InputParams& param) {
 void WarScene::postLoadMainThread() {
     // The DEFAULT camera is shared with the main thread, so it is positioned here rather than in load()
     Camera::GetUtilityCamera(Camera::UtilityCamera::DEFAULT)->setEye(float3(43.13f, 147.09f, -4.41f));
-    Camera::GetUtilityCamera(Camera::UtilityCamera::DEFAULT)->setRotation(-90.0f /*yaw*/, 59.21f /*pitch*/);
+    const quatf orientation = CameraOrientation(-90.0f /*yaw*/, 59.21f /*pitch*/, 0.0f /*roll*/);
+    Camera::GetUtilityCamera(Camera::UtilityCamera::DEFAULT)->setOrientation(orientation);
     Camera::GetUtilityCamera(Camera::UtilityCamera::DEFAULT)->setHorizontalFoV(110);
 
     const vec2<U16> screenResolution = _context.gfx().renderTargetPool().getRenderTarget(RenderTargetNames::SCREEN)->getResolution();

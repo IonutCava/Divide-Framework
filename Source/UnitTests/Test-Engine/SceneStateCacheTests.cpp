@@ -12,6 +12,7 @@
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "ECS/Components/Headers/HeatHazeComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
+#include "ECS/Components/Headers/SelectionComponent.h"
 #include "ECS/Components/Headers/SpotLightComponent.h"
 #include "ECS/Systems/Headers/ECSManager.h"
 #include "Dynamics/Entities/Units/Headers/Player.h"
@@ -1069,6 +1070,91 @@ namespace Divide
                 SceneGraphNode* spawned = addNode( *bone, "Spawned", true );
                 REQUIRE( spawned->simulationSpawned() );
                 CHECK_FALSE( spawned->get<RenderingComponent>()->renderOptionEnabled( option ) );
+            }
+        } );
+    }
+
+    TEST_CASE( "The select widget switch changes a selected node at once and no other node", "[scene_graph][selection][editor]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            TaskPool& updatePool = context.taskPool( TaskPoolType::HIGH_PRIORITY );
+            REQUIRE( updatePool.init( 1u ) );
+            SCOPE_EXIT
+            {
+                updatePool.shutdown();
+            };
+
+            Scene scene{ context, project, SceneEntry{ ._name = "SelectWidgetTest" } };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+            Attorney::ProjectManagerTestAccess::SetActiveScene( project.parent(), scene );
+
+            const auto addNode = []( SceneGraphNode& parent, const char* name ) -> SceneGraphNode&
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = name;
+                descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<SubMesh>{ name } ) );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) |
+                                            to_base( ComponentType::RENDERING ) | to_base( ComponentType::SELECTION );
+                SceneGraphNode& node = *parent.addChildNode( descriptor );
+                node.get<BoundsComponent>()->setWorldBoundsOverride( CasterBounds( LARGE_CASTER_EXTENT ) );
+                return node;
+            };
+            SceneGraphNode& model = addNode( *graph.getRoot(), "Model" );
+            SceneGraphNode& part  = addNode( model, "Part" );
+
+            const auto selectModel = [&graph, &scene, &model]()
+            {
+                model.setFlag( SceneGraphNode::Flags::SELECTED );
+                graph.GetECSEngine().OnFrameStart();
+                graph.sceneUpdate( Time::MillisecondsToMicroseconds( 16u ), *scene.state() );
+            };
+            const auto showsWidget = []( const SceneGraphNode& node )
+            {
+                return node.get<RenderingComponent>()->renderOptionEnabled( RenderingComponent::RenderOptions::RENDER_SELECTION );
+            };
+
+            const char* name = "Show Select Widget";
+            vector<EditorComponentField>& fields = model.get<SelectionComponent>()->editorComponent().fields();
+            const auto field = std::ranges::find_if( fields, [name]( const EditorComponentField& it ) { return it._name == name; } );
+            REQUIRE( field != fields.end() );
+
+            SECTION( "Selected" )
+            {
+                selectModel();
+                REQUIRE( showsWidget( model ) );
+                REQUIRE( showsWidget( part ) );
+
+                field->set<bool>( false );
+                CHECK_FALSE( showsWidget( model ) );
+                CHECK( showsWidget( part ) );
+                field->set<bool>( true );
+                CHECK( showsWidget( model ) );
+            }
+
+            SECTION( "Selected while the switch is off" )
+            {
+                field->set<bool>( false );
+                selectModel();
+                CHECK_FALSE( showsWidget( model ) );
+                CHECK( showsWidget( part ) );
+
+                field->set<bool>( true );
+                CHECK( showsWidget( model ) );
+            }
+
+            SECTION( "Not selected" )
+            {
+                field->set<bool>( false );
+                CHECK_FALSE( showsWidget( model ) );
+                field->set<bool>( true );
+                CHECK_FALSE( showsWidget( model ) );
+                CHECK_FALSE( showsWidget( part ) );
             }
         } );
     }
