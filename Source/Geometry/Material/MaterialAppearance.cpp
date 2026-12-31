@@ -74,6 +74,7 @@ namespace Divide
             function( RECEIVES_SHADOWS,        []( auto& p, const auto&... value ) { return p.receivesShadows( value... ); } );
             function( SPECULAR_ANTI_ALIASING,  []( auto& p, const auto&... value ) { return p.specularAntiAliasing( value... ); } );
             function( REFLECTOR_TYPE,          []( auto& p, const auto&... value ) { return p.reflectorType( value... ); } );
+            function( ROUGH_REFLECTIONS,       []( auto& p, const auto&... value ) { return p.roughReflections( value... ); } );
             function( REFRACTOR_TYPE,          []( auto& p, const auto&... value ) { return p.refractorType( value... ); } );
 
             function( SPECULAR_FACTOR, DielectricSpecularAccess( &MaterialExtensions::DielectricSpecular::_factor ) );

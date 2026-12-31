@@ -57,6 +57,13 @@ public:
         [[nodiscard]] bool valid() const noexcept { return _ref >= 0; }
     };
 
+    // Names a function of whichever body the script runs now
+    struct NamedFunction
+    {
+        I64 _scriptGUID{ -1 };
+        size_t _index{ 0u };
+    };
+
     using ReloadCallback = DELEGATE<void, Script&>;
     using InterruptCallback = DELEGATE<void>;
 
@@ -88,12 +95,18 @@ public:
 
     // Resolving the same name again returns the cached handle without allocating.
     [[nodiscard]] FunctionHandle findFunction( const char* name );
+    // Finds the function again whenever a new body takes over. May be used before eval(). Calls fail if it is missing.
+    [[nodiscard]] NamedFunction followFunction( const char* name );
 
     // Allocation-free when the arguments are numbers, booleans or vec3<F32> and the script function allocates nothing.
     template<typename... Args>
     bool call( FunctionHandle handle, Args... args );
+    template<typename... Args>
+    bool call( NamedFunction function, Args... args );
 
     void onReload( ReloadCallback&& callback );
+    // Runs after a hot reload that could not compile or whose body failed. The previous body's functions stay callable.
+    void onReloadFailed( ReloadCallback&& callback );
     // For state the script holds in the engine, which must not outlive the code that set it. Runs after a call that
     // failed, when a new body takes over (before the reload callbacks) and when the script is destroyed.
     void onInterrupted( InterruptCallback&& callback );
@@ -115,6 +128,7 @@ protected:
     [[nodiscard]] bool matchesFile( const ResourcePath& filePath ) const;
     bool finishCall( I32 argCount );
     void reload();
+    void runReloadCallbacks( const vector<ReloadCallback>& callbacks );
     void releaseFunctionRefs();
     void interrupt();
     void reportError( lua_State* thread );
@@ -130,9 +144,17 @@ protected:
         I32 _ref{ -1 };
     };
 
+    struct FollowedFunction
+    {
+        string _name;
+        FunctionHandle _handle{};
+    };
+
     vector<ReloadCallback> _reloadCallbacks;
+    vector<ReloadCallback> _reloadFailedCallbacks;
     vector<InterruptCallback> _interruptCallbacks;
     vector<FunctionRef> _functionRefs;
+    vector<FollowedFunction> _followedFunctions;
     vector<U64> _loggedErrors;
     FileNameAndPath _scriptFile;
     string _source;

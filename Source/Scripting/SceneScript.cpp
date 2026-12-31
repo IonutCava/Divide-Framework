@@ -24,16 +24,8 @@ SceneScript::SceneScript( const ResourcePath& sceneDirectory, SceneGraph* graph 
 {
     if ( _bindings.registerWith( _script ) )
     {
-        const auto resolveUpdate = [this]( Script& script )
-        {
-            _update = script.findFunction( "updateScene" );
-        };
-        _script.onReload( resolveUpdate );
-        if ( _bindings.evaluateBody( _script ) )
-        {
-            resolveUpdate( _script );
-            _evaluated = true;
-        }
+        _update    = _script.followFunction( "updateScene" );
+        _evaluated = _bindings.evaluateBody( _script );
     }
 }
 

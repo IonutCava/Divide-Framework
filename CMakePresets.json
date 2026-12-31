@@ -820,6 +820,9 @@
       "description": "Enable output, run every test and print detailed sanitizer reports",
       "inherits": "test-sanitizer-common",
       "configurePreset": "windows-msvc-editor-asan-ubsan",
+      "environment": {
+        "ASAN_SAVE_DUMPS": "${sourceDir}/Output/asan-crash.dmp"
+      },
       "configuration": "Debug"
     },
     {
