@@ -230,7 +230,7 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-        if ( _fonsContext == nullptr )
+        if ( _fonsContext == nullptr || targetViewport.sizeX <= 0 || targetViewport.sizeY <= 0 )
         {
             return;
         }
@@ -256,6 +256,7 @@ namespace Divide
         }
 
         GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = _textRenderPipeline;
+        GFX::EnqueueCommand<GFX::SetScissorCommand>( bufferInOut )->_rect = targetViewport;
 
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
         DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
@@ -418,7 +419,12 @@ namespace Divide
 
         GFX::EnqueueCommand<GFX::SetCameraCommand>( bufferInOut )->_cameraSnapshot = Camera::GetUtilityCamera( Camera::UtilityCamera::_2D )->snapshot();
 
-        GFX::EnqueueCommand<GFX::SetViewportCommand>( bufferInOut )->_viewport = viewport;
+        // drawText places the text inside viewport itself, in the pixels of the whole window that the 2D camera covers
+        const vec2<U16> resolution = parent().platformContext().gfx().renderingResolution();
+        GFX::EnqueueCommand<GFX::SetViewportCommand>( bufferInOut )->_viewport.set( 0,
+                                                                                    0,
+                                                                                    to_I32( resolution.width ),
+                                                                                    to_I32( resolution.height ) );
 
         const GUIMap& elements = _guiElements[to_base( GUIType::GUI_TEXT )];
 
@@ -714,6 +720,7 @@ namespace Divide
             PipelineDescriptor descriptor = {};
             descriptor._shaderProgramHandle = _textRenderShader;
             descriptor._stateBlock = context.gfx().get2DStateBlock();
+            descriptor._stateBlock._scissorTestEnabled = true;
             descriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
             descriptor._vertexFormat = CreateFontVertexFormat();
 
