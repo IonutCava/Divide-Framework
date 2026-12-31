@@ -220,7 +220,7 @@ D64 SunClock::secondsSince( const SunClock& other ) const noexcept
 {
     using Config::DayNight::SECONDS_PER_DAY;
 
-    constexpr D64 ROUNDING = 1e-3;
+    constexpr D64 ROUNDING = 1e-6;
 
     const D64 days         = to_D64( _dateTime.tm_yday - other._dateTime.tm_yday );
     const D64 apart        = days * SECONDS_PER_DAY + secondsOfDay() - other.secondsOfDay();
