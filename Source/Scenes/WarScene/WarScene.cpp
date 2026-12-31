@@ -367,6 +367,7 @@ void WarScene::toggleFlashlight( const PlayerIndex idx )
         node->get<BoundsComponent>()->collisionsEnabled( false );
         SpotLightComponent* spotLight = node->get<SpotLightComponent>();
         spotLight->castsShadows( true );
+        spotLight->Light::enabled( false ); // Toggled below
         spotLight->setDiffuseColour( DefaultColours::WHITE.rgb );
         flashlight._nodeGUID = node->getGUID();
 
