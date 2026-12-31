@@ -405,6 +405,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     float2 _renderRange;
 
     U32 _indirectionBufferEntry{ NodeIndirectionData::INVALID_IDX };
+    DrawnTransformHistory _drawnTransform{};
     std::atomic<U32> _renderMask{ 0u };
     std::atomic<U32> _lodCountedView{ 0u };
     float3 _reflectionProbePosition{ VECTOR3_ZERO };
@@ -547,6 +548,12 @@ class RenderingCompRenderPassExecutor
     [[nodiscard]] static bool claimNodePreparation( RenderingComponent* const renderable, const U8 dataType, const U64 epoch ) noexcept
     {
         return renderable->_preparationState.claim( dataType, epoch );
+    }
+
+    /// Only for the worker that claimed the node
+    [[nodiscard]] static DrawnTransformHistory& getDrawnTransform( RenderingComponent* const renderable ) noexcept
+    {
+        return renderable->_drawnTransform;
     }
 
     static void setIndirectionBufferEntry(RenderingComponent* renderable, const U32 indirectionBufferEntry) noexcept
