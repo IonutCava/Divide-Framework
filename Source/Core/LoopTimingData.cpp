@@ -7,7 +7,7 @@ namespace Divide
     namespace
     {
         constexpr D64 SMOOTHING_SHARE    = 1.0 / 16.0; //< Of a difference, corrected per frame
-        constexpr D64 MAX_FRAME_NOISE    = 0.4;        //< Of the average frame, below a missed refresh
+        constexpr D64 MAX_FRAME_NOISE    = 0.4;        //< Of the average frame
         constexpr D64 MAX_CLOCK_OFFSET   = 0.35;       //< Of the average frame
         constexpr D64 MIN_CLOCK_STEP     = 0.5;        //< Of the real frame
         constexpr U32 FRAMES_TO_NEW_RATE = 4u;         //< Unusual ones in a row
@@ -39,6 +39,8 @@ namespace Divide
                                  owedUS - maxOffsetUS,
                                  owedUS + maxOffsetUS );
         }
+        const D64 maxStepUS = to_D64( MAX_FRAME_TIME_US );
+        stepUS = frameUS < maxStepUS ? std::min( stepUS, maxStepUS ) : frameUS;
         const U64 wholeStepUS = to_U64( std::llround( std::max( stepUS, frameUS * MIN_CLOCK_STEP ) ) );
         _behindUS  = owedUS - to_D64( wholeStepUS );
         _smoothUS += wholeStepUS;

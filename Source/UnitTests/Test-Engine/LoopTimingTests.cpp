@@ -68,6 +68,32 @@ namespace Divide
             U64 _smoothUS = 0u;
         };
 
+        /// Application deltas from the smooth clock next to measured frames under the same limit
+        struct LimitedRun
+        {
+            void frames( const U32 count, const U64 frameUS )
+            {
+                for ( U32 i = 0u; i < count; ++i )
+                {
+                    _clock.frames( 1u, frameUS );
+                    _timing.update( _clock._smoothUS, FIXED_UPDATE_RATE_US );
+                    _appUS      += _timing.appTimeDeltaUS();
+                    _measuredUS += std::min( frameUS, MAX_FRAME_TIME_US );
+                }
+            }
+
+            /// Positive while the application has had too much time
+            [[nodiscard]] D64 offsetUS() const noexcept
+            {
+                return to_D64( _appUS ) - to_D64( _measuredUS );
+            }
+
+            ClockRun       _clock{};
+            LoopTimingData _timing{};
+            U64            _appUS      = 0u;
+            U64            _measuredUS = 0u;
+        };
+
         struct RateChange
         {
             U64 _oldFrameUS = 0u;
@@ -120,6 +146,21 @@ namespace Divide
         run.frames( 100u, 16'667u );
         CHECK( std::abs( run.frame( hitchUS ) - to_D64( hitchUS ) ) < 200.0 );
         CHECK( std::abs( run.frame( 16'667u ) - 16'667.0 ) < 200.0 );
+    }
+
+    TEST_CASE( "Hitches at the frame time limit neither add nor lose application time", "[loop_timing]" )
+    {
+        const U64 oddFrameUS = GENERATE( 12'000u, 20'000u );
+        const U64 hitchUS    = GENERATE( 249'000u, 300'000u );
+        CAPTURE( oddFrameUS, hitchUS );
+        LimitedRun run{};
+        for ( U32 i = 0u; i < 50u; ++i )
+        {
+            run.frames( 20u, 16'000u );
+            run.frames( 1u, oddFrameUS );
+            run.frames( 1u, hitchUS );
+            CHECK( std::abs( run.offsetUS() ) < 0.5 * 16'000.0 );
+        }
     }
 
     TEST_CASE( "The smooth clock runs on when the real one is set back", "[loop_timing]" )

@@ -43,7 +43,7 @@ constexpr U8 MAX_TICKS_PER_FRAME = 6u; // Real time down to 10 fps at 60 Hz; bel
 constexpr F32 MAX_TICK_RATE_CHANGE = 0.05f; // Either side of 1
 
 /// Hands out the time of evenly paced frames from the uneven times at which the main loop starts them.
-/// Stays close to the real time and never drifts from it.
+/// Stays close to the real time and never drifts from it. Frames of MAX_FRAME_TIME_US and longer keep their length.
 class SmoothFrameClock
 {
 public:
