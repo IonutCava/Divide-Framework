@@ -11,6 +11,17 @@
 
 namespace Divide {
 
+namespace
+{
+    [[nodiscard]] constexpr bool ChangesShadows( const RenderingComponent::RenderOptions option ) noexcept
+    {
+        return option == RenderingComponent::RenderOptions::CAST_SHADOWS ||
+               option == RenderingComponent::RenderOptions::IS_VISIBLE ||
+               option == RenderingComponent::RenderOptions::RENDER_GEOMETRY ||
+               option == RenderingComponent::RenderOptions::RENDER_WIREFRAME;
+    }
+}
+
 void RenderingComponent::ForEachChildRenderable(const SceneGraphNode& node, const DELEGATE<void, RenderingComponent&>& callback)
 {
     node.visitDescendants( [&callback]( const SceneGraphNode& child )
@@ -60,10 +71,16 @@ std::optional<bool> RenderingComponent::drawStateOverride(const RenderStagePass 
 void RenderingComponent::invalidateSceneLighting() const
 {
     _parentSGN->invalidateWorldAO();
-    if (const BoundsComponent* bounds = _parentSGN->get<BoundsComponent>(); bounds != nullptr)
+    invalidateShadows();
+}
+
+void RenderingComponent::invalidateShadows( const bool previouslyCastShadows ) const
+{
+    if ( const BoundsComponent* bounds = _parentSGN->get<BoundsComponent>(); bounds != nullptr )
     {
-        _parentSGN->sceneGraph()->invalidateShadowBounds(*_parentSGN, bounds->getBoundingSphere(),
-            _parentSGN->usageContext() == NodeUsageContext::NODE_STATIC);
+        _parentSGN->sceneGraph()->invalidateShadowBounds( *_parentSGN, bounds->getBoundingSphere(),
+                                                          _parentSGN->usageContext() == NodeUsageContext::NODE_STATIC,
+                                                          previouslyCastShadows );
     }
 }
 
@@ -104,6 +121,12 @@ bool RenderingComponent::worldAOContributor() const
     {
         return false;
     }
+    const BoundsComponent* bounds = _parentSGN->get<BoundsComponent>();
+    if (bounds != nullptr && !_parentSGN->hasFlag(SceneGraphNode::Flags::VISIBILITY_LOCKED) &&
+        bounds->getBoundingBox().getExtent().maxComponent() < Config::Lighting::WORLD_AO_MIN_CASTER_EXTENT)
+    {
+        return false;
+    }
     bool defaultState = DrawsInWorldAO(type) &&
                         !_parentSGN->hasFlag(SceneGraphNode::Flags::IS_CONTAINER) &&
                         !RenderPassCuller::CullGeometryCategory(ShadowMap::WorldAOCullFlags(),
@@ -131,15 +154,9 @@ void RenderingComponent::toggleRenderOption(RenderOptions option, bool state, bo
         const bool previouslyCastShadows = renderOptionEnabled(RenderOptions::CAST_SHADOWS);
         state ? _renderMask |= to_U32(option) : _renderMask &= ~to_U32(option);
 
-        if (option == RenderOptions::CAST_SHADOWS || option == RenderOptions::IS_VISIBLE)
+        if ( ChangesShadows( option ) )
         {
-            const BoundsComponent* bounds = _parentSGN->get<BoundsComponent>();
-            if (bounds != nullptr)
-            {
-                _parentSGN->sceneGraph()->invalidateShadowBounds(
-                    *_parentSGN, bounds->getBoundingSphere(),
-                    _parentSGN->usageContext() == NodeUsageContext::NODE_STATIC, previouslyCastShadows);
-            }
+            invalidateShadows( previouslyCastShadows );
         }
 
         onRenderOptionChanged(option, state);
@@ -227,7 +244,7 @@ void RenderingComponent::onRenderOptionChanged(const RenderOptions option, const
 {
     if ( option == RenderOptions::CAST_SHADOWS || option == RenderOptions::IS_VISIBLE )
     {
-        _parentSGN->invalidateWorldAO();
+        _parentSGN->invalidateWorldAO( option == RenderOptions::CAST_SHADOWS );
     }
     switch (option)
     {
