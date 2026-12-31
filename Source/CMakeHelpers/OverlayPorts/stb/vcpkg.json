@@ -1,7 +1,7 @@
 {
   "name": "stb",
   "version-date": "2024-07-29",
-  "port-version": 5,
+  "port-version": 6,
   "description": "public domain header-only libraries",
   "homepage": "https://github.com/nothings/stb",
   "license": "MIT OR CC-PDDC"
