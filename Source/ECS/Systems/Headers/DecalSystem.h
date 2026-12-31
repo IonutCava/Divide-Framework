@@ -101,7 +101,7 @@ namespace Divide
         /// the decals of equal priority already registered.
         void syncToPool(DecalPool& pool);
 
-        /// Unique, sorted names of the definitions the components refer to, for the pool to load at scene load
+        /// Unique, sorted, non-empty names of the definitions the components refer to, for the pool to load at scene load
         void collectDefinitionNames(vector<Str<64>>& namesOut);
 
         /// Discover picker entries at scene load, off the frame thread.

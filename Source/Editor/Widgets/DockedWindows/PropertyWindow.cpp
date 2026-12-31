@@ -1307,15 +1307,18 @@ namespace Divide
                         for ( U32 n = entryStart; n < entryCount; ++n )
                         {
                             const bool isSelected = current == n;
-                            if ( ImGui::Selectable( field.getDisplayName( n ), isSelected ) )
+                            ImGui::PushID( to_I32( n ) );
+                            if ( ImGui::Selectable( "", isSelected ) )
                             {
                                 selection = n;
-                                break;
                             }
                             if ( isSelected )
                             {
                                 ImGui::SetItemDefaultFocus();
                             }
+                            ImGui::SameLine( 0.f, 0.f );
+                            ImGui::TextUnformatted( field.getDisplayName( n ) ); // A name can contain ##
+                            ImGui::PopID();
                         }
                         ImGui::EndCombo();
 
