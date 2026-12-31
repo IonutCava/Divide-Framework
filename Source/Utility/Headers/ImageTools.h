@@ -270,14 +270,22 @@ struct ImageData final : NonCopyable
 /// The image's brightness as tightly packed rows. 8-bit images are widened to the full range.
 [[nodiscard]] bool LoadGrey16( const ResourcePath& file, vector<U16>& pixelsOut, U16& widthOut, U16& heightOut );
 
-/// Empty if it fails, like the next one
+/// Empty if it fails, like the next ones
 [[nodiscard]] vector<U16> ResizeGrey16( std::span<const U16> pixels, U16 width, U16 height, U16 newWidth, U16 newHeight );
 /// Resizes every channel on its own, alpha included
 [[nodiscard]] vector<U8> ResizeRGBA8( std::span<const U8> pixels, U16 width, U16 height, U16 newWidth, U16 newHeight );
 
-/// The content of a PNG file. Empty if it fails, or for pixels that don't match the size
+/// Resizes a square image that repeats, so its borders still meet
+[[nodiscard]] vector<U16> ResizeTileGrey16( std::span<const U16> pixels, U16 side, U16 newSide );
+/// Alpha is always linear and on its own
+[[nodiscard]] vector<U8> ResizeTileRGBA8( std::span<const U8> pixels, U16 side, U16 newSide, bool isSRGB );
+
+/// The content of an image file. Empty if it fails, or for pixels that don't match the size
+[[nodiscard]] vector<Byte> EncodeGrey8PNG( std::span<const U8> pixels, U16 width, U16 height );
 [[nodiscard]] vector<Byte> EncodeGrey16PNG( std::span<const U16> pixels, U16 width, U16 height );
 [[nodiscard]] vector<Byte> EncodeRGBA8PNG( std::span<const U8> pixels, U16 width, U16 height );
+/// Drops alpha
+[[nodiscard]] vector<Byte> EncodeRGBA8JPG( std::span<const U8> pixels, U16 width, U16 height );
 
 }  // namespace ImageTools
 }  // namespace Divide

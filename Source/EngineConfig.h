@@ -405,6 +405,8 @@ namespace Terrain
     /// Fewest height samples along each side of a terrain made in the editor
     constexpr U16 MIN_SIDE       = 64u;
     constexpr U8  MAX_BLEND_MAPS = 8u;
+    /// Pixels along each side of a ground material's images, one for each texture quality
+    inline constexpr U16 GROUND_IMAGE_SIDES[] = { 512u, 1024u, 4096u };
 } // namespace Terrain
 
 namespace Animation
@@ -764,6 +766,7 @@ namespace PlanarFilter { ///< See PlanarReflectionFilter and iblComposition.cmn
     constexpr F32 MIN_ROUGHNESS = 0.05f;           ///< Surfaces up to this roughness read the sharp level
     constexpr F32 MAX_ROUGHNESS = 0.8f;            ///< Of the last level. Rougher surfaces show the probes alone
     constexpr F32 FADE_START = 0.5f;               ///< The reflection starts to give way to the probes here
+    constexpr F32 MAX_CONTACT_SHARPNESS = 10.f;    ///< Divides the roughness where an object touches the surface
     constexpr F32 SHIFT_SCALE = 0.085f;            ///< Screen fraction by which a unit of normal tilt shifts the lookup
     constexpr F32 MAX_SHIFT = SHIFT_SCALE / 8.f;   ///< Screen fraction that the shift approaches
     constexpr F32 ORTHO_TAN_HALF_FOV = 0.4f;       ///< Stands in for the missing field of view of an orthographic view
@@ -881,6 +884,7 @@ namespace Lighting {
     /// Bits per world AO depth texel: 16 (unsigned normalised) or 32 (float). 16 bits resolve about 1/65535 of the scene's
     /// static height range plus margins, so a world several kilometres tall needs 32
     constexpr U8 WORLD_AO_DEPTH_BITS = 16u;
+    constexpr F32 WORLD_AO_MIN_CASTER_EXTENT = 1.75f; ///< Metres. Casters smaller than this along every axis stay out of world AO
 
     /// Maximum number of lights we process per frame. We need this upper bound for pre-allocating arrays and setting up shaders. Increasing it shouldn't hurt performance in a linear fashion
     constexpr U16 MAX_ACTIVE_LIGHTS_PER_FRAME = 1 << 12;
@@ -1039,6 +1043,8 @@ namespace DayNight {
     /// The day/night cycle moves the sun in steps of this size, about a 25th of the sun's disc: too small to see, but large enough
     /// that a scene at real-time speed redraws its cached shadows only every 5 seconds
     constexpr F32 SUN_STEP_DEGREES = 0.02f;
+    constexpr D64 SECONDS_PER_DAY = 86400.0;
+    constexpr F32 CLOCK_JUMP_SECONDS = 60.f; ///< A clock set from outside that moves further than this in one update has jumped
 
     constexpr F32 SKY_LIGHT_SUN_STEP_DEGREES = 3.f;       ///< Sun movement between two sky light captures
     constexpr F32 SKY_LIGHT_LOW_SUN_STEP_DEGREES = 0.5f;  ///< The same, between the two altitudes below

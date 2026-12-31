@@ -58,6 +58,20 @@ float getPlanarReflectionLevelRoughness(in float level)
     return PLANAR_FILTER_MIN_ROUGHNESS + (PLANAR_FILTER_MAX_ROUGHNESS - PLANAR_FILTER_MIN_ROUGHNESS) * position * position;
 }
 
+// Near objects blur less: a lobe that starts at the mirror looks as wide as the share of the view ray beyond the mirror, and its
+// width grows with the roughness squared. Returns 1 / the scale of the roughness, so that near objects dominate averages.
+// imageDistance = along the same view ray, to where the object appears behind the mirror.
+float getPlanarContactSharpness(in float surfaceDistance, in float imageDistance)
+{
+    const float share = Saturate(1.f - surfaceDistance / imageDistance);
+    return min(1.f / sqrt(max(share, 0.000001f)), PLANAR_FILTER_MAX_SHARPNESS);
+}
+
+float getPlanarContactRoughness(in float roughness, in float sharpness)
+{
+    return roughness / max(sharpness, 1.f);
+}
+
 // Fraction of the screen, below PLANAR_REFLECTION_MAX_SHIFT. tilt = the shading minus the face normal, in view space.
 vec2 getPlanarReflectionShift(in vec2 tilt)
 {
