@@ -34,9 +34,9 @@ namespace
         return node->get<DirectionalLightComponent>();
     }
 
-    [[nodiscard]] bool IsColourInRange( const vec3<F32> colour, const F32 maxChannel ) noexcept
+    [[nodiscard]] bool IsColourInRange( const FColour3 colour, const F32 maxChannel ) noexcept
     {
-        for ( const F32 channel : { colour.x, colour.y, colour.z } )
+        for ( const F32 channel : { colour.r, colour.g, colour.b } )
         {
             // Written so NaN fails the check
             if ( !(channel >= 0.f && channel <= maxChannel) )
@@ -111,8 +111,8 @@ bool SceneScriptBindings::registerWith( Script& script )
     ret = script.registerFunction( "setScale", [this]( const I32 handle, const vec3<F32> scale ) { setScale( handle, scale ); } ) && ret;
     ret = script.registerFunction( "snapTransform", [this]( const I32 handle ) { snapTransform( handle ); } ) && ret;
     ret = script.registerFunction( "getEmissive", [this]( const I32 handle ) { return getEmissive( handle ); } ) && ret;
-    ret = script.registerFunction( "setEmissive", [this]( const I32 handle, const vec3<F32> colour ) { setEmissive( handle, colour ); } ) && ret;
-    ret = script.registerFunction( "setLightColour", [this]( const I32 handle, const vec3<F32> colour ) { setLightColour( handle, colour ); } ) && ret;
+    ret = script.registerFunction( "setEmissive", [this]( const I32 handle, const FColour3 colour ) { setEmissive( handle, colour ); } ) && ret;
+    ret = script.registerFunction( "setLightColour", [this]( const I32 handle, const FColour3 colour ) { setLightColour( handle, colour ); } ) && ret;
     ret = script.registerFunction( "getLightIntensity", [this]( const I32 handle ) { return getLightIntensity( handle ); } ) && ret;
     ret = script.registerFunction( "setLightIntensity", [this]( const I32 handle, const F32 intensity ) { setLightIntensity( handle, intensity ); } ) && ret;
     ret = script.registerFunction( "getHeatHazeStrength", [this]( const I32 handle ) { return getHeatHazeStrength( handle ); } ) && ret;
@@ -181,7 +181,7 @@ bool SceneScriptBindings::registerWith( Script& script )
         CheckFinite( strength );
         return changePlayerEffects( script, player, [strength]( ViewEffects& effects ) { effects._noise = strength; } );
     } ) && ret;
-    ret = script.registerFunction( "setPlayerVignette", [this, &script]( const I32 player, const F32 strength, const vec3<F32> colour )
+    ret = script.registerFunction( "setPlayerVignette", [this, &script]( const I32 player, const F32 strength, const FColour3 colour )
     {
         CheckFinite( strength );
         if ( !IsColourInRange( colour, 1.f ) )
@@ -199,7 +199,7 @@ bool SceneScriptBindings::registerWith( Script& script )
         CheckFinite( strength );
         return changePlayerEffects( script, player, [strength]( ViewEffects& effects ) { effects._underwater = strength; } );
     } ) && ret;
-    ret = script.registerFunction( "setPlayerFade", [this, &script]( const I32 player, const F32 strength, const vec3<F32> colour )
+    ret = script.registerFunction( "setPlayerFade", [this, &script]( const I32 player, const F32 strength, const FColour3 colour )
     {
         CheckFinite( strength );
         if ( !IsColourInRange( colour, 1.f ) )
@@ -566,7 +566,7 @@ vec3<F32> SceneScriptBindings::getEmissive( const I32 handle )
     return rendering != nullptr ? rendering->getEmissive() : VECTOR3_ZERO;
 }
 
-void SceneScriptBindings::setEmissive( const I32 handle, const vec3<F32> colour )
+void SceneScriptBindings::setEmissive( const I32 handle, const FColour3 colour )
 {
     const NodeEntry* node = entry( handle );
     RenderingComponent* rendering = node != nullptr ? node->_node->get<RenderingComponent>() : nullptr;
@@ -587,7 +587,7 @@ void SceneScriptBindings::setEmissive( const I32 handle, const vec3<F32> colour 
     rendering->setEmissiveOverride( colour );
 }
 
-void SceneScriptBindings::setLightColour( const I32 handle, const vec3<F32> colour )
+void SceneScriptBindings::setLightColour( const I32 handle, const FColour3 colour )
 {
     const NodeEntry* node = entry( handle );
     if ( node == nullptr || node->_light == nullptr )

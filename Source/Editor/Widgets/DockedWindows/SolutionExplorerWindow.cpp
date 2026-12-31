@@ -196,19 +196,12 @@ namespace Divide {
 
     bool SolutionExplorerWindow::nodeHasChildrenInView(const SceneGraphNode* sgn) const
     {
-        const SceneGraphNode::ChildContainer& children = sgn->getChildren();
-        SharedLock<SharedMutex> r_lock(children._lock);
-        const U32 childCount = children._count;
-        for (U32 i = 0u; i < childCount; ++i)
+        using VisitResult = SceneGraphNode::VisitResult;
+        return !sgn->visitDescendants( [this]( const SceneGraphNode& node )
         {
-            if (Attorney::EditorSolutionExplorerWindow::isNodeInView(_parent, *children._data[i]) ||
-                nodeHasChildrenInView(children._data[i]))
-            {
-                return true;
-            }
-        }
-
-        return  false;
+            const bool inView = Attorney::EditorSolutionExplorerWindow::isNodeInView( _parent, node );
+            return inView ? VisitResult::STOP : VisitResult::CONTINUE;
+        } );
     }
 
     void SolutionExplorerWindow::printSceneGraphNode(ProjectManager* projectManager,

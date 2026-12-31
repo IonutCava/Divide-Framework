@@ -163,6 +163,14 @@ namespace Divide
             COUNT = 10
         };
 
+        /// How visitDescendants goes on after a node
+        enum class VisitResult : U8
+        {
+            CONTINUE      = 0u,
+            SKIP_CHILDREN = 1u,
+            STOP          = 2u
+        };
+
         struct ChildContainer
         {
             mutable SharedMutex _lock;
@@ -239,6 +247,11 @@ namespace Divide
             return _children;
         }
 
+        /// Calls visitor( SceneGraphNode& ) -> VisitResult for each node below, parents first. False if stopped.
+        /// The child lists down to the visited node are locked: the visitor must not change or read them.
+        template<typename Visitor>
+        bool visitDescendants( const Visitor& visitor ) const;
+
         /// Called from parent SceneGraph
         void sceneUpdate( U64 deltaTimeUS, SceneState& sceneState );
 
@@ -250,6 +263,8 @@ namespace Divide
         bool intersect( const IntersectionRay& ray, float2 range, bool includeActiveColliders, vector<SGNRayResult>& intersections ) const;
 
         void changeUsageContext( const NodeUsageContext& newContext );
+        /// Swaps the scene node for a loaded one of the same type. Keeps the name, components and children. Main thread only, outside scene updates
+        void replaceNode( SceneNodeHandle nodeHandle );
 
         void invalidateWorldAO() const noexcept;
 
@@ -414,7 +429,7 @@ namespace Divide
         mutable std::atomic<I8> _frustPlaneCache{ -1 };
 
         private:
-          const SceneGraphNodeDescriptor _descriptor;
+          SceneGraphNodeDescriptor _descriptor;
     };
 
     namespace Attorney

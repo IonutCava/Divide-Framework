@@ -108,10 +108,10 @@ public:
     void setScale( I32 handle, vec3<F32> scale );
     void snapTransform( I32 handle );
     [[nodiscard]] vec3<F32> getEmissive( I32 handle );
-    void setEmissive( I32 handle, vec3<F32> colour );
+    void setEmissive( I32 handle, FColour3 colour );
     /// Each channel must be finite and in [0, 1]. For a live light anything else throws
     /// std::invalid_argument, which scripts see as a Luau error; without a live light the call does nothing.
-    void setLightColour( I32 handle, vec3<F32> colour );
+    void setLightColour( I32 handle, FColour3 colour );
     [[nodiscard]] F32 getLightIntensity( I32 handle );
     void setLightIntensity( I32 handle, F32 intensity );
     void setLightRange( I32 handle, F32 range );
@@ -160,8 +160,8 @@ private:
         std::optional<float3> _position;
         std::optional<float3> _rotation;
         std::optional<float3> _scale;
-        std::optional<float3> _emissive;
-        std::optional<float3> _colour;
+        std::optional<FColour3> _emissive;
+        std::optional<FColour3> _colour;
         std::optional<F32> _intensity;
         std::optional<F32> _range;
         std::optional<F32> _radiance;

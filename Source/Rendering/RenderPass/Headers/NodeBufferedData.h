@@ -111,7 +111,7 @@ namespace Divide {
     struct NodeMaterialData
     {
         //base colour
-        float4 _albedo;
+        FColour4 _albedo;
         //rgb - emissive
         //a   - parallax factor
         float4 _emissiveAndParallax;

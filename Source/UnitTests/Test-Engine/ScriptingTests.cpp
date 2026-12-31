@@ -614,6 +614,132 @@ TEST_CASE( "Script hot reload recovers a script whose first eval failed", "[scri
     CHECK_COMPARE( reported, 2.0 );
 }
 
+TEST_CASE( "Script reports a failed hot reload apart from a successful one", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    const std::filesystem::path directory = MakeFixtureDirectory( "reload-failed" );
+    const std::filesystem::path scriptPath = directory / "failed.luau";
+    SCOPE_EXIT
+    {
+        const FileError removeError = removeDirectory( ResourcePath{ directory } );
+        DIVIDE_UNUSED( removeError );
+    };
+    WriteTextFile( scriptPath, "function value() report(1) end" );
+
+    D64 reported = 0.0;
+    I32 reloads = 0;
+    I32 failures = 0;
+    bool calledFromNotice = false;
+    Script input( scriptPath.string() );
+    REQUIRE( input.registerFunction( "report", [&reported]( const D64 v ) { reported = v; } ) );
+    const Script::NamedFunction value = input.followFunction( "value" );
+    input.onReload( [&reloads]( Script& ) { ++reloads; } );
+    input.onReloadFailed( [&failures, &calledFromNotice, value]( Script& script )
+    {
+        ++failures;
+        calledFromNotice = script.call( value );
+    } );
+    REQUIRE( input.eval() );
+    CHECK_EQUAL( failures, 0 );
+
+    SECTION( "The body fails" )
+    {
+        WriteTextFile( scriptPath, "function value() report(2) end error('broken body')" );
+    }
+    SECTION( "The edit does not compile" )
+    {
+        WriteTextFile( scriptPath, "function value( report(2) end" );
+    }
+    NotifyModified( scriptPath );
+
+    CHECK_EQUAL( failures, 1 );
+    CHECK_EQUAL( reloads, 0 );
+    CHECK_TRUE( calledFromNotice );
+    CHECK_COMPARE( reported, 1.0 );
+
+    WriteTextFile( scriptPath, "function value() report(3) end" );
+    NotifyModified( scriptPath );
+
+    CHECK_EQUAL( failures, 1 );
+    CHECK_EQUAL( reloads, 1 );
+    CHECK_TRUE( input.call( value ) );
+    CHECK_COMPARE( reported, 3.0 );
+}
+
+TEST_CASE( "Script finds a followed function again after each reload", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    const std::filesystem::path directory = MakeFixtureDirectory( "follow" );
+    const std::filesystem::path scriptPath = directory / "follow.luau";
+    SCOPE_EXIT
+    {
+        const FileError removeError = removeDirectory( ResourcePath{ directory } );
+        DIVIDE_UNUSED( removeError );
+    };
+    WriteTextFile( scriptPath, "function value() report(1) end" );
+
+    D64 reported = 0.0;
+    auto input = std::make_unique<Script>( scriptPath.string() );
+    REQUIRE( input->registerFunction( "report", [&reported]( const D64 v ) { reported = v; } ) );
+
+    SECTION( "The function is removed and added again" )
+    {
+        const Script::NamedFunction value = input->followFunction( "value" );
+        CHECK_FALSE( input->call( value ) );
+        CHECK_EQUAL( input->errorCount(), 0u );
+
+        bool readyInCallback = false;
+        input->onReload( [&readyInCallback, value]( Script& script ) { readyInCallback = script.call( value ); } );
+        REQUIRE( input->eval() );
+        CHECK_TRUE( input->call( value ) );
+        CHECK_COMPARE( reported, 1.0 );
+
+        WriteTextFile( scriptPath, "function other() report(2) end" );
+        NotifyModified( scriptPath );
+        CHECK_FALSE( readyInCallback );
+        CHECK_FALSE( input->call( value ) );
+        CHECK_COMPARE( reported, 1.0 );
+        CHECK_EQUAL( input->errorCount(), 1u );
+
+        WriteTextFile( scriptPath, "function value() report(3) end" );
+        NotifyModified( scriptPath );
+        CHECK_TRUE( readyInCallback );
+        CHECK_COMPARE( reported, 3.0 );
+    }
+
+    SECTION( "The owner is destroyed before the script" )
+    {
+        REQUIRE( input->eval() );
+        auto owner = std::make_unique<Script::NamedFunction>( input->followFunction( "value" ) );
+        CHECK_TRUE( input->call( *owner ) );
+        owner.reset();
+
+        WriteTextFile( scriptPath, "function value() report(2) end" );
+        NotifyModified( scriptPath );
+        CHECK_EQUAL( input->generation(), 2u );
+        CHECK_TRUE( input->call( input->followFunction( "value" ) ) );
+        CHECK_COMPARE( reported, 2.0 );
+    }
+
+    SECTION( "The script is destroyed before the owner" )
+    {
+        REQUIRE( input->eval() );
+        const Script::NamedFunction value = input->followFunction( "value" );
+        input.reset();
+
+        Script next( scriptPath.string() );
+        REQUIRE( next.registerFunction( "report", [&reported]( const D64 v ) { reported = v; } ) );
+        REQUIRE( next.eval() );
+        const Script::NamedFunction nextValue = next.followFunction( "value" );
+        CHECK_FALSE( next.call( value ) );
+        CHECK_COMPARE( reported, 0.0 );
+        CHECK_TRUE( next.call( nextValue ) );
+        CHECK_COMPARE( reported, 1.0 );
+    }
+}
+
 TEST_CASE( "Script hot reload only touches the edited file", "[scripting]" )
 {
     const ScriptTestScope scope{};
