@@ -169,7 +169,10 @@ vec3 ApplySSR(in float roughness, in vec3 reflectedRadiance)
 vec3 SamplePlanarReflection(in float roughness, in vec3 normalWV, in vec3 faceNormalWV)
 {
     const vec2 shift = getPlanarReflectionShift(normalWV.xy - faceNormalWV.xy);
-    return textureLod(texReflect, dvd_screenPositionNormalised + shift, getPlanarReflectionLevel(roughness)).rgb;
+    const vec2 uv = dvd_screenPositionNormalised + shift;
+    const float sharpness = textureLod(texReflect, uv, getPlanarReflectionLevel(roughness)).a; // Of the objects inside the lobe
+    const float contactRoughness = getPlanarContactRoughness(roughness, sharpness);
+    return textureLod(texReflect, uv, getPlanarReflectionLevel(contactRoughness)).rgb;
 }
 #define getReflectorWeight getRoughPlanarReflectionWeight
 #else //USE_ROUGH_PLANAR_REFLECTION

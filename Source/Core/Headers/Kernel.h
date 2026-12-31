@@ -256,6 +256,7 @@ class Kernel final : public Input::InputAggregatorInterface,
             U32 _frames{ 0u };
         };
         SimulationPerfCounters _simulationPerf{};
+        SmoothFrameClock _frameClock{};
 
         Rect<I32> _prevViewport = { -1, -1, -1, -1 };
         U8 _prevPlayerCount = 0u;
