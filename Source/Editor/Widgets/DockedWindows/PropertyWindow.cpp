@@ -640,6 +640,13 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
 
+        // Components of one node can share field names too
+        ImGui::PushID( to_I32( comp->getGUID() ) );
+        SCOPE_EXIT
+        {
+            ImGui::PopID();
+        };
+
         bool sceneChanged = false;
 
         bool isLockedField = false;
@@ -1059,7 +1066,7 @@ namespace Divide
                 SceneGraphNode* sgnNode = node( crtSelections._selections[i] );
                 if ( sgnNode != nullptr )
                 {
-                    ImGui::PushID( sgnNode->name().c_str() );
+                    ImGui::PushID( to_I32( sgnNode->getGUID() ) );
 
                     bool enabled = sgnNode->hasFlag( SceneGraphNode::Flags::ACTIVE );
                     if ( ImGui::Checkbox( Util::StringFormat( "{} {}", getIconForNode( sgnNode ), sgnNode->name().c_str() ).c_str(), &enabled ) )
@@ -1228,6 +1235,13 @@ namespace Divide
         {
             field._labels = Util::FieldLabels;
         }
+
+        // Bounds draw child fields with the same names
+        ImGui::PushID( field._name.c_str() );
+        SCOPE_EXIT
+        {
+            ImGui::PopID();
+        };
 
         const auto printFieldName = [&field]()
         {
