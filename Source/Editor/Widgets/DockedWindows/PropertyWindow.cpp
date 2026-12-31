@@ -21,6 +21,7 @@
 #include "Managers/Headers/ProjectManager.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Rendering/Camera/Headers/CameraTrack.h"
 
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "ECS/Components/Headers/EnvironmentProbeComponent.h"
@@ -351,7 +352,7 @@ namespace Divide
                     "P", "Y", "R"
                 };
 
-                vec3<Angle::DEGREES_F> euler = cam->euler();
+                vec3<Angle::DEGREES_F> euler = CameraEuler( cam->snapshot()._orientation );
                 EditorComponentField camField = {};
                 camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_EULER" );
                 camField._labels = CamRotateLabels;
@@ -363,7 +364,7 @@ namespace Divide
                 camField._undoOwnerGUID = target._guid;
                 camField._dataSetter = target.setter<vec3<Angle::DEGREES_F>>( []( Camera& live, const vec3<Angle::DEGREES_F>& value )
                 {
-                    live.setRotation( value );
+                    live.setOrientation( CameraOrientation( value ) );
                 } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
