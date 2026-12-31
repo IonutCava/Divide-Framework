@@ -2783,7 +2783,7 @@ namespace Divide
 
             // Edits of the light itself. The clock's own changes of its colour wait for the next step of the sun.
             bool sunEdited = false;
-            if ( const DirectionalLightComponent* sun = _dayNightData._sunLight; sun != nullptr )
+            if ( const Light* sun = _dayNightData._sunLight; sun != nullptr )
             {
                 const F32 intensity = sun->enabled() ? sun->intensity() : 0.f;
                 const FColour3 colour = sun->getDiffuseColour();
