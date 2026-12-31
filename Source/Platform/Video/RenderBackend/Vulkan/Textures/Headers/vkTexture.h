@@ -238,6 +238,8 @@ namespace Divide
                                                                              VkImageAspectFlags aspect ) noexcept;
         [[nodiscard]] static ImageUsage InitialUsage( const TextureDescriptor& descriptor ) noexcept;
         [[nodiscard]] static InitialClearPlan MakeInitialClearPlan( const TextureDescriptor& descriptor, bool reverseDepth = Config::Depth::REVERSE_Z ) noexcept;
+        /// Integer textures get the 0-255 values, every other colour format gets 0-1. sRGB textures store the given bytes.
+        [[nodiscard]] static VkClearColorValue MakeClearColour( const TextureDescriptor& descriptor, const UColour4& colour ) noexcept;
 
         static void Copy( VkCommandBuffer cmdBuffer, const vkTexture* source, const U8 sourceSamples, const vkTexture* destination, const U8 destinationSamples, CopyTexParams params );
 
