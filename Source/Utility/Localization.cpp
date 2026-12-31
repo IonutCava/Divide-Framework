@@ -159,7 +159,7 @@ namespace detail
     }
 
     /// Collects exact {...} and %...conversion tokens in order. Escaped {{ }}, %% are ignored.
-    /// Returns false on unmatched braces or %n.
+    /// Returns false on unmatched braces. "% d" (space flag) and %n count as malformed so that "50% nearer" stays plain text.
     [[nodiscard]] bool ExtractFormatTokens( const std::string_view text, FormatTokens& out )
     {
         out = {};
@@ -222,7 +222,7 @@ namespace detail
             }
 
             size_t p = i + 1u;
-            while ( p < text.size() && ( text[p] == '-' || text[p] == '+' || text[p] == ' ' || text[p] == '#' || text[p] == '0' ) )
+            while ( p < text.size() && ( text[p] == '-' || text[p] == '+' || text[p] == '#' || text[p] == '0' ) )
             {
                 ++p;
             }
@@ -276,11 +276,6 @@ namespace detail
             }
 
             const char spec = text[p];
-            if ( spec == 'n' )
-            {
-                return false;
-            }
-
             const bool isConversion =
                 spec == 'd' || spec == 'i' || spec == 'u' || spec == 'o' || spec == 'x' || spec == 'X' ||
                 spec == 'f' || spec == 'F' || spec == 'e' || spec == 'E' || spec == 'g' || spec == 'G' ||

@@ -1270,13 +1270,13 @@ namespace Divide
                                                      GFX::MemoryBarrierCommand& memCmdInOut )
     {
         // The pose drawn this frame, as RenderPassExecutor::processVisibleNodeTransform blends it
-        const TransformComponent::Values& world = _parentSGN->get<TransformComponent>()->world();
         const F32 blend = to_F32( GFXDevice::FrameInterpolationFactor() );
-        const TransformValues pose = Lerp( world._previousValues, world._values, blend );
+        const TransformValues pose = _parentSGN->get<TransformComponent>()->getInterpolatedWorldValues( blend );
+        const BoundingBox& localBounds = _parentSGN->getNode().getBounds();
         const Plane<F32> mirrorPlane = PlanarReflector::FacePlane( pose._translation,
                                                                    pose._orientation,
                                                                    pose._scale,
-                                                                   _parentSGN->getNode().getBounds() );
+                                                                   localBounds );
 
         params._camera->updateLookAt();
         if ( mirrorPlane.signedDistanceToPoint( params._camera->snapshot()._eye ) <= 0.f )
@@ -1295,8 +1295,11 @@ namespace Divide
             ._blurKernelSize = Config::PLANAR_MIRROR_BLUR_KERNEL_SIZE,
             ._gaussianBlur   = false
         };
-        _mirrorPass->render( params, mirrorPlane, settings, bufferInOut, memCmdInOut );
-        return true;
+        const std::array<float3, 4> faceCorners = PlanarReflector::FaceCorners( pose._translation,
+                                                                                pose._orientation,
+                                                                                pose._scale,
+                                                                                localBounds );
+        return _mirrorPass->render( params, mirrorPlane, faceCorners, settings, bufferInOut, memCmdInOut );
     }
 
     bool RenderingComponent::updateRefraction( const RefractorType refractorType,
