@@ -1798,6 +1798,115 @@ namespace Divide
         } );
     }
 
+    TEST_CASE( "A scene drives its sun and clouds by an exact time without a reset", "[scene_graph][sky]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            using SceneAccess = Attorney::SceneTestAccess;
+
+            Project project{ manager, ProjectID{ ._name = "ExactTimeTest" } };
+            Sky sky{ ResourceDescriptor<Sky>{ "ExactTimeSky" } };
+            DestroyRecordingScene scene{ context, project };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+            SceneGraphNodeDescriptor descriptor{};
+            descriptor._name          = "Sun";
+            descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ "Sun" } ) );
+            descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::DIRECTIONAL_LIGHT );
+            SceneGraphNode* sun       = graph.getRoot()->addChildNode( descriptor );
+            SceneAccess::SetSun( scene, sky, *sun->get<DirectionalLightComponent>() );
+
+            constexpr D64 HOUR = 3600.0;
+            const Scene::DayNightData& dayNight = scene.dayNightData();
+            const auto updateTo = [&scene]( const D64 seconds )
+            {
+                scene.setSecondsOfDay( seconds );
+                SceneAccess::UpdateDayNight( scene );
+            };
+
+            // The first update of a scene is a reset too
+            const CloudDrift& drift = dayNight._cloudDrift;
+            const F32 atStart       = drift._minCoverage;
+            REQUIRE( scene.getCurrentAtmosphere()._cloudCoverage != Catch::Approx( atStart ) );
+            scene.setTimeOfDay( SimpleTime{ 9u, 0u } );
+            scene.setCloudClock( 0.0 );
+            SceneAccess::UpdateDayNight( scene );
+            CHECK( scene.getCurrentAtmosphere()._cloudCoverage == Catch::Approx( atStart ) );
+
+            updateTo( 10.0 * HOUR );
+            const float3 atTen = sky.getSunPosition();
+            CHECK( scene.getTimeOfDay()._hour == 10u );
+            CHECK( dayNight._sunClock.secondsOfDay() == 10.0 * HOUR );
+
+            // Too short for a step of the sun
+            updateTo( 10.0 * HOUR + 1.0 );
+            CHECK( dayNight._sunClock.secondsOfDay() == 10.0 * HOUR );
+            CHECK( sky.getSunPosition() == atTen );
+            updateTo( 11.0 * HOUR );
+            CHECK( sky.getSunPosition() != atTen );
+
+            // An hour past midnight, first as a longer day and then as a new one, which is no jump
+            const U8 day   = scene.getSunDate()._day;
+            const U8 month = scene.getSunDate()._month;
+            updateTo( 25.0 * HOUR );
+            CHECK( scene.getTimeOfDay()._hour == 1u );
+            CHECK( scene.getSunDate()._day == day );
+            CHECK( scene.getSunDate()._month == month );
+            SceneEnvironmentProbePool::SkyLightNeedsRefresh( false );
+            updateTo( HOUR + 60.0 );
+            CHECK( scene.getSunDate()._day == day );
+            CHECK_FALSE( SceneEnvironmentProbePool::SkyLightNeedsRefresh() );
+
+            // The last call wins
+            scene.setSecondsOfDay( 5.0 * HOUR );
+            scene.setTimeOfDay( SimpleTime{ 9u, 30u } );
+            SceneAccess::UpdateDayNight( scene );
+            CHECK( dayNight._sunClock.secondsOfDay() == 9.5 * HOUR );
+            scene.setTimeOfDay( SimpleTime{ 9u, 30u } );
+            updateTo( 5.0 * HOUR );
+            CHECK( dayNight._sunClock.secondsOfDay() == 5.0 * HOUR );
+
+            // Ten days after midsummer the noon sun has hardly moved, so only the time that passed asks for new captures
+            updateTo( 12.0 * HOUR );
+            updateTo( 12.0 * HOUR );
+            SceneEnvironmentProbePool::SkyLightNeedsRefresh( false );
+            U32 jumps = sky.cloudJumps();
+            updateTo( 12.0 * HOUR );
+            CHECK_FALSE( SceneEnvironmentProbePool::SkyLightNeedsRefresh() );
+            CHECK( sky.cloudJumps() == jumps );
+            updateTo( ( 10.0 * 24.0 + 12.0 ) * HOUR );
+            CHECK( SceneEnvironmentProbePool::SkyLightNeedsRefresh() );
+            CHECK( sky.cloudJumps() == jumps + 1u );
+
+            // The same hour of another date, which is a reset
+            scene.setTimeOfDay( SimpleTime{ 12u, 0u } );
+            SceneAccess::UpdateDayNight( scene );
+            jumps = sky.cloudJumps();
+            scene.setSunDate( SimpleDate{ 21u, 9u } );
+            updateTo( 12.0 * HOUR );
+            CHECK( sky.cloudJumps() == jumps + 1u );
+
+            scene.setCloudClock( 20.0 );
+            SceneAccess::UpdateDayNight( scene );
+            const F32 later = atStart + 20.f * drift._coveragePerSecond;
+            CHECK( scene.getCurrentAtmosphere()._cloudCoverage == Catch::Approx( later ) );
+            CHECK( dayNight._increaseWeatherScale );
+
+            // Let go on the way down, the cover keeps falling
+            const F32 secondsToTurn = ( drift._maxCoverage - drift._minCoverage ) / drift._coveragePerSecond;
+            scene.setCloudClock( to_D64( secondsToTurn ) + 10.0 );
+            SceneAccess::UpdateDayNight( scene );
+            scene.setCloudClock( std::nullopt );
+            SceneAccess::UpdateDayNight( scene );
+            CHECK( scene.getCurrentAtmosphere()._cloudCoverage < drift._maxCoverage );
+            CHECK_FALSE( dayNight._increaseWeatherScale );
+        } );
+    }
+
     TEST_CASE( "The graph lists the nodes that draw a reflection or refraction view", "[scene_graph][simulation_reset]" )
     {
         WithEngine( []( PlatformContext& context, ProjectManager& manager )
@@ -1860,6 +1969,15 @@ namespace Divide
             {
                 removeAtFrameEnd( mirror );
                 CHECK( listed() == Nodes{ glass } );
+            }
+
+            SECTION( "Not while it is hidden" )
+            {
+                using RenderOptions = RenderingComponent::RenderOptions;
+                mirror->get<RenderingComponent>()->toggleRenderOption( RenderOptions::IS_VISIBLE, false );
+                CHECK( listed() == Nodes{ glass } );
+                mirror->get<RenderingComponent>()->toggleRenderOption( RenderOptions::IS_VISIBLE, true );
+                CHECK( listed() == Nodes{ mirror, glass } );
             }
 
             SECTION( "Not while the simulation has it removed" )
