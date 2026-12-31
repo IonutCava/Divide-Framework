@@ -258,6 +258,8 @@ bool InputHandler::onSDLEvent(SDL_Event event)
 
             MouseMoveEvent arg(eventWindow, event.wheel.which, true);
             auto& state = Attorney::MouseEventInputHandler::state(arg);
+            state.X.abs = event.wheel.mouse_x;
+            state.Y.abs = event.wheel.mouse_y;
             state.Wheel.xAmount = event.wheel.x * (flipped ? -1 : 1);        /**< The amount scrolled horizontally, positive to the right and negative to the left */
             state.Wheel.yAmount = event.wheel.y * (flipped ? -1 : 1);        /**< The amount scrolled vertically, positive away from the user and negative toward the user */
             state.Wheel.xTicks = event.wheel.integer_x * (flipped ? -1 : 1); /**< The amount scrolled horizontally, accumulated to whole scroll "ticks" (added in 3.2.12) */

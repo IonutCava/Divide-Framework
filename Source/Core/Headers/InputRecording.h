@@ -53,7 +53,7 @@ namespace Divide::Input
     struct InputRecordingStats
     {
         size_t _eventCount{ 0u };
-        size_t _skippedEvents{ 0u }; ///< Gamepad, joystick, text and unnamed-key events
+        size_t _skippedEvents{ 0u }; ///< Events a recording cannot hold
         bool _stoppedEarly{ false }; ///< The buffer was full
     };
 
@@ -75,8 +75,9 @@ namespace Divide::Input
         /// Writes a press for every key and button already held
         [[nodiscard]] bool start( const StartParams& params );
         void observeKey( const KeyEvent& event, U64 tick );
-        void observeMouseButton( const MouseButtonEvent& event, U64 tick );
-        void observeMouseMove( const MouseMoveEvent& event, U64 tick );
+        /// Mouse input in other windows is left out: a script has no window to play it in
+        void observeMouseButton( const MouseButtonEvent& event, U64 tick, bool inMainWindow = true );
+        void observeMouseMove( const MouseMoveEvent& event, U64 tick, bool inMainWindow = true );
         void observeUnsupported() noexcept;
         /// Releases everything still held. With a hotkey, the trailing presses of its chord modifiers are dropped.
         [[nodiscard]] bool stop( U64 tick, const RecordingHotkey* hotkey, InputScript& scriptOut, InputRecordingStats& statsOut );

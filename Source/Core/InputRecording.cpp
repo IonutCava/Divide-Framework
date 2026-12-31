@@ -88,6 +88,8 @@ namespace Divide::Input
         {
             RecordedInputEvent recorded{};
             recorded._deviceIndex = event._deviceIndex;
+            recorded._absX = ToThousandths( event.state().X.abs );
+            recorded._absY = ToThousandths( event.state().Y.abs );
             if ( event._wheelEvent )
             {
                 recorded._type = RecordedInputType::MOUSE_WHEEL;
@@ -99,8 +101,6 @@ namespace Divide::Input
             else
             {
                 recorded._type = RecordedInputType::MOUSE_MOVE;
-                recorded._absX = ToThousandths( event.state().X.abs );
-                recorded._absY = ToThousandths( event.state().Y.abs );
                 recorded._relX = ToThousandths( event.state().X.rel );
                 recorded._relY = ToThousandths( event.state().Y.rel );
             }
@@ -128,43 +128,43 @@ namespace Divide::Input
         template<typename Emit>
         void EmitReleases( HeldInput held, const ReleaseContext& context, Emit&& emit )
         {
-            for ( const bool modifierPass : { false, true } )
+            const auto release = [&]( const RecordedInputType type, const size_t code )
+            {
+                RecordedInputEvent event{};
+                event._type = type;
+                event._code = to_U8( code );
+                event._state = InputState::RELEASED;
+                event._deviceIndex = context._devices->deviceOf( event );
+                event._tick = context._tick;
+                if ( type == RecordedInputType::MOUSE_BUTTON )
+                {
+                    event._absX = context._cursorX;
+                    event._absY = context._cursorY;
+                }
+                held.apply( event );
+                event._modMask = held.modifierMask() | context._lockBits;
+                emit( event );
+            };
+            const auto releaseKeys = [&]( const bool modifiers )
             {
                 for ( size_t key = 0u; key < held._keys.size(); ++key )
                 {
-                    if ( !held._keys.test( key ) || IsModifierKey( key ) != modifierPass )
+                    if ( held._keys.test( key ) && IsModifierKey( key ) == modifiers )
                     {
-                        continue;
+                        release( RecordedInputType::KEY, key );
                     }
-
-                    RecordedInputEvent event{};
-                    event._type = RecordedInputType::KEY;
-                    event._code = to_U8( key );
-                    event._state = InputState::RELEASED;
-                    event._deviceIndex = context._devices->deviceOf( event );
-                    event._tick = context._tick;
-                    held.apply( event );
-                    event._modMask = held.modifierMask() | context._lockBits;
-                    emit( event );
                 }
-            }
+            };
+
+            releaseKeys( false );
             for ( size_t button = 0u; button < held._buttons.size(); ++button )
             {
                 if ( held._buttons.test( button ) )
                 {
-                    RecordedInputEvent event{};
-                    event._type = RecordedInputType::MOUSE_BUTTON;
-                    event._code = to_U8( button );
-                    event._state = InputState::RELEASED;
-                    event._deviceIndex = context._devices->deviceOf( event );
-                    event._absX = context._cursorX;
-                    event._absY = context._cursorY;
-                    event._tick = context._tick;
-                    held.apply( event );
-                    event._modMask = held.modifierMask() | context._lockBits;
-                    emit( event );
+                    release( RecordedInputType::MOUSE_BUTTON, button );
                 }
             }
+            releaseKeys( true );
         }
     } // namespace
 
@@ -234,6 +234,8 @@ namespace Divide::Input
             {
                 MouseMoveEvent arg{ window, event._deviceIndex, true };
                 MouseState& state = Attorney::MouseEventInputHandler::state( arg );
+                state.X.abs = FromThousandths( event._absX );
+                state.Y.abs = FromThousandths( event._absY );
                 state.Wheel.xTicks = event._wheelX;
                 state.Wheel.yTicks = event._wheelY;
                 state.Wheel.xAmount = FromThousandths( event._wheelAmountX );
@@ -378,19 +380,31 @@ namespace Divide::Input
         observe( recorded, tick );
     }
 
-    void InputRecorder::observeMouseButton( const MouseButtonEvent& event, const U64 tick )
+    void InputRecorder::observeMouseButton( const MouseButtonEvent& event, const U64 tick, const bool inMainWindow )
     {
-        const RecordedInputEvent recorded = FromMouseButtonEvent( event );
-        if ( recorded._type == RecordedInputType::COUNT )
+        RecordedInputEvent recorded = FromMouseButtonEvent( event );
+        const bool isPress = recorded._state == InputState::PRESSED;
+        // A release follows its press, whichever window it lands in
+        if ( recorded._type == RecordedInputType::COUNT || ( isPress ? !inMainWindow : !_held.isHeld( recorded ) ) )
         {
             observeUnsupported();
             return;
         }
+        if ( !inMainWindow )
+        {
+            recorded._absX = _cursorX;
+            recorded._absY = _cursorY;
+        }
         observe( recorded, tick );
     }
 
-    void InputRecorder::observeMouseMove( const MouseMoveEvent& event, const U64 tick )
+    void InputRecorder::observeMouseMove( const MouseMoveEvent& event, const U64 tick, const bool inMainWindow )
     {
+        if ( !inMainWindow )
+        {
+            observeUnsupported();
+            return;
+        }
         observe( FromMouseMoveEvent( event ), tick );
     }
 
@@ -408,7 +422,7 @@ namespace Divide::Input
         {
             _lockBits = event._modMask & LOCK_MODIFIER_MASK;
         }
-        if ( event._type == RecordedInputType::MOUSE_MOVE || event._type == RecordedInputType::MOUSE_BUTTON )
+        if ( event._type != RecordedInputType::KEY )
         {
             _cursorX = event._absX;
             _cursorY = event._absY;
@@ -628,7 +642,7 @@ namespace Divide::Input
         {
             _lockBits = event._modMask & LOCK_MODIFIER_MASK;
         }
-        if ( event._type == RecordedInputType::MOUSE_MOVE || event._type == RecordedInputType::MOUSE_BUTTON )
+        if ( event._type != RecordedInputType::KEY )
         {
             _cursorX = event._absX;
             _cursorY = event._absY;
@@ -676,7 +690,7 @@ namespace Divide::Input
             return !playbackRunning;
         }
 
-        if ( event._type == RecordedInputType::MOUSE_MOVE || event._type == RecordedInputType::MOUSE_BUTTON )
+        if ( event._type != RecordedInputType::KEY )
         {
             _cursorX = event._absX;
             _cursorY = event._absY;

@@ -74,6 +74,9 @@ namespace Divide
 
         vector<Entry> _entries;
 
+        /// Runs the first entry whose modifiers are held and that has actions. True if one ran.
+        bool run( const InputParams& params, U16 modifierMask, bool onPress ) const;
+
         void from( const PressReleaseActions& actions, const InputActionList& actionList );
     };
 

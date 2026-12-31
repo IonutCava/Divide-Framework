@@ -1973,7 +1973,7 @@ bool Kernel::onMouseMovedInternal( Input::MouseMoveEvent& argInOut )
     {
         return true;
     }
-    _inputRecorder.observeMouseMove( argInOut, _simulationTick );
+    _inputRecorder.observeMouseMove( argInOut, _simulationTick, argInOut._sourceWindow == &_platformContext.mainWindow() );
     stopFullInputRecording();
 
     if ( !argInOut._wheelEvent )
@@ -2013,7 +2013,7 @@ bool Kernel::onMouseButtonInternal( Input::MouseButtonEvent& argInOut )
             return true;
         }
     }
-    _inputRecorder.observeMouseButton( argInOut, _simulationTick );
+    _inputRecorder.observeMouseButton( argInOut, _simulationTick, argInOut._sourceWindow == &_platformContext.mainWindow() );
     stopFullInputRecording();
 
     convertMousePosition( argInOut );

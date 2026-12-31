@@ -3324,9 +3324,7 @@ namespace Divide
             previewWheel = _previewMouse.ownsMotion( argInOut._deviceIndex );
             if ( !previewWheel && running() && !WindowManager::IsRelativeMouseMode( _mainWindow ) )
             {
-                float2 posGlobal{};
-                WindowManager::GetMouseState( posGlobal, true );
-                previewWheel = isOverNodePreview( { posGlobal.x, posGlobal.y }, argInOut._sourceWindow ) && !sceneGestureActive( argInOut );
+                previewWheel = isOverNodePreview( MouseEventPosition( argInOut ), argInOut._sourceWindow ) && !sceneGestureActive( argInOut );
             }
         }
 

@@ -592,6 +592,7 @@ namespace InputRecording
     constexpr size_t MAX_SCRIPT_OPS = 262144u; ///< After expanding repeat blocks and look moves
     /// Bounds expansion that adds no ops, such as empty repeat bodies
     constexpr size_t MAX_EXPANSION_STEPS = 4u * MAX_SCRIPT_OPS;
+    constexpr size_t EXPANSION_BYTES_PER_STEP = 64u; ///< A long line in a repeat block costs a step for each of these
     constexpr size_t MAX_REPEAT_DEPTH = 8u;
     constexpr U32 MAX_REPEAT_COUNT = 10000u;
     constexpr U32 MAX_WAIT_SECONDS = 3600u;

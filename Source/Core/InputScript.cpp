@@ -12,7 +12,7 @@
 //   release KEY [mods=M,...] [at=X,Y] [dev=N]
 //   tap KEY [mods=M,...] [at=X,Y] [dev=N] press and release on the same tick
 //   move ABS_X ABS_Y REL_X REL_Y [dev=N]  window units, at most three decimals
-//   wheel X Y [amount=AX,AY] [dev=N]      whole scroll ticks; amount= is the scrolled amount in ticks, at most three
+//   wheel X Y [amount=AX,AY] [at=X,Y] [dev=N]  whole scroll ticks; amount= is the scrolled amount in ticks, at most three
 //                                         decimals, written only where it differs from the whole ticks (precise scrolling)
 //   look yaw DEG pitch DEG [over SECONDS] positive yaw turns right, positive pitch looks down
 //   look counts X Y [over SECONDS]        raw mouse counts, spread evenly over the ticks with an exact total
@@ -25,7 +25,7 @@
 //
 // mods= lists the event's KeyModifier bits (LShift RShift LCtrl RCtrl LAlt RAlt LGui RGui Num Caps Mode, or none).
 // Without it, a key or button event carries the modifier keys held after the event plus the lock bits of the previous
-// key or button event. at= places a mouse button event, which otherwise happens where the last move, button or the
+// key or button event. at= places a mouse button or wheel event, which otherwise happens where the last move, button or the
 // window centre left the cursor. dev= sets the device index for that line and later lines of the same device, keyboard
 // or mouse. The writer emits mods=, at= and dev= only where those defaults differ, and waits only as whole ticks.
 
@@ -118,7 +118,7 @@ namespace Divide::Input
                 {
                     _lockBits = event._modMask & LOCK_MODIFIER_MASK;
                 }
-                if ( event._type == RecordedInputType::MOUSE_MOVE || event._type == RecordedInputType::MOUSE_BUTTON )
+                if ( event._type != RecordedInputType::KEY )
                 {
                     _cursorX = event._absX;
                     _cursorY = event._absY;
@@ -447,7 +447,7 @@ namespace Divide::Input
             std::string _error{};
             vector<RepeatBlock> _repeats{};
             size_t _lineNumber{ 0u };
-            size_t _stepsLeft{ 0u }; ///< Every line visit and every tick of a 'look ... over' spends one
+            size_t _stepsLeft{ 0u }; ///< Spent by every line visit, by its length, and by every tick of a 'look ... over'
             U32 _tick{ 0u };
             F32 _lookScale{ 0.f };
             bool _hasHeader{ false };
@@ -540,10 +540,10 @@ namespace Divide::Input
         {
             const std::string_view value = token.substr( 3u );
             const size_t comma = value.find( ',' );
-            if ( eventInOut._type != RecordedInputType::MOUSE_BUTTON || comma == std::string_view::npos ||
+            if ( eventInOut._type == RecordedInputType::KEY || comma == std::string_view::npos ||
                  !ParseCoordinate( value.substr( 0u, comma ), eventInOut._absX ) || !ParseCoordinate( value.substr( comma + 1u ), eventInOut._absY ) )
             {
-                return fail( "'at=' expects X,Y in window units on a mouse button line" );
+                return fail( "'at=' expects X,Y in window units on a mouse button or wheel line" );
             }
             return true;
         }
@@ -758,6 +758,8 @@ namespace Divide::Input
             RecordedInputEvent event{};
             event._type = RecordedInputType::MOUSE_WHEEL;
             event._deviceIndex = _defaults._devices[to_base( DeviceKind::MOUSE )];
+            event._absX = _defaults._cursorX;
+            event._absY = _defaults._cursorY;
 
             constexpr I32 MAX_WHEEL_TICKS = Config::InputRecording::MAX_WHEEL_TICKS;
             static_assert( to_I64( MAX_WHEEL_TICKS ) * INPUT_COORDINATE_SCALE <= I32_MAX, "A wheel line's default amount must fit an I32" );
@@ -786,6 +788,13 @@ namespace Divide::Input
                         return fail( "'amount=' expects X,Y scrolled ticks with at most three decimals, once" );
                     }
                     hasAmount = true;
+                }
+                else if ( StartsWith( option, "at=" ) )
+                {
+                    if ( !positionOption( option, event ) )
+                    {
+                        return false;
+                    }
                 }
                 else if ( StartsWith( option, "dev=" ) )
                 {
@@ -1039,8 +1048,9 @@ namespace Divide::Input
             }
 
             // One pass over the file is free; only what repeat blocks and looks add on top spends the expansion budget
+            constexpr size_t BYTES_PER_STEP = Config::InputRecording::EXPANSION_BYTES_PER_STEP;
             const size_t lineCount = to_size( std::ranges::count( text, '\n' ) ) + 1u;
-            _stepsLeft = lineCount + Config::InputRecording::MAX_EXPANSION_STEPS;
+            _stepsLeft = lineCount + text.size() / BYTES_PER_STEP + Config::InputRecording::MAX_EXPANSION_STEPS;
             ScriptPosition next{};
             while ( next._offset < text.size() )
             {
@@ -1052,7 +1062,7 @@ namespace Divide::Input
                 std::string_view line = text.substr( next._offset, lineEnd - next._offset );
                 _lineNumber = next._lineNumber;
                 next = { lineEnd + 1u, next._lineNumber + 1u };
-                if ( !spendSteps( 1u ) )
+                if ( !spendSteps( 1u + line.size() / BYTES_PER_STEP ) )
                 {
                     errorOut = MOV( _error );
                     return false;
@@ -1109,6 +1119,17 @@ namespace Divide::Input
             return true;
         }
 
+        void AppendPosition( std::string& out, const StreamDefaults& defaults, const RecordedInputEvent& event )
+        {
+            if ( event._absX != defaults._cursorX || event._absY != defaults._cursorY )
+            {
+                out += " at=";
+                AppendCoordinate( out, event._absX );
+                out += ',';
+                AppendCoordinate( out, event._absY );
+            }
+        }
+
         void AppendDevice( std::string& out, StreamDefaults& defaults, const RecordedInputEvent& event )
         {
             if ( event._deviceIndex != defaults._devices[to_base( KindOf( event._type ) )] )
@@ -1146,12 +1167,9 @@ namespace Divide::Input
                         out += " mods=";
                         AppendModifiers( out, event._modMask );
                     }
-                    if ( event._type == RecordedInputType::MOUSE_BUTTON && ( event._absX != defaults._cursorX || event._absY != defaults._cursorY ) )
+                    if ( event._type == RecordedInputType::MOUSE_BUTTON )
                     {
-                        out += " at=";
-                        AppendCoordinate( out, event._absX );
-                        out += ',';
-                        AppendCoordinate( out, event._absY );
+                        AppendPosition( out, defaults, event );
                     }
                 } break;
                 case RecordedInputType::MOUSE_MOVE:
@@ -1179,6 +1197,7 @@ namespace Divide::Input
                         out += ',';
                         AppendCoordinate( out, event._wheelAmountY );
                     }
+                    AppendPosition( out, defaults, event );
                 } break;
                 case RecordedInputType::COUNT:
                 default:
