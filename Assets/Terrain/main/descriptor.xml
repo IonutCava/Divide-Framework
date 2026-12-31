@@ -28,7 +28,7 @@ streaks that channel held before were folded into the cliffs layer (Alpha1 blue)
 levelled to a plane and the road's cross-slope is levelled in the heightfield. Replace all of it with real
 buildings and road surfaces.
 -->
-<alphaMaps file="alpha_maps.xml">
+<alphaMaps file="alpha_maps.xml" heightBlend="true">
 	<!--<tileFactor material="0...8" channel="0...3" s="1.0 ... 255.0" t="1.0f ... 255.0f" dryness="0.0 ... 1.0" brightness="0.0 ... 1.0"/> -->
 	<tileFactor material="0" channel="0" s="1.5" t="1.5"/>
 	<tileFactor material="0" channel="2" s="2" t="2" dryness="0.1" brightness="0.7"/>
