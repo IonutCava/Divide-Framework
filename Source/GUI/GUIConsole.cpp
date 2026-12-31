@@ -113,7 +113,7 @@ bool GUIConsole::Handle_TextSubmitted(const CEGUI::EventArgs& /*e*/) {
     DIVIDE_ASSERT(_editBox != nullptr);
     const CEGUI::String command = _editBox->getText();
     if (!_cmdParser->processCommand(command.c_str())) {
-        printText({"Failed to parse command!", Console::EntryType::ERR});
+        printText({LOCALE_TEXT("CONSOLE_FAILED_PARSE_COMMAND"), Console::EntryType::ERR});
     }
     // Now that we've finished with the text, we need to ensure that we clear
     // out the EditBox.
@@ -142,8 +142,8 @@ void GUIConsole::setVisible(const bool visible) {
 
         printText(
             {
-                visible ? "Toggling console display: ON"
-                        : "Toggling console display: OFF",
+                visible ? LOCALE_TEXT("CONSOLE_TOGGLE_DISPLAY_ON")
+                        : LOCALE_TEXT("CONSOLE_TOGGLE_DISPLAY_OFF"),
                 Console::EntryType::INFO
             }
         );

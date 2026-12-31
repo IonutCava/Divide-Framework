@@ -77,6 +77,13 @@ inline bool IsNormalizedTexture( GFXImagePacking packing ) noexcept
     return packing != GFXImagePacking::UNNORMALIZED;
 }
 
+inline bool HasIntegerTexels( const PropertyDescriptor<Texture>& descriptor ) noexcept
+{
+    return !IsNormalizedTexture( descriptor._packing ) &&
+           descriptor._dataType != GFXDataFormat::FLOAT_16 &&
+           descriptor._dataType != GFXDataFormat::FLOAT_32;
+}
+
 inline bool SupportsZOffsetTexture( const TextureType texType ) noexcept
 {
     return IsCubeTexture( texType ) || Is3DTexture( texType ) || IsArrayTexture( texType );

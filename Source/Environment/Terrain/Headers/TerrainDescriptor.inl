@@ -118,7 +118,9 @@ namespace Divide
                             descriptor._altitudeRange.y,
                             descriptor._dimensions.x,
                             descriptor._dimensions.y,
-                            descriptor._startWidth
+                            descriptor._startWidth,
+                            descriptor._revision,
+                            descriptor._hasVegetation
                            );
         HashVegetationWind( hash, descriptor._grassWind, descriptor._treeWind );
         for ( const TreeSurfaceSettings& surface : descriptor._treeSurfaces )

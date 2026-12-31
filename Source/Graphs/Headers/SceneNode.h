@@ -62,6 +62,7 @@ class BoundsComponent;
 class RenderingComponent;
 class NetworkingComponent;
 struct WaterBodyData;
+struct CollisionGeometry;
 
 class Light;
 class SpotLightComponent;
@@ -148,6 +149,8 @@ class SceneNode : public CachedResource
     [[nodiscard]] virtual bool boundsInWorldSpace() const noexcept { return false; }
 
     [[nodiscard]] inline U32 requiredComponentMask() const noexcept { return _requiredComponentMask; }
+
+    [[nodiscard]] virtual CollisionGeometry collisionGeometry() const; ///< Main thread only
 
     virtual bool saveCache(ByteBuffer& outputBuffer) const;
     virtual bool loadCache(ByteBuffer& inputBuffer);

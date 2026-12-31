@@ -11,7 +11,10 @@
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
+#include "Editor/Headers/NodeCreator.h"
+#include "Editor/Widgets/DockedWindows/Headers/PropertyWindowEdits.h"
 #include "Environment/Sky/Headers/Sky.h"
+#include "Geometry/Material/Headers/Material.h"
 #include "Geometry/Shapes/Headers/Mesh.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Graphs/Headers/SceneGraph.h"
@@ -29,6 +32,8 @@
 #include "Platform/Video/Headers/RenderPackage.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Rendering/Lighting/Headers/LightPool.h"
+#include "Rendering/RenderPass/Headers/RenderPassCuller.h"
 #include "Scenes/Headers/Scene.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 #include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
@@ -1231,7 +1236,32 @@ namespace Divide
             }
 
             [[nodiscard]] U8 dirtyFlushMask() const noexcept override { return to_base( DirtyFlushType::REBUILD_WATER_BODIES ); }
-            [[nodiscard]] bool extractWaterBodyData( const SceneGraphNode*, WaterBodyData& ) const override { return true; }
+            [[nodiscard]] bool extractWaterBodyData( const SceneGraphNode*, WaterBodyData& dataOut ) const override
+            {
+                dataOut = _data;
+                return true;
+            }
+
+            WaterBodyData _data{};
+        };
+
+        class TestVegetation final : public SceneNode
+        {
+          public:
+            explicit TestVegetation( const ResourceDescriptorBase& descriptor )
+                : SceneNode( descriptor, SceneNodeType::TYPE_VEGETATION, to_base( ComponentType::TRANSFORM ) )
+            {
+                setState( ResourceState::RES_LOADED );
+            }
+
+            void flushSceneData( SceneGraphNode*, SceneState& sceneState ) override
+            {
+                ++_flushes;
+                _water = sceneState.waterBodies();
+            }
+
+            std::array<WaterBodyData, GLOBAL_WATER_BODIES_COUNT> _water{};
+            U32 _flushes = 0u;
         };
     }
 
@@ -1300,6 +1330,174 @@ namespace Divide
             graph.unload();
             CHECK( scene._destroyed == vector<string>{ "Unit", "Weapon", "Bystander" } );
             CHECK( scene._destroyedWithoutComponents.empty() );
+        } );
+    }
+
+    TEST_CASE( "Vegetation is updated once when moved water has come to rest", "[scene_graph][vegetation][water]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            using SceneAccess = Attorney::SceneTestAccess;
+
+            Project project{ manager, ProjectID{ ._name = "MovedWaterTest" } };
+            TestWater water{ ResourceDescriptor<TransformNode>{ "Water" } };
+            TestVegetation vegetation{ ResourceDescriptor<TransformNode>{ "Vegetation" } };
+            DestroyRecordingScene scene{ context, project };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+            const auto addNode = [&graph]( SceneNode& node, const char* name )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = name;
+                descriptor._nodeHandle    = { ._handle  = { ._generation = 0u, ._index = 0u },
+                                              ._nodePtr = &node,
+                                              ._type    = node.type(),
+                                              ._deleter = [](){} };
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM );
+                return graph.getRoot()->addChildNode( descriptor );
+            };
+            const auto tick = [&scene]( const U32 count )
+            {
+                for ( U32 i = 0u; i < count; ++i )
+                {
+                    SceneAccess::FlushDirtyData( scene );
+                }
+            };
+
+            water._data._extents = { 1.f, 1.f, 1.f, 0.f };
+            SceneGraphNode* waterNode = addNode( water, "Water" );
+            DIVIDE_UNUSED( addNode( vegetation, "Vegetation" ) );
+            tick( TICKS_PER_SECOND );
+            CHECK( vegetation._flushes == 1u );
+
+            for ( U32 i = 0u; i < TICKS_PER_SECOND; ++i )
+            {
+                water._data._positionW.x += 1.f;
+                scene.markWaterBodiesDirty();
+                tick( 2u );
+            }
+            CHECK( vegetation._flushes == 1u );
+
+            tick( TICKS_PER_SECOND );
+            CHECK( vegetation._flushes == 2u );
+            CHECK( std::ranges::count( vegetation._water, water._data ) == 1 );
+
+            REQUIRE( graph.removeNode( waterNode ) );
+            REQUIRE( Attorney::SceneGraphTestAccess::FrameEnded( graph ) );
+            tick( TICKS_PER_SECOND );
+            CHECK( vegetation._flushes == 3u );
+            CHECK( std::ranges::count( vegetation._water, WaterBodyData{} ) == GLOBAL_WATER_BODIES_COUNT );
+        } );
+    }
+
+    TEST_CASE( "The editor keeps names, saved files and static nodes consistent", "[scene_graph][serialisation][editor]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            Project project{ manager, ProjectID{ ._name = "EditorNodeTest" } };
+            Scene scene{ context, project, SceneEntry{ ._name = "EditorNodeTest" } };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+
+            const auto addNode = []( SceneGraphNode& parent, const char* name, const NodeUsageContext usage = NodeUsageContext::NODE_STATIC )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = name;
+                descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM );
+                descriptor._usageContext  = usage;
+                return parent.addChildNode( descriptor );
+            };
+            SceneGraphNode& root = *graph.getRoot();
+
+            SECTION( "A new node shares neither its name nor its saved file" )
+            {
+                const SceneGraphNode* parent = addNode( root, "A" );
+                SceneGraphNode* otherParent = addNode( root, "A_B" );
+                addNode( *otherParent, "C" );
+
+                CHECK( NodeCreator::IsNameTaken( graph, root, "c" ) );
+                CHECK( NodeCreator::IsNameTaken( graph, *parent, "B_C" ) );
+                CHECK( NodeCreator::IsNameTaken( graph, *parent, "b_c" ) );
+                CHECK_FALSE( NodeCreator::IsNameTaken( graph, *parent, "B_C 2" ) );
+                CHECK_FALSE( NodeCreator::IsNameTaken( graph, *otherParent, "B_C" ) );
+            }
+
+            SECTION( "A node under one that moves can't be made static" )
+            {
+                SceneGraphNode* moving = addNode( root, "Moving", NodeUsageContext::NODE_DYNAMIC );
+                SceneGraphNode* child = addNode( *moving, "Child", NodeUsageContext::NODE_DYNAMIC );
+
+                SetUsageUnderParent( *child, NodeUsageContext::NODE_STATIC );
+                CHECK( child->usageContext() == NodeUsageContext::NODE_DYNAMIC );
+
+                SetUsageUnderParent( *moving, NodeUsageContext::NODE_STATIC );
+                SetUsageUnderParent( *child, NodeUsageContext::NODE_STATIC );
+                CHECK( moving->usageContext() == NodeUsageContext::NODE_STATIC );
+                CHECK( child->usageContext() == NodeUsageContext::NODE_STATIC );
+
+                SetUsageUnderParent( *child, NodeUsageContext::NODE_DYNAMIC );
+                CHECK( child->usageContext() == NodeUsageContext::NODE_DYNAMIC );
+            }
+        } );
+    }
+
+    TEST_CASE( "A node that gets a new resource keeps its place, children and components", "[scene_graph][ecs]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            Project project{ manager, ProjectID{ ._name = "ReplaceNodeTest" } };
+            DestroyRecordingScene scene{ context, project };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+
+            U32 released = 0u;
+            const auto makeNode = [&released]( const char* name )
+            {
+                SceneNodeHandle handle = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
+                handle._deleter = [&released, release = handle._deleter]()
+                {
+                    ++released;
+                    release();
+                };
+                return handle;
+            };
+            const auto addNode = [&makeNode]( SceneGraphNode& parent, const char* name )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = name;
+                descriptor._nodeHandle    = makeNode( name );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS );
+                return parent.addChildNode( descriptor );
+            };
+            SceneGraphNode*           ground    = addNode( *graph.getRoot(), "Ground" );
+            const SceneGraphNode*     tree      = addNode( *ground, "Tree" );
+            const TransformComponent* transform = ground->get<TransformComponent>();
+
+            const SceneNodeHandle replacement = makeNode( "New" );
+            ground->replaceNode( replacement );
+            CHECK( released == 1u );
+            CHECK( &ground->getNode() == replacement._nodePtr );
+            CHECK( ground->parent() == graph.getRoot() );
+            CHECK( ground->getChildren()._count == 1u );
+            CHECK( tree->parent() == ground );
+            CHECK( ground->get<TransformComponent>() == transform );
+
+            REQUIRE( Attorney::SceneGraphTestAccess::FrameEnded( graph ) );
+            CHECK( scene._destroyed.empty() );
+            CHECK( graph.findNodeByGUID( ground->getGUID() ) == ground );
         } );
     }
 
@@ -1613,6 +1811,149 @@ namespace Divide
             CHECK( scene.sunIntensity() > 0.f );
             sky.moonScale( 0.f );
             CHECK( scene.sunIntensity() == 0.f );
+
+            // By day again
+            scene.setTimeOfDay( SimpleTime{ 13u, 0u } );
+            update();
+            update();
+
+            // The ground in the sky light shows the sun's light, so an edit of the light captures it again, once
+            const auto refreshes = [&update]()
+            {
+                SceneEnvironmentProbePool::SkyLightNeedsRefresh( false );
+                update();
+                return SceneEnvironmentProbePool::SkyLightNeedsRefresh();
+            };
+            CHECK_FALSE( refreshes() );
+            light.intensity( light.intensity() * 2.f );
+            CHECK( refreshes() );
+            CHECK_FALSE( refreshes() );
+            light.setDiffuseColour( FColour3{ 1.f, 0.5f, 0.25f } );
+            CHECK( refreshes() );
+            CHECK_FALSE( refreshes() );
+            scene.lightPool()->toggleLightType( LightType::DIRECTIONAL, false );
+            CHECK( refreshes() );
+            CHECK( scene.sunIntensity() == 0.f );
+            CHECK_FALSE( refreshes() );
+            scene.lightPool()->toggleLightType( LightType::DIRECTIONAL, true );
+            CHECK( refreshes() );
+            static_cast<Light&>( light ).enabled( false );
+            CHECK( refreshes() );
+            CHECK_FALSE( refreshes() );
+            // Without a sun the ground loses its sunlight
+            scene.onSunRemoved( *parent );
+            CHECK_FALSE( SceneEnvironmentProbePool::SkyLightNeedsRefresh() );
+            scene.onSunRemoved( *sun );
+            CHECK( SceneEnvironmentProbePool::SkyLightNeedsRefresh() );
+        } );
+    }
+
+    TEST_CASE( "A scene drives its sun and clouds by an exact time without a reset", "[scene_graph][sky]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            using SceneAccess = Attorney::SceneTestAccess;
+
+            Project project{ manager, ProjectID{ ._name = "ExactTimeTest" } };
+            Sky sky{ ResourceDescriptor<Sky>{ "ExactTimeSky" } };
+            DestroyRecordingScene scene{ context, project };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+            SceneGraphNodeDescriptor descriptor{};
+            descriptor._name          = "Sun";
+            descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ "Sun" } ) );
+            descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::DIRECTIONAL_LIGHT );
+            SceneGraphNode* sun       = graph.getRoot()->addChildNode( descriptor );
+            SceneAccess::SetSun( scene, sky, *sun->get<DirectionalLightComponent>() );
+
+            constexpr D64 HOUR = 3600.0;
+            const Scene::DayNightData& dayNight = scene.dayNightData();
+            const auto updateTo = [&scene]( const D64 seconds )
+            {
+                scene.setSecondsOfDay( seconds );
+                SceneAccess::UpdateDayNight( scene );
+            };
+
+            // The first update of a scene is a reset too
+            const CloudDrift& drift = dayNight._cloudDrift;
+            const F32 atStart       = drift._minCoverage;
+            REQUIRE( scene.getCurrentAtmosphere()._cloudCoverage != Catch::Approx( atStart ) );
+            scene.setTimeOfDay( SimpleTime{ 9u, 0u } );
+            scene.setCloudClock( 0.0 );
+            SceneAccess::UpdateDayNight( scene );
+            CHECK( scene.getCurrentAtmosphere()._cloudCoverage == Catch::Approx( atStart ) );
+
+            updateTo( 10.0 * HOUR );
+            const float3 atTen = sky.getSunPosition();
+            CHECK( scene.getTimeOfDay()._hour == 10u );
+            CHECK( dayNight._sunClock.secondsOfDay() == 10.0 * HOUR );
+
+            // Too short for a step of the sun
+            updateTo( 10.0 * HOUR + 1.0 );
+            CHECK( dayNight._sunClock.secondsOfDay() == 10.0 * HOUR );
+            CHECK( sky.getSunPosition() == atTen );
+            updateTo( 11.0 * HOUR );
+            CHECK( sky.getSunPosition() != atTen );
+
+            // An hour past midnight, first as a longer day and then as a new one, which is no jump
+            const U8 day   = scene.getSunDate()._day;
+            const U8 month = scene.getSunDate()._month;
+            updateTo( 25.0 * HOUR );
+            CHECK( scene.getTimeOfDay()._hour == 1u );
+            CHECK( scene.getSunDate()._day == day );
+            CHECK( scene.getSunDate()._month == month );
+            SceneEnvironmentProbePool::SkyLightNeedsRefresh( false );
+            updateTo( HOUR + 60.0 );
+            CHECK( scene.getSunDate()._day == day );
+            CHECK_FALSE( SceneEnvironmentProbePool::SkyLightNeedsRefresh() );
+
+            // The last call wins
+            scene.setSecondsOfDay( 5.0 * HOUR );
+            scene.setTimeOfDay( SimpleTime{ 9u, 30u } );
+            SceneAccess::UpdateDayNight( scene );
+            CHECK( dayNight._sunClock.secondsOfDay() == 9.5 * HOUR );
+            scene.setTimeOfDay( SimpleTime{ 9u, 30u } );
+            updateTo( 5.0 * HOUR );
+            CHECK( dayNight._sunClock.secondsOfDay() == 5.0 * HOUR );
+
+            // Ten days after midsummer the noon sun has hardly moved, so only the time that passed asks for new captures
+            updateTo( 12.0 * HOUR );
+            updateTo( 12.0 * HOUR );
+            SceneEnvironmentProbePool::SkyLightNeedsRefresh( false );
+            U32 jumps = sky.cloudJumps();
+            updateTo( 12.0 * HOUR );
+            CHECK_FALSE( SceneEnvironmentProbePool::SkyLightNeedsRefresh() );
+            CHECK( sky.cloudJumps() == jumps );
+            updateTo( ( 10.0 * 24.0 + 12.0 ) * HOUR );
+            CHECK( SceneEnvironmentProbePool::SkyLightNeedsRefresh() );
+            CHECK( sky.cloudJumps() == jumps + 1u );
+
+            // The same hour of another date, which is a reset
+            scene.setTimeOfDay( SimpleTime{ 12u, 0u } );
+            SceneAccess::UpdateDayNight( scene );
+            jumps = sky.cloudJumps();
+            scene.setSunDate( SimpleDate{ 21u, 9u } );
+            updateTo( 12.0 * HOUR );
+            CHECK( sky.cloudJumps() == jumps + 1u );
+
+            scene.setCloudClock( 20.0 );
+            SceneAccess::UpdateDayNight( scene );
+            const F32 later = atStart + 20.f * drift._coveragePerSecond;
+            CHECK( scene.getCurrentAtmosphere()._cloudCoverage == Catch::Approx( later ) );
+            CHECK( dayNight._increaseWeatherScale );
+
+            // Let go on the way down, the cover keeps falling
+            const F32 secondsToTurn = ( drift._maxCoverage - drift._minCoverage ) / drift._coveragePerSecond;
+            scene.setCloudClock( to_D64( secondsToTurn ) + 10.0 );
+            SceneAccess::UpdateDayNight( scene );
+            scene.setCloudClock( std::nullopt );
+            SceneAccess::UpdateDayNight( scene );
+            CHECK( scene.getCurrentAtmosphere()._cloudCoverage < drift._maxCoverage );
+            CHECK_FALSE( dayNight._increaseWeatherScale );
         } );
     }
 
@@ -1680,6 +2021,15 @@ namespace Divide
                 CHECK( listed() == Nodes{ glass } );
             }
 
+            SECTION( "Not while it is hidden" )
+            {
+                using RenderOptions = RenderingComponent::RenderOptions;
+                mirror->get<RenderingComponent>()->toggleRenderOption( RenderOptions::IS_VISIBLE, false );
+                CHECK( listed() == Nodes{ glass } );
+                mirror->get<RenderingComponent>()->toggleRenderOption( RenderOptions::IS_VISIBLE, true );
+                CHECK( listed() == Nodes{ mirror, glass } );
+            }
+
             SECTION( "Not while the simulation has it removed" )
             {
                 scene.simulationBaseline().begin( 1u );
@@ -1688,6 +2038,158 @@ namespace Divide
 
                 graph.restoreSimulationNodes();
                 CHECK( std::ranges::count( listed(), mirror ) == 1 );
+            }
+        } );
+    }
+
+    TEST_CASE( "A material alone makes a node a mirror, for as long as it reflects", "[renderer][reflection][scene_graph]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            Attorney::GFXDeviceTestAccess::InitializeShaderQueue( context.gfx() );
+            TaskPool& updatePool = context.taskPool( TaskPoolType::HIGH_PRIORITY );
+            REQUIRE( updatePool.init( 1u ) );
+            SCOPE_EXIT
+            {
+                updatePool.shutdown();
+            };
+
+            Attorney::ProjectManagerTestAccess::SetProject( manager, std::make_unique<Project>( manager, ProjectID{ ._name = "MirrorTest" } ) );
+            SCOPE_EXIT
+            {
+                Attorney::ProjectManagerTestAccess::SetProject( manager, nullptr );
+            };
+            DestroyRecordingScene scene{ context, *manager.activeProject() };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+            Attorney::ProjectManagerTestAccess::SetActiveScene( manager, scene );
+
+            const Handle<TransformNode> pane = CreateResource( ResourceDescriptor<TransformNode>{ "Pane" } );
+            const Handle<Material> glossy = CreateResource( ResourceDescriptor<Material>{ "PaneMaterial" } );
+            Get( glossy )->setPipelineLayout( PrimitiveTopology::TRIANGLES, AttributeMap{} );
+            Get( pane )->setMaterialTemplate( glossy );
+
+            SceneGraphNodeDescriptor descriptor{};
+            descriptor._name          = "Pane";
+            descriptor._nodeHandle    = FromHandle( pane );
+            descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) | to_base( ComponentType::RENDERING );
+            SceneGraphNode* node = graph.getRoot()->addChildNode( descriptor );
+
+            using Access = Attorney::RenderingCompPlanarTestAccess;
+            RenderingComponent& rendering = *node->get<RenderingComponent>();
+            Material::Properties& properties = Get( rendering.getMaterialInstance() )->properties();
+            properties.metallic( 1.f );
+            properties.roughness( 0.f );
+
+            const U32 others = RenderingComponent::GetPlanarTargetDemand()._reflectors;
+            const auto isMirror = [&graph, &scene, node, others]()
+            {
+                graph.GetECSEngine().OnFrameStart();
+                graph.sceneUpdate( Time::MillisecondsToMicroseconds( 16u ), *scene.state() );
+
+                vector<SceneGraphNode*> listed;
+                graph.getNodesDrawingViews( listed );
+                const bool counted = RenderingComponent::GetPlanarTargetDemand()._reflectors == others + 1u;
+                CHECK( counted == (std::ranges::count( listed, node ) == 1) );
+                return counted;
+            };
+
+            const RenderCallback draw = []( auto&&... ) { return true; };
+            CHECK_FALSE( isMirror() );
+            properties.reflectorType( ReflectorType::PLANAR );
+            REQUIRE( isMirror() );
+
+            const Handle<Texture> texture{ ._generation = 1u, ._index = 1u }; // Only compared
+            Access::SetPlanarTextures( rendering, texture, INVALID_HANDLE<Texture> );
+
+            SECTION( "Until the surface is fully rough" )
+            {
+                properties.roughness( 1.f );
+                CHECK_FALSE( isMirror() );
+                CHECK( Access::ReflectionTexture( rendering ) == INVALID_HANDLE<Texture> );
+                properties.roughness( 0.f );
+                CHECK( isMirror() );
+            }
+
+            SECTION( "Until it reflects a cube instead" )
+            {
+                properties.reflectorType( ReflectorType::CUBE );
+                CHECK_FALSE( isMirror() );
+                CHECK( Access::ReflectionTexture( rendering ) == INVALID_HANDLE<Texture> );
+            }
+
+            SECTION( "Behind the nodes with a callback, which have no fallback without a render target" )
+            {
+                descriptor._name       = "Water";
+                descriptor._nodeHandle = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ "Water" } ) );
+                SceneGraphNode* water  = graph.getRoot()->addChildNode( descriptor );
+                water->get<RenderingComponent>()->setReflectionCallback( draw );
+
+                vector<SceneGraphNode*> listed;
+                graph.getNodesDrawingViews( listed );
+                CHECK( listed == vector<SceneGraphNode*>{ water, node } );
+
+                rendering.setReflectionCallback( draw );
+                graph.getNodesDrawingViews( listed );
+                CHECK( listed == vector<SceneGraphNode*>{ water, node } );
+                water->get<RenderingComponent>()->setReflectionCallback( {} );
+                graph.getNodesDrawingViews( listed );
+                CHECK( listed == vector<SceneGraphNode*>{ node } );
+            }
+
+            SECTION( "Behind them after the cull drops one, too" )
+            {
+                const auto addWater = [&]( const char* name )
+                {
+                    descriptor._name       = name;
+                    descriptor._nodeHandle = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
+                    SceneGraphNode* water  = graph.getRoot()->addChildNode( descriptor );
+                    water->get<RenderingComponent>()->setReflectionCallback( draw );
+                    return water;
+                };
+                SceneGraphNode* inactive = addWater( "InactiveWater" );
+                SceneGraphNode* water    = addWater( "Water" );
+
+                NodeCullParams params{};
+                params._stagePass._stage = RenderStage::DISPLAY;
+                const auto visible = [&]()
+                {
+                    vector<SceneGraphNode*> listed;
+                    graph.getNodesDrawingViews( listed );
+                    VisibleNodeList<> culled;
+                    RenderPassCuller::FrustumCull( context, params, to_base( CullOptions::CULL_AGAINST_CLIPPING_PLANES ), listed, culled );
+                    vector<SceneGraphNode*> ret;
+                    for ( size_t i = 0u; i < culled.size(); ++i )
+                    {
+                        ret.push_back( culled.node( i )._node );
+                    }
+                    return ret;
+                };
+                CHECK( visible() == vector<SceneGraphNode*>{ inactive, water, node } );
+                inactive->clearFlag( SceneGraphNode::Flags::ACTIVE );
+                CHECK( visible() == vector<SceneGraphNode*>{ water, node } );
+            }
+
+            SECTION( "Until it loses its rendering component" )
+            {
+                node->RemoveComponents( to_base( ComponentType::RENDERING ) );
+                vector<SceneGraphNode*> listed;
+                graph.getNodesDrawingViews( listed );
+                CHECK( listed.empty() );
+                CHECK( RenderingComponent::GetPlanarTargetDemand()._reflectors == others );
+            }
+
+            SECTION( "Also after a callback of its own is cleared" )
+            {
+                rendering.setReflectionCallback( draw );
+                CHECK( isMirror() );
+                rendering.setReflectionCallback( {} );
+                CHECK( isMirror() );
+                CHECK( Access::ReflectionTexture( rendering ) == texture );
             }
         } );
     }

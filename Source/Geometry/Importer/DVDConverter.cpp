@@ -129,7 +129,7 @@ bool NormalizeScene( const aiScene& scene, const float3& rotationDegrees, const 
 {
     if ( !std::isfinite( scale ) || scale <= 0.f )
     {
-        Console::errorfn( "Mesh import normalization requires a finite positive scale." );
+        Console::errorfn( LOCALE_STR( "ERROR_IMPORTER_MESH_IMPORT_NORMALIZATION_REQUIRES_FINITE_POSITIV" ) );
         return false;
     }
     for ( U8 axis = 0u; axis < 3u; ++axis )
@@ -137,7 +137,7 @@ bool NormalizeScene( const aiScene& scene, const float3& rotationDegrees, const 
         if ( !std::isfinite( rotationDegrees[axis] ) ||
              std::abs( std::remainder( rotationDegrees[axis], 90.f ) ) > 0.0001f )
         {
-            Console::errorfn( "Mesh import axis corrections must be finite multiples of 90 degrees." );
+            Console::errorfn( LOCALE_STR( "ERROR_IMPORTER_MESH_IMPORT_AXIS_CORRECTIONS_MUST_BE" ) );
             return false;
         }
     }
@@ -995,7 +995,7 @@ bool Load(PlatformContext& context, Import::ImportData& target)
         };
         if ( std::ranges::none_of( target._subMeshData, usesCardMaterial ) )
         {
-            Console::warnfn( "Mesh '{}' has no material '{}' for its cardLoD settings", fileName, cardMaterial );
+            Console::warnfn( LOCALE_STR( "WARN_IMPORTER_CARD_LOD_MISSING_MATERIAL" ), fileName, cardMaterial );
         }
     }
 
@@ -1406,11 +1406,11 @@ void LoadSubMeshGeometry(const aiMesh* source, Import::SubMeshData& subMeshData,
         // Joint bounds and hit volumes read every vertex, so enlarged copies would widen them
         if ( subMeshData._boneCount > 0u )
         {
-            Console::warnfn( "Submesh '{}' is skinned and cannot have card levels. It keeps its simplified levels", subMeshData.name().c_str() );
+            Console::warnfn( LOCALE_STR( "WARN_IMPORTER_CARD_LOD_SKINNED_SUBMESH" ), subMeshData.name().c_str() );
         }
         else if ( Import::BuildCardLoDs( subMeshData, target._cardLoD._maxScale, target._cardLoD._fullness ) == 0u )
         {
-            Console::warnfn( "Submesh '{}' has no separate cards to drop. It keeps its simplified levels", subMeshData.name().c_str() );
+            Console::warnfn( LOCALE_STR( "WARN_IMPORTER_CARD_LOD_NO_CARDS" ), subMeshData.name().c_str() );
         }
     }
 }
@@ -1449,7 +1449,7 @@ void OptimiseSubMeshGeometry( vector<U32>& indices, vector<Import::SubMeshData::
             { &first.position.x,  3u * sizeof( F32 ), kVertexStride },
             { &first.normal.x,    3u * sizeof( F32 ), kVertexStride },
             { &first.tangent.x,   4u * sizeof( F32 ), kVertexStride },
-            { &first.colour.x,    4u * sizeof( F32 ), kVertexStride },
+            { &first.colour.r,    4u * sizeof( F32 ), kVertexStride },
             { &first.texcoord.x,  3u * sizeof( F32 ), kVertexStride },
             { &first.texcoord1.x, 2u * sizeof( F32 ), kVertexStride },
             { &first.weights.x,   4u * sizeof( F32 ), kVertexStride },

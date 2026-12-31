@@ -47,11 +47,13 @@ class SceneScriptBindings;
 class Scene;
 class Gizmo;
 class PropertyWindow;
+class NodeCreator;
 
 namespace Attorney {
     class TransformComponentScene;
     class TransformComponentGizmo;
     class TransformComponentPropertyWindow;
+    class TransformComponentNodeCreator;
     class TransformComponentSGN;
     class TransformComponentPhysics;
     class TransformComponentScript;
@@ -67,7 +69,8 @@ enum class TransformType : U8 {
     SCALE = toBit(2),
     ROTATION = toBit(3),
     ALL = TRANSLATION | SCALE | ROTATION,
-    COUNT = 4
+    SNAP = toBit(4), //< Not a part of the pose, see TransformComponent::snap
+    COUNT = 5
 };
 DIVIDE_ENUM_FLAGS(TransformType);
 
@@ -82,6 +85,7 @@ BEGIN_COMPONENT_EXT1(Transform, ComponentType::TRANSFORM, ITransform)
     friend class Attorney::TransformComponentScene;
     friend class Attorney::TransformComponentGizmo;
     friend class Attorney::TransformComponentPropertyWindow;
+    friend class Attorney::TransformComponentNodeCreator;
 
     public:
         enum class ScalingMode : U8
@@ -102,6 +106,7 @@ BEGIN_COMPONENT_EXT1(Transform, ComponentType::TRANSFORM, ITransform)
             mat4<F32> _matrix{ MAT4_IDENTITY };
             TransformValues _previousValues;
             TransformValues _values;
+            U32 _snapCount = 0u; //< Changes whenever the pose jumped instead of moving
             bool _computed = false;
             bool _historyInitialized = false;
             bool _historyNeedsAdvance = false;
@@ -177,7 +182,12 @@ BEGIN_COMPONENT_EXT1(Transform, ComponentType::TRANSFORM, ITransform)
 
      void setTransforms(const mat4<F32>& transform);
 
+     /// Draws this node and everything below it at the pose of the next transform update, without a blend from the last
+     /// one. Call it after the setters that move the node.
+     void snap() noexcept;
+
      [[nodiscard]] TransformValues getLocalValues() const;
+     [[nodiscard]] TransformValues getInterpolatedWorldValues( F32 factor ) const; ///< 0: previous tick, 1: current tick
 
      void pushTransforms();
      bool popTransforms();
@@ -354,6 +364,15 @@ namespace Attorney
             return comp.pendingLocalValues();
         }
         friend class Divide::PropertyWindow;
+    };
+
+    class TransformComponentNodeCreator
+    {
+        [[nodiscard]] static TransformValues PendingLocalValues( const TransformComponent& comp )
+        {
+            return comp.pendingLocalValues();
+        }
+        friend class Divide::NodeCreator;
     };
 
 } //namespace Attorney

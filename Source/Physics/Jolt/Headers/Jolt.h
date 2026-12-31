@@ -38,7 +38,7 @@
 #endif
 
 #include "Physics/Headers/PhysicsAPIWrapper.h"
-#include "Physics/Jolt/Headers/JoltWaterVolumes.h"
+#include "Physics/Jolt/Headers/JoltFluidVolumes.h"
 
 #include <Jolt/Core/Factory.h>
 #include <Jolt/Physics/PhysicsSystem.h>
@@ -92,6 +92,7 @@ public:
     void dragTarget(U8 slot, const float3& target, PhysicsDragMode mode) override;
     void endDrag(U8 slot) override;
     [[nodiscard]] bool dragGrabPoint(U8 slot, float3& pointOut) const override;
+    [[nodiscard]] PhysicsCastResult castClosest( const PhysicsCast& query ) const override;
 
 private:
     /// False, logging once until there is room again, when the world holds its maximum body count
@@ -139,7 +140,7 @@ private:
     JPH::BodyIDVector _writeBackBodies;
     /// Reused by bodies waking their neighbours, so wake queries do not allocate
     JPH::BodyIDVector _wakeScratch;
-    JoltWaterVolumes _waterVolumes;
+    JoltFluidVolumes _fluidVolumes;
     /// Live characters in creation order, which is also their update order
     vector<PhysicsCharacterJolt*> _characters;
     /// Advances once per write-back pass; bodies record when the simulation last moved them against it

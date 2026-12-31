@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "Headers/CardLoD.h"
 
+#include "Utility/Headers/Localization.h"
 #include "Utility/Headers/XMLNode.h"
 
 #include <bit>
@@ -172,7 +173,7 @@ namespace Divide::Import
         }
         if ( settings._materials.empty() )
         {
-            Console::warnfn( "Mesh import settings '{}': cardLoD names no material and is ignored", source );
+            Console::warnfn( LOCALE_STR( "WARN_IMPORTER_CARD_LOD_NO_MATERIAL" ), source );
         }
         // Order and repeats do not change the levels, so they must not change the cache name
         std::sort( settings._materials.begin(), settings._materials.end() );
@@ -185,7 +186,7 @@ namespace Divide::Import
         }
         else
         {
-            Console::warnfn( "Mesh import settings '{}': cardLoD maxScale must be at least 1. Using {}", source, settings._maxScale );
+            Console::warnfn( LOCALE_STR( "WARN_IMPORTER_CARD_LOD_MAX_SCALE" ), source, settings._maxScale );
         }
 
         const F32 fullness = cardLoD.attribute( "fullness", settings._fullness );
@@ -195,7 +196,7 @@ namespace Divide::Import
         }
         else
         {
-            Console::warnfn( "Mesh import settings '{}': cardLoD fullness must be from 1 to {}. Using {}", source, MAX_CARD_LOD_FULLNESS, settings._fullness );
+            Console::warnfn( LOCALE_STR( "WARN_IMPORTER_CARD_LOD_FULLNESS" ), source, MAX_CARD_LOD_FULLNESS, settings._fullness );
         }
         return settings;
     }

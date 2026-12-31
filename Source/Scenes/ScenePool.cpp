@@ -12,6 +12,7 @@
 #include "LightEngine/Headers/LightEngine.h"
 #include "TestDecals/Headers/TestDecals.h"
 #include "TestPlacement/Headers/TestPlacement.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide {
 
@@ -62,7 +63,7 @@ namespace
             _script.emplace( GetSceneFullPath( *this ), _sceneGraph.get() );
             if ( !_script->evaluated() )
             {
-                Console::errorfn( "Scene script failed to restart on simulation reset" );
+                Console::errorfn( LOCALE_STR( "ERROR_SCENE_SCRIPT_FAILED_RESTART_SIMULATION_RESET" ) );
                 _script.reset();
                 return false;
             }

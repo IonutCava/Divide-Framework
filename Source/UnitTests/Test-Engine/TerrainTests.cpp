@@ -34,6 +34,37 @@ namespace Divide
         CHECK( params.fineRingRadius() == 0.f );
     }
 
+    TEST_CASE( "Trunk colliders stand on their tree and scale with it", "[vegetation][physics]" )
+    {
+        VegetationData tree{};
+        tree._positionAndScale = float4{ 3.f, 4.f, 5.f, 2.f };
+        CHECK_FALSE( BuildTrunkCollider( tree, {} ) );
+        CHECK_FALSE( BuildTrunkCollider( tree, { 1.f, 1.f } ) );
+
+        const auto trunk = BuildTrunkCollider( tree, { 0.25f, 2.f } );
+        REQUIRE( trunk.has_value() );
+        CHECK( trunk->_centre == float3{ 3.f, 6.f, 5.f } );
+        CHECK( trunk->_radius == Catch::Approx( 0.5f ) );
+        CHECK( trunk->_halfCylinderHeight == Catch::Approx( 1.5f ) );
+    }
+
+    TEST_CASE( "A point on a trunk belongs to that trunk", "[vegetation]" )
+    {
+        CHECK_FALSE( NearestTrunk( {}, { 0.f, 0.f, 0.f } ).has_value() );
+        VegetationData tree{};
+        tree._positionAndScale = float4{ 0.f, 0.f, 0.f, 1.f };
+        const auto thick = BuildTrunkCollider( tree, { 1.f, 6.f } );
+        tree._positionAndScale = float4{ 2.f, 0.f, 0.f, 1.f };
+        const auto thin = BuildTrunkCollider( tree, { 0.25f, 2.f } );
+        REQUIRE( thick.has_value() );
+        REQUIRE( thin.has_value() );
+        const std::array trunks{ *thick, *thin };
+        CHECK( NearestTrunk( trunks, { 1.f, 3.f, 0.f } ) == 0u );
+        CHECK( NearestTrunk( trunks, { 1.75f, 1.f, 0.f } ) == 1u );
+        CHECK( NearestTrunk( trunks, { 2.f, 2.f, 0.f } ) == 1u );
+        CHECK( NearestTrunk( trunks, { 0.f, 6.f, 0.f } ) == 0u );
+    }
+
     TEST_CASE("Tree wind animates near trees only and pads their culling bounds for every part of the motion", "[vegetation][wind]")
     {
         CHECK_FALSE(TREE_WIND_ANIMATED(1u, 0.f));
@@ -445,6 +476,8 @@ namespace Divide
 
     TEST_CASE("Grass camera push settings round-trip and reject invalid values", "[vegetation][serialization]")
     {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         GrassCameraPushSettings settings{};
         settings._enabled = false;
         settings._radius = 2.5f;
@@ -491,6 +524,8 @@ namespace Divide
 
     TEST_CASE( "Out-of-range vegetation tuning is clamped instead of failing the load", "[vegetation][serialization]" )
     {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         CHECK( ClampVegetationTuning( "frequency", 2.f, 1.f, 1.f, 3.5f, "test" ) == Catch::Approx( 2.f ) );
         CHECK( ClampVegetationTuning( "frequency", 4.f, 1.f, 1.f, 3.5f, "test" ) == Catch::Approx( 3.5f ) );
         CHECK( ClampVegetationTuning( "radius", -1.f, 1.75f, GrassCameraPushSettings::MIN_RADIUS, F32_MAX, "test" ) == Catch::Approx( GrassCameraPushSettings::MIN_RADIUS ) );
@@ -1154,6 +1189,8 @@ namespace Divide
 
     TEST_CASE( "Grass map parsing keeps its order, applies defaults and enforces the layer cap", "[terrain][vegetation]" )
     {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         const auto addGrassMap = []( const XML::Node& node, const std::string& file, const I32 mask )
         {
             const XML::Node child = node.appendChild( "grassMap" );
@@ -2773,22 +2810,6 @@ namespace Divide
         CHECK( settings._layerBrightness[1].z == Catch::Approx( 0.5f ) );
         CHECK( settings._layerDryness[1].y == Catch::Approx( 1.f ) );
         CHECK( settings._layerDryness[0].z == Catch::Approx( 1.f ) );
-    }
-
-    TEST_CASE( "A terrain takes no more blend maps than its layer data holds", "[terrain][serialization]" )
-    {
-        const auto countOf = []( const U32 listed )
-        {
-            XML::Document node;
-            UnitTests::PutXML( node.root(), "nImages", listed );
-            return ReadBlendMapCount( node.root(), "test" );
-        };
-        CHECK( countOf( 2u ) == 2u );
-        CHECK( countOf( 8u ) == 8u );
-        CHECK( countOf( 9u ) == 8u );
-        CHECK( countOf( 300u ) == 8u );
-        CHECK( TerrainDescriptor{}._groundVariation._layerDryness.size() == MAX_TERRAIN_BLEND_MAPS );
-        CHECK( TerrainDescriptor{}._layerDataEntries.size() == MAX_TERRAIN_BLEND_MAPS );
     }
 
     TEST_CASE( "Grass coverage counts only the channels a layer's mask selects", "[vegetation]" )

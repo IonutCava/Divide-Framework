@@ -71,6 +71,7 @@ Pipeline* SceneEnvironmentProbePool::s_pipelineCalcPrefiltered = nullptr;
 Pipeline* SceneEnvironmentProbePool::s_pipelineCalcIrradiance = nullptr;
 bool SceneEnvironmentProbePool::s_debuggingSkyLight = false;
 bool SceneEnvironmentProbePool::s_skyLightNeedsRefresh = true;
+U32 SceneEnvironmentProbePool::s_skyLightRevision = 0u;
 bool SceneEnvironmentProbePool::s_skyLightStale = false;
 bool SceneEnvironmentProbePool::s_lutTextureDirty = true;
 
@@ -662,6 +663,7 @@ void SceneEnvironmentProbePool::UpdateSkyLight(GFXDevice& context, GFX::CommandB
         GFX::EnqueueCommand( bufferInOut, computeMipMapsCommand );
 
         s_lutTextureDirty = false;
+        ++s_skyLightRevision;
     }
 
     if ( SkyLightNeedsRefresh() && !LayerPending( SkyProbeLayerIndex() ) )
@@ -714,13 +716,18 @@ void SceneEnvironmentProbePool::UpdateSkyLight(GFXDevice& context, GFX::CommandB
         while ( !s_filters.empty() )
         {
             // Another player can recapture the layer before this frame's binds execute.
-            FilterResult& result = g_filterResults[s_filters.front()];
+            const U16 layer = s_filters.front();
+            FilterResult& result = g_filterResults[layer];
             if ( result._expected != 0u )
             {
                 break;
             }
-            ProcessEnvironmentMapInternal( s_filters.front(), s_filters.stage(), bufferInOut );
+            ProcessEnvironmentMapInternal( layer, s_filters.stage(), bufferInOut );
             s_filters.advance();
+            if ( layer == SkyProbeLayerIndex() && s_filters.stage() == ComputationStages::MIP_MAP_SOURCE )
+            {
+                ++s_skyLightRevision;
+            }
             if ( !s_AlwaysProcessFullProbeRefreshPerFrame || s_filters.stage() == ComputationStages::MIP_MAP_SOURCE )
             {
                 break;
@@ -1221,6 +1228,11 @@ void SceneEnvironmentProbePool::DebuggingSkyLight(const bool state) noexcept
 bool SceneEnvironmentProbePool::SkyLightNeedsRefresh() noexcept
 {
     return s_skyLightNeedsRefresh || s_AlwaysRefreshSkyLight;
+}
+
+U32 SceneEnvironmentProbePool::SkyLightRevision() noexcept
+{
+    return s_skyLightRevision;
 }
 
 void SceneEnvironmentProbePool::SkyLightNeedsRefresh(const bool state) noexcept

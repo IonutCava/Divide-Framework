@@ -270,7 +270,7 @@ namespace Divide {
             float3 normal = {0.f, 0.f, 0.f };
             float4 tangent = { 0.f, 0.f, 0.f, 0.f };
             /// Multiplies the base colour (glTF COLOR_0). White when the mesh has no colours
-            float4 colour = { 1.f, 1.f, 1.f, 1.f };
+            FColour4 colour = { 1.f, 1.f, 1.f, 1.f };
             float3 texcoord = { 0.f, 0.f, 0.f };
             /// glTF TEXCOORD_1. Imported only when a texture of the submesh samples it
             float2 texcoord1 = { 0.f, 0.f };

@@ -188,6 +188,24 @@ vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool
 #if defined(NODE_PREVIEW_STUDIO)
     const float ndv           = max( abs( dot( N, V ) ), M_EPSILON );
     const mat3  worldToView   = mat3( dvd_ViewMatrix );
+    if ( IsLitByScene() )
+    {
+#if defined(SHADING_MODE_FLAT)
+        radianceIn += material._diffuseColour * material._occlusion;
+#else
+        const vec3 sunDirection = normalize( worldToView * -dvd_sunDirection.xyz );
+        radianceIn += GetBRDF( sunDirection,                //L
+                               V,                           //V
+                               N,                           //N
+                               dvd_previewLight.rgb,        //lightColour
+                               1.f,                         //lightAttenuation
+                               GetNdotL( N, sunDirection ), //NdotL
+                               ndv,                         //NdotV
+                               material );                  //material
+#endif
+        return radianceIn * getSceneLightExposure();
+    }
+
     const vec3  keyDirection  = normalize( worldToView * vec3( -0.45f, 0.72f, 0.52f ) );
     const vec3  fillDirection = normalize( worldToView * vec3( 0.62f, 0.35f, 0.70f ) );
     const vec3  rimDirection  = normalize( worldToView * vec3( 0.12f, 0.82f, -0.56f ) );
