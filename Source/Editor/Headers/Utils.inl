@@ -143,8 +143,6 @@ inline DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
     const void* step_ptr = IS_ZERO(step) ? nullptr : (void*)&step;
     const void* step_fast_ptr = IS_ZERO(stepFast) ? (step_ptr == nullptr ? nullptr : (void*)&cStep) : (void*)&stepFast;
 
-    const F32 lineHeight = GetLineHeight();
-    const ImVec2 buttonSize = { lineHeight + 3.f, lineHeight };
     const bool readOnly = (flags & ImGuiInputTextFlags_ReadOnly);
     if (readOnly)
     {
@@ -152,7 +150,7 @@ inline DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
     }
 
     PushButtonStyle(boldLabel, buttonColour, buttonColourHovered, buttonColourActive);
-    const bool wasReset = ImGui::Button(label, buttonSize);
+    const bool wasReset = ImGui::Button( label, ResetButtonSize() );
     if (wasReset) {
         value = resetValue;
         ret = true;
@@ -214,7 +212,11 @@ inline DrawReturnValue DrawVec(ImGuiDataType data_type,
                                 const char* format)
 {
     DrawReturnValue result;
-    BeginPropertyTable(N, label);
+    const ImGuiStyle& style = ImGui::GetStyle();
+    constexpr F32 count = to_F32( N );
+    // One reset button per field, with a gap between all of them. ImGui already leaves out the inner gaps between the fields
+    const F32 buttonsWidth = count * ResetButtonSize().x + (2.f * count - 1.f) * style.ItemSpacing.x - (count - 1.f) * style.ItemInnerSpacing.x;
+    BeginPropertyTable( N, label, buttonsWidth );
     for (size_t i = 0; i < N; ++i)
     {
         const DrawReturnValue temp = DrawVecComponent<T, isSlider>(data_type,                                                                         //data_type
@@ -259,7 +261,7 @@ FORCE_INLINE DrawReturnValue DrawVec(ImGuiDataType data_type,
 template<typename Pred>
 inline bool colourInput4(Editor& parent, const char* name, FColour4& col, const bool readOnly, Pred&& dataSetter, const I64 ownerGUID)
 {
-    BeginPropertyTable(1, name);
+    BeginColourPropertyTable( 4, name );
     if (readOnly) 
     {
         ImGui::BeginDisabled();
@@ -323,7 +325,7 @@ inline bool colourInput3(Editor& parent, const char* name, FColour3& col, const 
 template<typename Pred>
 inline bool colourInput3(Editor& parent, const char* name, FColour3& col, const bool readOnly, const ImGuiColorEditFlags flags, Pred&& dataSetter, const I64 ownerGUID)
 {
-    BeginPropertyTable(1, name);
+    BeginColourPropertyTable( 3, name );
 
     if (readOnly)
     {
