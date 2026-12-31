@@ -163,6 +163,14 @@ namespace Divide
             COUNT = 10
         };
 
+        /// How visitDescendants goes on after a node
+        enum class VisitResult : U8
+        {
+            CONTINUE      = 0u,
+            SKIP_CHILDREN = 1u,
+            STOP          = 2u
+        };
+
         struct ChildContainer
         {
             mutable SharedMutex _lock;
@@ -238,6 +246,11 @@ namespace Divide
         {
             return _children;
         }
+
+        /// Calls visitor( SceneGraphNode& ) -> VisitResult for each node below, parents first. False if stopped.
+        /// The child lists down to the visited node are locked: the visitor must not change or read them.
+        template<typename Visitor>
+        bool visitDescendants( const Visitor& visitor ) const;
 
         /// Called from parent SceneGraph
         void sceneUpdate( U64 deltaTimeUS, SceneState& sceneState );
