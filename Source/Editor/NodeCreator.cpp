@@ -93,8 +93,8 @@ namespace Divide
             }
         }
 
-        /// Includes nodes that gameplay removed and Stop brings back.
-        /// "Save Changes" also writes a node whose parent isn't saved
+        /// Includes nodes that gameplay removed and Stop brings back. "Save Changes" also writes a node
+        /// that gameplay added or whose parent isn't saved
         void CollectSavableNodes( const SceneGraphNode& node, vector<const SceneGraphNode*>& nodesOut )
         {
             const SceneGraphNode::ChildContainer& children = node.getChildren();
@@ -102,10 +102,6 @@ namespace Divide
             for ( size_t i = 0u; i < children._data.size(); ++i )
             {
                 const SceneGraphNode* child = children.authoredAt( i );
-                if ( child->simulationSpawned() )
-                {
-                    continue;
-                }
                 if ( child->serialize() )
                 {
                     nodesOut.push_back( child );
