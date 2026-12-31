@@ -761,7 +761,7 @@ namespace Divide
 
         const SceneGraphNode* node = rComp->parentSGN();
 
-        transformOut._prevTransform = transformOut._transform;
+        const TransformData lastDrawn = transformOut._transform;
 
         if ( COMPARE(interpolationFactor, 1.))
         {
@@ -811,10 +811,8 @@ namespace Divide
         }
 
         const U32 snapCount = node->get<TransformComponent>()->world()._snapCount;
-        if ( !Attorney::RenderingCompRenderPassExecutor::continuesDrawnPose( rComp, snapCount ) )
-        {
-            transformOut._prevTransform = transformOut._transform;
-        }
+        DrawnTransformHistory& history = Attorney::RenderingCompRenderPassExecutor::getDrawnTransform( rComp );
+        transformOut._prevTransform = history.advance( lastDrawn, transformOut._transform, snapCount );
 
         transformOut._data = VECTOR4_ZERO;
 

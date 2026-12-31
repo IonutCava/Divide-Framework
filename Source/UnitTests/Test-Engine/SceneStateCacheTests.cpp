@@ -103,6 +103,21 @@ namespace Divide
         using Attorney::EditorTestAccess;
         using Attorney::TransformComponentTestAccess;
 
+        /// Keeps the transforms of a node from draw to draw, as the renderer does
+        struct DrawnNode
+        {
+            NodeTransformData     _data{};
+            DrawnTransformHistory _history{};
+
+            void draw( const TransformComponent& transform, const F32 factor )
+            {
+                const U32 snapCount            = transform.world()._snapCount;
+                const TransformData lastDrawn  = _data._transform;
+                _data._transform._position.xyz = transform.getInterpolatedWorldValues( factor )._translation;
+                _data._prevTransform           = _history.advance( lastDrawn, _data._transform, snapCount );
+            }
+        };
+
         /// Position of a child at each level, from the root down
         using NodePath = std::initializer_list<size_t>;
 
@@ -714,6 +729,33 @@ namespace Divide
                 graph.GetECSManager().resolveTransformsNow();
                 CHECK( drawnX( child, 0.f ) == Catch::Approx( 12.f ) );
                 CHECK( child.world()._snapCount != childSnaps );
+            }
+
+            SECTION( "The first draw after a snap has no motion, however many updates came in between" )
+            {
+                DrawnNode drawn;
+                parent.setPosition( 10.f, 0.f, 0.f );
+                update();
+                drawn.draw( parent, 0.5f );
+                CHECK( drawn._data._transform._position.x == Catch::Approx( 5.f ) );
+                CHECK( drawn._data._prevTransform._position.x == Catch::Approx( 5.f ) );
+                drawn.draw( parent, 1.f );
+                CHECK( drawn._data._prevTransform._position.x == Catch::Approx( 5.f ) );
+
+                parent.setPosition( 100.f, 0.f, 0.f );
+                parent.snap();
+                update();
+                parent.setPosition( 102.f, 0.f, 0.f );
+                update();
+                parent.setPosition( 104.f, 0.f, 0.f );
+                update();
+                drawn.draw( parent, 0.5f );
+                CHECK( drawn._data._transform._position.x == Catch::Approx( 103.f ) );
+                CHECK( drawn._data._prevTransform._position.x == Catch::Approx( 103.f ) );
+
+                drawn.draw( parent, 1.f );
+                CHECK( drawn._data._transform._position.x == Catch::Approx( 104.f ) );
+                CHECK( drawn._data._prevTransform._position.x == Catch::Approx( 103.f ) );
             }
 
             SECTION( "Scripts snap nodes" )
