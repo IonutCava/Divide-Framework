@@ -402,6 +402,12 @@ namespace Divide
             CHECK( snapshot._zPlanes.min < CLOSE_FAR_PLANE );
             CHECK( snapshot._zPlanes.max == CLOSE_FAR_PLANE );
             CheckProjection( camera );
+
+            camera.setProjection( float4{ -5.f, 5.f, -5.f, 5.f }, float2{ -1.f, 0.f } );
+            SetCameraLens( camera, CameraLensField::NEAR_PLANE, -0.5f );
+            CHECK( snapshot._zPlanes.min < 0.f );
+            CHECK( snapshot._zPlanes.max == 0.f );
+            CheckProjection( camera );
         }
 
         SECTION( "Far plane" )

@@ -317,7 +317,8 @@ namespace Divide
             case CameraLensField::NEAR_PLANE:
             {
                 const F32 farPlane     = std::min( zPlanes.max, MAX_FAR_PLANE );
-                const F32 clipRange    = std::min( MinClipRange( farPlane ), std::abs( farPlane ) * 0.5f );
+                const F32 minRange     = MinClipRange( farPlane );
+                const F32 clipRange    = farPlane > 0.f ? std::min( minRange, farPlane * 0.5f ) : minRange;
                 const F32 maxNearPlane = farPlane - clipRange;
                 return { std::min( Camera::s_minNearZ, maxNearPlane ), maxNearPlane };
             }
