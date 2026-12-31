@@ -370,6 +370,7 @@ namespace Divide
                 REQUIRE( animator.init( context, MOV( character._root ) ) );
 
                 Mesh model{ ResourceDescriptor<Mesh>{ "Actor" } };
+                model.setState( ResourceState::RES_LOADED );
                 PlaybackScene scene{ context, project, SceneEntry{ ._name = "AnimationScriptTest" } };
                 SceneGraph& graph = *scene.sceneGraph();
                 graph.load();
