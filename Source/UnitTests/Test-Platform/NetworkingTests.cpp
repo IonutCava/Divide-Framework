@@ -762,9 +762,9 @@ namespace Divide::Networking
         CHECK(client.disconnectTimedOut());
     }
 
-    TEST_CASE("A refused connection does not count as connected", "[networking_tests]")
+    TEST_CASE("A failed connection does not count as connected", "[networking_tests]")
     {
-        struct RefusedClient final : Client
+        struct FailedClient final : Client
         {
             [[nodiscard]] bool disconnectTimedOut() const
             {
@@ -775,18 +775,10 @@ namespace Divide::Networking
         platformInitRunListener::PlatformInit();
         platformInitRunListener::LocalizationScope localization;
 
-        U16 closedPort = 0u;
-        {
-            using boost::asio::ip::tcp;
-            boost::asio::io_context context;
-            const tcp::acceptor acceptor(context, tcp::endpoint(boost::asio::ip::address_v4::loopback(), 0));
-            closedPort = acceptor.local_endpoint().port();
-        }
+        // Nothing can listen on port 0
+        FailedClient client;
+        REQUIRE(client.connect(LocalHostAddress, 0u));
 
-        RefusedClient client;
-        REQUIRE(client.connect(LocalHostAddress, closedPort));
-
-        // Windows retries a refused loopback connection for about two seconds
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 30 };
         while (client.isConnected() && std::chrono::steady_clock::now() < deadline)
         {
