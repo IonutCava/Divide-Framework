@@ -30,6 +30,7 @@ namespace Divide
             F32      _sampleMargin{ 0.f };  ///< How far from its own pixel the surface samples, as a fraction of the screen
             U16      _blurKernelSize{ 0u }; ///< Texels to each side, 0 for no blur
             bool     _gaussianBlur{ true }; ///< Tent weights when false
+            bool     _filterRoughness{ false }; ///< For rough surfaces, see PlanarReflectionFilter
         };
 
       public:

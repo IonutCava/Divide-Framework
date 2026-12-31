@@ -1469,18 +1469,14 @@ namespace Divide
             const bool editing = _context.editor().simulationPaused();
             if ( ImGui::MenuItem( LOCALE_TEXT( "EDITOR_MENU_UNDO" ), "Ctrl+Z", false, editing && _context.editor().UndoStackSize() > 0 ) )
             {
-                if ( !_context.editor().Undo() )
-                {
-                    Attorney::EditorGeneralWidget::showStatusMessage( _context.editor(), LOCALE_TEXT( "EDITOR_MENU_ERR_UNDO_FAILED" ), Time::SecondsToMilliseconds<F32>( 3.0f ), true );
-                }
+                const bool applied = _context.editor().Undo(); // Shows its own message
+                DIVIDE_UNUSED( applied );
             }
 
             if ( ImGui::MenuItem( LOCALE_TEXT( "EDITOR_MENU_REDO" ), "Ctrl+Y", false, editing && _context.editor().RedoStackSize() > 0 ) )
             {
-                if ( !_context.editor().Redo() )
-                {
-                    Attorney::EditorGeneralWidget::showStatusMessage( _context.editor(), LOCALE_TEXT( "EDITOR_MENU_ERR_REDO_FAILED" ), Time::SecondsToMilliseconds<F32>( 3.0f ), true );
-                }
+                const bool applied = _context.editor().Redo(); // Shows its own message
+                DIVIDE_UNUSED( applied );
             }
 
             ImGui::Separator();

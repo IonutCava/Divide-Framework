@@ -572,6 +572,10 @@ static bool CaptureSubtree( const BoundingBox& box, NavSceneSnapshot& outSnapsho
                 entry._positions.push_back(vertex._position);
             }
             entry._triangles = *sourceTriangles;
+            if ( areaType == SamplePolyAreas::SAMPLE_POLYAREA_WATER )
+            {
+                entry._boxPoints = box.getPoints();
+            }
         }
         else if (level == MeshDetailLevel::BOUNDINGBOX)
         {
@@ -641,9 +645,10 @@ void NavSceneSnapshot::sortByNodePath()
             }
             return 0;
         };
-        if ( a._detailLevel == MeshDetailLevel::BOUNDINGBOX )
+        const I32 boxes = compareTriples( a._boxPoints, b._boxPoints );
+        if ( boxes != 0 || a._detailLevel == MeshDetailLevel::BOUNDINGBOX )
         {
-            return compareTriples( a._boxPoints, b._boxPoints ) < 0;
+            return boxes < 0;
         }
         const I32 transform = std::memcmp( a._worldMatrix.mat, b._worldMatrix.mat, sizeof( a._worldMatrix.mat ) );
         if ( transform != 0 )
@@ -665,10 +670,21 @@ bool CaptureSceneSnapshot( const BoundingBox& box, NavSceneSnapshot& outSnapshot
     return true;
 }
 
-bool BuildModelData(const NavSceneSnapshot& snapshot, NavModelData& outData, TaskPool* pool)
+bool BuildModelData( const NavSceneSnapshot& snapshot, NavModelData& outData, const F32 wadingDepth, TaskPool* pool )
 {
     for (const NavGeometryEntry& entry : snapshot._entries)
     {
+        const bool isWater = entry._areaType == SamplePolyAreas::SAMPLE_POLYAREA_WATER;
+        if ( isWater )
+        {
+            BoundingBox volume{ entry._boxPoints.front(), entry._boxPoints.back() };
+            volume._max.y -= wadingDepth;
+            if ( volume._max.y > volume._min.y )
+            {
+                outData._blockedVolumes.push_back( volume );
+            }
+        }
+
         if (entry._detailLevel == MeshDetailLevel::MAXIMUM)
         {
             (void)AddTransformedGeometryImpl(
@@ -680,7 +696,7 @@ bool BuildModelData(const NavSceneSnapshot& snapshot, NavModelData& outData, Tas
                 pool,
                 [](const float3& p) noexcept -> const float3& { return p; });
         }
-        else if (entry._detailLevel == MeshDetailLevel::BOUNDINGBOX)
+        else if ( entry._detailLevel == MeshDetailLevel::BOUNDINGBOX && !isWater )
         {
             const U32 currentTriangleIndexOffset = outData.getVertCount();
             for (U32 i = 0u; i < 8u; ++i)
@@ -705,7 +721,7 @@ bool BuildModelData(const NavSceneSnapshot& snapshot, NavModelData& outData, Tas
     return true;
 }
 
-bool Parse(const BoundingBox& box, NavModelData& outData, SceneGraphNode* sgn)
+bool Parse( const BoundingBox& box, NavModelData& outData, SceneGraphNode* sgn, const F32 wadingDepth )
 {
     NavSceneSnapshot snapshot;
     if (!CaptureSceneSnapshot(box, snapshot, sgn))
@@ -713,7 +729,7 @@ bool Parse(const BoundingBox& box, NavModelData& outData, SceneGraphNode* sgn)
         return false;
     }
 
-    return BuildModelData(snapshot, outData, &sgn->context().taskPool(TaskPoolType::HIGH_PRIORITY));
+    return BuildModelData( snapshot, outData, wadingDepth, &sgn->context().taskPool( TaskPoolType::HIGH_PRIORITY ) );
 }
 
 }  // namespace Divide::AI::Navigation::NavigationMeshLoader
