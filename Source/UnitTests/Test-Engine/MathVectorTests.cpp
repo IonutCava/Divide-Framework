@@ -210,7 +210,7 @@ TEST_CASE( "A box flattened by a zero scale has no extent along that direction",
         ( turn * float4( WORLD_Z_AXIS, 0.f ) ).xyz
     };
 
-    const U8 flatAxes = GENERATE( to_U8( 1 ), to_U8( 2 ), to_U8( 3 ), to_U8( 4 ), to_U8( 5 ), to_U8( 6 ), to_U8( 7 ) );
+    const U8 flatAxes = to_U8( GENERATE( range( 1, 8 ) ) );
     CAPTURE( to_U32( flatAxes ) );
 
     float3 scale = VECTOR3_UNIT;
