@@ -1750,6 +1750,13 @@ namespace Divide
         return nullptr;
     }
 
+    std::string_view Vegetation::treeMeshAt( const U32 chunkID, const float3& point )
+    {
+        const VegetationInstance* instance = findInstance( chunkID );
+        const std::optional<size_t> trunk  = instance != nullptr ? NearestTrunk( instance->_trunkColliders, point ) : std::nullopt;
+        return trunk.has_value() ? std::string_view{ _treeMeshNames[instance->_trunkMeshes[*trunk]].c_str() } : std::string_view{};
+    }
+
     void Vegetation::registerInstance( const U32 chunkID, VegetationInstance* instance )
     {
         LockGuard<SharedMutex> w_lock(_instanceLock);
@@ -1796,6 +1803,24 @@ namespace Divide
             return std::nullopt;
         }
         return ManualCollider{ float3{ base.x, base.y + halfHeight, base.z }, radius, halfHeight - radius };
+    }
+
+    std::optional<size_t> NearestTrunk( const std::span<const ManualCollider> trunks, const float3& point ) noexcept
+    {
+        std::optional<size_t> nearest;
+        F32 smallest = std::numeric_limits<F32>::max();
+        for ( size_t i = 0u; i < trunks.size(); ++i )
+        {
+            const ManualCollider& trunk = trunks[i];
+            const F32 up = std::clamp( point.y - trunk._centre.y, -trunk._halfCylinderHeight, trunk._halfCylinderHeight );
+            const F32 distance = std::abs( ( point - trunk._centre - WORLD_Y_AXIS * up ).length() - trunk._radius );
+            if ( distance < smallest )
+            {
+                smallest = distance;
+                nearest  = i;
+            }
+        }
+        return nearest;
     }
 
     void UpdateTrunkColliders( RigidBodyComponent& body, const std::span<const ManualCollider> trunks,
@@ -1848,11 +1873,14 @@ namespace Divide
             {
                 const auto& dimensions = parentPtr->_descriptor.trunkDimensions;
                 _trunkColliders.reserve( _treeCandidates.size() );
+                _trunkMeshes.reserve( _treeCandidates.size() );
                 for ( const VegetationData& entry : _treeCandidates )
                 {
-                    if ( const auto collider = BuildTrunkCollider( entry, dimensions[to_size( entry._data.x )] ) )
+                    const U8 mesh = to_U8( entry._data.x );
+                    if ( const auto collider = BuildTrunkCollider( entry, dimensions[mesh] ) )
                     {
                         _trunkColliders.push_back( *collider );
+                        _trunkMeshes.push_back( mesh );
                     }
                 }
             }

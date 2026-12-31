@@ -7,38 +7,48 @@
 namespace Divide
 {
     class Mesh;
+    class Terrain;
 
-    /// Nodes that the editor adds to the scene, or takes out again. It owns a reference to each model until its request is done.
+    /// What has to load before a node can be added
+    struct NodeAsset
+    {
+        Handle<Mesh>    _model{ INVALID_HANDLE<Mesh> };
+        Handle<Terrain> _terrain{ INVALID_HANDLE<Terrain> };
+
+        bool operator==( const NodeAsset& other ) const noexcept = default;
+    };
+
+    /// Nodes that the editor adds to the scene, or takes out again. It owns a reference to each asset until its request is done.
     template<typename Node>
     class NodeRequestQueue
     {
     public:
-        enum class ModelState : U8
+        enum class AssetState : U8
         {
             NOT_REQUESTED,
             LOADING,
-            READY, ///< Also for nodes without a model
+            READY, ///< Also for nodes without an asset
             FAILED
         };
 
         struct Request
         {
-            Node         _node{};
-            Handle<Mesh> _model{ INVALID_HANDLE<Mesh> };
-            ModelState   _modelState{ ModelState::READY };
-            bool         _add{ true };          ///< False for Undo
-            bool         _fromHistory{ false }; ///< Undo and Redo depend on the steps before them
-            bool         _cancelled{ false };
+            Node       _node{};
+            NodeAsset  _asset{};
+            AssetState _assetState{ AssetState::READY };
+            bool       _add{ true };          ///< False for Undo
+            bool       _fromHistory{ false }; ///< Undo and Redo depend on the steps before them
+            bool       _cancelled{ false };
         };
 
         void push( Request request );
 
-        /// Forgets every request. Models that are still loading can only be released later, by process().
+        /// Forgets every request. Assets that are still loading can only be released later, by process().
         void cancel() noexcept;
 
         [[nodiscard]] bool empty() const noexcept { return _requests.empty(); }
 
-        /// Starts loads, applies the requests that are ready and releases their models. Without canApply, requests keep their place.
+        /// Starts loads, applies the requests that are ready and releases their assets. Without canApply, requests keep their place.
         template<typename Load, typename Inspect, typename Apply, typename Release>
         void process( bool canApply, Load&& load, Inspect&& inspect, Apply&& apply, Release&& release );
 
@@ -69,18 +79,18 @@ namespace Divide
         for ( size_t i = 0u; i < _requests.size(); )
         {
             Request& request = _requests[i];
-            if ( request._modelState == ModelState::NOT_REQUESTED && !request._cancelled )
+            if ( request._assetState == AssetState::NOT_REQUESTED && !request._cancelled )
             {
-                request._model      = load( request._node );
-                request._modelState = request._model != INVALID_HANDLE<Mesh> ? ModelState::LOADING : ModelState::FAILED;
+                request._asset      = load( request._node );
+                request._assetState = request._asset != NodeAsset{} ? AssetState::LOADING : AssetState::FAILED;
             }
-            if ( request._modelState == ModelState::LOADING )
+            if ( request._assetState == AssetState::LOADING )
             {
-                request._modelState = inspect( request._model );
+                request._assetState = inspect( request._asset );
             }
 
             const bool mayApply = request._cancelled || ( canApply && !( request._fromHistory && historyWaits ) );
-            if ( !mayApply || request._modelState == ModelState::LOADING )
+            if ( !mayApply || request._assetState == AssetState::LOADING )
             {
                 historyWaits = historyWaits || ( request._fromHistory && !request._cancelled );
                 ++i;
@@ -95,9 +105,9 @@ namespace Divide
                 historyWaits = historyWaits || ( ready._fromHistory && !ready._add );
                 apply( ready );
             }
-            if ( ready._model != INVALID_HANDLE<Mesh> )
+            if ( ready._asset != NodeAsset{} )
             {
-                release( ready._model );
+                release( ready._asset );
             }
         }
     }
