@@ -1813,6 +1813,11 @@ namespace Divide
             static_cast<Light&>( light ).enabled( false );
             CHECK( refreshes() );
             CHECK_FALSE( refreshes() );
+            // Without a sun the ground loses its sunlight
+            scene.onSunRemoved( *parent );
+            CHECK_FALSE( SceneEnvironmentProbePool::SkyLightNeedsRefresh() );
+            scene.onSunRemoved( *sun );
+            CHECK( SceneEnvironmentProbePool::SkyLightNeedsRefresh() );
         } );
     }
 

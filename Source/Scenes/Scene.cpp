@@ -3401,6 +3401,7 @@ namespace Divide
         if ( _dayNightData._sunLight != nullptr )
         {
             _dayNightData._sunLight->lockDirection( false );
+            SceneEnvironmentProbePool::SkyLightNeedsRefresh( true );
         }
         _dayNightData._sunLight = nullptr;
         _dayNightData._skyInstance = nullptr;
