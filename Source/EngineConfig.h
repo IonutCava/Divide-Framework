@@ -352,6 +352,8 @@ namespace Navigation
     constexpr U32 GEOMETRY_PARTITION_SIZE = 8u * 1024u;
     /// LZ4 HC level for baked tile cache layers. Decoding speed does not depend on it; higher levels bake slower and store less
     constexpr I32 TILE_CACHE_LZ4HC_LEVEL = 9;
+    constexpr F32 BLOCKED_VOLUME_MARGIN = 0.01f; ///< cells; ground this close to the top or bottom is level with it
+    constexpr F32 WADING_DEPTH_FRACTION = 0.5f; ///< of the agent's height, when the scene sets no wading depth
 } // namespace Navigation
 
 namespace TextureCache
@@ -400,6 +402,9 @@ namespace Terrain
     constexpr U16 LAYER_MAP_SIZE = 1024u; // texels per side
     /// Times a layer's texture repeats along each side of a terrain at a tile factor of one, whatever its resolution
     constexpr U16 TEXTURE_TILE_REPEATS = 512u;
+    /// Fewest height samples along each side of a terrain made in the editor
+    constexpr U16 MIN_SIDE       = 64u;
+    constexpr U8  MAX_BLEND_MAPS = 8u;
 } // namespace Terrain
 
 namespace Animation

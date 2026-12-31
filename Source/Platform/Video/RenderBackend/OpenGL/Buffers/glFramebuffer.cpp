@@ -637,7 +637,7 @@ namespace Divide
                             case GFXDataFormat::SIGNED_SHORT:
                             case GFXDataFormat::SIGNED_INT:
                             {
-                                thread_local int4 clearColour {
+                                const int4 clearColour {
                                     FLOAT_TO_CHAR_SNORM( colour.r ),
                                     FLOAT_TO_CHAR_SNORM( colour.g ),
                                     FLOAT_TO_CHAR_SNORM( colour.b ),
@@ -649,7 +649,7 @@ namespace Divide
 
                             default:
                             {
-                                thread_local uint4 clearColour {
+                                const uint4 clearColour {
                                      FLOAT_TO_CHAR_UNORM( colour.r ),
                                      FLOAT_TO_CHAR_UNORM( colour.g ),
                                      FLOAT_TO_CHAR_UNORM( colour.b ),
@@ -706,26 +706,10 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-        bool changedMip = false;
-        bool needsAttachmentDisabled = false;
-
-        changedMip = setMipLevelInternal( RT_DEPTH_ATTACHMENT_IDX, writeLevel ) || changedMip;
+        setMipLevelInternal( RT_DEPTH_ATTACHMENT_IDX, writeLevel );
         for ( U8 i = 0u; i < to_base( RTColourAttachmentSlot::COUNT ); ++i )
         {
-            changedMip = setMipLevelInternal( i, writeLevel ) || changedMip;
-        }
-
-        if ( changedMip && needsAttachmentDisabled )
-        {
-            for ( U8 i = 0u; i < RT_MAX_ATTACHMENT_COUNT; ++i )
-            {
-                const BindingState& state = _attachmentState[i];
-
-                if ( state._levelOffset != writeLevel )
-                {
-                    toggleAttachment( i, AttachmentState::STATE_DISABLED, state._levelOffset, state._layers );
-                }
-            }
+            setMipLevelInternal( i, writeLevel );
         }
     }
 

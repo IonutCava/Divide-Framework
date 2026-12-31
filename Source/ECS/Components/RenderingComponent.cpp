@@ -420,6 +420,14 @@ namespace Divide
         }
     }
 
+    void RenderingComponent::onNodeReplaced()
+    {
+        instantiateMaterial( _parentSGN->getNode().getMaterialTemplate() );
+        onRenderOptionChanged( RenderOptions::RECEIVE_SHADOWS, renderOptionEnabled( RenderOptions::RECEIVE_SHADOWS ) );
+        _drawCommands.reset();
+        clearDrawPackages();
+    }
+
     void RenderingComponent::setMinRenderRange( const F32 minRange ) noexcept
     {
         _renderRange.min = std::max( minRange, 0.f );
@@ -538,7 +546,7 @@ namespace Divide
         return !_drawCommands.commands().empty();
     }
 
-    float3 RenderingComponent::getEmissive() const
+    FColour3 RenderingComponent::getEmissive() const
     {
         if ( _emissiveOverride )
         {
@@ -547,7 +555,7 @@ namespace Divide
         return _materialInstance != INVALID_HANDLE<Material> ? Get( _materialInstance )->properties().emissive() : VECTOR3_ZERO;
     }
 
-    void RenderingComponent::setEmissiveOverride( const float3& colour ) noexcept
+    void RenderingComponent::setEmissiveOverride( const FColour3& colour ) noexcept
     {
         _emissiveOverride = colour;
     }
