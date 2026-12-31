@@ -97,7 +97,6 @@ class CascadedShadowMapsGenerator final : public ShadowMapGenerator {
     std::array<StaticCacheLayer, ShadowMap::CSM_LAYER_COUNT> _staticLayers{};
 
     void blurTarget(U16 layerOffset, U16 layerCount, GFX::CommandBuffer& bufferInOut, U8 firstLayer = 0u);
-    void updateBlurOffsets(U16 resolution) noexcept;
 
   protected:
     Pipeline* _blurPipelineCSM = nullptr;

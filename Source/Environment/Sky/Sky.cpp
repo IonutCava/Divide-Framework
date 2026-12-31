@@ -999,6 +999,24 @@ void Sky::setAtmosphere( const Atmosphere& atmosphere )
     _atmosphereChanged = true;
 }
 
+void Sky::setCloudClock( const std::optional<D64> seconds ) noexcept
+{
+    if ( !seconds.has_value() )
+    {
+        _cloudClock = {};
+    }
+    else if ( !_cloudSeconds.has_value() || std::abs( *seconds - *_cloudSeconds ) > Config::DayNight::CLOCK_JUMP_SECONDS )
+    {
+        redrawCloudShadows();
+    }
+    _cloudSeconds = seconds;
+}
+
+void Sky::redrawCloudShadows() noexcept
+{
+    ++_cloudJumps;
+}
+
 Handle<Texture> Sky::activeSkyBox() const noexcept
 {
     return _skybox;
@@ -1032,7 +1050,8 @@ void Sky::PrepareCloudShadows( Sky* sky, const Light* light, const U64 sceneTime
                 ._planetRadius   = atmosphere._planetRadius,
                 ._coverage       = atmosphere._cloudCoverage,
                 ._density        = atmosphere._cloudDensity,
-                ._shapeOffset    = sky->_cloudShapeOffset
+                ._shapeOffset    = sky->_cloudShapeOffset,
+                ._jumps          = sky->_cloudJumps
             };
             const CloudTextures textures
             {
@@ -1063,13 +1082,31 @@ void Sky::sceneUpdate( const U64 deltaTimeUS, SceneGraphNode* sgn, SceneState& s
         _atmosphereChanged = false;
     }
 
-    const F32 deltaSeconds = Time::MicrosecondsToSeconds<F32>( deltaTimeUS );
-    _cloudOffset = AdvanceCloudOffset( _cloudOffset,
-                                       float2{ sceneState.windDirX(), sceneState.windDirZ() },
-                                       sceneState.windSpeed(),
-                                       _atmosphere._cloudWindSpeed,
-                                       deltaSeconds );
-    _cloudShapeOffset = AdvanceCloudShape( _cloudShapeOffset, _atmosphere._cloudShapeSpeed, deltaSeconds );
+    const float2 windDirection{ sceneState.windDirX(), sceneState.windDirZ() };
+    if ( _cloudSeconds.has_value() )
+    {
+        const float2 travelPerSecond = AdvanceCloudOffset( VECTOR2_ZERO,
+                                                           windDirection,
+                                                           sceneState.windSpeed(),
+                                                           _atmosphere._cloudWindSpeed,
+                                                           1.f );
+        const F32 shapePerSecond = AdvanceCloudShape( 0.f, _atmosphere._cloudShapeSpeed, 1.f );
+        const float3 velocity{ travelPerSecond.x, shapePerSecond, travelPerSecond.y };
+        const float3 offset = _cloudClock.update( *_cloudSeconds, velocity );
+
+        _cloudOffset      = offset.xz();
+        _cloudShapeOffset = offset.y;
+    }
+    else
+    {
+        const F32 deltaSeconds = Time::MicrosecondsToSeconds<F32>( deltaTimeUS );
+        _cloudOffset = AdvanceCloudOffset( _cloudOffset,
+                                           windDirection,
+                                           sceneState.windSpeed(),
+                                           _atmosphere._cloudWindSpeed,
+                                           deltaSeconds );
+        _cloudShapeOffset = AdvanceCloudShape( _cloudShapeOffset, _atmosphere._cloudShapeSpeed, deltaSeconds );
+    }
 
     SceneNode::sceneUpdate( deltaTimeUS, sgn, sceneState );
 }

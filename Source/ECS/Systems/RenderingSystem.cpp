@@ -35,7 +35,7 @@ namespace Divide
             {
                 if (comp->_worldAOParticipant)
                 {
-                    comp->parentSGN()->sceneGraph()->invalidateWorldAO();
+                    comp->parentSGN()->invalidateWorldAO();
                     comp->_worldAOParticipant = false;
                 }
                 comp->_worldAOPolicyRevision = U64_MAX;
@@ -61,7 +61,7 @@ namespace Divide
                 const bool participates = comp->worldAOContributor();
                 if (participates != comp->_worldAOParticipant || (participates && coverageChanged))
                 {
-                    graph.invalidateWorldAO();
+                    comp->parentSGN()->invalidateWorldAO();
                 }
                 comp->_worldAOParticipant = participates;
                 comp->_worldAOPolicyRevision = graph.worldAORevision();
