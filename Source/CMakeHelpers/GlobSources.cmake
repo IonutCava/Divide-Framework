@@ -119,6 +119,7 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Math/Headers/MathUtil.h
                          Core/Math/Headers/MathVectors.h
                          Core/Math/Headers/MathVectors.inl
+                         Core/Math/Headers/SeededRandom.h
                          Core/Math/Headers/Plane.h
                          Core/Math/Headers/Quaternion.h
                          Core/Math/Headers/Quaternion.inl
@@ -129,6 +130,7 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Math/Headers/TransformInterface.inl
                          Core/Resources/Headers/Resource.h
                          Core/Resources/Headers/ResourceCache.h
+                         Core/Resources/Headers/ResourcePreload.h
                          Core/Resources/Headers/ResourceCache.inl
                          Core/TemplateLibraries/Headers/CircularBuffer.h
                          Core/TemplateLibraries/Headers/EnumToString.h
@@ -333,6 +335,7 @@ set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
                            Editor/Headers/NodeCatalogue.h
                            Editor/Headers/NodeCreator.h
                            Editor/Headers/NodeRequestQueue.h
+                           Editor/Headers/TerrainEditor.h
                            Editor/Headers/OutputLogQueue.h
                            Editor/Headers/PreviewView.h
                            Editor/Headers/PropertyEditState.h
@@ -349,6 +352,8 @@ set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
                            Editor/Widgets/DockedWindows/Headers/SceneViewWindow.h
                            Editor/Widgets/DockedWindows/Headers/SolutionExplorerWindow.h
                            Editor/Widgets/Headers/AddNodeMenu.h
+                           Editor/Widgets/Headers/ImageField.h
+                           Editor/Widgets/Headers/TerrainWidget.h
                            Editor/Widgets/Headers/DockedWindow.h
                            Editor/Widgets/Headers/EditorOptionsWindow.h
                            Editor/Widgets/Headers/Gizmo.h
@@ -364,9 +369,12 @@ set( EDITOR_SOURCE Editor/Editor.cpp
                    Editor/EditorCameraControl.cpp
                    Editor/NodeCatalogue.cpp
                    Editor/NodeCreator.cpp
+                   Editor/TerrainEditor.cpp
                    Editor/UndoManager.cpp
                    Editor/Utils.cpp
                    Editor/Widgets/AddNodeMenu.cpp
+                   Editor/Widgets/ImageField.cpp
+                   Editor/Widgets/TerrainWidget.cpp
                    Editor/Widgets/DockedWindow.cpp
                    Editor/Widgets/EditorOptionsWindow.cpp
                    Editor/Widgets/Gizmo.cpp
@@ -394,6 +402,7 @@ set( ENVIRONMENT_SOURCE_HEADERS Environment/Sky/Headers/CloudDrift.h
                                 Environment/Terrain/Headers/TerrainChunk.h
                                 Environment/Terrain/Headers/TerrainDescriptor.h
                                 Environment/Terrain/Headers/TerrainDescriptor.inl
+                                Environment/Terrain/Headers/TerrainFolder.h
                                 Environment/Terrain/Headers/TileRing.h
                                 Environment/Terrain/Quadtree/Headers/Quadtree.h
                                 Environment/Terrain/Quadtree/Headers/QuadtreeNode.h
@@ -411,6 +420,7 @@ set( ENVIRONMENT_SOURCE Environment/Sky/CloudDrift.cpp
                         Environment/Terrain/Terrain.cpp
                         Environment/Terrain/TerrainChunk.cpp
                         Environment/Terrain/TerrainDescriptor.cpp
+                        Environment/Terrain/TerrainFolder.cpp
                         Environment/Terrain/TileRing.cpp
                         Environment/Terrain/Quadtree/Quadtree.cpp
                         Environment/Terrain/Quadtree/QuadtreeNode.cpp
@@ -939,6 +949,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/PostFX/Headers/DepthOfFieldBlur.h
                               Rendering/PostFX/Headers/ViewEffects.h
                               Rendering/RenderPass/Headers/NodeBufferedData.h
+                              Rendering/RenderPass/Headers/PlanarReflectionFilter.h
                               Rendering/RenderPass/Headers/PlanarReflector.h
                               Rendering/RenderPass/Headers/RenderBin.h
                               Rendering/RenderPass/Headers/PassFeatures.h
@@ -984,6 +995,7 @@ set( RENDERING_SOURCE Rendering/Renderer.cpp
                       Rendering/PostFX/CustomOperators/SSRPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/VolumetricScatterPreRenderOperator.cpp
                       Rendering/RenderPass/NodeBufferedData.cpp
+                      Rendering/RenderPass/PlanarReflectionFilter.cpp
                       Rendering/RenderPass/PlanarReflector.cpp
                       Rendering/RenderPass/RenderBin.cpp
                       Rendering/RenderPass/RenderPass.cpp
@@ -1172,6 +1184,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/SimulationBaselineTests.cpp
                         UnitTests/Test-Engine/SceneNodeEventTests.cpp
                         UnitTests/Test-Engine/SceneStateCacheTests.cpp
+                        UnitTests/Test-Engine/SeededRandomTests.cpp
                         UnitTests/Test-Engine/SmokeCameraScriptTests.cpp
                         UnitTests/Test-Engine/ShaderCompilerTests.cpp
                         UnitTests/Test-Engine/ScriptingTests.cpp
@@ -1179,6 +1192,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/OpenGLSyncTests.cpp
                         UnitTests/Test-Engine/StartupLaunchTests.cpp
                         UnitTests/Test-Engine/TaskPoolTests.cpp
+                        UnitTests/Test-Engine/TerrainFolderTests.cpp
                         UnitTests/Test-Engine/TerrainTests.cpp
                         UnitTests/Test-Engine/TextInputRequestsTests.cpp
                         UnitTests/Test-Engine/TransformComponentTests.cpp
