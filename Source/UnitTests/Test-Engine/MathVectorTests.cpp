@@ -2,6 +2,8 @@
 
 #include "UnitTests/unitTestCommon.h"
 
+#include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
+#include "Core/Math/BoundingVolumes/Headers/OBB.h"
 #include "Core/Math/Headers/TransformInterface.h"
 
 namespace Divide
@@ -138,6 +140,60 @@ TEST_CASE( "Vec Length Tests", "[math_vectors_test]" )
     input2.set(4.0f, 3.0f, 2.0f);
     input3.set(4.0f, 3.0f, 2.0f, 0.0f);
     CHECK_TRUE(COMPARE(std::sqrt(input2.lengthSquared()), input3.length()));
+}
+
+TEST_CASE( "Normalizing a vector without a length leaves it unchanged", "[math_vectors_test]" )
+{
+    float4 zero( 0.f, 0.f, 0.f, 0.f );
+    zero.normalize();
+    CHECK( zero.x == 0.f );
+    CHECK( zero.y == 0.f );
+    CHECK( zero.z == 0.f );
+    CHECK( zero.w == 0.f );
+
+    quatf empty( 0.f, 0.f, 0.f, 0.f );
+    empty.normalize();
+    CHECK_FALSE( std::isnan( empty._elements.x ) );
+    CHECK_FALSE( std::isnan( empty._elements.y ) );
+    CHECK_FALSE( std::isnan( empty._elements.z ) );
+    CHECK_FALSE( std::isnan( empty._elements.w ) );
+
+    float4 tiny( 6e-8f, 0.f, -8e-8f, 0.f );
+    tiny.normalize();
+    CHECK( tiny.x == Catch::Approx( 0.6f ) );
+    CHECK( tiny.y == 0.f );
+    CHECK( tiny.z == Catch::Approx( -0.8f ) );
+    CHECK( tiny.w == 0.f );
+}
+
+TEST_CASE( "A box flattened by a zero scale keeps finite corners", "[math_vectors_test]" )
+{
+    const float3 boxMin{ -1.f, -2.f, -3.f };
+    const float3 boxMax{ 3.f, 2.f, 1.f };
+    const quatf rotation( Angle::to_RADIANS( vec3<Angle::DEGREES_F>( 20.f, 40.f, -60.f ) ) );
+
+    for ( U8 flatAxis = 0u; flatAxis < 3u; ++flatAxis )
+    {
+        CAPTURE( to_U32( flatAxis ) );
+
+        float3 scale{ 2.f, 3.f, 4.f };
+        scale[flatAxis] = 0.f;
+        const mat4<F32> world( float3{ 5.f, 6.f, 7.f }, scale, rotation );
+
+        OBB box{};
+        box.fromBoundingBox( BoundingBox{ boxMin, boxMax }, world );
+
+        for ( U8 i = 0u; i < 8u; ++i )
+        {
+            CAPTURE( to_U32( i ) );
+            const float3 corner = box.cornerPoint( i );
+            CHECK( std::isfinite( corner.x ) );
+            CHECK( std::isfinite( corner.y ) );
+            CHECK( std::isfinite( corner.z ) );
+        }
+        CHECK( box.cornerPoint( 0u ).compare( world * boxMin, 1e-4f ) );
+        CHECK( box.cornerPoint( 7u ).compare( world * boxMax, 1e-4f ) );
+    }
 }
 
 TEST_CASE( "Vec-Scalar Multiply Tests", "[math_vectors_test]" )
