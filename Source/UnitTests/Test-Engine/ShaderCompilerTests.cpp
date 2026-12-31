@@ -2832,6 +2832,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         CHECK( partial._pushConstants == Usage::USED_SLOT_1 );
         CHECK( partial._linked == Mask::GL_VERTEX_SHADER_BIT );
         CHECK( partial._missing == Mask::GL_FRAGMENT_SHADER_BIT );
+        CHECK( glShader::PrelinkResult( partial ) == ShaderResult::Failed );
 
         fragment._compiled = true;
         const auto full = glShader::LinkedStages( stages );
@@ -2839,6 +2840,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         CHECK( full._pushConstants == Usage::USED_BOTH );
         CHECK( full._linked == ( Mask::GL_VERTEX_SHADER_BIT | Mask::GL_FRAGMENT_SHADER_BIT ) );
         CHECK( full._missing == Mask::GL_NONE_BIT );
+        CHECK( glShader::PrelinkResult( full ) == ShaderResult::OK );
     }
 
     TEST_CASE( "OpenGL programs hand all their stages to the driver as SPIR-V or none of them", "[shader][opengl_spirv]" )

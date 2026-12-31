@@ -615,7 +615,7 @@ ShaderResult glShader::advancePrelink( const Configuration& config, bool& compil
     compiledOut = false;
     if ( _valid )
     {
-        return ShaderResult::OK;
+        return PrelinkResult( _coverage );
     }
     if ( _uploadFailed )
     {
@@ -650,7 +650,12 @@ ShaderResult glShader::advancePrelink( const Configuration& config, bool& compil
     const ShaderResult result = uploadToGPU( config );
 
     compiledOut = _uploadCompiled;
-    return result;
+    return result == ShaderResult::OK ? PrelinkResult( _coverage ) : result;
+}
+
+ShaderResult glShader::PrelinkResult( const StageCoverage& coverage ) noexcept
+{
+    return coverage.complete() ? ShaderResult::OK : ShaderResult::Failed;
 }
 
 U64 glShader::ProgramBinaryKey( const U64 driverInputKey ) noexcept
@@ -1063,7 +1068,9 @@ glShaderEntry glShader::LoadShader(GFXDevice& context,
 
             // At this stage, we have a valid Shader object, so load the source code
             DIVIDE_EXPECTED_CALL( ret._shader->load( data, binaryKey, MOV( programBinary ) ) );
-            if ( ret._shader->_programBinary.empty() && g_earlyCompilesEnabled.load( std::memory_order_acquire ) )
+            if ( ret._shader->_programBinary.empty() &&
+                 !program->descriptor()._linksBeforeUse &&
+                 g_earlyCompilesEnabled.load( std::memory_order_acquire ) )
             {
                 g_earlyCompiles.enqueue( EarlyCompile{ ret._fileHash, ret._shader->generation(), ret._shader->getGUID() } );
             }

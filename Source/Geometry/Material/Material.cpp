@@ -923,6 +923,7 @@ namespace Divide
             const MaterialDebugFlag view = _debugViews[to_base( stagePass._passType )][to_base( stagePass._variant )].load();
             shaderDescriptor._name.append( "_Debug_" ).append( TypeUtil::MaterialDebugFlagToString( view ) );
             shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "MATERIAL_DEBUG_VIEWS {}", to_base( view ) ), true );
+            shaderDescriptor._linksBeforeUse = true;
         }
         info._fallbackTextureSlots.store( FallbackTextureSlots( shaderDescriptor ), std::memory_order_relaxed );
 

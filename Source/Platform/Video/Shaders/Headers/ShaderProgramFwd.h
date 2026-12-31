@@ -80,6 +80,7 @@ namespace Divide {
         ModuleDefines _globalDefines;
         fixed_vector<ShaderModuleDescriptor, to_base(ShaderType::COUNT), false> _modules;
         bool _useShaderCache{true};
+        bool _linksBeforeUse{false}; ///< The owner requests a prelink, so OpenGL's early compiles skip it
     };
 
     using ShaderProgramDescriptor = PropertyDescriptor<ShaderProgram>;

@@ -115,6 +115,7 @@ class glShader final : public ShaderModule
     };
 
     [[nodiscard]] static StageCoverage LinkedStages( const ShaderProgram::ShaderLoadData& stages ) noexcept;
+    [[nodiscard]] static ShaderResult PrelinkResult( const StageCoverage& coverage ) noexcept; ///< Failed for a partial link
     [[nodiscard]] static U64 ProgramBinaryKey( U64 driverInputKey ) noexcept;
 
     PROPERTY_R_IW( gl46core::UseProgramStageMask, stageMask, gl46core::UseProgramStageMask::GL_NONE_BIT);
