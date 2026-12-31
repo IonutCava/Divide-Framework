@@ -100,21 +100,30 @@ namespace Divide
     {
         using SavedFiles = std::set<string, FileNameLess>;
 
-        /// Includes nodes that gameplay removed and Stop brings back
+        /// Includes nodes that gameplay removed and Stop brings back. The body can take the lock of the children
         template<typename Body>
         void ForEachChild( const SceneGraphNode& parent, const NodeSaveLocation& location, Body&& body )
         {
-            hashMap<U64, U32> generatedOccurrences;
-            const SceneGraphNode::ChildContainer& children = parent.getChildren();
-            SharedLock<SharedMutex> r_lock( children._lock );
-            for ( size_t i = 0u; i < children._data.size(); ++i )
+            vector<SceneGraphNode*> nodes;
             {
-                SceneGraphNode& child = *children.authoredAt( i );
-                const U32 occurrence = child.generated() ? generatedOccurrences[child.nameHash()]++ : 0u;
-                body( child, location.child( child.name().c_str(), child.generated(), occurrence ) );
+                const SceneGraphNode::ChildContainer& children = parent.getChildren();
+                SharedLock<SharedMutex> r_lock( children._lock );
+                nodes.reserve( children._data.size() );
+                for ( size_t i = 0u; i < children._data.size(); ++i )
+                {
+                    nodes.push_back( children.authoredAt( i ) );
+                }
+            }
+
+            hashMap<U64, U32> generatedOccurrences;
+            for ( SceneGraphNode* child : nodes )
+            {
+                const U32 occurrence = child->generated() ? generatedOccurrences[child->nameHash()]++ : 0u;
+                body( *child, location.child( child->name().c_str(), child->generated(), occurrence ) );
             }
         }
 
+        /// "Save Changes" also writes a node that gameplay added or whose parent isn't saved, so those count too
         void CollectSavedFiles( const SceneGraphNode& parent,
                                 const NodeSaveLocation& location,
                                 const SceneGraphNode& skipped,
@@ -136,32 +145,89 @@ namespace Divide
             ForEachChild( parent, location, collect );
         }
 
-        void SeparateFiles( SceneGraphNode& nodeInOut,
+        /// Loading finds these by the names that their model gives them
+        [[nodiscard]] bool IsModelPart( const SceneGraphNode& node )
+        {
+            return node.generated() || node.getNode().type() == SceneNodeType::TYPE_SUBMESH;
+        }
+
+        struct ModelNames
+        {
+            std::string_view _old;
+            std::string_view _new;
+        };
+
+        /// The name that Mesh::addSubMeshNode gives the part once its model has the new name
+        [[nodiscard]] Str<64> PartName( const SceneGraphNode& part, const ModelNames& model )
+        {
+            const std::string_view name = part.name().c_str();
+            const bool isNamedAfterModel = !part.generated() &&
+                                           name.starts_with( model._old ) &&
+                                           name.substr( model._old.size() ).starts_with( '_' );
+            return isNamedAfterModel
+                       ? Util::StringFormat<Str<64>>( "{}{}", model._new, name.substr( model._old.size() ) )
+                       : part.name();
+        }
+
+        void RenameParts( const SceneGraphNode& parent, const ModelNames& model )
+        {
+            const auto renamePart = [&model]( SceneGraphNode& child, const NodeSaveLocation& )
+            {
+                if ( IsModelPart( child ) )
+                {
+                    child.rename( PartName( child, model ) );
+                    RenameParts( child, model );
+                }
+            };
+            ForEachChild( parent, {}, renamePart );
+        }
+
+        /// Whether another node has the file that would save the node, or a part of it if it is a model
+        [[nodiscard]] bool HasTakenFile( const SceneGraphNode& node,
+                                         const NodeSaveLocation& location,
+                                         const ModelNames& model,
+                                         const SavedFiles& files )
+        {
+            bool taken = node.serialize() && files.contains( location.fileName() );
+            const auto checkPart = [&location, &model, &files, &taken]( const SceneGraphNode& child,
+                                                                        const NodeSaveLocation& childLocation )
+            {
+                if ( taken || !IsModelPart( child ) )
+                {
+                    return;
+                }
+                const Str<64> name = PartName( child, model );
+                taken = HasTakenFile( child,
+                                      child.generated() ? childLocation : location.child( name.c_str(), false, 0u ),
+                                      model,
+                                      files );
+            };
+            ForEachChild( node, location, checkPart );
+            return taken;
+        }
+
+        void SeparateFiles( const SceneGraph& sceneGraph,
+                            SceneGraphNode& nodeInOut,
                             const NodeSaveLocation& parentLocation,
                             NodeSaveLocation location,
                             SavedFiles& filesInOut )
         {
-            const auto isTaken = [&nodeInOut, &filesInOut]( const NodeSaveLocation& candidate )
+            const Str<64> oldName = nodeInOut.name();
+            const std::string_view oldView = oldName.c_str();
+            if ( !IsModelPart( nodeInOut ) &&
+                 HasTakenFile( nodeInOut, location, { ._old = oldView, ._new = oldView }, filesInOut ) )
             {
-                bool taken = nodeInOut.serialize() && filesInOut.contains( candidate.fileName() );
-                const auto check = [&taken, &filesInOut]( const SceneGraphNode& child,
-                                                          const NodeSaveLocation& childLocation )
+                const SceneGraphNode& parent = *nodeInOut.parent();
+                const auto isTaken = [&sceneGraph, &nodeInOut, &parent, &parentLocation, &filesInOut, oldView](
+                                         const std::string_view name )
                 {
-                    taken = taken || ( child.serialize() && filesInOut.contains( childLocation.fileName() ) );
+                    const NodeSaveLocation renamed = parentLocation.child( name, false, 0u );
+                    return NodeCreator::IsNameTaken( sceneGraph, parent, name ) ||
+                           HasTakenFile( nodeInOut, renamed, { ._old = oldView, ._new = name }, filesInOut );
                 };
-                ForEachChild( nodeInOut, candidate, check );
-                return taken;
-            };
-
-            // Loading finds the nodes of a model by their names
-            const bool keepsName = nodeInOut.generated() || nodeInOut.getNode().type() == SceneNodeType::TYPE_SUBMESH;
-            if ( !keepsName && isTaken( location ) )
-            {
-                const auto isNameTaken = [&isTaken, &parentLocation]( const std::string_view name )
-                {
-                    return isTaken( parentLocation.child( name, false, 0u ) );
-                };
-                nodeInOut.rename( UniqueNodeName( nodeInOut.name().c_str(), isNameTaken ) );
+                const Str<64> newName = UniqueNodeName( oldView, isTaken );
+                nodeInOut.rename( newName );
+                RenameParts( nodeInOut, { ._old = oldView, ._new = newName.c_str() } );
                 location = parentLocation.child( nodeInOut.name().c_str(), false, 0u );
             }
 
@@ -169,10 +235,10 @@ namespace Divide
             {
                 filesInOut.insert( location.fileName() );
             }
-            const auto separate = [&location, &filesInOut]( SceneGraphNode& child,
-                                                            const NodeSaveLocation& childLocation )
+            const auto separate = [&sceneGraph, &location, &filesInOut]( SceneGraphNode& child,
+                                                                         const NodeSaveLocation& childLocation )
             {
-                SeparateFiles( child, location, childLocation, filesInOut );
+                SeparateFiles( sceneGraph, child, location, childLocation, filesInOut );
             };
             ForEachChild( nodeInOut, location, separate );
         }
@@ -568,7 +634,7 @@ namespace Divide
         const SceneGraphNode& root = *sceneGraph.getRoot();
         SavedFiles files;
         CollectSavedFiles( root, root.saveLocation(), movedInOut, files );
-        SeparateFiles( movedInOut, movedInOut.parent()->saveLocation(), movedInOut.saveLocation(), files );
+        SeparateFiles( sceneGraph, movedInOut, movedInOut.parent()->saveLocation(), movedInOut.saveLocation(), files );
     }
 
     I64 NodeCreator::currentGUID( I64 nodeGUID ) const noexcept

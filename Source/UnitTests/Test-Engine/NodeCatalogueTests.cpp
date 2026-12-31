@@ -160,5 +160,14 @@ namespace Divide
         const Str<64> second = UniqueNodeName( longName, isTaken );
         CHECK( second != first );
         CHECK( second.size() < Str<64>::kMaxSize );
+
+        const string character = "\xC3\xA9"; // e with an acute accent
+        for ( size_t start = 40u; start < 60u; ++start )
+        {
+            CAPTURE( start );
+            const string base = string( start, 'a' ) + character + string( 40u, 'b' );
+            const string name = UniqueNodeName( base, []( std::string_view ) { return false; } ).c_str();
+            CHECK( name.ends_with( character[0] ) == false );
+        }
     }
 } //namespace Divide

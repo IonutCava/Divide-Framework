@@ -112,6 +112,15 @@ namespace Divide
                 mesh.setNodeData( { ._meshIndices = { 0u } } );
                 mesh.setState( ResourceState::RES_LOADED );
             }
+
+            /// The part is also below a child node of the model
+            static void SetPartTwice( Divide::Mesh& mesh, const Handle<SubMesh> part )
+            {
+                SetPart( mesh, part );
+                MeshNodeData root{ ._meshIndices = { 0u } };
+                root._children.push_back( { ._meshIndices = { 0u }, ._name = "Arm" } );
+                mesh.setNodeData( root );
+            }
         };
     }
 
@@ -1465,16 +1474,15 @@ namespace Divide
 
             SECTION( "A node that moves next to one with the same name gets a new name" )
             {
-                const string longName( 63u, 'x' );
-                const char* name = GENERATE_REF( as<const char*>{}, "Lamp", longName.c_str() );
+                const string name = GENERATE( string{ "Lamp" }, string( 63u, 'x' ) );
                 SceneGraphNode* parent = addNode( root, "A" );
-                const SceneGraphNode* sibling = addNode( *parent, name );
-                SceneGraphNode* moved = addNode( root, name );
-                SceneGraphNode* secondMoved = addNode( root, name );
+                const SceneGraphNode* sibling = addNode( *parent, name.c_str() );
+                SceneGraphNode* moved = addNode( root, name.c_str() );
+                SceneGraphNode* secondMoved = addNode( root, name.c_str() );
 
                 move( *moved, *parent );
                 move( *secondMoved, *parent );
-                CHECK( sibling->name() == name );
+                CHECK( sibling->name() == name.c_str() );
                 CHECK( moved->saveFileName() != sibling->saveFileName() );
                 CHECK( secondMoved->saveFileName() != sibling->saveFileName() );
                 CHECK( secondMoved->saveFileName() != moved->saveFileName() );
@@ -1494,29 +1502,15 @@ namespace Divide
                 CHECK( torch->name() == "Torch" );
             }
 
-            SECTION( "The parts of a model keep their names, and the model gets a new one instead" )
+            SECTION( "The new name is free in the whole scene" )
             {
-                const auto addModel = [&addNode]( SceneGraphNode& parent )
-                {
-                    SceneGraphNode* model = addNode( parent, "Crate" );
-                    SceneGraphNodeDescriptor descriptor{};
-                    descriptor._name          = "Lid";
-                    descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<SubMesh>{ "Lid" } ) );
-                    descriptor._componentMask = to_base( ComponentType::TRANSFORM );
-                    REQUIRE( model->addChildNode( descriptor ) != nullptr );
-                    addNode( *model, "Arm", NodeUsageContext::NODE_STATIC, true, true );
-                    return model;
-                };
                 SceneGraphNode* parent = addNode( root, "A" );
+                addNode( *parent, "Lamp" );
                 SceneGraphNode* otherParent = addNode( root, "B" );
-                const SceneGraphNode* model = addModel( *otherParent );
-                SceneGraphNode* moved = addModel( root );
-
-                move( *moved, *parent );
-                CHECK( model->name() == "Crate" );
-                CHECK( moved->name() == "Crate 2" );
-                CHECK( moved->findChild( _ID( "Lid" ) ) != nullptr );
-                CHECK( moved->findGeneratedChild( _ID( "Arm" ), 0u ) != nullptr );
+                addNode( *otherParent, "Lamp 2" );
+                SceneGraphNode* lamp = addNode( root, "Lamp" );
+                move( *lamp, *parent );
+                CHECK( lamp->name() == "Lamp 3" );
             }
 
             SECTION( "Nodes below one that leaves a model don't share a file either" )
@@ -1737,6 +1731,60 @@ namespace Divide
                 graph.restoreSimulationNodes();
                 CHECK( GraphAccess::CollisionsAfterMove( graph, *mover ) == 0u );
             }
+        } );
+    }
+
+    TEST_CASE( "The parts of a model renamed by a move keep the names that loading needs", "[scene_graph][serialisation][editor]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            Project project{ manager, ProjectID{ ._name = "ModelMoveTest" } };
+            Handle<SubMesh> part = CreateResource( ResourceDescriptor<SubMesh>{ "Part" } );
+            Mesh model{ ResourceDescriptor<Mesh>{ "Model" } };
+            Attorney::MeshTestAccess::SetPartTwice( model, part );
+            DestroyRecordingScene scene{ context, project };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+                DestroyResource( part );
+            };
+
+            const auto addModel = [&model]( SceneGraphNode& parent, const char* name )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = name;
+                descriptor._nodeHandle    = { ._handle  = { ._generation = 0u, ._index = 0u },
+                                              ._nodePtr = &model,
+                                              ._type    = SceneNodeType::TYPE_MESH,
+                                              ._deleter = [](){} };
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS );
+                SceneGraphNode* node = parent.addChildNode( descriptor );
+                REQUIRE( node != nullptr );
+                return node;
+            };
+            const auto partNames = []( const SceneGraphNode& node )
+            {
+                const SceneGraphNode* arm = node.findGeneratedChild( _ID( "Arm" ), 0u );
+                REQUIRE( arm != nullptr );
+                REQUIRE( arm->getChildren()._count == 1u );
+                return std::array<string, 2u>{ node.getChildren()._data[0]->name().c_str(),
+                                               arm->getChildren()._data[0]->name().c_str() };
+            };
+
+            SceneGraphNode& root = *graph.getRoot();
+            SceneGraphNode* parent = addModel( root, "A" );
+            SceneGraphNode* sibling = addModel( *parent, "Crate" );
+            SceneGraphNode* moved = addModel( root, "Crate" );
+            moved->setParent( parent );
+            NodeCreator::SeparateSavedFiles( graph, *moved );
+
+            const std::array<string, 2u> siblingParts{ "Crate_0", "Crate_0" };
+            CHECK( sibling->name() == "Crate" );
+            CHECK( partNames( *sibling ) == siblingParts );
+            REQUIRE( moved->name() == "Crate 2" );
+            CHECK( partNames( *moved ) == partNames( *addModel( root, "Crate 2" ) ) );
         } );
     }
 
