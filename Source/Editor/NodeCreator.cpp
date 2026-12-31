@@ -197,6 +197,7 @@ namespace Divide
 
         vector<Entry> _entries;
         bool          _inHistory = false;
+        bool          _added     = false; ///< Undo takes the nodes out, and not Redo
     };
 
     NodeCreator::NodeCreator( Editor& parent ) noexcept
@@ -538,6 +539,14 @@ namespace Divide
 
     void NodeCreator::removeNodes( Scene& scene, const std::shared_ptr<NodeGroup>& group )
     {
+        // Nodes that were still loading can have come back below these since the request
+        const string blockedReason = group->_inHistory ? removalBlockedReason( *group ) : string{};
+        if ( !blockedReason.empty() )
+        {
+            showMessage( blockedReason, true );
+            return;
+        }
+
         SceneGraph& sceneGraph = *scene.sceneGraph();
         vector<I64> nodeGUIDs;
         for ( const NodeGroup::Entry& entry : group->_entries )
@@ -566,16 +575,7 @@ namespace Divide
                 continue; // It was moved there after an Undo, and leaves and comes back with that node
             }
 
-            XML::SceneNode captured;
-            if ( node->savedWithScene() )
-            {
-                captured = SceneGraph::CaptureNode( *node );
-            }
-            else if ( group->_inHistory )
-            {
-                showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_REMOVE_NODE_NOT_SAVED" ), node->name() ), true );
-                continue;
-            }
+            XML::SceneNode captured = node->savedWithScene() ? SceneGraph::CaptureNode( *node ) : XML::SceneNode{};
             entry._name       = node->name();
             entry._nodeGUID   = node->getGUID();
             entry._parentGUID = node->parent()->getGUID();
@@ -705,6 +705,7 @@ namespace Divide
     void NodeCreator::registerUndo( const Scene& scene, const std::shared_ptr<NodeGroup>& group, string name, const bool added )
     {
         group->_inHistory = true;
+        group->_added     = added;
 
         UndoEntry<bool> undo = {};
         undo._name = MOV( name );
@@ -717,21 +718,45 @@ namespace Divide
         };
         if ( added )
         {
-            undo._undoBlockedReason = [this, group]() -> string
+            undo._undoBlockedReason = [this, group]()
             {
-                const Scene* activeScene = Attorney::EditorNodeCreator::activeScene( _parent );
-                const I64 guid = currentGUID( group->_entries.front()._nodeGUID );
-                const SceneGraphNode* node = activeScene != nullptr ? activeScene->sceneGraph()->findNodeByGUID( guid ) : nullptr;
-                if ( node == nullptr )
-                {
-                    return {};
-                }
-                return !node->savedWithScene()     ? Util::StringFormat( LOCALE_TEXT( "EDITOR_REMOVE_NODE_NOT_SAVED" ), node->name() )
-                       : HasAddedChildren( *node ) ? Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_UNDO_BLOCKED_CHILDREN" ), node->name() )
-                                                   : string{};
+                return removalBlockedReason( *group );
             };
         }
         _parent.registerUndoEntry( undo );
+    }
+
+    string NodeCreator::removalBlockedReason( const NodeGroup& group ) const
+    {
+        const Scene* scene = Attorney::EditorNodeCreator::activeScene( _parent );
+        if ( scene == nullptr )
+        {
+            return {};
+        }
+
+        const SceneGraph& sceneGraph = *scene->sceneGraph();
+        for ( const NodeGroup::Entry& entry : group._entries )
+        {
+            const I64             guid = currentGUID( entry._nodeGUID );
+            const SceneGraphNode* node = entry._inScene ? sceneGraph.findNodeByGUID( guid ) : nullptr;
+            if ( node == nullptr )
+            {
+                if ( entry._inScene && sceneGraph.isSimulationRemoved( guid ) )
+                {
+                    return Util::StringFormat( LOCALE_TEXT( "EDITOR_REMOVE_NODE_SIM_REMOVED" ), entry._name );
+                }
+                continue;
+            }
+            if ( !node->savedWithScene() )
+            {
+                return Util::StringFormat( LOCALE_TEXT( "EDITOR_REMOVE_NODE_NOT_SAVED" ), node->name() );
+            }
+            if ( group._added && HasAddedChildren( *node ) )
+            {
+                return Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_UNDO_BLOCKED_CHILDREN" ), node->name() );
+            }
+        }
+        return {};
     }
 
     void NodeCreator::selectNodes( const vector<SceneGraphNode*>& nodes ) const

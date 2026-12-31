@@ -1689,10 +1689,14 @@ namespace Divide
                 scene.simulationBaseline().begin( 2u );
                 removeAtFrameEnd( authored );
                 removeAtFrameEnd( tool );
+                CHECK( graph.findNodeByGUID( authored->getGUID() ) == nullptr );
+                CHECK( graph.isSimulationRemoved( authored->getGUID() ) );
 
                 graph.restoreSimulationNodes();
                 CHECK( graph.findNodeByGUID( authored->getGUID() ) == authored );
+                CHECK_FALSE( graph.isSimulationRemoved( authored->getGUID() ) );
                 CHECK( graph.findNodeByGUID( toolGUID ) == nullptr );
+                CHECK_FALSE( graph.isSimulationRemoved( toolGUID ) );
             }
 
             SECTION( "A removed node starts no collision until it is back" )

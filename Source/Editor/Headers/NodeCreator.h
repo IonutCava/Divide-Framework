@@ -81,6 +81,8 @@ namespace Divide
         /// False if a node below wasn't restored
         [[nodiscard]] bool onRestored( const XML::SceneNode& captured, const SceneGraphNode& node );
         void registerUndo( const Scene& scene, const std::shared_ptr<NodeGroup>& group, string name, bool added );
+        /// Empty if Undo and Redo can take the nodes out again
+        [[nodiscard]] string removalBlockedReason( const NodeGroup& group ) const;
         static void AddGeometryBounds( const SceneGraphNode& node, const mat4<F32>& nodeMatrix, BoundingBox& boundsInOut );
         static void PlaceNode( const SceneGraphNode& node, NodePlacement placement, const float3& position );
         void selectNodes( const vector<SceneGraphNode*>& nodes ) const;

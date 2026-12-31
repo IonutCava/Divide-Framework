@@ -1290,6 +1290,13 @@ namespace Divide
         return it != _nodesByGUID.end() && !it->second->simulationRemoved() ? it->second : nullptr;
     }
 
+    bool SceneGraph::isSimulationRemoved( const I64 guid ) const
+    {
+        SharedLock<SharedMutex> r_lock( _nodesByTypeLock );
+        const auto it = _nodesByGUID.find( guid );
+        return it != _nodesByGUID.end() && it->second->simulationRemoved();
+    }
+
     SceneGraphNode* SceneGraph::findNode( const I64 guid ) const
     {
         if ( _root->getGUID() == guid )
