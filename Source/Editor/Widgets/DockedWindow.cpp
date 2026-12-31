@@ -29,6 +29,42 @@ namespace Divide {
             ImGui::DockBuilderGetNode( node )->SelectedTabId = ImHashStr( "#TAB", 4, ImHashStr( *windows.begin() ) );
         }
 
+        /// Migrates pre-localisation ImGui.ini window settings (hashed without "###") to the new "###" stable IDs
+        /// so existing UserData/Editor/ImGui.ini layouts keep every panel docked in place.
+        void MigrateLegacyWindowSetting( const char* windowName )
+        {
+            if ( windowName == nullptr )
+            {
+                return;
+            }
+            const char* const idSeparator = std::strstr( windowName, "###" );
+            if ( idSeparator == nullptr )
+            {
+                return;
+            }
+            const ImGuiID newID = ImHashStr( windowName );
+            if ( ImGui::FindWindowSettingsByID( newID ) != nullptr )
+            {
+                return;
+            }
+            const char* const legacyName = idSeparator + 3;
+            const ImGuiID legacyID = ImHashStr( legacyName );
+            ImGuiWindowSettings* const legacySettings = ImGui::FindWindowSettingsByID( legacyID );
+            if ( legacySettings == nullptr )
+            {
+                return;
+            }
+            legacySettings->ID = newID;
+            if ( legacySettings->DockId != 0u )
+            {
+                if ( ImGuiDockNode* const node = ImGui::DockBuilderGetNode( legacySettings->DockId );
+                     node != nullptr && node->SelectedTabId == ImHashStr( "#TAB", 4, legacyID ) )
+                {
+                    node->SelectedTabId = ImHashStr( "#TAB", 4, newID );
+                }
+            }
+        }
+
         /// A layout that was saved before a window existed gets it as a tab next to neighbour
         void DockNewWindow( const ImGuiID dockspace, const char* window, const char* neighbour, const char* sceneWindow )
         {
@@ -162,6 +198,13 @@ namespace Divide {
     {
         if ( !reset && ( ImGui::DockBuilderGetNode( dockspace ) != nullptr || !ImGui::GetCurrentContext()->SettingsWindows.empty() ) )
         {
+            for ( const char* const windowName : { windows._content, windows._output, windows._solution, windows._postFX,
+                                                   windows._properties, windows._preview, windows._diagnostics,
+                                                   windows._dayNight, windows._material } )
+            {
+                MigrateLegacyWindowSetting( windowName );
+            }
+
             const ImGuiWindowSettings* previewSettings    = ImGui::FindWindowSettingsByID( ImHashStr( windows._preview ) );
             const ImGuiWindowSettings* sceneSettings      = ImGui::FindWindowSettingsByID( ImHashStr( windows._scene ) );
             const bool                 previewSharesScene = previewSettings != nullptr && sceneSettings != nullptr &&

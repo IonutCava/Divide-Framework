@@ -5,6 +5,7 @@
 #include "Headers/CommandBufferPool.h"
 #include "Headers/GFXDevice.h"
 #include "Headers/UniformDataSnapshots.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide {
 
@@ -167,7 +168,7 @@ namespace
             }
             if ( !ValidComputeBarriers( *source, before, after ) )
             {
-                Console::errorfn( "Independent render-package compute has unsupported commands or barriers; preserving order" );
+                Console::errorfn( LOCALE_STR( "ERROR_GFX_INDEPENDENT_RENDER_PACKAGE_COMPUTE_HAS_UNSUPPORTED" ) );
                 flush();
                 buffer.add( *source );
                 continue;
