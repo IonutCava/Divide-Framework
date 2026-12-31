@@ -47,6 +47,55 @@ namespace Divide
         hashMap<U64, std::tuple<Frustum, FColour3, bool>> g_debugFrustums;
         std::array<U64, 1024> s_openProperties = {};
 
+        template<typename Scalar>
+        [[nodiscard]] constexpr ImGuiDataType ImGuiDataTypeFor() noexcept
+        {
+            if constexpr ( std::is_same_v<Scalar, I8> )
+            {
+                return ImGuiDataType_S8;
+            }
+            else if constexpr ( std::is_same_v<Scalar, I16> )
+            {
+                return ImGuiDataType_S16;
+            }
+            else if constexpr ( std::is_same_v<Scalar, I32> )
+            {
+                return ImGuiDataType_S32;
+            }
+            else if constexpr ( std::is_same_v<Scalar, I64> )
+            {
+                return ImGuiDataType_S64;
+            }
+            else if constexpr ( std::is_same_v<Scalar, U8> )
+            {
+                return ImGuiDataType_U8;
+            }
+            else if constexpr ( std::is_same_v<Scalar, U16> )
+            {
+                return ImGuiDataType_U16;
+            }
+            else if constexpr ( std::is_same_v<Scalar, U32> )
+            {
+                return ImGuiDataType_U32;
+            }
+            else if constexpr ( std::is_same_v<Scalar, U64> )
+            {
+                return ImGuiDataType_U64;
+            }
+            else if constexpr ( std::is_same_v<Scalar, F32> )
+            {
+                return ImGuiDataType_Float;
+            }
+            else if constexpr ( std::is_same_v<Scalar, D64> )
+            {
+                return ImGuiDataType_Double;
+            }
+            else
+            {
+                static_assert( !std::is_same_v<Scalar, Scalar>, "Unsupported numeric scalar type" );
+            }
+        }
+
         // Separate activate is used for stuff that does continuous value changes, e.g. colour selectors, but you only want to register the old val once
         template<typename T, bool SeparateActivate, typename Pred>
         void RegisterUndo( Editor& editor, PushConstantType Type, const T& oldVal, const T& newVal, const char* name, Pred&& dataSetter, const I64 ownerGUID = -1 )
@@ -1758,7 +1807,7 @@ namespace Divide
                               field._basicType != PushConstantType::BOOL &&
                               !field.isMatrix();
 
-        const ImGuiInputTextFlags flags = Util::GetDefaultFlagsForField(field);
+        const ImGuiInputTextFlags flags = Util::GetDefaultFlagsForField( field );
 
         const char* name = field._name.c_str();
 
@@ -1767,302 +1816,122 @@ namespace Divide
 
         const F32 step = field._step;
         bool ret = false;
-        switch ( field._basicType )
+        const bool handledNumeric = field.visitNumericType(
+            [this, isSlider, name, step, &field, flags, &ret]<typename Scalar>()
+            {
+                ret = Util::inputOrSlider<Scalar, Scalar, 1u>( _parent,                    //parent
+                                                               isSlider,                   //isSlider
+                                                               name,                       //label
+                                                               step,                       //stepIn
+                                                               ImGuiDataTypeFor<Scalar>(), //data_type
+                                                               field,                      //field
+                                                               flags,                      //flags
+                                                               field._format );            //format
+            },
+            [this, isSlider, name, step, &field, flags, &ret]<typename VecType, typename Scalar, size_t N>()
+            {
+                ret = Util::inputOrSlider<VecType, Scalar, N>( _parent,                    //parent
+                                                               isSlider,                   //isSlider
+                                                               name,                       //label
+                                                               step,                       //stepIn
+                                                               ImGuiDataTypeFor<Scalar>(), //data_type
+                                                               field,                      //field
+                                                               flags,                      //flags
+                                                               field._format );            //format
+            },
+            [this, name, step, &field, flags, &ret]<typename MatType, typename Scalar, size_t N>()
+            {
+                ret = Util::inputMatrix<MatType, N>( _parent,                    //parent
+                                                     name,                       //label
+                                                     step,                       //stepIn
+                                                     ImGuiDataTypeFor<Scalar>(), //data_type
+                                                     field,                      //field
+                                                     flags,                      //flags
+                                                     field._format );            //format
+                if ( field._basicType == PushConstantType::IMAT3 || field._basicType == PushConstantType::IMAT4 )
+                {
+                    ImGui::Separator();
+                }
+            } );
+
+        if ( !handledNumeric )
         {
-            case PushConstantType::BOOL:
+            switch ( field._basicType )
             {
-                if ( field._readOnly )
+                case PushConstantType::BOOL:
                 {
-                    ImGui::BeginDisabled();
-                }
-
-                ImFont* boldFont = ImGui::GetIO().Fonts->Fonts[1];
-
-                bool val = field.get<bool>();
-                if ( field._type == EditorComponentFieldType::SWITCH_TYPE )
-                {
-                    ret = ImGui::ToggleButton( "", &val );
-                }
-                else
-                {
-                    ret = ImGui::Checkbox( "", &val );
-                }
-                ImGui::SameLine();
-                ImGui::PushFont( boldFont, 0.f );
-                ImGui::TextUnformatted( name );
-                ImGui::PopFont();
-                if ( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
-                {
-                    if ( Util::IsPushedTooltip() )
+                    if ( field._readOnly )
                     {
-                        ImGui::SetTooltip( "%s", Util::PushedToolTip() );
+                        ImGui::BeginDisabled();
+                    }
+
+                    ImFont* boldFont = ImGui::GetIO().Fonts->Fonts[1];
+
+                    bool val = field.get<bool>();
+                    if ( field._type == EditorComponentFieldType::SWITCH_TYPE )
+                    {
+                        ret = ImGui::ToggleButton( "", &val );
                     }
                     else
                     {
-                        ImGui::SetTooltip( "%s", name );
+                        ret = ImGui::Checkbox( "", &val );
                     }
-                    skipAutoTooltip( true );
-                }
+                    ImGui::SameLine();
+                    ImGui::PushFont( boldFont, 0.f );
+                    ImGui::TextUnformatted( name );
+                    ImGui::PopFont();
+                    if ( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
+                    {
+                        if ( Util::IsPushedTooltip() )
+                        {
+                            ImGui::SetTooltip( "%s", Util::PushedToolTip() );
+                        }
+                        else
+                        {
+                            ImGui::SetTooltip( "%s", name );
+                        }
+                        skipAutoTooltip( true );
+                    }
 
-                if ( ret && !field._readOnly )
-                {
-                    if ( field._onUndoRedo )
+                    if ( ret && !field._readOnly )
                     {
-                        Util::RegisterFieldUndo( _parent, field, name, !val, val );
+                        if ( field._onUndoRedo )
+                        {
+                            Util::RegisterFieldUndo( _parent, field, name, !val, val );
+                        }
+                        else
+                        {
+                            RegisterUndo<bool, false>( _parent,                //editor
+                                                       PushConstantType::BOOL, //Type
+                                                       !val,                   //oldVal
+                                                       val,                    //newVal
+                                                       name,                   //name
+                                                       [&field]( const bool& oldVal )
+                                                       {
+                                                           field.set( oldVal );
+                                                       } );                    //dataSetter
+                        }
+                        field.set<bool>( val );
                     }
-                    else
+                    if ( field._readOnly )
                     {
-                        RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !val, val, name, [&field]( const bool& oldVal )
-                                                   {
-                                                       field.set( oldVal );
-                                                   } );
+                        ImGui::EndDisabled();
                     }
-                    field.set<bool>( val );
-                }
-                if ( field._readOnly )
+                } break;
+                case PushConstantType::FCOLOUR3:
                 {
-                    ImGui::EndDisabled();
-                }
-            }break;
-            case PushConstantType::INT:
-            {
-                switch ( field._basicTypeSize )
+                    ret = Util::colourInput3( _parent, field );
+                } break;
+                case PushConstantType::FCOLOUR4:
                 {
-                    case PushConstantSize::QWORD: ret = Util::inputOrSlider<I64, I64, 1>( _parent, isSlider, name, step, ImGuiDataType_S64, field, flags, field._format ); break;
-                    case PushConstantSize::DWORD: ret = Util::inputOrSlider<I32, I32, 1>( _parent, isSlider, name, step, ImGuiDataType_S32, field, flags, field._format ); break;
-                    case PushConstantSize::WORD:  ret = Util::inputOrSlider<I16, I16, 1>( _parent, isSlider, name, step, ImGuiDataType_S16, field, flags, field._format ); break;
-                    case PushConstantSize::BYTE:  ret = Util::inputOrSlider<I8,  I8,  1>( _parent, isSlider, name, step, ImGuiDataType_S8,  field, flags, field._format ); break;
-                    case PushConstantSize::COUNT:
-                    default:                      DIVIDE_UNEXPECTED_CALL();
-                }
-            }break;
-            case PushConstantType::UINT:
-            {
-                switch ( field._basicTypeSize )
+                    ret = Util::colourInput4( _parent, field );
+                } break;
+                default:
+                case PushConstantType::COUNT:
                 {
-                    case PushConstantSize::QWORD: ret = Util::inputOrSlider<U64, U64, 1>( _parent, isSlider, name, step, ImGuiDataType_U64, field, flags, field._format ); break;
-                    case PushConstantSize::DWORD: ret = Util::inputOrSlider<U32, U32, 1>( _parent, isSlider, name, step, ImGuiDataType_U32, field, flags, field._format ); break;
-                    case PushConstantSize::WORD:  ret = Util::inputOrSlider<U16, U16, 1>( _parent, isSlider, name, step, ImGuiDataType_U16, field, flags, field._format ); break;
-                    case PushConstantSize::BYTE:  ret = Util::inputOrSlider<U8,  U8,  1>( _parent, isSlider, name, step, ImGuiDataType_U8,  field, flags, field._format ); break;
-                    case PushConstantSize::COUNT:
-                    default:                      DIVIDE_UNEXPECTED_CALL();
-                }
-            }break;
-            case PushConstantType::DOUBLE:
-            {
-                ret = Util::inputOrSlider<D64, D64, 1>( _parent, isSlider, name, step, ImGuiDataType_Double, field, flags, field._format );
-            }break;
-            case PushConstantType::FLOAT:
-            {
-                ret = Util::inputOrSlider<F32, F32, 1>( _parent, isSlider, name, step, ImGuiDataType_Float, field, flags, field._format );
-            }break;
-            case PushConstantType::IVEC2:
-            {
-                switch ( field._basicTypeSize )
-                {
-                    case PushConstantSize::QWORD: ret = Util::inputOrSlider<vec2<I64>, I64, 2>( _parent, isSlider, name, step, ImGuiDataType_S64, field, flags, field._format ); break;
-                    case PushConstantSize::DWORD: ret = Util::inputOrSlider<int2,      I32, 2>( _parent, isSlider, name, step, ImGuiDataType_S32, field, flags, field._format ); break;
-                    case PushConstantSize::WORD:  ret = Util::inputOrSlider<vec2<I16>, I16, 2>( _parent, isSlider, name, step, ImGuiDataType_S16, field, flags, field._format ); break;
-                    case PushConstantSize::BYTE:  ret = Util::inputOrSlider<vec2<I8>,  I8,  2>( _parent, isSlider, name, step, ImGuiDataType_S8,  field, flags, field._format ); break;
-                    case PushConstantSize::COUNT:
-                    default:                      DIVIDE_UNEXPECTED_CALL();
-                }
-            }break;
-            case PushConstantType::IVEC3:
-            {
-                switch ( field._basicTypeSize )
-                {
-                    case PushConstantSize::QWORD: ret = Util::inputOrSlider<vec3<I64>, I64, 3>( _parent, isSlider, name, step, ImGuiDataType_S64, field, flags, field._format ); break;
-                    case PushConstantSize::DWORD: ret = Util::inputOrSlider<vec3<I32>, I32, 3>( _parent, isSlider, name, step, ImGuiDataType_S32, field, flags, field._format ); break;
-                    case PushConstantSize::WORD:  ret = Util::inputOrSlider<vec3<I16>, I16, 3>( _parent, isSlider, name, step, ImGuiDataType_S16, field, flags, field._format ); break;
-                    case PushConstantSize::BYTE:  ret = Util::inputOrSlider<vec3<I8>,  I8,  3>( _parent, isSlider, name, step, ImGuiDataType_S8,  field, flags, field._format ); break;
-                    case PushConstantSize::COUNT:
-                    default:                      DIVIDE_UNEXPECTED_CALL();
-                }
-            }break;
-            case PushConstantType::IVEC4:
-            {
-                switch ( field._basicTypeSize )
-                {
-                    case PushConstantSize::QWORD: ret = Util::inputOrSlider<vec4<I64>, I64, 4>( _parent, isSlider, name, step, ImGuiDataType_S64, field, flags, field._format ); break;
-                    case PushConstantSize::DWORD: ret = Util::inputOrSlider<int4,      I32, 4>( _parent, isSlider, name, step, ImGuiDataType_S32, field, flags, field._format ); break;
-                    case PushConstantSize::WORD:  ret = Util::inputOrSlider<vec4<I16>, I16, 4>( _parent, isSlider, name, step, ImGuiDataType_S16, field, flags, field._format ); break;
-                    case PushConstantSize::BYTE:  ret = Util::inputOrSlider<vec4<I8>,  I8,  4>( _parent, isSlider, name, step, ImGuiDataType_S8,  field, flags, field._format ); break;
-                    case PushConstantSize::COUNT:
-                    default:                      DIVIDE_UNEXPECTED_CALL();
-                }
-            }break;
-            case PushConstantType::UVEC2:
-            {
-                switch ( field._basicTypeSize )
-                {
-                    case PushConstantSize::QWORD: ret = Util::inputOrSlider<vec2<U64>, U64, 2>( _parent, isSlider, name, step, ImGuiDataType_U64, field, flags, field._format ); break;
-                    case PushConstantSize::DWORD: ret = Util::inputOrSlider<uint2,     U32, 2>( _parent, isSlider, name, step, ImGuiDataType_U32, field, flags, field._format ); break;
-                    case PushConstantSize::WORD:  ret = Util::inputOrSlider<vec2<U16>, U16, 2>( _parent, isSlider, name, step, ImGuiDataType_U16, field, flags, field._format ); break;
-                    case PushConstantSize::BYTE:  ret = Util::inputOrSlider<vec2<U8>,  U8,  2>( _parent, isSlider, name, step, ImGuiDataType_U8,  field, flags, field._format ); break;
-                    case PushConstantSize::COUNT:
-                    default:                      DIVIDE_UNEXPECTED_CALL();
-                }
-            }break;
-            case PushConstantType::UVEC3:
-            {
-                switch ( field._basicTypeSize )
-                {
-                    case PushConstantSize::QWORD: ret = Util::inputOrSlider<vec3<U64>, U64, 3>( _parent, isSlider, name, step, ImGuiDataType_U64, field, flags, field._format ); break;
-                    case PushConstantSize::DWORD: ret = Util::inputOrSlider<uint3,     U32, 3>( _parent, isSlider, name, step, ImGuiDataType_U32, field, flags, field._format ); break;
-                    case PushConstantSize::WORD:  ret = Util::inputOrSlider<vec3<U16>, U16, 3>( _parent, isSlider, name, step, ImGuiDataType_U16, field, flags, field._format ); break;
-                    case PushConstantSize::BYTE:  ret = Util::inputOrSlider<vec3<U8>,  U8,  3>( _parent, isSlider, name, step, ImGuiDataType_U8,  field, flags, field._format ); break;
-                    case PushConstantSize::COUNT:
-                    default:                      DIVIDE_UNEXPECTED_CALL();
-                }
-            }break;
-            case PushConstantType::UVEC4:
-            {
-                switch ( field._basicTypeSize )
-                {
-                    case PushConstantSize::QWORD: ret = Util::inputOrSlider<vec4<U64>, U64, 4>( _parent, isSlider, name, step, ImGuiDataType_U64, field, flags, field._format ); break;
-                    case PushConstantSize::DWORD: ret = Util::inputOrSlider<uint4,     U32, 4>( _parent, isSlider, name, step, ImGuiDataType_U32, field, flags, field._format ); break;
-                    case PushConstantSize::WORD:  ret = Util::inputOrSlider<vec4<U16>, U16, 4>( _parent, isSlider, name, step, ImGuiDataType_U16, field, flags, field._format ); break;
-                    case PushConstantSize::BYTE:  ret = Util::inputOrSlider<vec4<U8>,  U8,  4>( _parent, isSlider, name, step, ImGuiDataType_U8,  field, flags, field._format ); break;
-                    case PushConstantSize::COUNT:
-                    default:                      DIVIDE_UNEXPECTED_CALL();
-                }
-            }break;
-            case PushConstantType::VEC2:
-            {
-                ret = Util::inputOrSlider<float2, F32, 2>( _parent, isSlider, name, step, ImGuiDataType_Float, field, flags, field._format );
-            }break;
-            case PushConstantType::VEC3:
-            {
-                ret = Util::inputOrSlider<float3, F32, 3>( _parent, isSlider, name, step, ImGuiDataType_Float, field, flags, field._format );
-            }break;
-            case PushConstantType::VEC4:
-            {
-                ret = Util::inputOrSlider<float4, F32, 4>( _parent, isSlider, name, step, ImGuiDataType_Float, field, flags, field._format );
-            }break;
-            case PushConstantType::DVEC2:
-            {
-                ret = Util::inputOrSlider<vec2<D64>, D64, 2>( _parent, isSlider, name, step, ImGuiDataType_Double, field, flags, field._format );
-            }break;
-            case PushConstantType::DVEC3:
-            {
-                ret = Util::inputOrSlider<vec3<D64>, D64, 3>( _parent, isSlider, name, step, ImGuiDataType_Double, field, flags, field._format );
-            }break;
-            case PushConstantType::DVEC4:
-            {
-                ret = Util::inputOrSlider<vec4<D64>, D64, 4>( _parent, isSlider, name, step, ImGuiDataType_Double, field, flags, field._format );
-            }break;
-            case PushConstantType::IMAT2:
-            {
-                switch ( field._basicTypeSize )
-                {
-                    case PushConstantSize::QWORD: ret = Util::inputMatrix<mat2<I64>, 2>( _parent, name, step, ImGuiDataType_S64, field, flags, field._format ); break;
-                    case PushConstantSize::DWORD: ret = Util::inputMatrix<mat2<I32>, 2>( _parent, name, step, ImGuiDataType_S32, field, flags, field._format ); break;
-                    case PushConstantSize::WORD:  ret = Util::inputMatrix<mat2<I16>, 2>( _parent, name, step, ImGuiDataType_S16, field, flags, field._format ); break;
-                    case PushConstantSize::BYTE:  ret = Util::inputMatrix<mat2<I8>,  2>( _parent, name, step, ImGuiDataType_S8,  field, flags, field._format ); break;
-                    case PushConstantSize::COUNT:
-                    default:                      DIVIDE_UNEXPECTED_CALL();
-                }
-            }break;
-            case PushConstantType::IMAT3:
-            {
-                switch ( field._basicTypeSize )
-                {
-                    case PushConstantSize::QWORD: ret = Util::inputMatrix<mat3<I64>, 3>( _parent, name, step, ImGuiDataType_S64, field, flags, field._format ); break;
-                    case PushConstantSize::DWORD: ret = Util::inputMatrix<mat3<I32>, 3>( _parent, name, step, ImGuiDataType_S32, field, flags, field._format ); break;
-                    case PushConstantSize::WORD:  ret = Util::inputMatrix<mat3<I16>, 3>( _parent, name, step, ImGuiDataType_S16, field, flags, field._format ); break;
-                    case PushConstantSize::BYTE:  ret = Util::inputMatrix<mat3<I8>,  3>( _parent, name, step, ImGuiDataType_S8,  field, flags, field._format ); break;
-                    case PushConstantSize::COUNT:
-                    default:                      DIVIDE_UNEXPECTED_CALL();
-                }
-                ImGui::Separator();
-            }break;
-            case PushConstantType::IMAT4:
-            {
-                switch ( field._basicTypeSize )
-                {
-                    case PushConstantSize::QWORD: ret = Util::inputMatrix<mat4<I64>, 4>( _parent, name, step, ImGuiDataType_S64, field, flags, field._format ); break;
-                    case PushConstantSize::DWORD: ret = Util::inputMatrix<mat4<I32>, 4>( _parent, name, step, ImGuiDataType_S32, field, flags, field._format ); break;
-                    case PushConstantSize::WORD:  ret = Util::inputMatrix<mat4<I16>, 4>( _parent, name, step, ImGuiDataType_S16, field, flags, field._format ); break;
-                    case PushConstantSize::BYTE:  ret = Util::inputMatrix<mat4<I8>,  4>( _parent, name, step, ImGuiDataType_S8,  field, flags, field._format ); break;
-                    case PushConstantSize::COUNT:
-                    default:                      DIVIDE_UNEXPECTED_CALL();
-                }
-                ImGui::Separator();
-            }break;
-            case PushConstantType::UMAT2:
-            {
-                switch ( field._basicTypeSize )
-                {
-                    case PushConstantSize::QWORD: ret = Util::inputMatrix<mat2<U64>, 2>( _parent, name, step, ImGuiDataType_U64, field, flags, field._format ); break;
-                    case PushConstantSize::DWORD: ret = Util::inputMatrix<mat2<U32>, 2>( _parent, name, step, ImGuiDataType_U32, field, flags, field._format ); break;
-                    case PushConstantSize::WORD:  ret = Util::inputMatrix<mat2<U16>, 2>( _parent, name, step, ImGuiDataType_U16, field, flags, field._format ); break;
-                    case PushConstantSize::BYTE:  ret = Util::inputMatrix<mat2<U8>,  2>( _parent, name, step, ImGuiDataType_U8,  field, flags, field._format ); break;
-                    case PushConstantSize::COUNT:
-                    default:                      DIVIDE_UNEXPECTED_CALL();
-                }
-            }break;
-            case PushConstantType::UMAT3:
-            {
-                switch ( field._basicTypeSize )
-                {
-                    case PushConstantSize::QWORD: ret = Util::inputMatrix<mat3<U64>, 3>( _parent, name, step, ImGuiDataType_U64, field, flags, field._format ); break;
-                    case PushConstantSize::DWORD: ret = Util::inputMatrix<mat3<U32>, 3>( _parent, name, step, ImGuiDataType_U32, field, flags, field._format ); break;
-                    case PushConstantSize::WORD:  ret = Util::inputMatrix<mat3<U16>, 3>( _parent, name, step, ImGuiDataType_U16, field, flags, field._format ); break;
-                    case PushConstantSize::BYTE:  ret = Util::inputMatrix<mat3<U8>,  3>( _parent, name, step, ImGuiDataType_U8,  field, flags, field._format ); break;
-                    case PushConstantSize::COUNT:
-                    default:                      DIVIDE_UNEXPECTED_CALL();
-                }
-            }break;
-            case PushConstantType::UMAT4:
-            {
-                switch ( field._basicTypeSize )
-                {
-                    case PushConstantSize::QWORD: ret = Util::inputMatrix<mat4<U64>, 4>( _parent, name, step, ImGuiDataType_U64, field, flags, field._format ); break;
-                    case PushConstantSize::DWORD: ret = Util::inputMatrix<mat4<U32>, 4>( _parent, name, step, ImGuiDataType_U32, field, flags, field._format ); break;
-                    case PushConstantSize::WORD:  ret = Util::inputMatrix<mat4<U16>, 4>( _parent, name, step, ImGuiDataType_U16, field, flags, field._format ); break;
-                    case PushConstantSize::BYTE:  ret = Util::inputMatrix<mat4<U8>,  4>( _parent, name, step, ImGuiDataType_U8,  field, flags, field._format ); break;
-                    case PushConstantSize::COUNT:
-                    default:                      DIVIDE_UNEXPECTED_CALL();
-                }
-            }break;
-            case PushConstantType::MAT2:
-            {
-                ret = Util::inputMatrix<mat2<F32>, 2>( _parent, name, step, ImGuiDataType_Float, field, flags, field._format );
-            }break;
-            case PushConstantType::MAT3:
-            {
-                ret = Util::inputMatrix<mat3<F32>, 3>( _parent, name, step, ImGuiDataType_Float, field, flags, field._format );
-            }break;
-            case PushConstantType::MAT4:
-            {
-                ret = Util::inputMatrix<mat4<F32>, 4>( _parent, name, step, ImGuiDataType_Float, field, flags, field._format );
-            }break;
-            case PushConstantType::DMAT2:
-            {
-                ret = Util::inputMatrix<mat2<D64>, 2>( _parent, name, step, ImGuiDataType_Double, field, flags, field._format );
-            }break;
-            case PushConstantType::DMAT3:
-            {
-                ret = Util::inputMatrix<mat3<D64>, 3>( _parent, name, step, ImGuiDataType_Double, field, flags, field._format );
-            }break;
-            case PushConstantType::DMAT4:
-            {
-                ret = Util::inputMatrix<mat4<D64>, 4>( _parent, name, step, ImGuiDataType_Double, field, flags, field._format );
-            }break;
-            case PushConstantType::FCOLOUR3:
-            {
-                ret = Util::colourInput3( _parent, field );
-            }break;
-            case PushConstantType::FCOLOUR4:
-            {
-                ret = Util::colourInput4( _parent, field );
-            }break;
-            default:
-            case PushConstantType::COUNT:
-            {
-                ImGui::TextUnformatted( name );
-            }break;
+                    ImGui::TextUnformatted( name );
+                } break;
+            }
         }
         Util::PopTooltip();
         ImGui::PopID();
