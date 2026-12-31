@@ -54,7 +54,7 @@ template<>
 struct PropertyDescriptor<Terrain>
 {
     using LayerDataEntry = std::array<float2, 4>;
-    using LayerData = std::array<LayerDataEntry, 8>;
+    using LayerData = std::array<LayerDataEntry, Config::Terrain::MAX_BLEND_MAPS>;
     using GrassMaps = fixed_vector<GrassMapEntry, MAX_GRASS_MAP_LAYERS, false>;
 
     hashMap<U64, string> _variables{};
@@ -66,10 +66,12 @@ struct PropertyDescriptor<Terrain>
     float2            _altitudeRange{0.f, 1.f};
     vec2<U16>            _dimensions{ U16_ONE, U16_ONE };
     F32                  _startWidth{0.25f};
+    U32                  _revision{0u}; ///< Counts the editor's reloads, so a changed terrain can load next to the one it replaces
     U8                   _ringCount{4u};
     U8                   _textureLayers{1u};
     bool                 _active{false};
     bool                 _layerLookup{false}; // <alphaMaps layerLookup="true">, needed by Terrain::dominantLayer()
+    bool                 _hasVegetation{false};
 };
 
 using TerrainDescriptor = PropertyDescriptor<Terrain>;
@@ -80,9 +82,21 @@ inline size_t GetHash( const TerrainDescriptor& descriptor ) noexcept;
 void Init( TerrainDescriptor& descriptor, std::string_view name );
 
 [[nodiscard]] bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, std::string_view name );
+/// The resource of a terrain node, from the node's XML and its terrain folder. Empty if a terrain can't be made from them
+[[nodiscard]] std::optional<ResourceDescriptor<Terrain>> TerrainResourceDescriptor( const XML::Node& pt, std::string_view nodeName, U32 revision );
 /// Reads every `<grassMap channelMask="..">file</grassMap>` child of the `<vegetation>` node, in order. Needs 1 to MAX_GRASS_MAP_LAYERS entries.
 [[nodiscard]] bool ParseGrassMaps( const XML::Node& vegetationNode, TerrainDescriptor::GrassMaps& mapsOut, std::string_view terrainDescriptorName );
               void SaveToXML( const TerrainDescriptor& descriptor, const XML::Node& pt);
+
+/// The grass billboards' comma-separated texture lists, in billboard order
+struct GrassBillboardLists
+{
+    string _albedo;
+    string _normals; ///< Empty unless every billboard names a normal map, so its layers match the albedo list's
+    string _orm; ///< Empty unless every billboard names a packed occlusion, roughness and metalness map
+};
+/// Logs once for a surface map that only some billboards name
+[[nodiscard]] GrassBillboardLists BuildGrassBillboardLists( const TerrainDescriptor& descriptor );
 
 void AddVariable( TerrainDescriptor& descriptor, std::string_view name, std::string_view value );
 [[nodiscard]] string GetVariable( const TerrainDescriptor& descriptor, std::string_view name );

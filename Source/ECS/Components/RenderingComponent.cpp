@@ -420,6 +420,14 @@ namespace Divide
         }
     }
 
+    void RenderingComponent::onNodeReplaced()
+    {
+        instantiateMaterial( _parentSGN->getNode().getMaterialTemplate() );
+        onRenderOptionChanged( RenderOptions::RECEIVE_SHADOWS, renderOptionEnabled( RenderOptions::RECEIVE_SHADOWS ) );
+        _drawCommands.reset();
+        clearDrawPackages();
+    }
+
     void RenderingComponent::setMinRenderRange( const F32 minRange ) noexcept
     {
         _renderRange.min = std::max( minRange, 0.f );
