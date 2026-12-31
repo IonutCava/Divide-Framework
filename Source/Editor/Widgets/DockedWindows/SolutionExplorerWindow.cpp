@@ -987,11 +987,12 @@ namespace Divide {
     bool SolutionExplorerWindow::removeSelectedNodes()
     {
         NodeCreator::Removal removal = selectedRemoval();
-        if ( removal._nodeGUIDs.empty() || Attorney::EditorSolutionExplorerWindow::lockSolutionExplorer( _parent ) )
+        if ( removal._nodeGUIDs.empty() )
         {
             return false;
         }
 
+        _removalToConfirm = {};
         if ( removal._blockedReason != nullptr )
         {
             Attorney::EditorGeneralWidget::showStatusMessage( _parent, removal._blockedReason, Time::SecondsToMilliseconds<F32>( 3 ), true );

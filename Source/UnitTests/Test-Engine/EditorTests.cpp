@@ -1463,6 +1463,47 @@ namespace Divide
         CHECK( tooltip.find( "Top" ) == std::string::npos );
     }
 
+    TEST_CASE( "A collapsed window that asks for the focus shows its contents", "[editor]" )
+    {
+        if constexpr ( !Config::Build::ENABLE_EDITOR )
+        {
+            SKIP( "Requires an editor build" );
+        }
+        ImGuiContext* previousContext = ImGui::GetCurrentContext();
+        ImGuiContext* context = ImGui::CreateContext();
+        ImGui::SetCurrentContext( context );
+        SCOPE_EXIT
+        {
+            ImGui::DestroyContext( context );
+            ImGui::SetCurrentContext( previousContext );
+        };
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename  = nullptr;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        io.ConfigFlags  |= ImGuiConfigFlags_DockingEnable;
+        io.DisplaySize  = ImVec2( 1000.f, 600.f );
+
+        bool pending = false;
+        const auto showsContents = [&pending]()
+        {
+            ImGui::NewFrame();
+            const bool open = ImGui::Begin( "Floating" );
+            DockedWindow::FocusOnFirstDraw( pending );
+            ImGui::End();
+            ImGui::EndFrame();
+            return open;
+        };
+        showsContents();
+        ImGui::SetWindowCollapsed( "Floating", true );
+        showsContents();
+        REQUIRE_FALSE( showsContents() );
+
+        pending = true;
+        showsContents();
+        CHECK( showsContents() );
+        CHECK_FALSE( pending );
+    }
+
     TEST_CASE( "Undo and redo shortcuts follow the editing state, not keyboard focus", "[editor][input]" )
     {
         using EditorShortcuts::HistoryAction;

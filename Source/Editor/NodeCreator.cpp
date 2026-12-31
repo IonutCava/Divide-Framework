@@ -556,7 +556,15 @@ namespace Divide
         for ( const I64 guid : nodeGUIDs )
         {
             const SceneGraphNode* node = scene->sceneGraph()->findNodeByGUID( guid );
-            if ( node == nullptr || IsBelowOneOf( *node, nodeGUIDs ) )
+            if ( node == nullptr )
+            {
+                continue;
+            }
+            if ( ret._blockedReason == nullptr && node->hasFlag( SceneGraphNode::Flags::SELECTION_LOCKED ) )
+            {
+                ret._blockedReason = LOCALE_TEXT( "EDITOR_SE_TIP_SELECTION_LOCKED" );
+            }
+            if ( IsBelowOneOf( *node, nodeGUIDs ) )
             {
                 continue;
             }
@@ -610,22 +618,29 @@ namespace Divide
             }
         }
 
+        const auto findNode = [this, &sceneGraph]( const NodeGroup::Entry& entry ) -> const SceneGraphNode*
+        {
+            return entry._inScene ? sceneGraph.findNodeByGUID( currentGUID( entry._nodeGUID ) ) : nullptr;
+        };
+        // From now on, a node that got below another one after an Undo leaves and comes back with that one
+        dvd_erase_if( group->_entries, [&findNode, &nodeGUIDs]( const NodeGroup::Entry& entry )
+        {
+            const SceneGraphNode* node = findNode( entry );
+            return node != nullptr && IsBelowOneOf( *node, nodeGUIDs );
+        } );
+
         string removedName;
         U32 removedCount = 0u;
         for ( NodeGroup::Entry& entry : group->_entries )
         {
-            const SceneGraphNode* node = entry._inScene ? sceneGraph.findNodeByGUID( currentGUID( entry._nodeGUID ) ) : nullptr;
+            const SceneGraphNode* node = findNode( entry );
             if ( node == nullptr )
             {
-                if ( group->_inHistory )
+                if ( group->_inHistory && entry._inScene )
                 {
                     showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_GONE" ), entry._name ), true );
                 }
                 continue;
-            }
-            if ( IsBelowOneOf( *node, nodeGUIDs ) )
-            {
-                continue; // It was moved there after an Undo, and leaves and comes back with that node
             }
 
             XML::SceneNode captured = node->savedWithScene() ? SceneGraph::CaptureNode( *node ) : XML::SceneNode{};
@@ -667,6 +682,7 @@ namespace Divide
     {
         const SceneGraph& sceneGraph = *scene.sceneGraph();
         NodeNames names{ sceneGraph }; // Other nodes can have taken them in the meantime
+        NodeGroup missing;
         vector<SceneGraphNode*> restored;
         for ( NodeGroup::Entry& entry : group._entries )
         {
@@ -695,7 +711,7 @@ namespace Divide
                 showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_ERR_ADD" ), entry._name ), true );
                 continue;
             }
-            if ( !onRestored( entry._captured, *node ) )
+            if ( !onRestored( entry._captured, *node, missing ) )
             {
                 showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_ERR_RESTORED_PARTLY" ), entry._name ), true );
             }
@@ -705,6 +721,7 @@ namespace Divide
             _lastAddedGUID  = entry._nodeGUID;
             restored.push_back( node );
         }
+        std::ranges::move( missing._entries, std::back_inserter( group._entries ) );
         for ( const NodeGroup::Entry& entry : group._entries )
         {
             if ( entry._inScene && sceneGraph.findNodeByGUID( currentGUID( entry._nodeGUID ) ) == nullptr )
@@ -722,7 +739,7 @@ namespace Divide
         Attorney::EditorNodeCreator::registerUnsavedSceneChanges( _parent );
     }
 
-    bool NodeCreator::onRestored( const XML::SceneNode& captured, const SceneGraphNode& node )
+    bool NodeCreator::onRestored( const XML::SceneNode& captured, const SceneGraphNode& node, NodeGroup& missingOut )
     {
         _replacedGUIDs.emplace_back( captured.snapshot->_nodeGUID, node.getGUID() );
         Attorney::EditorNodeCreator::onNodeTransformEdited( _parent, node );
@@ -731,7 +748,11 @@ namespace Divide
         for ( const XML::SceneNode& child : captured.children )
         {
             const SceneGraphNode* restoredChild = FindRestored( node, child );
-            const bool restored = restoredChild != nullptr && onRestored( child, *restoredChild );
+            if ( restoredChild == nullptr && !child.generated ) // The scene has already moved up what was below a generated node
+            {
+                missingOut._entries.push_back( { ._captured = child, ._name = child.name, ._parentGUID = node.getGUID(), ._inScene = false } );
+            }
+            const bool restored = restoredChild != nullptr && onRestored( child, *restoredChild, missingOut );
             complete = complete && restored;
         }
         return complete;

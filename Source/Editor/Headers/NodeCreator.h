@@ -82,7 +82,7 @@ namespace Divide
         void removeNodes( Scene& scene, const std::shared_ptr<NodeGroup>& group );
         void restoreNodes( Scene& scene, NodeGroup& group );
         /// False if a node below wasn't restored
-        [[nodiscard]] bool onRestored( const XML::SceneNode& captured, const SceneGraphNode& node );
+        [[nodiscard]] bool onRestored( const XML::SceneNode& captured, const SceneGraphNode& node, NodeGroup& missingOut );
         void registerUndo( const Scene& scene, const std::shared_ptr<NodeGroup>& group, string name, bool added );
         /// Empty if Undo and Redo can take the nodes out again
         [[nodiscard]] string removalBlockedReason( const NodeGroup& group ) const;
