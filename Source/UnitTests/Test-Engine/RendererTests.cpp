@@ -4608,6 +4608,22 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Commands added after a clear or a batch are still batched", "[renderer][command_buffer]" )
+    {
+        const Rect<I32> area{ 10, 20, 30, 40 };
+        GFX::CommandBuffer commands;
+        commands.clear( "Pooled", 4u );
+
+        commands.add<GFX::SetViewportCommand>()->_viewport = area;
+        commands.add<GFX::SetViewportCommand>()->_viewport = area;
+        commands.batch();
+        CHECK( commands.commands().size() == 1u );
+
+        commands.add<GFX::SetViewportCommand>()->_viewport = area;
+        commands.batch();
+        CHECK( commands.commands().size() == 1u );
+    }
+
     namespace
     {
         template<size_t... Indices>
