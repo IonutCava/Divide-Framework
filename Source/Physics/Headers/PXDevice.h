@@ -81,6 +81,7 @@ public:
     void dragTarget(U8 slot, const float3& target, PhysicsDragMode mode) override;
     void endDrag(U8 slot) override;
     [[nodiscard]] bool dragGrabPoint(U8 slot, float3& pointOut) const override;
+    [[nodiscard]] PhysicsCastResult castClosest( const PhysicsCast& query ) const override;
     void debugDraw( const float3& cameraPosition, bool allColliders, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut ) override;
 
     [[nodiscard]] PhysicsAPIWrapper& getImpl() { DIVIDE_ASSERT(_api != nullptr); return *_api; }

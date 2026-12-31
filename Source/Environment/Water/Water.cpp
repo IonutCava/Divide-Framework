@@ -207,9 +207,9 @@ namespace Divide
                 shaderDescriptor._modules.push_back( fragModule );
             }
 
-            shaderDescriptor._globalDefines.emplace_back( "_refractionTint PushData0[0].xyz" );
+            shaderDescriptor._globalDefines.emplace_back( "_refractionTint PushData0[0].rgb" );
             shaderDescriptor._globalDefines.emplace_back( "_specularShininess PushData0[0].w" );
-            shaderDescriptor._globalDefines.emplace_back( "_waterDistanceFogColour PushData0[1].xyz" );
+            shaderDescriptor._globalDefines.emplace_back( "_waterDistanceFogColour PushData0[1].rgb" );
             shaderDescriptor._globalDefines.emplace_back( "_foamWidth PushData0[1].w" );
             shaderDescriptor._globalDefines.emplace_back( "_noiseTile PushData0[2].xy" );
             shaderDescriptor._globalDefines.emplace_back( "_noiseFactor PushData0[2].zw" );
@@ -633,14 +633,6 @@ namespace Divide
             writeFoamEdge( renderParams, underwater, bufferInOut );
         }
 
-        const PlatformContext& context = passManager->parent().platformContext();
-        const RenderTarget* rt = context.gfx().renderTargetPool().getRenderTarget( params._target );
-
-        GFX::ComputeMipMapsCommand computeMipMapsCommand = {};
-        computeMipMapsCommand._texture = rt->getAttachment( RTAttachmentType::COLOUR )->texture();
-        computeMipMapsCommand._usage = ImageUsage::SHADER_READ;
-        GFX::EnqueueCommand( bufferInOut, computeMipMapsCommand );
-
         return true;
     }
 
@@ -715,25 +707,25 @@ namespace Divide
             return false;
         }
 
-        Plane<F32> reflectionPlane;
-        updatePlaneEquation( renderParams._sgn, reflectionPlane, true, reflPlaneOffset() );
+        // The pose drawn this frame
+        const F32 blend = to_F32( GFXDevice::FrameInterpolationFactor() );
+        const TransformValues pose = renderParams._sgn->get<TransformComponent>()->getInterpolatedWorldValues( blend );
+
+        Plane<F32> reflectionPlane = SurfacePlane( pose._translation, pose._orientation, true, reflPlaneOffset() );
         reflectionPlane._distance += g_reflectionPlaneCorrectionHeight;
 
         const PlanarReflector::Settings settings
         {
             ._clearColour    = DefaultColours::BLUE,
             ._minExtents     = float3( 1.5f ),
+            ._sampleMargin   = std::max( _noiseFactor.x, _noiseFactor.y ), // WATER_WAVE_OFFSET, normals up to one apart
             ._blurKernelSize = _blurReflections ? _blurKernelSize : U16_ZERO
         };
-        _reflector->render( renderParams, reflectionPlane, settings, bufferInOut, memCmdInOut );
-
-        return true;
-    }
-
-    void WaterPlane::updatePlaneEquation( const SceneGraphNode* sgn, Plane<F32>& plane, const bool reflection, const F32 offset ) const
-    {
-        const TransformComponent* transform = sgn->get<TransformComponent>();
-        plane = SurfacePlane( transform->getWorldPosition(), transform->getWorldOrientation(), reflection, offset );
+        const std::array<float3, 4> surfaceCorners = PlanarReflector::FaceCorners( pose._translation,
+                                                                                   pose._orientation,
+                                                                                   pose._scale,
+                                                                                   getBounds() );
+        return _reflector->render( renderParams, reflectionPlane, surfaceCorners, settings, bufferInOut, memCmdInOut );
     }
 
     Plane<F32> WaterPlane::SurfacePlane( const float3& surfacePositionW, const quatf& orientationW, const bool facingUp, const F32 offset ) noexcept

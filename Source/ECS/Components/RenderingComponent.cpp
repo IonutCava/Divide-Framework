@@ -35,7 +35,9 @@
 #include "Core/Memory/Headers/AllocationTracker.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
+#include "Rendering/Headers/Renderer.h"
 #include "Rendering/RenderPass/Headers/NodeBufferedData.h"
+#include "Rendering/RenderPass/Headers/PlanarReflectionFilter.h"
 #include "Rendering/RenderPass/Headers/PlanarReflector.h"
 #include "Rendering/RenderPass/Headers/RenderPassExecutor.h"
 
@@ -418,6 +420,14 @@ namespace Divide
         }
     }
 
+    void RenderingComponent::onNodeReplaced()
+    {
+        instantiateMaterial( _parentSGN->getNode().getMaterialTemplate() );
+        onRenderOptionChanged( RenderOptions::RECEIVE_SHADOWS, renderOptionEnabled( RenderOptions::RECEIVE_SHADOWS ) );
+        _drawCommands.reset();
+        clearDrawPackages();
+    }
+
     void RenderingComponent::setMinRenderRange( const F32 minRange ) noexcept
     {
         _renderRange.min = std::max( minRange, 0.f );
@@ -536,7 +546,7 @@ namespace Divide
         return !_drawCommands.commands().empty();
     }
 
-    float3 RenderingComponent::getEmissive() const
+    FColour3 RenderingComponent::getEmissive() const
     {
         if ( _emissiveOverride )
         {
@@ -545,7 +555,7 @@ namespace Divide
         return _materialInstance != INVALID_HANDLE<Material> ? Get( _materialInstance )->properties().emissive() : VECTOR3_ZERO;
     }
 
-    void RenderingComponent::setEmissiveOverride( const float3& colour ) noexcept
+    void RenderingComponent::setEmissiveOverride( const FColour3& colour ) noexcept
     {
         _emissiveOverride = colour;
     }
@@ -1230,7 +1240,13 @@ namespace Divide
                                                       : renderPlanarReflection( params, bufferInOut, memCmdInOut );
             if ( rendered )
             {
-                RTAttachment* targetAtt = _gfxContext.renderTargetPool().getRenderTarget(reflectRTID)->getAttachment(RTAttachmentType::COLOUR);
+                const RTAttachment* targetAtt = _gfxContext.renderTargetPool().getRenderTarget(reflectRTID)->getAttachment(RTAttachmentType::COLOUR);
+                if ( !_reflectionCallback && Get( _materialInstance )->properties().roughReflections() )
+                {
+                    // Null for a few frames: the sharp image stands in
+                    const RTAttachment* filteredAtt = _gfxContext.getRenderer().planarReflectionFilter().filteredAttachment( reflectionIndex );
+                    targetAtt = filteredAtt != nullptr ? filteredAtt : targetAtt;
+                }
 
                 LockGuard<SharedMutex> w_lock( _renderPackagesLock );
                 if (reflectorType == ReflectorType::PLANAR)
@@ -1270,13 +1286,13 @@ namespace Divide
                                                      GFX::MemoryBarrierCommand& memCmdInOut )
     {
         // The pose drawn this frame, as RenderPassExecutor::processVisibleNodeTransform blends it
-        const TransformComponent::Values& world = _parentSGN->get<TransformComponent>()->world();
         const F32 blend = to_F32( GFXDevice::FrameInterpolationFactor() );
-        const TransformValues pose = Lerp( world._previousValues, world._values, blend );
+        const TransformValues pose = _parentSGN->get<TransformComponent>()->getInterpolatedWorldValues( blend );
+        const BoundingBox& localBounds = _parentSGN->getNode().getBounds();
         const Plane<F32> mirrorPlane = PlanarReflector::FacePlane( pose._translation,
                                                                    pose._orientation,
                                                                    pose._scale,
-                                                                   _parentSGN->getNode().getBounds() );
+                                                                   localBounds );
 
         params._camera->updateLookAt();
         if ( mirrorPlane.signedDistanceToPoint( params._camera->snapshot()._eye ) <= 0.f )
@@ -1290,13 +1306,20 @@ namespace Divide
             Util::StringFormatTo( cameraName, "PlanarReflection_{}", _parentSGN->getGUID() );
             _mirrorPass = std::make_unique<PlanarReflector>( cameraName );
         }
+
+        const bool roughReflections = Get( _materialInstance )->properties().roughReflections();
         const PlanarReflector::Settings settings
         {
-            ._blurKernelSize = Config::PLANAR_MIRROR_BLUR_KERNEL_SIZE,
-            ._gaussianBlur   = false
+            ._sampleMargin    = roughReflections ? Config::PlanarFilter::MAX_SHIFT : 0.f,
+            ._blurKernelSize  = Config::PLANAR_MIRROR_BLUR_KERNEL_SIZE,
+            ._gaussianBlur    = false,
+            ._filterRoughness = roughReflections
         };
-        _mirrorPass->render( params, mirrorPlane, settings, bufferInOut, memCmdInOut );
-        return true;
+        const std::array<float3, 4> faceCorners = PlanarReflector::FaceCorners( pose._translation,
+                                                                                pose._orientation,
+                                                                                pose._scale,
+                                                                                localBounds );
+        return _mirrorPass->render( params, mirrorPlane, faceCorners, settings, bufferInOut, memCmdInOut );
     }
 
     bool RenderingComponent::updateRefraction( const RefractorType refractorType,
