@@ -45,6 +45,7 @@ class ResourceCache;
 class PlatformContext;
 
 FWD_DECLARE_MANAGED_CLASS(PostFX);
+FWD_DECLARE_MANAGED_CLASS(PlanarReflectionFilter);
 FWD_DECLARE_MANAGED_CLASS(ShaderBuffer);
 
 class Renderer final : public PlatformContextComponent {
@@ -61,6 +62,8 @@ class Renderer final : public PlatformContextComponent {
     [[nodiscard]] PostFX& postFX() { return *_postFX; }
 
     [[nodiscard]] const PostFX& postFX() const { return *_postFX; }
+
+    [[nodiscard]] PlanarReflectionFilter& planarReflectionFilter() { return *_planarReflectionFilter; }
 
   private:
       struct PerRenderStageData {
@@ -87,6 +90,7 @@ class Renderer final : public PlatformContextComponent {
     Handle<ShaderProgram> _lightBuildClusteredAABBsComputeShader = INVALID_HANDLE<ShaderProgram>;
     Handle<ShaderProgram> _decalCullComputeShader = INVALID_HANDLE<ShaderProgram>;
     PostFX_uptr _postFX;
+    PlanarReflectionFilter_uptr _planarReflectionFilter;
 
     GFX::BindPipelineCommand _lightCullPipelineCmd;
     GFX::BindPipelineCommand _lightResetCounterPipelineCmd;
