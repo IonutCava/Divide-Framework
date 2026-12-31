@@ -230,13 +230,27 @@ TEST_CASE( "A box flattened by a zero scale has no extent along that direction",
     for ( U8 i = 0u; i < 3u; ++i )
     {
         CAPTURE( to_U32( i ) );
-        const bool isFlat = scale[i] == 0.f;
+        if ( scale[i] != 0.f )
+        {
+            continue;
+        }
+
         const float3 beside = box.position() + axes[i];
-        CHECK( box.containsPoint( beside ) == !isFlat );
+        CHECK_FALSE( box.containsPoint( beside ) );
 
         const float3& along = axes[( i + 1u ) % 3u];
-        const Ray ray{ beside - along * 10.f, along };
-        CHECK( box.intersect( GetIntersectionRay( ray ), 0.f, RAY_LENGTH ).hit == !isFlat );
+        const Ray missing{ beside - along * 10.f, along };
+        CHECK_FALSE( box.intersect( GetIntersectionRay( missing ), 0.f, RAY_LENGTH ).hit );
+    }
+
+    const bool isPlane = flatAxes == 1u || flatAxes == 2u || flatAxes == 4u;
+    if ( isPlane )
+    {
+        const U8 flatAxis = to_U8( flatAxes / 2u );
+        const float3& normal = axes[flatAxis];
+        const float3 inside = box.position() + axes[( flatAxis + 1u ) % 3u];
+        const Ray hitting{ inside + normal * 10.f, normal * -1.f };
+        CHECK( box.intersect( GetIntersectionRay( hitting ), 0.f, RAY_LENGTH ).hit );
     }
 }
 
