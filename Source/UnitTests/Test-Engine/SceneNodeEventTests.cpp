@@ -1810,7 +1810,7 @@ namespace Divide
             light.setDiffuseColour( FColour3{ 1.f, 0.5f, 0.25f } );
             CHECK( refreshes() );
             CHECK_FALSE( refreshes() );
-            light.enabled( false );
+            static_cast<Light&>( light ).enabled( false );
             CHECK( refreshes() );
             CHECK_FALSE( refreshes() );
         } );
