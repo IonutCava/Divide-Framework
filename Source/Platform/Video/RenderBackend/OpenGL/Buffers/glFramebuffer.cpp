@@ -637,7 +637,7 @@ namespace Divide
                             case GFXDataFormat::SIGNED_SHORT:
                             case GFXDataFormat::SIGNED_INT:
                             {
-                                thread_local int4 clearColour {
+                                const int4 clearColour {
                                     FLOAT_TO_CHAR_SNORM( colour.r ),
                                     FLOAT_TO_CHAR_SNORM( colour.g ),
                                     FLOAT_TO_CHAR_SNORM( colour.b ),
@@ -649,7 +649,7 @@ namespace Divide
 
                             default:
                             {
-                                thread_local uint4 clearColour {
+                                const uint4 clearColour {
                                      FLOAT_TO_CHAR_UNORM( colour.r ),
                                      FLOAT_TO_CHAR_UNORM( colour.g ),
                                      FLOAT_TO_CHAR_UNORM( colour.b ),
