@@ -160,7 +160,7 @@ namespace Divide
         CHECK( cache.findJoystick( Input::Joystick::JOYSTICK_1, key ) == nullptr );
     }
 
-    TEST_CASE( "Every shipped left button release binding ends a drag selection", "[input][xml]" )
+    TEST_CASE( "A mouse button released with a modifier also runs its plain release actions", "[input][xml]" )
     {
         XML::Document bindings;
         string error;
@@ -169,36 +169,37 @@ namespace Divide
         INFO( error.c_str() );
         REQUIRE( isLoaded );
 
-        std::optional<U16> dragSelectEnd;
-        for ( const XML::Node action : bindings.root().child( "actions" ).children() )
+        const auto releaseActions = []( const XML::Node button )
         {
-            if ( action.attribute( "name" ) == "drag select end" )
-            {
-                dragSelectEnd = action.tryAttribute<U16>( "id" );
-            }
-        }
-        REQUIRE( dragSelectEnd.has_value() );
+            const std::string actions{ button.attribute( "actionUp" ).value_or( "" ) };
+            return Util::Split<vector<std::string>, std::string>( actions.c_str(), ',' );
+        };
 
-        size_t releaseBindings = 0u;
-        for ( const XML::Node button : bindings.root().child( "mouseButtons" ).children() )
+        const XML::Node mouseButtons = bindings.root().child( "mouseButtons" );
+        size_t comparedBindings = 0u;
+        for ( const XML::Node plain : mouseButtons.children() )
         {
-            const std::string releaseActions{ button.attribute( "actionUp" ).value_or( "" ) };
-            if ( button.text() != "LEFT" || releaseActions.empty() )
+            if ( plain.attribute( "modifier" ).has_value() )
             {
                 continue;
             }
 
-            ++releaseBindings;
-            bool endsDrag = false;
-            const auto actionIDs = Util::Split<vector<std::string>, std::string>( releaseActions.c_str(), ',' );
-            for ( const std::string& action : actionIDs )
+            for ( const XML::Node modified : mouseButtons.children() )
             {
-                U16 id = 0u;
-                endsDrag = endsDrag || ( XML::ParseValue( action, id ) && id == *dragSelectEnd );
+                if ( !modified.attribute( "modifier" ).has_value() || modified.text() != plain.text() )
+                {
+                    continue;
+                }
+
+                ++comparedBindings;
+                const auto modifiedActions = releaseActions( modified );
+                for ( const std::string& action : releaseActions( plain ) )
+                {
+                    CAPTURE( std::string{ plain.text() }, action );
+                    CHECK( std::ranges::find( modifiedActions, action ) != modifiedActions.end() );
+                }
             }
-            CAPTURE( releaseActions );
-            CHECK( endsDrag );
         }
-        CHECK( releaseBindings > 0u );
+        CHECK( comparedBindings > 0u );
     }
 }
