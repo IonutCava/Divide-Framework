@@ -1630,6 +1630,7 @@ namespace Divide
     {
         WithProject( []( PlatformContext& context, Project& project )
         {
+            context.networking()._client = std::make_unique<Networking::Client>();
             const TestNode description{ "ROOT", 0, false, {
                 { "A", 1 },
                 { "A_B", 2, false, { { "C", 3 } } },

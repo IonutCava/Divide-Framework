@@ -28,6 +28,7 @@
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Managers/Headers/ProjectManager.h"
 #include "Managers/Headers/RenderPassManager.h"
+#include "Networking/Headers/Client.h"
 #include "Platform/Video/Headers/PlanarTargets.h"
 #include "Platform/Video/Headers/RenderPackage.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
@@ -1768,6 +1769,7 @@ namespace Divide
     {
         WithEngine( []( PlatformContext& context, ProjectManager& manager )
         {
+            context.networking()._client = std::make_unique<Networking::Client>();
             Project project{ manager, ProjectID{ ._name = "ModelMoveTest" } };
             Handle<SubMesh> part = CreateResource( ResourceDescriptor<SubMesh>{ "Part" } );
             Mesh model{ ResourceDescriptor<Mesh>{ "Model" } };
