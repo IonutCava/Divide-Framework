@@ -33,6 +33,7 @@ struct CloudShadowKey
     F32 _coverage = 0.f;
     F32 _density = 0.f;
     F32 _shapeOffset = 0.f;
+    U32 _jumps = 0u; ///< Counts sudden changes, after which the whole map is redrawn at once
 
     bool operator==( const CloudShadowKey& ) const noexcept = default;
 };
@@ -50,7 +51,8 @@ struct CloudShadowRows
 class CloudShadowSchedule
 {
   public:
-    /// The rows to redraw this frame, all of them the first time. sceneTimeUS is the scene's run time, by which the light moves.
+    /// The rows to redraw this frame, all of them the first time and after a jump. sceneTimeUS is the scene's run time, by which
+    /// the light moves.
     [[nodiscard]] CloudShadowRows next( const CloudShadowKey& key, U64 sceneTimeUS ) noexcept;
 
   private:
