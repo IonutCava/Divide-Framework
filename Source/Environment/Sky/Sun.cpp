@@ -11,6 +11,7 @@ namespace Divide {
 namespace {
     /// The sun goes around the sky once a day, and never faster
     constexpr D64 SUN_STEP_SECONDS = to_D64(Config::DayNight::SUN_STEP_DEGREES) / 360.0 * 86400.0;
+    constexpr D64 DAYS_PER_YEAR = 365.0; // The calendar has only Config::DayNight::SUN_YEAR
 
     // Sun computation coefficients
     const Angle::RADIANS_D Eccentricity_A = 0.016709;
@@ -181,6 +182,51 @@ bool SunClock::advance( const D64 seconds ) noexcept
     _dateTime.tm_sec += to_I32( wholeSeconds );
     NormalizeSunDateTime( _dateTime );
     return true;
+}
+
+bool SunClock::follow( const SimpleDate date, const D64 secondsOfDay ) noexcept
+{
+    using Config::DayNight::SECONDS_PER_DAY;
+    constexpr D64 STEPS_PER_DAY = to_D64( to_U32( 360.f / Config::DayNight::SUN_STEP_DEGREES + 0.5f ) );
+
+    const D64 steps        = std::round( secondsOfDay / SECONDS_PER_DAY * STEPS_PER_DAY );
+    const D64 rounded      = std::fmod( steps, DAYS_PER_YEAR * STEPS_PER_DAY ) * SECONDS_PER_DAY / STEPS_PER_DAY;
+    const D64 wholeSeconds = std::floor( rounded );
+    const D64 fraction     = rounded - wholeSeconds;
+
+    std::tm dateTime = MakeSunDateTime( date, SimpleTime{} );
+    NormalizeSunDateTime( dateTime );
+    // Within the sun year, whose neighbours can have a leap day
+    constexpr D64 SECONDS_PER_YEAR = DAYS_PER_YEAR * SECONDS_PER_DAY;
+    const D64 startOfDay    = dateTime.tm_yday * SECONDS_PER_DAY;
+    const D64 secondsOfYear = std::fmod( SECONDS_PER_YEAR + startOfDay + wholeSeconds, SECONDS_PER_YEAR );
+    dateTime                = MakeSunDateTime( SimpleDate{ 1u, 1u }, SimpleTime{} );
+    dateTime.tm_sec         = to_I32( secondsOfYear );
+    NormalizeSunDateTime( dateTime );
+
+    const bool moves = TimeGM( &dateTime ) != TimeGM( &_dateTime ) || fraction != _secondFraction;
+    _dateTime        = dateTime;
+    _secondFraction  = fraction;
+    _pending         = 0.0;
+    return moves;
+}
+
+D64 SunClock::secondsOfDay() const noexcept
+{
+    return _dateTime.tm_hour * 3600.0 + _dateTime.tm_min * 60.0 + _dateTime.tm_sec + _secondFraction;
+}
+
+D64 SunClock::secondsSince( const SunClock& other ) const noexcept
+{
+    using Config::DayNight::SECONDS_PER_DAY;
+
+    constexpr D64 ROUNDING = 1e-6;
+
+    const D64 days         = to_D64( _dateTime.tm_yday - other._dateTime.tm_yday );
+    const D64 apart        = days * SECONDS_PER_DAY + secondsOfDay() - other.secondsOfDay();
+    const D64 passed       = std::remainder( apart, DAYS_PER_YEAR * SECONDS_PER_DAY );
+    const bool isWithinDay = std::abs( passed ) < SECONDS_PER_DAY + ROUNDING;
+    return isWithinDay ? std::remainder( passed, SECONDS_PER_DAY ) : passed;
 }
 
 SunInfo SunPosition::CalculateSunPosition(const struct tm &dateTime, const Angle::DEGREES_F latitude, const Angle::DEGREES_F longitude, const D64 secondsAfter)
