@@ -23,7 +23,6 @@ namespace Divide {
         {
             if ( !comp->_characterSettingsApplied )
             {
-                // Runs once the scene has loaded, so the character root's settings have been read from XML
                 comp->applyCharacterRootSettings();
             }
 
@@ -132,7 +131,18 @@ namespace Divide {
         refreshComponentCache();
         for ( AnimationComponent* comp : _componentCache )
         {
-            comp->_simulationStartAnimationIndex = comp->animationIndex();
+            if ( !comp->_characterSettingsApplied )
+            {
+                comp->applyCharacterRootSettings();
+            }
+            comp->_simulationStart =
+            {
+                ._clip    = comp->animationIndex(),
+                ._speed   = comp->animationSpeed(),
+                ._offset  = comp->timeOffset(),
+                ._playing = comp->_playAnimations,
+                ._reverse = comp->playInReverse()
+            };
         }
     }
 
@@ -148,9 +158,13 @@ namespace Divide {
                 continue;
             }
 
-            // A component that had not started playing starts with the first animation, as PreUpdate does
-            const U32 startIndex =
-                comp->_simulationStartAnimationIndex == U32_MAX ? 0u : comp->_simulationStartAnimationIndex;
+            const auto& start = comp->_simulationStart;
+            comp->playAnimations( start._playing );
+            comp->setPlaybackDirection( start._reverse );
+            comp->animationSpeed( start._speed );
+            comp->timeOffset( start._offset );
+
+            const U32 startIndex = start._clip == U32_MAX ? 0u : start._clip;
             if ( comp->animationIndex() != U32_MAX && comp->animationIndex() != startIndex )
             {
                 comp->playAnimation( startIndex );

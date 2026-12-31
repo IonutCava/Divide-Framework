@@ -74,6 +74,7 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     explicit AnimationComponent(SceneGraphNode* parentSGN, PlatformContext& context);
 
     void setAnimator(SceneAnimator* animator);
+    void loadFromXML( const XML::Node& pt ) override;
 
     /// Returns false, leaving the current clip playing, if no clip has this name
     bool playAnimation( std::string_view name );
@@ -129,7 +130,6 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     static void SetCharacterSpeed( SceneGraphNode* node, F32 speed );
     static void SetCharacterPlaying( SceneGraphNode* node, bool state );
     static void SetCharacterReverse( SceneGraphNode* node, bool state );
-    /// Return true if at least one component changed clip
     static bool PlayCharacterAnimation( SceneGraphNode* node, U32 index );
     static bool PlayCharacterAnimation( SceneGraphNode* node, std::string_view name );
     static void PlayCharacterNextAnimation( SceneGraphNode* node );
@@ -168,21 +168,9 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     [[nodiscard]] static bool GlobalAnimationState() noexcept { return s_globalAnimationState; }
 
    protected:
-    /// Takes the time offset, speed, playing and reverse state from an animator-less component on the character's root node
     void applyCharacterRootSettings();
     template<typename SelectClip>
     static bool ChangeCharacterClips( SceneGraphNode* node, const SelectClip& selectClip );
-
-    struct SpeedEdit
-    {
-        void capture( const AnimationComponent& part );
-        void apply( AnimationComponent& partInOut, F32 speed ) const;
-
-        F32 _originalSpeed = 1.f;
-        vector<std::pair<I64, F32>> _parts;
-    };
-
-    [[nodiscard]] EditorComponentField::UndoSetter beginSpeedEdit();
 
     void markLocalChange() noexcept;
     void setPlaybackDirection( bool reverse ) noexcept;
@@ -216,15 +204,23 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     /// Should be identical for all nodes of the same level with the same parent
     PROPERTY_R(D64, parentTimeStamp, 0.);
 
-    U32 _simulationStartAnimationIndex = U32_MAX;
+    struct PlaybackState
+    {
+        U32  _clip    = U32_MAX;
+        F32  _speed   = 1.f;
+        F32  _offset  = 0.f;
+        bool _playing = true;
+        bool _reverse = false;
+    };
 
-    bool _sampledReverse    = false;
-    bool _playAnimations    = true;
-    bool _frameTicked       = false;
-    bool _clipChanged       = false;
-    bool _localPoseChanged  = false;
-    bool _resyncAllSiblings = false;
-    /// Set once this component has taken its character root's settings
+    PlaybackState _simulationStart{};
+
+    bool _sampledReverse           = false;
+    bool _playAnimations           = true;
+    bool _frameTicked              = false;
+    bool _clipChanged              = false;
+    bool _localPoseChanged         = false;
+    bool _resyncAllSiblings        = false;
     bool _characterSettingsApplied = false;
 
     static bool s_globalAnimationState;

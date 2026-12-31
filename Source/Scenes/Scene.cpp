@@ -488,6 +488,7 @@ namespace Divide
 
         // Scripts can cache the restored pose, so restore before their hook and again after it
         const size_t restored = restoreSimulationTransforms();
+        _sceneGraph->GetECSManager().resetAnimationPlayback();
         if ( !onSimulationReset() )
         {
             Console::errorfn( LOCALE_STR( "ERROR_SCENE_RESET_HOOK_FAILED_SCENE_CONTINUES" ) );
@@ -500,7 +501,7 @@ namespace Divide
         setDayNightCycleTimeFactor( defaults._dayNightSpeedFactor );
 
         updateDayNight( 0u );
-        _sceneGraph->GetECSManager().onSimulationReset();
+        _sceneGraph->GetECSManager().resetPhysics();
         _context.pfx().resetSimulationState();
         _sceneGraph->GetECSManager().resolveTransformsNow();
         _sceneGraph->invalidateStaticGeometryBounds();

@@ -45,8 +45,6 @@ namespace Divide::Attorney
     class AnimationSystemTestAccess
     {
     public:
-        using SpeedEdit = AnimationComponent::SpeedEdit;
-
         template<typename Emit>
         static void EmitEvents( AnimationComponent& componentInOut, const Emit& emit )
         {

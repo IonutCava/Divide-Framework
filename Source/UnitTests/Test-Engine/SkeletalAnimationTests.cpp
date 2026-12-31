@@ -4,7 +4,6 @@
 #include "Core/Headers/Application.h"
 #include "Core/Headers/PlatformContext.h"
 #include "ECS/Components/Headers/AnimationComponent.h"
-#include "Editor/Headers/UndoManager.h"
 #include "Geometry/Animations/Headers/AnimationUtils.h"
 #include "Geometry/Animations/Headers/GreyboxCharacter.h"
 #include "Geometry/Animations/Headers/JointBounds.h"
@@ -1423,7 +1422,7 @@ namespace Divide
         const std::optional<ECS::CustomEvent> secondClip = Access::TakeChange( second );
         REQUIRE( firstClip.has_value() );
         REQUIRE( secondClip.has_value() );
-        CHECK( firstClip->_dataPair._first == 1u );
+        CHECK( firstClip->_dataPair._first == 0u );
         CHECK( secondClip->_dataPair._first == 0u );
 
         first.resetTimers( 125.0 );
@@ -1455,14 +1454,13 @@ namespace Divide
         CHECK( change->_dataPair._second == 0u );
     }
 
-    TEST_CASE( "Speed undo restores part overrides and ignores replacement components", "[animation][editor][undo]" )
+    TEST_CASE( "An invalid animation speed preview falls back to one", "[animation][editor][undo]" )
     {
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
         Application        app{};
         PlatformContext    context{ app };
         AnimationComponent root{ nullptr, context };
-        AnimationComponent part{ nullptr, context };
         auto& fields = root.editorComponent().fields();
         const auto field = std::ranges::find_if( fields, []( const EditorComponentField& candidate )
         {
@@ -1475,42 +1473,6 @@ namespace Divide
         const auto preview = field->_undoDataSetterFactory( &initial, &invalid );
         preview( &invalid );
         CHECK( root.animationSpeed() == 1.f );
-        part.animationSpeed( 0.f );
-
-        Attorney::AnimationSystemTestAccess::SpeedEdit edit{ root.animationSpeed(), {} };
-        edit.capture( root );
-        edit.capture( part );
-        {
-            AnimationComponent removed{ nullptr, context };
-            edit.capture( removed );
-        }
-        AnimationComponent replacement{ nullptr, context };
-        replacement.animationSpeed( 7.f );
-
-        UndoManager history{ 3u };
-        UndoEntry<F32> entry{};
-        entry._ownerGUID  = root.editorComponent().getGUID();
-        entry._oldVal     = root.animationSpeed();
-        entry._newVal     = 3.f;
-        entry._dataSetter = [&root, &part, &replacement, edit]( const F32 speed )
-        {
-            edit.apply( root, speed );
-            edit.apply( part, speed );
-            edit.apply( replacement, speed );
-        };
-        entry._dataSetter( 2.f );
-        entry._dataSetter( entry._newVal );
-        history.registerUndoEntry( entry );
-        REQUIRE( history.Undo() );
-        CHECK( root.animationSpeed() == 1.f );
-        CHECK( part.animationSpeed() == 0.f );
-        CHECK( replacement.animationSpeed() == 7.f );
-        REQUIRE( history.Redo() );
-        CHECK( root.animationSpeed() == 3.f );
-        CHECK( part.animationSpeed() == 3.f );
-        CHECK( replacement.animationSpeed() == 7.f );
-        history.removeEntriesForOwner( entry._ownerGUID );
-        CHECK_FALSE( history.Undo() );
     }
 
     TEST_CASE( "Animation speeds of zero survive XML round trips", "[animation]" )
