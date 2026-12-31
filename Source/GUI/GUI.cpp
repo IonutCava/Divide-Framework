@@ -421,7 +421,10 @@ namespace Divide
 
         // drawText places the text inside viewport itself, in the pixels of the whole window that the 2D camera covers
         const vec2<U16> resolution = parent().platformContext().gfx().renderingResolution();
-        GFX::EnqueueCommand<GFX::SetViewportCommand>( bufferInOut )->_viewport.set( 0, 0, to_I32( resolution.width ), to_I32( resolution.height ) );
+        GFX::EnqueueCommand<GFX::SetViewportCommand>( bufferInOut )->_viewport.set( 0,
+                                                                                    0,
+                                                                                    to_I32( resolution.width ),
+                                                                                    to_I32( resolution.height ) );
 
         const GUIMap& elements = _guiElements[to_base( GUIType::GUI_TEXT )];
 
