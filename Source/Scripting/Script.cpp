@@ -333,9 +333,21 @@ Script::FunctionHandle Script::findFunction( const char* name )
     return FunctionHandle{ getGUID(), ref, _generation };
 }
 
+Script::NamedFunction Script::followFunction( const char* name )
+{
+    const FunctionHandle handle = _thread != nullptr ? findFunction( name ) : FunctionHandle{};
+    _followedFunctions.push_back( FollowedFunction{ name, handle } );
+    return NamedFunction{ getGUID(), _followedFunctions.size() - 1u };
+}
+
 void Script::onReload( ReloadCallback&& callback )
 {
     _reloadCallbacks.push_back( MOV( callback ) );
+}
+
+void Script::onReloadFailed( ReloadCallback&& callback )
+{
+    _reloadFailedCallbacks.push_back( MOV( callback ) );
 }
 
 void Script::onInterrupted( InterruptCallback&& callback )
@@ -467,6 +479,10 @@ bool Script::runBody( const I32 resultCount )
     ++_generation;
     _loggedErrors.clear();
     interrupt();
+    for ( FollowedFunction& function : _followedFunctions )
+    {
+        function._handle = findFunction( function._name.c_str() );
+    }
 
     return true;
 }
@@ -526,6 +542,7 @@ void Script::reload()
     string bytecode;
     if ( !compile( bytecode ) )
     {
+        runReloadCallbacks( _reloadFailedCallbacks );
         return;
     }
 
@@ -533,16 +550,22 @@ void Script::reload()
     if ( !runBody( 0 ) )
     {
         _bytecode.swap( bytecode );
+        runReloadCallbacks( _reloadFailedCallbacks );
         return;
     }
 
     Console::printfn( LOCALE_STR( "SCRIPT_RELOADED" ), _name );
+    runReloadCallbacks( _reloadCallbacks );
+}
+
+void Script::runReloadCallbacks( const vector<ReloadCallback>& callbacks )
+{
     // A callback may register more callbacks; those run from the next reload, and copies keep
     // the running callback valid if the vector grows
-    const size_t callbackCount = _reloadCallbacks.size();
+    const size_t callbackCount = callbacks.size();
     for ( size_t i = 0u; i < callbackCount; ++i )
     {
-        const ReloadCallback callback = _reloadCallbacks[i];
+        const ReloadCallback callback = callbacks[i];
         callback( *this );
     }
 }
