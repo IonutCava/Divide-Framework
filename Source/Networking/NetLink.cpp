@@ -117,14 +117,24 @@ namespace Divide::Networking
 
     ConditionedLink::ConditionedLink( NetLink& link, const LinkConditions& conditions ) noexcept
         : _link( link )
-        , _random( conditions._seed )
+        , _randomState( conditions._seed )
         , _conditions( conditions )
     {
     }
 
+    U32 ConditionedLink::next() noexcept
+    {
+        // The engine's Random seeds itself from the device, and the standard distributions differ between libraries
+        _randomState += 0x9E3779B97F4A7C15ull;
+        U64 mixed     = _randomState;
+        mixed         = ( mixed ^ mixed >> 30u ) * 0xBF58476D1CE4E5B9ull;
+        mixed         = ( mixed ^ mixed >> 27u ) * 0x94D049BB133111EBull;
+        return static_cast<U32>( mixed >> 32u );
+    }
+
     bool ConditionedLink::roll( const U8 percent ) noexcept
     {
-        return _random.below( 100u ) < percent;
+        return next() % 100u < percent;
     }
 
     bool ConditionedLink::send( const std::span<const Byte> datagram ) noexcept
@@ -167,7 +177,7 @@ namespace Divide::Networking
 
     void ConditionedLink::hold( const std::span<const Byte> datagram ) noexcept
     {
-        const U32 jitter  = _random.below( _conditions._jitterTicks + 1u );
+        const U32 jitter  = next() % ( _conditions._jitterTicks + 1u );
         const U32 reorder = roll( _conditions._reorderPercent ) ? LinkConditions::REORDER_TICKS : 0u;
 
         const auto slot = std::ranges::find( _waiting, size_t{ 0u }, &Waiting::_size );

@@ -4,7 +4,6 @@
 #ifndef DVD_NETWORKING_NET_LINK_H_
 #define DVD_NETWORKING_NET_LINK_H_
 
-#include "Core/Math/Headers/SeededRandom.h"
 #include "EngineConfig.h"
 
 namespace Divide::Networking
@@ -143,12 +142,13 @@ namespace Divide::Networking
         };
 
         [[nodiscard]] bool roll( U8 percent ) noexcept;
+        [[nodiscard]] U32 next() noexcept;
         void hold( std::span<const Byte> datagram ) noexcept;
         void release() noexcept;
 
         std::array<Waiting, Config::Networking::MAX_QUEUED_DATAGRAMS> _waiting{};
         NetLink& _link;
-        RandomStream _random;
+        U64 _randomState;
         U64 _nextSequence = 0u;
         LinkConditions _conditions;
         U32 _tick          = 0u;
