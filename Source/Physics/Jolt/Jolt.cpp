@@ -32,9 +32,11 @@ JPH_SUPPRESS_WARNING_PUSH
 #include <Jolt/Renderer/DebugRendererSimple.h>
 #include <Jolt/Physics/Collision/NarrowPhaseQuery.h>
 #include <Jolt/Physics/Collision/RayCast.h>
+#include <Jolt/Physics/Collision/ShapeCast.h>
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/CollidePointResult.h>
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
+#include <Jolt/Physics/Collision/TransformedShape.h>
 #include <Jolt/Physics/StateRecorder.h>
 #include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/ConfigurationString.h>
@@ -778,6 +780,22 @@ namespace Divide
             return JPH::RVec3(value._v[0], value._v[1], value._v[2]);
         }
 
+        /// False when the ray is not finite or covers no distance
+        [[nodiscard]] bool IsCastable( const Ray& ray, const float2 range )
+        {
+            const float3& origin    = ray._origin.xyz;
+            const float3& direction = ray._direction.xyz;
+            if (!std::isfinite(range.min) || !std::isfinite(range.max) ||
+                !std::isfinite(origin.x) || !std::isfinite(origin.y) || !std::isfinite(origin.z) ||
+                !std::isfinite(direction.x) || !std::isfinite(direction.y) || !std::isfinite(direction.z))
+            {
+                return false;
+            }
+
+            const bool zeroDirection = direction.x == 0.f && direction.y == 0.f && direction.z == 0.f;
+            return std::max( 0.f, range.min ) < range.max && std::isfinite( Dot( direction, direction ) ) && !zeroDirection;
+        }
+
         /// Temporary ray query buffers owned by the caller's PhysicsRayQueryScratch. Engine containers, so
         /// destruction does not depend on the Jolt allocator or a live physics system.
         struct JoltRayQueryScratch final : PhysicsRayQueryStorage
@@ -828,23 +846,14 @@ namespace Divide
             scratch._rayHits.clear();
             scratch._originBodies.clear();
 
+            if ( !IsCastable( intersectionRay, range ) )
+            {
+                return;
+            }
+
             const float3& origin = intersectionRay._origin.xyz;
             const float3& direction = intersectionRay._direction.xyz;
-            if (!std::isfinite(range.min) || !std::isfinite(range.max) ||
-                !std::isfinite(origin.x) || !std::isfinite(origin.y) || !std::isfinite(origin.z) ||
-                !std::isfinite(direction.x) || !std::isfinite(direction.y) || !std::isfinite(direction.z))
-            {
-                return;
-            }
-
             const F32 start = std::max(0.f, range.min);
-            const F32 directionLengthSq = Dot(direction, direction);
-            const bool zeroDirection = direction.x == 0.f && direction.y == 0.f && direction.z == 0.f;
-            if (start >= range.max || !std::isfinite(directionLengthSq) || zeroDirection)
-            {
-                return;
-            }
-
             const F32 length = range.max - start;
             const JPH::RRayCast ray(toJoltVec3(origin + direction * start),
                                    JPH::Vec3(direction.x, direction.y, direction.z) * length);
@@ -4263,6 +4272,185 @@ namespace Divide
             }
         });
         return PhysicsQueryStatus::EXECUTED;
+    }
+
+    namespace
+    {
+        class CastBodyFilter final : public JPH::BodyFilter
+        {
+        public:
+            explicit CastBodyFilter( const PhysicsCast& query ) noexcept
+                : _query( query )
+            {
+            }
+
+            [[nodiscard]] bool ShouldCollideLocked( const JPH::Body& body ) const override
+            {
+                const SceneGraphNode* node = NodeFromUserData( body.GetUserData() );
+                return node != nullptr &&
+                       includesType( body ) &&
+                       std::ranges::find( _query._ignoredNodes, node->getGUID() ) == _query._ignoredNodes.end();
+            }
+
+        private:
+            [[nodiscard]] bool includesType( const JPH::Body& body ) const
+            {
+                if ( CharacterFromUserData( body.GetUserData() ) != nullptr )
+                {
+                    return _query._includeCharacters;
+                }
+
+                switch ( body.GetMotionType() )
+                {
+                    case JPH::EMotionType::Static:    return _query._includeStatic;
+                    case JPH::EMotionType::Kinematic: return _query._includeKinematic;
+                    case JPH::EMotionType::Dynamic:   return _query._includeDynamic;
+                    default:                          return false;
+                }
+            }
+
+            const PhysicsCast& _query;
+        };
+
+        template<typename CollectorType>
+        class ClosestCastCollector final : public JPH::ClosestHitCollisionCollector<CollectorType>
+        {
+        public:
+            using BaseType   = JPH::ClosestHitCollisionCollector<CollectorType>;
+            using ResultType = typename CollectorType::ResultType;
+
+            explicit ClosestCastCollector( const PhysicsCast& query ) noexcept
+                : _query( query )
+            {
+            }
+
+            void OnBody( const JPH::Body& body ) override
+            {
+                const SceneGraphNode* node = NodeFromUserData( body.GetUserData() );
+                _bodyNodeGUID              = node != nullptr ? node->getGUID() : -1;
+            }
+
+            void AddHit( const ResultType& result ) override
+            {
+                if constexpr ( requires { result.mIsBackFaceHit; } )
+                {
+                    if ( result.mIsBackFaceHit && result.mFraction > 0.f )
+                    {
+                        return;
+                    }
+                }
+                if ( _query._skipAroundOrigin && result.mFraction == 0.f && isAroundOrigin() )
+                {
+                    return;
+                }
+                if ( this->HadHit() && result.GetEarlyOutFraction() >= this->mHit.GetEarlyOutFraction() )
+                {
+                    return;
+                }
+                BaseType::AddHit( result );
+                _hitShape    = *this->GetContext();
+                _hitNodeGUID = _bodyNodeGUID;
+            }
+
+            [[nodiscard]] const JPH::TransformedShape& hitShape() const noexcept { return _hitShape; }
+            [[nodiscard]] I64 hitNodeGUID() const noexcept { return _hitNodeGUID; }
+
+        private:
+            [[nodiscard]] bool isAroundOrigin() const
+            {
+                JPH::AnyHitCollisionCollector<JPH::CollidePointCollector> collector;
+                this->GetContext()->CollidePoint( toJoltVec3( _query._ray._origin.xyz ), collector );
+                return collector.HadHit();
+            }
+
+            JPH::TransformedShape _hitShape;
+            const PhysicsCast&    _query;
+            I64                   _bodyNodeGUID = -1;
+            I64                   _hitNodeGUID  = -1;
+        };
+    }
+
+    PhysicsCastResult PhysicsJolt::castClosest( const PhysicsCast& query ) const
+    {
+        if ( _physicsSystem == nullptr )
+        {
+            return {};
+        }
+
+        PhysicsCastResult result{ ._status = PhysicsQueryStatus::EXECUTED };
+        if ( !IsCastable( query._ray, query._range ) || !std::isfinite( query._radius ) || query._radius < 0.f )
+        {
+            return result;
+        }
+
+        const float3&                origin    = query._ray._origin.xyz;
+        const float3&                direction = query._ray._direction.xyz;
+        const F32                    start     = std::max( 0.f, query._range.min );
+        const F32                    length    = query._range.max - start;
+        const JPH::RVec3             castStart = toJoltVec3( origin + direction * start );
+        const JPH::Vec3              castPath  = JPH::Vec3( direction.x, direction.y, direction.z ) * length;
+        const JPH::NarrowPhaseQuery& world     = _physicsSystem->GetNarrowPhaseQuery();
+        const CastBodyFilter         bodyFilter( query );
+
+        PhysicsCastHit hit{};
+        if ( query._radius == 0.f )
+        {
+            ClosestCastCollector<JPH::CastRayCollector> collector( query );
+            world.CastRay( JPH::RRayCast( castStart, castPath ), //inRay
+                           JPH::RayCastSettings{},               //inRayCastSettings
+                           collector,                            //ioCollector
+                           {},                                   //inBroadPhaseLayerFilter
+                           {},                                   //inObjectLayerFilter
+                           bodyFilter );                         //inBodyFilter
+            if ( !collector.HadHit() )
+            {
+                return result;
+            }
+
+            const JPH::RayCastResult& contact = collector.mHit;
+            hit._nodeGUID = collector.hitNodeGUID();
+            hit._distance = start + contact.mFraction * length;
+            hit._position = origin + direction * hit._distance;
+            if ( contact.mFraction > 0.f )
+            {
+                const JPH::TransformedShape& shape = collector.hitShape();
+                const JPH::RVec3 position = toJoltVec3( hit._position );
+                const JPH::Vec3 normal    = shape.GetWorldSpaceSurfaceNormal( contact.mSubShapeID2, position );
+                hit._normal               = fromJoltVec3( JPH::RVec3( normal ) );
+            }
+        }
+        else
+        {
+            JPH::SphereShape sphere( query._radius );
+            sphere.SetEmbedded();
+            const JPH::RShapeCast cast( &sphere, JPH::Vec3::sReplicate( 1.f ), JPH::RMat44::sTranslation( castStart ), castPath );
+            // A start in contact is a hit in every direction
+            JPH::ShapeCastSettings settings;
+            settings.SetBackFaceMode( JPH::EBackFaceMode::CollideWithBackFaces );
+            settings.mActiveEdgeMode     = JPH::EActiveEdgeMode::CollideWithAll;
+            settings.mReturnDeepestPoint = true;
+            ClosestCastCollector<JPH::CastShapeCollector> collector( query );
+            world.CastShape( cast,         //inShapeCast
+                             settings,     //inShapeCastSettings
+                             castStart,    //inBaseOffset
+                             collector,    //ioCollector
+                             {},           //inBroadPhaseLayerFilter
+                             {},           //inObjectLayerFilter
+                             bodyFilter ); //inBodyFilter
+            if ( !collector.HadHit() )
+            {
+                return result;
+            }
+
+            const JPH::ShapeCastResult& contact = collector.mHit;
+            hit._nodeGUID = collector.hitNodeGUID();
+            hit._distance = start + contact.mFraction * length;
+            hit._position = fromJoltVec3( castStart + contact.mContactPointOn2 );
+            hit._normal   = fromJoltVec3( JPH::RVec3( -contact.mPenetrationAxis.NormalizedOr( JPH::Vec3::sZero() ) ) );
+        }
+
+        result._hit = hit;
+        return result;
     }
 
 #if defined(ENABLE_UNIT_TESTING)

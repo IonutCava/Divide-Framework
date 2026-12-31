@@ -706,7 +706,7 @@ namespace Divide
         const Light* const screenSpaceShadowSource = screenSpaceShadowLight();
 
         lightCount.fill( 0 );
-        float3 tempColour;
+        FColour3 tempColour;
         for ( Light* light : lights )
         {
             const LightType type = light->getLightType();
