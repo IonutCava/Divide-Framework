@@ -8,29 +8,31 @@
 
 Website: [divide-studio.com](https://www.divide-studio.com) · [Media Gallery](https://divide-studio.co.uk/index.php/media-gallery) · [Doxygen](https://www.divide-studio.co.uk/DoxyGen/index.html)
 
-YouTube: [@DivideStudio](https://www.youtube.com/@DivideStudio) · Twitter: [x.com/ionutcava](https://x.com/ionutcava)
+YouTube: [@DivideStudio](https://www.youtube.com/@DivideStudio) · ~~X~~Twitter: [x.com/ionutcava](https://x.com/ionutcava)
 
-ToDo List: [Trello.com/divide-todo](https://trello.com/b/mujYqtxR/divide-todo)
+## Disclaimer
+I now use AI-powered tools to assist with development. Every change goes through a full harness with cross-provider reviews, smoke/functional/unit tests, golden captures, performance and memory-usage gates, etc., before stopping at the human review stage.
+I've been working on this engine for ~15 years or so and was about to abandon it otherwise. I still review all the code going in and work on individual pieces of functionality instead of sloping games and demos, but I know some people dislike that, so please be aware.
 
 ## The How and the Why
-Yup, YAGE. Yet Another Game Engine. A toy engine, mind you, never intended for general release or something people will ever require support with.
-It is something I use to experiment on, learn new things, practice, prototype and eventually, try and ship a game or two with.
+Yup, YAGE. Yet Another Game Engine. A toy engine, mind you, never intended for general release or for anything people will ever need support with.
+It is something I use to experiment, learn new things, practice, prototype, and eventually try to ship a game or two using it.
 
 This code started during my first days in university. The first iteration looked like this: [YouTube link](https://www.youtube.com/watch?v=VWNjdmhz-lM).
 
-Next to no programming experience and it shows in the parts of code that survived since then (all the SceneNode and Resource stuff). Started with a lot of OOP and "Clean Code" with C++98 and currently developed using as much DoD as possible (basic structs and enums, inheritance mostly for interfaces or restrictions {NonCopyable, NonMovable, etc}) but with C++23 for ease of use (constexpr and concepts over templates, threading and filesystem built-in, lambdas over function pointers etc).
+Next to no programming experience, and it shows in the parts of code that have survived since then (all the SceneNode and Resource stuff). Started with a lot of OOP and "Clean Code" with C++98 and currently developed using as much DoD as possible (basic structs and enums, inheritance mostly for interfaces or restrictions {NonCopyable, NonMovable, etc}) but with C++23 for ease of use (constexpr and concepts over templates, threading and filesystem built-in, lambdas over function pointers, etc.).
 
-It got me through learning old-school OpenGL (1.x, 2.x), core GL (3.x, 4.x) and some AZDO techniques (indirect rendering, bindless textures, persistently mapped buffers, etc).
+It got me through learning old-school OpenGL (1.x, 2.x), core GL (3.x, 4.x) and some AZDO techniques (indirect rendering, bindless textures, persistently mapped buffers, etc.).
 Currently using it to learn and experiment with modern rendering APIs (Vulkan 1.4 is the minimum supported Vulkan version; why would I learn about framebuffers, subpasses and renderpasses now? Maybe for mobile, but I don't see myself doing that now, and if I did, I'd learn that as required).
 
 The reasons it's published on GitHub are:
-* so I can store the code somewhere central and keep track of changes.
-* if people do as I do and search for various things (functions, enums, etc) on GitHub, maybe my code can help.
-* if anyone is struggling with solving a problem that I already banged my head against, feel free to get inspired by it.
+* So I can store the code somewhere central and keep track of changes.
+* If people do as I do and search for various things (functions, enums, etc.) on GitHub, maybe my code can help.
+* If anyone is struggling with solving a problem that I already banged my head against, feel free to get inspired by it.
 
 If you plan to use any parts of this code in a commercial product, a couple of things:
 * Are you sure?
-* Please let me know as I'm curious to see where and why and also, I'd highly appreciate it.
+* Please let me know, as I'm curious to see where and why, and I'd highly appreciate it.
 
 ## Showcase
 
