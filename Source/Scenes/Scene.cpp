@@ -77,6 +77,7 @@
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 
 #include <SDL3/SDL_gamepad.h>
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -87,6 +88,7 @@ namespace Divide
         // The stream stores an index, three position components and four quaternion components without padding.
         constexpr size_t PLAYER_BYTES = sizeof( U8 ) + 7u * sizeof( F32 );
         constexpr const char* const g_defaultPlayerName = "Player_{}";
+        constexpr U32 WATER_SETTLE_TICKS = TICKS_PER_SECOND / 4u;
 
         template <typename Func> void ForEachSimulationNode( SceneGraphNode& node, const Func& func )
         {
@@ -488,7 +490,7 @@ namespace Divide
         const size_t restored = restoreSimulationTransforms();
         if ( !onSimulationReset() )
         {
-            Console::errorfn( "Scene reset hook failed; the scene continues without that hook's runtime state" );
+            Console::errorfn( LOCALE_STR( "ERROR_SCENE_RESET_HOOK_FAILED_SCENE_CONTINUES" ) );
         }
 
         DIVIDE_UNUSED( restoreSimulationTransforms() );
@@ -496,6 +498,7 @@ namespace Divide
         setTimeOfDay( defaults._timeOfDay );
         setSunDate( defaults._sunDate );
         setDayNightCycleTimeFactor( defaults._dayNightSpeedFactor );
+        setCloudClock( std::nullopt );
 
         updateDayNight( 0u );
         _sceneGraph->GetECSManager().onSimulationReset();
@@ -505,6 +508,7 @@ namespace Divide
         _sceneGraph->updateStaticGeometryBounds();
         // Water slots otherwise follow node notifications in the next scene update, after the underwater checks below
         rebuildWaterBodySlots();
+        flushVegetation();
 
         for ( const SimulationBaseline::PlayerCameraDefault& cameraDefault : _simulationBaseline.playerCameras() )
         {
@@ -1043,7 +1047,7 @@ namespace Divide
                     ParticleEmitterSettings settings;
                     if (!LoadParticleEmitterSettings(nodeTree, settings))
                     {
-                        Console::errorfn("Invalid particle XML for [{}]; using defaults", sceneNode.name);
+                        Console::errorfn( LOCALE_STR( "ERROR_SCENE_INVALID_PARTICLE_XML_USING_DEFAULTS" ), sceneNode.name );
                     }
                     SceneGraphNodeDescriptor emitterDescriptor;
                     emitterDescriptor._usageContext = NodeUsageContext::NODE_DYNAMIC;
@@ -1258,7 +1262,7 @@ namespace Divide
 
         if ( resourceName.empty() || emitter == INVALID_HANDLE<ParticleEmitter> )
         {
-            Console::errorfn( "Scene::addParticleEmitter: no free resource name for [{}]", name );
+            Console::errorfn( LOCALE_STR( "ERROR_SCENE_ADDPARTICLEEMITTER_NO_FREE_RESOURCE_NAME" ), name );
             return nullptr;
         }
 
@@ -1315,7 +1319,7 @@ namespace Divide
     {
         if (!ValidateParticleEmitterSettings(settings))
         {
-            Console::errorfn("Invalid particle settings for [{}]", name);
+            Console::errorfn(LOCALE_STR( "ERROR_SCENE_INVALID_PARTICLE_SETTINGS" ), name);
             return nullptr;
         }
         return addParticleEmitter(name, std::shared_ptr<ParticleData>{}, parentNode, &settings, nodeDescriptor, xmlLoadPath);
@@ -1325,19 +1329,13 @@ namespace Divide
     {
         Console::printfn( LOCALE_STR( "XML_LOAD_TERRAIN" ), nodeName.c_str() );
 
-        // Load the rest of the terrain
-        TerrainDescriptor ter{};
-        Init(ter, nodeName + "_descriptor" );
-
-        if ( !LoadFromXML( ter, pt, nodeName.c_str() ) )
+        const auto descriptor = TerrainResourceDescriptor( pt, nodeName.c_str(), 0u );
+        if ( !descriptor )
         {
             return nullptr;
         }
 
-        ResourceDescriptor<Terrain> descriptor( GetVariable( ter, "terrainName" ), ter );
-        descriptor.flag( ter._active );
-
-        Handle<Terrain> terrain = CreateResource( descriptor, _loadingTasks );
+        Handle<Terrain> terrain = CreateResource( *descriptor, _loadingTasks );
         Terrain* terrainResource = Get( terrain );
         if ( terrainResource == nullptr )
         {
@@ -1679,7 +1677,7 @@ namespace Divide
             const U8 axis = params._elementIndex;
             const I16 relX = params._signedData[0];
             const I16 relY = params._signedData[1];
-            Console::d_printfn("Joystick ball moved Axis: [ {} ] X: [ {} ] Y: [ {} ]", axis, relX, relY ); 
+            Console::d_printfn(LOCALE_STR( "LOG_SCENE_JOYSTICK_BALL_MOVED_AXIS_X_Y" ), axis, relX, relY ); 
         };
         const auto toggleDebugInterface = [this]( [[maybe_unused]] const InputParams params ) noexcept
         {
@@ -2437,6 +2435,28 @@ namespace Divide
         _state->waterBodies()[slot] = waterData;
     }
 
+    bool Scene::waterBodiesSettled()
+    {
+        if ( _state->waterBodies() != _lastWaterBodies )
+        {
+            _lastWaterBodies  = _state->waterBodies();
+            _waterSettleTicks = WATER_SETTLE_TICKS;
+            return false;
+        }
+        return _waterSettleTicks > 0u && --_waterSettleTicks == 0u;
+    }
+
+    void Scene::flushVegetation()
+    {
+        for ( SceneGraphNode* node : _sceneGraph->getNodesByType( SceneNodeType::TYPE_VEGETATION ) )
+        {
+            node->getNode().flushSceneData( node, *_state );
+        }
+        _vegetationFinalizeDirty = false;
+        _lastWaterBodies         = _state->waterBodies();
+        _waterSettleTicks        = 0u;
+    }
+
     void Scene::flushDirtySceneData()
     {
         _dirtyNodeEventsPending.clear();
@@ -2449,7 +2469,6 @@ namespace Divide
             _dirtyNodeEvents.clear();
         }
 
-        bool finalizeAllVegetation = _vegetationFinalizeDirty;
         fixed_vector<I64, 256u, true> dirtyFinalizeNodes;
 
         if ( _waterBodiesDirty )
@@ -2480,13 +2499,9 @@ namespace Divide
             }
         }
 
-        if ( finalizeAllVegetation )
+        if ( _vegetationFinalizeDirty || waterBodiesSettled() )
         {
-            for ( SceneGraphNode* node : _sceneGraph->getNodesByType( SceneNodeType::TYPE_VEGETATION ) )
-            {
-                node->getNode().flushSceneData( node, *_state );
-            }
-            _vegetationFinalizeDirty = false;
+            flushVegetation();
         }
         else
         {
@@ -2675,6 +2690,7 @@ namespace Divide
         {
             bool updateSun = false, updateProbes = false;
 
+            const SunClock previousClock = _dayNightData._sunClock;
             if ( _dayNightData._resetTime )
             {
                 updateProbes = true;
@@ -2686,22 +2702,47 @@ namespace Divide
                 _dayNightData._sunClock.set( _dayNightData._date, _dayNightData._time );
             }
 
-            if (!updateSun && !updateProbes)
+            const std::optional<D64> exactSeconds = std::exchange( _dayNightData._exactSecondsOfDay, std::nullopt );
+            if ( exactSeconds.has_value() )
             {
-                const F32 speedFactor = dayNightCycleEnabled() ? _dayNightData._speedFactor : 0.f;
-                const F32 deltaSeconds = Time::MicrosecondsToSeconds<F32>( gameDeltaTimeUS );
+                updateSun = _dayNightData._sunClock.follow( _dayNightData._date, *exactSeconds ) || updateSun;
+
+                const F32 passedSeconds = to_F32( _dayNightData._sunClock.secondsSince( previousClock ) );
+                _dayNightData._timeAccumulatorHour += passedSeconds;
+                if ( std::abs( passedSeconds ) > Config::DayNight::CLOCK_JUMP_SECONDS )
+                {
+                    _dayNightData._skyInstance->redrawCloudShadows();
+                }
+            }
+            _dayNightData._skyInstance->setCloudClock( _dayNightData._cloudSeconds );
+
+            const bool wasReset = updateProbes;
+            const F32 deltaSeconds = Time::MicrosecondsToSeconds<F32>( gameDeltaTimeUS );
+            if ( !wasReset )
+            {
+                const F32 speedFactor = dayNightCycleEnabled() && !exactSeconds.has_value() ? _dayNightData._speedFactor : 0.f;
                 const F32 addTime = speedFactor * deltaSeconds;
                 // Negative factors are supported (see setDayNightCycleTimeFactor).
                 _dayNightData._timeAccumulatorHour += addTime;
-                updateSun = _dayNightData._sunClock.advance( addTime );
+                updateSun = _dayNightData._sunClock.advance( addTime ) || updateSun;
+            }
 
-                // Real-time cloud drift, independent of the day/night speed factor
-                if ( _dayNightData._cloudDrift._coveragePerSecond > 0.f )
+            // Real-time cloud drift, independent of the day/night speed factor
+            const bool cloudsDriven = _dayNightData._cloudSeconds.has_value();
+            if ( _dayNightData._cloudDrift._coveragePerSecond > 0.f && ( cloudsDriven || !wasReset ) )
+            {
+                Atmosphere atmosphere = _dayNightData._skyInstance->atmosphere();
+                if ( cloudsDriven )
                 {
-                    Atmosphere atmosphere = _dayNightData._skyInstance->atmosphere();
-                    atmosphere._cloudCoverage = DriftCloudCoverage( atmosphere._cloudCoverage, _dayNightData._cloudDrift, _dayNightData._increaseWeatherScale, deltaSeconds );
-                    _dayNightData._skyInstance->setAtmosphere( atmosphere );
+                    atmosphere._cloudCoverage = CloudCoverageAt( _dayNightData._cloudDrift,
+                                                                 *_dayNightData._cloudSeconds,
+                                                                 _dayNightData._increaseWeatherScale );
                 }
+                else
+                {
+                    atmosphere._cloudCoverage = DriftCloudCoverage( atmosphere._cloudCoverage, _dayNightData._cloudDrift, _dayNightData._increaseWeatherScale, deltaSeconds );
+                }
+                _dayNightData._skyInstance->setAtmosphere( atmosphere );
             }
 
             if ( updateSun )
@@ -2717,8 +2758,11 @@ namespace Divide
                 std::tm timeOfDay = _dayNightData._sunClock.dateTime();
                 _dayNightData._time._hour = to_U8( timeOfDay.tm_hour );
                 _dayNightData._time._minutes = to_U8( timeOfDay.tm_min );
-                _dayNightData._date._day = to_U8( timeOfDay.tm_mday );
-                _dayNightData._date._month = to_U8( timeOfDay.tm_mon + 1 );
+                if ( !exactSeconds.has_value() )
+                {
+                    _dayNightData._date._day = to_U8( timeOfDay.tm_mday );
+                    _dayNightData._date._month = to_U8( timeOfDay.tm_mon + 1 );
+                }
 
                 const SunInfo details = _dayNightData._skyInstance->setDateTimeAndLocation( &timeOfDay, _dayNightData._location, _dayNightData._sunClock.secondFraction() );
 
@@ -3401,11 +3445,28 @@ namespace Divide
     {
         _dayNightData._time = time;
         _dayNightData._resetTime = true;
+        _dayNightData._exactSecondsOfDay.reset();
     }
 
     const SimpleTime& Scene::getTimeOfDay() const noexcept
     {
         return _dayNightData._time;
+    }
+
+    void Scene::setSecondsOfDay( const D64 seconds ) noexcept
+    {
+        if ( std::isfinite( seconds ) )
+        {
+            _dayNightData._exactSecondsOfDay = seconds;
+        }
+    }
+
+    void Scene::setCloudClock( const std::optional<D64> seconds ) noexcept
+    {
+        if ( !seconds.has_value() || std::isfinite( *seconds ) )
+        {
+            _dayNightData._cloudSeconds = seconds;
+        }
     }
 
     void Scene::setSunDate( const SimpleDate& date ) noexcept

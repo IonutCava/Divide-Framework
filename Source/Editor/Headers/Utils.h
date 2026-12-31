@@ -35,6 +35,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include "UndoManager.h"
 #include "Editor/Headers/Editor.h"
+#include "Utility/Headers/Localization.h"
 
 #include <IconsForkAwesome.h>
 
@@ -54,9 +55,6 @@ namespace Divide {
     void ClearImGuiInput( ImGuiIO& io );
 
 namespace Util {
-    constexpr F32 LabelColumnWidth = 200.f;
-    constexpr F32 LabelColumnWidthNarrow = 110.f;
-
     static const ImVec4 Colours[] = {
          {0.8f, 0.1f, 0.15f, 1.f},
          {0.2f, 0.7f, 0.2f, 1.f},
@@ -136,9 +134,13 @@ namespace Util {
     bool inputMatrix(Editor& parent, const char* label, const F32 stepIn, const ImGuiDataType data_type, EditorComponentField& field, const ImGuiInputTextFlags flags, const char* format);
 
     [[nodiscard]] F32 GetLineHeight() noexcept;
+    [[nodiscard]] ImVec2 ResetButtonSize() noexcept;
     void AddUnderLine();
 
-    void BeginPropertyTable(I32 numComponents, const char* label);
+    /// otherItemsWidth is what the row needs next to its fields. The fields share the rest of the column if they don't fit otherwise
+    void BeginPropertyTable( I32 numComponents, const char* label, F32 otherItemsWidth = 0.f );
+    /// The colour field gets the room its channels need, up to the whole column
+    void BeginColourPropertyTable( I32 numChannels, const char* label );
     void EndPropertyTable();
 
     void PushButtonStyle(bool bold,

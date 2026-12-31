@@ -119,8 +119,6 @@ inline DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
     const void* step_ptr = IS_ZERO(step) ? nullptr : (void*)&step;
     const void* step_fast_ptr = IS_ZERO(stepFast) ? (step_ptr == nullptr ? nullptr : (void*)&cStep) : (void*)&stepFast;
 
-    const F32 lineHeight = GetLineHeight();
-    const ImVec2 buttonSize = { lineHeight + 3.f, lineHeight };
     const bool readOnly = (flags & ImGuiInputTextFlags_ReadOnly);
     if (readOnly)
     {
@@ -128,7 +126,7 @@ inline DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
     }
 
     PushButtonStyle(boldLabel, buttonColour, buttonColourHovered, buttonColourActive);
-    const bool wasReset = ImGui::Button(label, buttonSize);
+    const bool wasReset = ImGui::Button( label, ResetButtonSize() );
     if (wasReset) {
         value = resetValue;
         ret = true;
@@ -136,7 +134,7 @@ inline DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
     PopButtonStyle();
 
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ImGui::SetTooltip( "Reset to %s", FormatFieldValue( data_type, &resetValue, format ).c_str() );
+        ImGui::SetTooltip( LOCALE_TEXT( "EDITOR_TOOLTIP_RESET_TO" ), FormatFieldValue( data_type, &resetValue, format ).c_str() );
     }
 
     ImGui::SameLine();
@@ -190,7 +188,11 @@ inline DrawReturnValue DrawVec(ImGuiDataType data_type,
                                 const char* format)
 {
     DrawReturnValue result;
-    BeginPropertyTable(N, label);
+    const ImGuiStyle& style = ImGui::GetStyle();
+    constexpr F32 count = to_F32( N );
+    // One reset button per field, with a gap between all of them. ImGui already leaves out the inner gaps between the fields
+    const F32 buttonsWidth = count * ResetButtonSize().x + (2.f * count - 1.f) * style.ItemSpacing.x - (count - 1.f) * style.ItemInnerSpacing.x;
+    BeginPropertyTable( N, label, buttonsWidth );
     for (size_t i = 0; i < N; ++i)
     {
         const DrawReturnValue temp = DrawVecComponent<T, isSlider>(data_type,                                                                         //data_type
@@ -370,7 +372,7 @@ inline bool inputMatrix(Editor & parent, const char* label, const F32 stepIn, co
 
     if (showTooltip && field._readOnly)
     {
-        const char* tooltip = "\n\nClick to copy values to clipboard.";
+        const char* tooltip = LOCALE_TEXT( "EDITOR_TOOLTIP_CLICK_COPY_CLIPBOARD" );
         string matrixText = "";
 
         for (size_t i = 0; i < num_rows; ++i)
@@ -400,7 +402,7 @@ inline bool inputMatrix(Editor & parent, const char* label, const F32 stepIn, co
         if (copyToClipboard)
         {
             SetClipboardText(matrixText.c_str());
-            parent.showStatusMessage("Copied values to clipboard!", Time::SecondsToMilliseconds<F32>(3.f), false);
+            parent.showStatusMessage( LOCALE_TEXT( "EDITOR_STATUS_COPIED_CLIPBOARD" ), Time::SecondsToMilliseconds<F32>(3.f), false);
         }
     }
 

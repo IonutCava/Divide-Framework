@@ -16,6 +16,7 @@ namespace Divide
     class Scene;
     class SceneGraph;
     class SceneGraphNode;
+    class Terrain;
     struct TransformValues;
 
     class NodeCreator final : NonCopyable, NonMovable
@@ -31,6 +32,8 @@ namespace Divide
         void add( NodeKind kind, I64 parentGUID );
         /// modelPath is relative to Paths::g_modelsLocation
         void addModel( std::string_view modelPath, I64 parentGUID );
+        /// folder is a name in Paths::g_heightmapLocation
+        void addTerrain( std::string_view folder, std::string_view name, I64 parentGUID );
         [[nodiscard]] I64 lastAddedGUID() const noexcept { return _lastAddedGUID; }
         /// Redo gives a node a new GUID. Takes any GUID the node had
         [[nodiscard]] I64 currentGUID( I64 nodeGUID ) const noexcept;
@@ -39,7 +42,7 @@ namespace Divide
 
         /// Call at the end of the frame. Nodes are only added or removed while the simulation doesn't play
         void processRequests();
-        /// Models that still load are released later, by processRequests()
+        /// Assets that still load are released later, by processRequests()
         void cancel() noexcept;
         [[nodiscard]] bool busy() const noexcept { return !_requests.empty(); }
 
@@ -65,7 +68,7 @@ namespace Divide
         vector<std::pair<I64, I64>> _replacedGUIDs; ///< Old and new, oldest first
         RequestQueue _requests;
         Editor& _parent;
-        std::atomic_uint _modelLoadTasks{ 0u };
+        std::atomic_uint _loadTasks{ 0u };
         I64 _lastAddedGUID = -1;
         U32 _addedCount = 0u; ///< Keeps resource names unique
 
