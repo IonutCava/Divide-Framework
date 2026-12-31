@@ -81,6 +81,7 @@ class NavModelData {
         _triangles.clear();
         _normals.clear();
         _triangleAreaType.clear();
+        _blockedVolumes.clear();
         name("");
     }
 
@@ -96,6 +97,7 @@ class NavModelData {
     vector<F32> _vertices;
     vector<F32> _normals;
     vector<I32> _triangles;
+    vector<BoundingBox> _blockedVolumes; ///< ground inside these is not walkable
 
     U32 _vertexCapacity = 0u;
     U32 _vertexCount = 0u;
@@ -121,7 +123,7 @@ struct NavGeometryEntry {
     MeshDetailLevel _detailLevel = MeshDetailLevel::MAXIMUM;
     SamplePolyAreas _areaType = SamplePolyAreas::SAMPLE_AREA_OBSTACLE;
     mat4<F32> _worldMatrix = MAT4_IDENTITY;
-    std::array<float3, 8> _boxPoints = {};
+    std::array<float3, 8> _boxPoints = {}; ///< for water at any detail level, its volume
     vector<float3> _positions;
     vector<uint3> _triangles;
 };
@@ -153,9 +155,13 @@ struct NavSceneSnapshot {
 /// Must be called from the main thread (or outside concurrent transform/bounds/scene-graph updates).
 [[nodiscard]] bool CaptureSceneSnapshot(const BoundingBox& box, NavSceneSnapshot& outSnapshot, SceneGraphNode* sgn);
 /// Transforms a captured NavSceneSnapshot into NavModelData with no scene-graph locks held.
-[[nodiscard]] bool BuildModelData(const NavSceneSnapshot& snapshot, NavModelData& outData, TaskPool* pool = nullptr);
+/// Water blocks the ground deeper than wadingDepth, in metres. Only its full geometry adds a surface.
+[[nodiscard]] bool BuildModelData( const NavSceneSnapshot& snapshot,
+                                   NavModelData& outData,
+                                   F32 wadingDepth,
+                                   TaskPool* pool = nullptr );
 /// Captures scene geometry under sgn and transforms it into outData.
-[[nodiscard]] bool Parse(const BoundingBox& box, NavModelData& outData, SceneGraphNode* sgn);
+[[nodiscard]] bool Parse( const BoundingBox& box, NavModelData& outData, SceneGraphNode* sgn, F32 wadingDepth );
 
 void AddVertex(NavModelData* modelData, const float3& vertex);
 

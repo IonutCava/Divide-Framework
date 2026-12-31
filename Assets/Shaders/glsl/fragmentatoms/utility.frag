@@ -24,8 +24,10 @@ vec3 WorldSpacePos(in vec2 texCoords, in float depthIn, in mat4 invProjMatrix, i
 #define detail__gamma 2.2f
 #define detail__gamma__inv  1.0f / detail__gamma
 
-#define ToLinear(SRGB) pow((SRGB).rgb, vec3(detail__gamma))
-#define ToSRGB(RGB) pow((RGB).rgb, vec3(detail__gamma__inv))
+vec3 ToLinear(in vec3 sRGBCol) { return pow(sRGBCol, vec3(detail__gamma)); }
+vec4 ToLinear(in vec4 sRGBCol) { return vec4(ToLinear(sRGBCol.rgb), sRGBCol.a); }
+vec3 ToSRGB(in vec3 linearCol) { return pow(linearCol, vec3(detail__gamma__inv)); }
+vec4 ToSRGB(in vec4 linearCol) { return vec4(ToSRGB(linearCol.rgb), linearCol.a); }
 #define dvd_screenPositionNormalised (gl_FragCoord.xy / dvd_ViewPort.zw)
 #define SampleScreenTexture(S) textureGrad((S), dvd_screenPositionNormalised, \
                                            vec2(1.f / dvd_ViewPort.z, 0.f), vec2(0.f, 1.f / dvd_ViewPort.w))
@@ -41,6 +43,8 @@ vec3 ToLinearAccurate(in vec3 sRGBCol) {
                 (sRGBCol.b <= 0.04045f) ? linearRGBLo.b : linearRGBHi.b);
 }
 
+vec4 ToLinearAccurate(in vec4 sRGBCol) { return vec4(ToLinearAccurate(sRGBCol.rgb), sRGBCol.a); }
+
 vec3 ToSRGBAccurate(in vec3 linearCol) {
     const vec3 sRGBLo = linearCol * 12.92f;
     const vec3 sRGBHi = (pow(abs(linearCol), vec3(1.f / 2.4f)) * 1.055f) - 0.055f;
@@ -49,6 +53,8 @@ vec3 ToSRGBAccurate(in vec3 linearCol) {
                 (linearCol.g <= 0.0031308f) ? sRGBLo.g : sRGBHi.g,
                 (linearCol.b <= 0.0031308f) ? sRGBLo.b : sRGBHi.b);
 }
+
+vec4 ToSRGBAccurate(in vec4 linearCol) { return vec4(ToSRGBAccurate(linearCol.rgb), linearCol.a); }
 
 float computeDepth(in vec4 posWV, in mat4 projMatrix, in vec2 zPlanes) {
     const vec4 clip_space_pos = projMatrix * posWV;
