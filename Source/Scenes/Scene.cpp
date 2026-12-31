@@ -1111,14 +1111,31 @@ namespace Divide
         return addedNode;
     }
 
-    void Scene::loadAsset( const XML::SceneNode& sceneNode, SceneGraphNode* parent, const NodeSaveLocation& parentLocation, const U64 xmlLoadPath )
+    SceneGraphNode* Scene::addCapturedNode( const XML::SceneNode& capturedNode, SceneGraphNode& parent, const U64 xmlLoadPath )
+    {
+        DIVIDE_ASSERT( capturedNode.snapshot != nullptr );
+        return loadAsset( capturedNode, &parent, parent.saveLocation(), xmlLoadPath );
+    }
+
+    SceneGraphNode* Scene::loadAsset( const XML::SceneNode& sceneNode, SceneGraphNode* parent, const NodeSaveLocation& parentLocation, const U64 xmlLoadPath )
     {
         DIVIDE_ASSERT( parent != nullptr );
 
         const NodeSaveLocation location = parentLocation.child( sceneNode.name.c_str(), sceneNode.generated, sceneNode.sameNameIndex );
-        const ResourcePath nodePath = GetSceneFullPath( *this ) / Paths::g_nodesSaveLocation / (location.fileName() + ".xml");
+
+        XML::Document nodeDocument;
+        const bool captured = sceneNode.snapshot != nullptr;
+        bool hasFile = false, fileRead = false;
+        if ( !captured )
+        {
+            const ResourcePath nodePath = GetSceneFullPath( *this ) / Paths::g_nodesSaveLocation / (location.fileName() + ".xml");
+            hasFile = fileExists( nodePath );
+            fileRead = hasFile && XML::readXML( nodePath, nodeDocument );
+        }
+        const XML::Node savedNode = captured ? sceneNode.snapshot->_document.root() : nodeDocument.root();
 
         SceneGraphNode* crtNode = parent;
+        SceneGraphNode* loadedNode = nullptr;
         if ( sceneNode.generated )
         {
             // The parent's scene node already created this node on post-load: restore its saved state instead of adding a copy
@@ -1146,46 +1163,41 @@ namespace Divide
                     }
                 };
                 loadAddedDescendants( loadAddedDescendants, sceneNode, location, xmlLoadPath );
-                return;
+                return nullptr;
             }
-            else
+
+            crtNode = loadedNode = generatedNode;
+            if ( captured || fileRead )
             {
-                crtNode = generatedNode;
-                if ( fileExists( nodePath ) )
-                {
-                    XML::Document nodeDocument;
-                    if ( XML::readXML( nodePath, nodeDocument ) )
-                    {
-                        crtNode->loadFromXML( nodeDocument.root() );
-                    }
-                }
+                crtNode->loadFromXML( savedNode );
             }
         }
-        else if ( fileExists( nodePath ) )
+        else if ( captured || hasFile )
         {
-            XML::Document nodeDocument;
-            const bool nodeRead = XML::readXML( nodePath, nodeDocument );
-            DIVIDE_UNUSED( nodeRead );
-
             if ( sceneNode.typeHash == _ID( "SUBMESH" ) )
             {
                 // SubMesh (change component properties, as the meshes should already be loaded)
                 SceneGraphNode* subMesh = parent->findChild( _ID( sceneNode.name.c_str() ), false, true );
                 if ( subMesh != nullptr )
                 {
-                    subMesh->loadFromXML( nodeDocument.root() );
-                    crtNode = subMesh;
+                    subMesh->loadFromXML( savedNode );
+                    crtNode = loadedNode = subMesh;
                 }
             }
             else
             {
-                SceneGraphNode* addedNode = addNodeFromXML( sceneNode, parent, nodeDocument.root(), xmlLoadPath );
+                loadedNode = addNodeFromXML( sceneNode, parent, savedNode, xmlLoadPath );
                 // Older scenes saved the sky's own geometry node
-                if ( addedNode != nullptr && sceneNode.typeHash != _ID( "SKY" ) )
+                if ( loadedNode != nullptr && sceneNode.typeHash != _ID( "SKY" ) )
                 {
-                    crtNode = addedNode;
+                    crtNode = loadedNode;
                 }
             }
+        }
+
+        if ( captured && loadedNode == nullptr )
+        {
+            return nullptr; // Its children stay out with it
         }
 
         const U32 childCount = to_U32( sceneNode.children.size() );
@@ -1200,7 +1212,7 @@ namespace Divide
         // Children's files were saved under this node's saved location. A node moved up because its generated parent is missing
         // keeps that location for its whole subtree. Nodes that load into their parent (crtNode == parent) pass the parent's on
         const NodeSaveLocation& childrenParentLocation = crtNode != parent ? location : parentLocation;
-        if ( childCount == 1u ||
+        if ( childCount == 1u || captured ||
              (childCount > 1u && eastl::any_of( sceneNode.children.begin(), sceneNode.children.end(),
                  []( const XML::SceneNode& node ) { return node.typeHash == _ID( "SUBMESH" ); } )) )
         {
@@ -1224,6 +1236,7 @@ namespace Divide
                 }
             });
         }
+        return loadedNode;
     }
 
     SceneGraphNode* Scene::addParticleEmitter( const std::string_view name,

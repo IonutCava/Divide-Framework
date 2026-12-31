@@ -290,6 +290,8 @@ class Scene : public Resource, public PlatformContextComponent {
                                                          U64 xmlLoadPath = 0u);
         /// For the end of a frame or loading, never a scene update. xmlLoadPath must be unique in the scene: it names the node's resources
         [[nodiscard]] SceneGraphNode* addNodeFromXML(const XML::SceneNode& sceneNode, SceneGraphNode* parent, const XML::Node& nodeTree, U64 xmlLoadPath);
+        /// Same rules, for a node and everything below it from SceneGraph::CaptureNode. Null if the node can't be created
+        [[nodiscard]] SceneGraphNode* addCapturedNode(const XML::SceneNode& capturedNode, SceneGraphNode& parent, U64 xmlLoadPath);
 #pragma endregion
 
 #pragma region Time Of Day
@@ -425,8 +427,8 @@ class Scene : public Resource, public PlatformContextComponent {
         /// Runs on the thread destroying the node, before its components and children are destroyed
         virtual void onNodeDestroyInternal(SceneGraphNode& node);
         /// parentLocation: where the parent's node file was saved. It names the parent the node was saved under, which differs
-        /// from parent when the node moves up because the model no longer generates that parent
-        void       loadAsset(const XML::SceneNode& sceneNode, SceneGraphNode* parent, const NodeSaveLocation& parentLocation, U64 xmlLoadPath);
+        /// from parent when the node moves up because the model no longer generates that parent. Returns the node, or null without one
+        SceneGraphNode* loadAsset(const XML::SceneNode& sceneNode, SceneGraphNode* parent, const NodeSaveLocation& parentLocation, U64 xmlLoadPath);
 
         virtual void debugDraw(GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
         virtual void drawCustomUI( const Rect<I32>& targetViewport, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );

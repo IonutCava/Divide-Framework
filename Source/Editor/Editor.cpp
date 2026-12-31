@@ -2709,11 +2709,18 @@ namespace Divide
             frameSelection();
             return true;
         }
+        // A drag of the gizmo or of a field still works on the selection
+        const ImGuiContext& imgui = *_imguiContexts[to_base( ImGuiContextType::Editor )];
+        const bool dragging = _gizmo->isUsing() || ( imgui.ActiveId != 0u && imgui.IO.MouseDown[ImGuiMouseButton_Left] );
+        if ( key._key == Input::KeyCode::KC_DELETE )
+        {
+            // In the other panels it isn't about the selected nodes
+            const bool aboutNodes = Focused( _windowFocusState ) || solutionExplorer().treeFocused();
+            return !dragging && aboutNodes && solutionExplorer().removeSelectedNodes();
+        }
         if ( key._key == Input::KeyCode::KC_ESCAPE )
         {
-            // A drag of the gizmo or of a field still works on the selection
-            const ImGuiContext& imgui = *_imguiContexts[to_base( ImGuiContextType::Editor )];
-            if ( _gizmo->isUsing() || ( imgui.ActiveId != 0u && imgui.IO.MouseDown[ImGuiMouseButton_Left] ) )
+            if ( dragging )
             {
                 return false;
             }
@@ -4120,6 +4127,11 @@ namespace Divide
         return static_cast<MaterialWindow*>( _dockedWindows[to_base( WindowType::Material )].get() );
     }
 
+    SolutionExplorerWindow& Editor::solutionExplorer() const
+    {
+        return *static_cast<SolutionExplorerWindow*>( _dockedWindows[to_base( WindowType::SolutionExplorer )].get() );
+    }
+
     void Editor::onRemoveComponent( const EditorComponent& comp ) const
     {
         _undoManager->removeEntriesForOwner( comp.getGUID() );
@@ -4209,20 +4221,6 @@ namespace Divide
             case NodeLoadResult::FAILED:          message = Util::StringFormat( LOCALE_TEXT( "EDITOR_STATUS_RELOAD_NODE_FAILED" ), sgn->name() ); break;
         }
         showStatusMessage( message, Time::SecondsToMilliseconds<F32>( 3 ), result != NodeLoadResult::COMPLETE );
-    }
-
-    void Editor::queueRemoveNode( const I64 nodeGUID )
-    {
-        if ( _simulationState == SimulationState::PLAYING )
-        {
-            return;
-        }
-
-        Scene* activeScene = _context.kernel().projectManager()->activeProject()->getActiveScene();
-        if ( activeScene->sceneGraph()->removeNode( nodeGUID, true ) )
-        {
-            unsavedSceneChanges( true );
-        }
     }
 
     bool Editor::addComponent( SceneGraphNode* selection,

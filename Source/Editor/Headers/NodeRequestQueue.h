@@ -9,13 +9,14 @@ namespace Divide
     class Mesh;
     class Terrain;
 
-    /// What has to load before a node can be added
-    struct NodeAsset
+    /// What has to load before nodes can be added
+    struct NodeAssets
     {
-        Handle<Mesh>    _model{ INVALID_HANDLE<Mesh> };
-        Handle<Terrain> _terrain{ INVALID_HANDLE<Terrain> };
+        vector<Handle<Mesh>>    _models;
+        vector<Handle<Terrain>> _terrains;
 
-        bool operator==( const NodeAsset& other ) const noexcept = default;
+        [[nodiscard]] bool empty() const noexcept { return _models.empty() && _terrains.empty(); }
+        bool operator==( const NodeAssets& other ) const noexcept = default;
     };
 
     /// Nodes that the editor adds to the scene, or takes out again. It owns a reference to each asset until its request is done.
@@ -27,14 +28,14 @@ namespace Divide
         {
             NOT_REQUESTED,
             LOADING,
-            READY, ///< Also for nodes without an asset
+            READY, ///< Also for nodes without assets
             FAILED
         };
 
         struct Request
         {
             Node       _node{};
-            NodeAsset  _asset{};
+            NodeAssets _assets{};
             AssetState _assetState{ AssetState::READY };
             bool       _add{ true };          ///< False for Undo
             bool       _fromHistory{ false }; ///< Undo and Redo depend on the steps before them
@@ -81,12 +82,12 @@ namespace Divide
             Request& request = _requests[i];
             if ( request._assetState == AssetState::NOT_REQUESTED && !request._cancelled )
             {
-                request._asset      = load( request._node );
-                request._assetState = request._asset != NodeAsset{} ? AssetState::LOADING : AssetState::FAILED;
+                request._assets     = load( request._node );
+                request._assetState = request._assets.empty() ? AssetState::FAILED : AssetState::LOADING;
             }
             if ( request._assetState == AssetState::LOADING )
             {
-                request._assetState = inspect( request._asset );
+                request._assetState = inspect( request._assets );
             }
 
             const bool mayApply = request._cancelled || ( canApply && !( request._fromHistory && historyWaits ) );
@@ -105,9 +106,9 @@ namespace Divide
                 historyWaits = historyWaits || ( ready._fromHistory && !ready._add );
                 apply( ready );
             }
-            if ( ready._asset != NodeAsset{} )
+            if ( !ready._assets.empty() )
             {
-                release( ready._asset );
+                release( ready._assets );
             }
         }
     }

@@ -51,6 +51,7 @@ class SceneGraphNode;
 namespace XML
 {
     struct SaveSnapshot;
+    struct SceneNode;
     struct WrittenNode;
 }
 
@@ -185,6 +186,8 @@ class SceneGraph final : NonCopyable,
     // A later save of any kind reads the result of the write, so let the write end first.
     void saveToXML( const ResourcePath& sceneLocation, const ResourcePath& assetsFile, XML::SaveSnapshot& snapshotOut );
     void loadFromXML( const ResourcePath& assetsFile);
+    /// The node and everything below it as the scene's files would hold them. The scene must save the node
+    [[nodiscard]] static XML::SceneNode CaptureNode( const SceneGraphNode& node );
 
     ECSManager& GetECSManager() { return *_ecsManager; }
     const ECSManager& GetECSManager() const { return *_ecsManager; }

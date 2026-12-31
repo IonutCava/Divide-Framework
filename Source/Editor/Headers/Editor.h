@@ -473,7 +473,6 @@ namespace Divide
         void showNode( const SceneGraphNode* sgn );
         void saveNode( const SceneGraphNode* sgn );
         void loadNode( SceneGraphNode* sgn ) const;
-        void queueRemoveNode( I64 nodeGUID );
         void updateEditorFocus();
         /// The camera the scene view renders through, or nullptr if there is no such player or camera
         [[nodiscard]] const Camera* effectiveSceneViewCamera() const noexcept;
@@ -539,6 +538,7 @@ namespace Divide
 
         /// Null until init creates the windows
         [[nodiscard]] MaterialWindow* materialWindow() const;
+        [[nodiscard]] SolutionExplorerWindow& solutionExplorer() const;
         [[nodiscard]] bool readyForHistory();
         void onRemoveComponent( const EditorComponent& comp ) const;
         void clearUndoForOwner( I64 ownerGUID ) const;
@@ -801,12 +801,6 @@ namespace Divide
                 editor.loadNode( targetNode );
             }
 
-            static void queueRemoveNode( Editor& editor, const I64 nodeGUID )
-            {
-                editor.queueRemoveNode( nodeGUID );
-            }
-
-
             [[nodiscard]] static bool lockSolutionExplorer( const Editor& editor )
             {
                 return editor.lockSolutionExplorer();
@@ -971,6 +965,11 @@ namespace Divide
             [[nodiscard]] static bool& sampleWindowEnabled( Editor& editor ) noexcept
             {
                 return editor._showSampleWindow;
+            }
+
+            [[nodiscard]] static SolutionExplorerWindow& solutionExplorer( const Editor& editor ) noexcept
+            {
+                return editor.solutionExplorer();
             }
 
             [[nodiscard]] static bool& optionWindowEnabled( Editor& editor ) noexcept

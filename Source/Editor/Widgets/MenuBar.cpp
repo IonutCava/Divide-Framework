@@ -15,6 +15,7 @@
 
 #include "Editor/Headers/Editor.h"
 #include "Editor/Headers/EditorAppearance.h"
+#include "Editor/Widgets/DockedWindows/Headers/SolutionExplorerWindow.h"
 #include "Editor/Widgets/Headers/AddNodeMenu.h"
 
 #include "Managers/Headers/ProjectManager.h"
@@ -1459,6 +1460,20 @@ namespace Divide
             {
                 const bool applied = _context.editor().Redo(); // Shows its own message
                 DIVIDE_UNUSED( applied );
+            }
+
+            ImGui::Separator();
+
+            SolutionExplorerWindow& solutionExplorer = Attorney::EditorMenuBar::solutionExplorer( _context.editor() );
+            const NodeCreator::Removal removal = solutionExplorer.selectedRemoval();
+            const bool canRemove = !removal._nodeGUIDs.empty() && removal._blockedReason == nullptr;
+            if ( ImGui::MenuItem( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_SE_REMOVE" ), "Remove" ).c_str(), "Del", false, canRemove ) )
+            {
+                solutionExplorer.removeSelectedNodes();
+            }
+            if ( removal._blockedReason != nullptr && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
+            {
+                ImGui::SetTooltip( "%s", removal._blockedReason );
             }
 
             ImGui::Separator();

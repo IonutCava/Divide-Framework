@@ -1503,7 +1503,7 @@ namespace Divide
         /// 2: nodes a model generates carry generated="true", restore that node on load and are never created
         constexpr size_t g_sceneGraphVersion = 2;
 
-        void dumpSGNtoAssets( SceneGraphNode* node, const XML::Node& entry )
+        void dumpSGNtoAssets( const SceneGraphNode* node, const XML::Node& entry )
         {
             entry.setAttribute( "name", node->name().c_str() );
             entry.setAttribute( "type", Names::sceneNodeType[to_base( node->getNode().type() )] );
@@ -1523,7 +1523,35 @@ namespace Divide
                 }
             }
         }
+
+        /// The files are in the order in which SceneGraphNode::saveToXML adds them: a node, then its children
+        void AttachFiles( vector<XML::FileSnapshot>& files, size_t& nextFile, XML::SceneNode& entryInOut )
+        {
+            entryInOut.snapshot = std::make_shared<const XML::FileSnapshot>( MOV( files[nextFile++] ) );
+            for ( XML::SceneNode& child : entryInOut.children )
+            {
+                AttachFiles( files, nextFile, child );
+            }
+        }
     };
+
+    XML::SceneNode SceneGraph::CaptureNode( const SceneGraphNode& node )
+    {
+        DIVIDE_ASSERT( node.savedWithScene(), "SceneGraph::CaptureNode: the scene doesn't save this node" );
+
+        XML::Document hierarchy;
+        const XML::Node hierarchyNode = hierarchy.root().appendChild( "node" );
+        dumpSGNtoAssets( &node, hierarchyNode );
+        XML::SceneNode ret;
+        XML::ReadSceneNode( hierarchyNode, ret );
+
+        XML::SaveSnapshot snapshot;
+        node.saveToXML( {}, snapshot );
+        size_t fileCount = 0u;
+        AttachFiles( snapshot._files, fileCount, ret );
+        DIVIDE_ASSERT( fileCount == snapshot._files.size() );
+        return ret;
+    }
 
     void SceneGraph::saveToXML( const ResourcePath& sceneLocation, const ResourcePath& assetsFile, XML::SaveSnapshot& snapshotOut )
     {

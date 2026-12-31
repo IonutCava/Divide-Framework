@@ -33,6 +33,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #ifndef DVD_EDITOR_SOLUTION_EXPLORER_H_
 #define DVD_EDITOR_SOLUTION_EXPLORER_H_
 
+#include "Editor/Headers/NodeCreator.h"
 #include "Editor/Widgets/Headers/DockedWindow.h"
 #include "Core/Headers/PlatformContextComponent.h"
 
@@ -98,6 +99,11 @@ class SolutionExplorerWindow final : public DockedWindow, public PlatformContext
       ~SolutionExplorerWindow() override;
 
       void drawInternal() override;
+
+      [[nodiscard]] bool treeFocused() const noexcept { return visible() && _treeFocused; }
+      [[nodiscard]] NodeCreator::Removal selectedRemoval() const;
+      /// Asks first if Undo can't bring them back. False if nothing is selected
+      bool removeSelectedNodes();
   protected:
       void backgroundUpdateInternal() override;
       void drawHierarchy(ProjectManager* projectManager, Scene* activeScene, bool sceneValid);
@@ -135,9 +141,10 @@ class SolutionExplorerWindow final : public DockedWindow, public PlatformContext
       U32 _maxLocksInFlight = 0u;
 
       ImGuiTextFilter _filter;
-      I64 _nodeToRemove = -1;
+      NodeCreator::Removal _removalToConfirm;
       I64 _lastAddedGUID = -1;
       const SceneGraphNode* _nodeToReveal = nullptr; ///< Only while drawing the hierarchy
+      bool _treeFocused = false;
       /// Used when changing parents
       bool _reparentSelectRequested = false;
       bool _reparentConfirmRequested = false;

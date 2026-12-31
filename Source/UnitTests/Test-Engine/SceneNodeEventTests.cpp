@@ -1451,6 +1451,73 @@ namespace Divide
         } );
     }
 
+    TEST_CASE( "Nodes that were taken out of a scene come back with everything below them", "[scene_graph][serialisation][editor]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            Project project{ manager, ProjectID{ ._name = "CapturedNodeTest" } };
+            DestroyRecordingScene scene{ context, project };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+
+            const auto addNode = []( SceneGraphNode& parent, const char* name, const F32 height, const bool saved = true )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = name;
+                descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM );
+                descriptor._serialize     = saved;
+                SceneGraphNode* node = parent.addChildNode( descriptor );
+                node->get<TransformComponent>()->setPosition( float3{ 0.f, height, 0.f } );
+                return node;
+            };
+            const auto list = []( const auto& self, const SceneGraphNode& node ) -> string
+            {
+                const F32 height = node.get<TransformComponent>()->getLocalPosition().y;
+                string ret = Util::StringFormat( "{}:{}", node.name(), to_I32( height ) );
+                const SceneGraphNode::ChildContainer& children = node.getChildren();
+                for ( U32 i = 0u; i < children._count; ++i )
+                {
+                    ret += ( i == 0u ? "(" : " " ) + self( self, *children._data[i] );
+                }
+                return children._count > 0u ? ret + ")" : ret;
+            };
+
+            SceneGraphNode& root = *graph.getRoot();
+            SceneGraphNode* street = addNode( root, "Street", 1.f );
+            addNode( *street, "Lamp", 2.f );
+            SceneGraphNode* lamp = addNode( *street, "Lamp", 3.f );
+            addNode( *lamp, "Bulb", 4.f );
+            addNode( *lamp, "Moth", 5.f, false );
+            addNode( *street, "Bench", 6.f );
+            REQUIRE( list( list, *street ) == "Street:1(Lamp:2 Lamp:3(Bulb:4 Moth:5) Bench:6)" );
+
+            const I64 streetGUID = street->getGUID();
+            const I64 lampGUID   = lamp->getGUID();
+            const XML::SceneNode captured = SceneGraph::CaptureNode( *street );
+            CHECK( captured.snapshot->_nodeGUID == streetGUID );
+            REQUIRE( captured.children.size() == 3u );
+            CHECK( captured.children[1].snapshot->_nodeGUID == lampGUID );
+
+            REQUIRE( graph.removeNode( streetGUID, true ) );
+            REQUIRE( Attorney::SceneGraphTestAccess::FrameEnded( graph ) );
+            REQUIRE( graph.findNodeByGUID( streetGUID ) == nullptr );
+
+            // The same copy can be used again
+            for ( U64 loadPath = 1u; loadPath <= 2u; ++loadPath )
+            {
+                const SceneGraphNode* restored = scene.addCapturedNode( captured, root, loadPath );
+                REQUIRE( restored != nullptr );
+                CHECK( restored->parent() == &root );
+                CHECK( list( list, *restored ) == "Street:1(Lamp:2 Lamp:3(Bulb:4) Bench:6)" );
+            }
+        } );
+    }
+
     TEST_CASE( "A node that gets a new resource keeps its place, children and components", "[scene_graph][ecs]" )
     {
         WithEngine( []( PlatformContext& context, ProjectManager& manager )

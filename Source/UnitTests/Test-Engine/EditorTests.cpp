@@ -922,19 +922,19 @@ namespace Divide
     {
         using Queue = NodeRequestQueue<string>;
         using AssetState = Queue::AssetState;
-        static constexpr NodeAsset PENDING_MODEL{ ._model = { ._generation = 1u, ._index = 7u } };
+        const NodeAssets pendingModel{ ._models = { { ._generation = 1u, ._index = 7u } } };
 
         Queue queue;
         AssetState state = AssetState::LOADING;
         U32 loads = 0u, releases = 0u;
         vector<AssetState> applied;
-        const auto process = [&queue, &state, &loads, &releases, &applied]( const bool canApply = true )
+        const auto process = [&queue, &state, &loads, &releases, &applied, &pendingModel]( const bool canApply = true )
         {
             queue.process( canApply,
-                           [&loads]( const string& ) { ++loads; return PENDING_MODEL; },
-                           [&state]( const NodeAsset& model ) { CHECK( model == PENDING_MODEL ); return state; },
+                           [&loads, &pendingModel]( const string& ) { ++loads; return pendingModel; },
+                           [&state, &pendingModel]( const NodeAssets& assets ) { CHECK( assets == pendingModel ); return state; },
                            [&releases, &applied]( const Queue::Request& request ) { CHECK( releases == 0u ); applied.push_back( request._assetState ); },
-                           [&releases]( NodeAsset& model ) { CHECK( model == PENDING_MODEL ); ++releases; } );
+                           [&releases, &pendingModel]( NodeAssets& assets ) { CHECK( assets == pendingModel ); ++releases; } );
         };
 
         queue.push( { ._node = "large.gltf", ._assetState = AssetState::NOT_REQUESTED } );
@@ -989,19 +989,19 @@ namespace Divide
     {
         using Queue = NodeRequestQueue<string>;
         using AssetState = Queue::AssetState;
-        static constexpr NodeAsset MODEL{ ._model = { ._generation = 1u, ._index = 7u } };
+        const NodeAssets model{ ._models = { { ._generation = 1u, ._index = 7u } } };
 
         Queue queue;
         AssetState modelState = AssetState::LOADING;
         vector<string> applied;
-        const auto process = [&queue, &modelState, &applied]()
+        const auto process = [&queue, &modelState, &applied, &model]()
         {
             applied.clear();
             queue.process( true,
-                           []( const string& ) { return MODEL; },
-                           [&modelState]( const NodeAsset& ) { return modelState; },
+                           [&model]( const string& ) { return model; },
+                           [&modelState]( const NodeAssets& ) { return modelState; },
                            [&applied]( const Queue::Request& request ) { applied.push_back( request._node ); },
-                           []( NodeAsset& ) {} );
+                           []( NodeAssets& ) {} );
         };
 
         // A removed node only leaves the scene when the frame ends

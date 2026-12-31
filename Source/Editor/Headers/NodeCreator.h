@@ -16,12 +16,23 @@ namespace Divide
     class Scene;
     class SceneGraph;
     class SceneGraphNode;
-    class Terrain;
     struct TransformValues;
+
+    namespace XML
+    {
+        struct SceneNode;
+    }
 
     class NodeCreator final : NonCopyable, NonMovable
     {
     public:
+        struct Removal
+        {
+            vector<I64> _nodeGUIDs;               ///< Without nodes that go with one above them
+            const char* _blockedReason = nullptr; ///< Set if one of them has to stay
+            bool        _canUndo       = true;    ///< Undo can only bring back what the scene saves
+        };
+
         explicit NodeCreator( Editor& parent ) noexcept;
 
         /// Null without a selection, or if it is the scene root
@@ -35,7 +46,10 @@ namespace Divide
         /// folder is a name in Paths::g_heightmapLocation
         void addTerrain( std::string_view folder, std::string_view name, I64 parentGUID );
         [[nodiscard]] I64 lastAddedGUID() const noexcept { return _lastAddedGUID; }
-        /// Redo gives a node a new GUID. Takes any GUID the node had
+        [[nodiscard]] Removal checkRemoval( std::span<const I64> nodeGUIDs ) const;
+        /// Takes the nodes and everything below them out of the scene as one step for Undo
+        void remove( const Removal& removal );
+        /// Undo and Redo give a node a new GUID. Takes any GUID the node had
         [[nodiscard]] I64 currentGUID( I64 nodeGUID ) const noexcept;
         /// Two nodes can share neither their name nor the file that saves them
         [[nodiscard]] static bool IsNameTaken( const SceneGraph& sceneGraph, const SceneGraphNode& parent, std::string_view name );
@@ -47,18 +61,29 @@ namespace Divide
         [[nodiscard]] bool busy() const noexcept { return !_requests.empty(); }
 
     private:
-        struct AddedNode;
-        using RequestQueue = NodeRequestQueue<std::shared_ptr<AddedNode>>;
+        struct NewNode;
+        struct NodeGroup;
+        /// One of the two is set
+        struct Change
+        {
+            std::shared_ptr<NewNode>   _newNode;
+            std::shared_ptr<NodeGroup> _group; ///< Nodes that leave the scene or come back
+        };
+        using RequestQueue = NodeRequestQueue<Change>;
 
-        [[nodiscard]] std::shared_ptr<AddedNode> createFromTemplate( NodeKind kind, I64 parentGUID ) const;
-        void queueAdd( const std::shared_ptr<AddedNode>& added );
+        [[nodiscard]] std::shared_ptr<NewNode> createFromTemplate( NodeKind kind, I64 parentGUID ) const;
+        void queueNew( const std::shared_ptr<NewNode>& newNode );
+        void queueGroup( const std::shared_ptr<NodeGroup>& group, bool inScene );
         void applyRequest( Scene& scene, const RequestQueue::Request& request );
-        void addNode( Scene& scene, const std::shared_ptr<AddedNode>& added );
-        void removeNode( Scene& scene, AddedNode& added );
-        void registerUndo( const Scene& scene, const std::shared_ptr<AddedNode>& added );
+        void addNode( Scene& scene, NewNode& newNode );
+        void removeNodes( Scene& scene, const std::shared_ptr<NodeGroup>& group );
+        void restoreNodes( Scene& scene, NodeGroup& group );
+        /// False if a node below wasn't restored
+        [[nodiscard]] bool onRestored( const XML::SceneNode& captured, const SceneGraphNode& node );
+        void registerUndo( const Scene& scene, const std::shared_ptr<NodeGroup>& group, string name, bool added );
         static void AddGeometryBounds( const SceneGraphNode& node, const mat4<F32>& nodeMatrix, BoundingBox& boundsInOut );
         static void PlaceNode( const SceneGraphNode& node, NodePlacement placement, const float3& position );
-        void selectNode( SceneGraphNode& node ) const;
+        void selectNodes( const vector<SceneGraphNode*>& nodes ) const;
         [[nodiscard]] float3 viewedPoint( const Scene& scene );
         void showMessage( std::string_view message, bool error ) const;
 
