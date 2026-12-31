@@ -42,7 +42,8 @@ namespace Divide::Networking
             (
                 _socket,
                 endpoints,
-                [this](std::error_code ec, [[maybe_unused]] boost::asio::ip::tcp::endpoint endpoint)
+                [this, lifetime = weak_from_this().lock()](std::error_code ec,
+                                                           [[maybe_unused]] boost::asio::ip::tcp::endpoint endpoint)
                 {
                     if (!ec)
                     {
@@ -51,6 +52,7 @@ namespace Divide::Networking
                     else
                     {
                         Console::errorfn(LOCALE_STR("NETWORK_ERROR_CODE_ERROR"), ec.message());
+                        closeSocket();
                     }
                 });
         }
