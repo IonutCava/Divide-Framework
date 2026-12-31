@@ -248,7 +248,7 @@ namespace Divide
         }
 
         /// Calls visitor( SceneGraphNode& ) -> VisitResult for each node below, parents first. False if stopped.
-        /// The visitor must not add, remove or reparent nodes: the child lists down to the visited node are locked.
+        /// The child lists down to the visited node are locked: the visitor must not change or read them.
         template<typename Visitor>
         bool visitDescendants( const Visitor& visitor ) const;
 
