@@ -182,6 +182,12 @@ namespace Divide
             ForEachChild( parent, {}, renamePart );
         }
 
+        [[nodiscard]] bool IsSameFile( const string& lhs, const string& rhs )
+        {
+            constexpr FileNameLess less{};
+            return !less( lhs, rhs ) && !less( rhs, lhs );
+        }
+
         /// Whether another node has the file that would save the node, or a part of it if it is a model
         [[nodiscard]] bool HasTakenFile( const SceneGraphNode& node,
                                          const NodeSaveLocation& location,
@@ -189,18 +195,19 @@ namespace Divide
                                          const SavedFiles& files )
         {
             bool taken = node.serialize() && files.contains( location.fileName() );
-            const auto checkPart = [&location, &model, &files, &taken]( const SceneGraphNode& child,
-                                                                        const NodeSaveLocation& childLocation )
+            const auto checkPart = [&node, &location, &model, &files, &taken]( const SceneGraphNode& child,
+                                                                               const NodeSaveLocation& childLocation )
             {
                 if ( taken || !IsModelPart( child ) )
                 {
                     return;
                 }
                 const Str<64> name = PartName( child, model );
-                taken = HasTakenFile( child,
-                                      child.generated() ? childLocation : location.child( name.c_str(), false, 0u ),
-                                      model,
-                                      files );
+                const NodeSaveLocation partLocation = child.generated() ? childLocation
+                                                                        : location.child( name.c_str(), false, 0u );
+                const bool sharesFile = node.serialize() && child.serialize() &&
+                                        IsSameFile( location.fileName(), partLocation.fileName() );
+                taken = sharesFile || HasTakenFile( child, partLocation, model, files );
             };
             ForEachChild( node, location, checkPart );
             return taken;

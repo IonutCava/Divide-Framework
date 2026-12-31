@@ -160,6 +160,8 @@ namespace Divide
         const Str<64> second = UniqueNodeName( longName, isTaken );
         CHECK( second != first );
         CHECK( second.size() < Str<64>::kMaxSize );
+        taken.clear();
+        CHECK( UniqueNodeName( second.c_str(), isTaken ) == second );
 
         const string character = "\xC3\xA9"; // e with an acute accent
         for ( size_t start = 40u; start < 60u; ++start )

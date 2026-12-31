@@ -156,6 +156,11 @@ namespace Divide
 
     Str<64> UniqueNodeName( const std::string_view base, const DELEGATE<bool, std::string_view>& isTaken )
     {
+        if ( base.size() < Str<64>::kMaxSize && !isTaken( base ) )
+        {
+            return Str<64>( base.data(), base.size() );
+        }
+
         constexpr size_t MAX_NUMBER_LENGTH = 11u;
         size_t length = std::min<size_t>( base.size(), Str<64>::kMaxSize - MAX_NUMBER_LENGTH );
         while ( length > 0u && length < base.size() && ( static_cast<U8>( base[length] ) & 0xC0u ) == 0x80u )

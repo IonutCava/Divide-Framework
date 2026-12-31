@@ -1785,6 +1785,12 @@ namespace Divide
             CHECK( partNames( *sibling ) == siblingParts );
             REQUIRE( moved->name() == "Crate 2" );
             CHECK( partNames( *moved ) == partNames( *addModel( root, "Crate 2" ) ) );
+
+            SceneGraphNode* oddParent = addModel( root, "0_0" );
+            SceneGraphNode* odd = addModel( root, "0" );
+            odd->setParent( oddParent );
+            NodeCreator::SeparateSavedFiles( graph, *odd );
+            CHECK( odd->saveFileName() != odd->getChildren()._data[0]->saveFileName() );
         } );
     }
 
