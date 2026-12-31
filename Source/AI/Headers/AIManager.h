@@ -65,7 +65,7 @@ enum class NavMeshStatus : U8
 {
     NONE     = 0u, ///< Never requested, cancelled or destroyed
     WAITING  = 1u, ///< For the scene to load and its terrain and bounds to settle
-    BUILDING = 2u, ///< Or being edited
+    BUILDING = 2u, ///< Or it has a queued or running edit
     READY    = 3u,
     FAILED   = 4u  ///< The last request failed. An older mesh may still be in use
 };
@@ -120,7 +120,7 @@ class AIManager final : public SceneComponent
     /// Builds a mesh of the whole scene in the background as soon as the scene, its terrain and its bounds are ready.
     /// An existing mesh stays in use until the new one replaces it. A failed build is logged and not repeated.
     /// destroyNavMesh, replaceNavMesh and destroy cancel the request. Repeating a waiting request changes nothing.
-    /// Returns false, and changes nothing, while a mesh for this radius is being built or edited.
+    /// Returns false, and changes nothing, while a mesh for this radius is being built or has a queued or running edit.
     /// radius only selects which mesh to build: the agent size comes from the navigation configuration file.
     bool requestNavMesh( AIEntity::PresetAgentRadius radius );
     [[nodiscard]] NavMeshStatus navMeshStatus( AIEntity::PresetAgentRadius radius ) const;

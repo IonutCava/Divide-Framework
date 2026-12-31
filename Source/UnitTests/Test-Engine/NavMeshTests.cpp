@@ -463,6 +463,49 @@ namespace Divide
         } );
     }
 
+    TEST_CASE( "A navigation mesh request is refused while an edit for its radius is queued", "[ai][navmesh]" )
+    {
+        RequestGround ground;
+        ground.finishLoading();
+        WithRequestScene( [&ground]( RequestScene& scene )
+        {
+            AI::AIManager& manager = *scene.aiManager();
+            scene.addGround( ground );
+            scene.finishLoading();
+            REQUIRE( manager.requestNavMesh( REQUEST_RADIUS ) );
+            REQUIRE( manager.requestNavMesh( OTHER_RADIUS ) );
+            scene.tick( 2u );
+            scene.finishBuild();
+            REQUIRE( scene.status( REQUEST_RADIUS ) == AI::NavMeshStatus::READY );
+            REQUIRE( scene.status( OTHER_RADIUS ) == AI::NavMeshStatus::READY );
+
+            U32 firstEditReports  = 0u;
+            U32 queuedEditReports = 0u;
+            const auto onFirstEdit = [&manager, &firstEditReports]( const bool /*success*/ )
+            {
+                ++firstEditReports;
+                CHECK_FALSE( manager.requestNavMesh( OTHER_RADIUS ) );
+            };
+            const auto onQueuedEdit = [&manager, &queuedEditReports]( const bool /*success*/ )
+            {
+                ++queuedEditReports;
+                CHECK( manager.requestNavMesh( OTHER_RADIUS ) );
+            };
+
+            SceneGraphNode* root = scene.sceneGraph()->getRoot();
+            const BoundingBox changedBounds{ float3{ -1.f, -1.f, -1.f }, float3{ 1.f, 1.f, 1.f } };
+            REQUIRE( manager.requestNavMeshRegionRebuild( REQUEST_RADIUS, root, changedBounds, onFirstEdit ) );
+            REQUIRE( manager.requestNavMeshRegionRebuild( OTHER_RADIUS, root, changedBounds, onQueuedEdit ) );
+            CHECK( scene.status( OTHER_RADIUS ) == AI::NavMeshStatus::BUILDING );
+            CHECK_FALSE( manager.requestNavMesh( OTHER_RADIUS ) );
+
+            scene.finishBuild();
+            CHECK( firstEditReports == 1u );
+            CHECK( queuedEditReports == 1u );
+            CHECK( scene.status( OTHER_RADIUS ) == AI::NavMeshStatus::WAITING );
+        } );
+    }
+
     TEST_CASE( "A requested navigation mesh that fails is not built again", "[ai][navmesh]" )
     {
         WithRequestScene( []( RequestScene& scene )

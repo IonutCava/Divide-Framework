@@ -624,9 +624,14 @@ bool AIManager::isReplacingNavMesh( const AIEntity::PresetAgentRadius radius ) c
 
 bool AIManager::isBuildingNavMesh( const AIEntity::PresetAgentRadius radius ) const
 {
+    const auto isForRadius = [radius]( const RegionRebuildRequest& request )
+    {
+        return request._radius == radius;
+    };
     {
         LockGuard<Mutex> rebuildLock( _rebuildMutex );
-        if ( _rebuildActive && _activeRebuild._radius == radius )
+        if ( (_rebuildActive && isForRadius( _activeRebuild )) ||
+             std::ranges::any_of( _pendingRebuilds, isForRadius ) )
         {
             return true;
         }
