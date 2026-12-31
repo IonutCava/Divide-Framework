@@ -34,8 +34,15 @@ below.
 | `sse2neon` | https://github.com/DLTcollab/sse2neon | `92f6de174717aef09033ad21568d5bb9e5470404` (`v1.9.1`) | MIT (`LICENSE`) | `sse2neon.h` |
 | `imgui-node-editor` | https://github.com/thedmd/imgui-node-editor | `c24a8a80484568ce85bd92cfcb5c24646b951ac4` (`v0.9.3`) | MIT (`LICENSE`) | Four implementation files and their headers |
 
-When updating SimpleFileWatcher, retain the [Linux destructor fix](../Source/ThirdParty/SimpleFileWatcher/source/FileWatcherLinux.cpp)
-that closes the inotify descriptor when a directory watcher shuts down.
+SimpleFileWatcher has these local changes. Retain them when updating it. The
+[watcher tests](../Source/UnitTests/Test-Platform/FileWatcherTests.cpp) cover the last three.
+
+- [Linux](../Source/ThirdParty/SimpleFileWatcher/source/FileWatcherLinux.cpp): the destructor closes the inotify descriptor.
+- Linux: events of a removed watch are skipped, and a listener can remove its own watch.
+- [Windows](../Source/ThirdParty/SimpleFileWatcher/source/FileWatcherWin32.cpp): a watch is freed only after its last callback has
+  run, also when a listener or another watcher removes it. An assert checks that this happens on the thread that added it.
+- Windows: a watch goes on after more changes than its buffer holds and reports them through the new
+  `FileWatchListener::handleMissedChanges` in [FileWatcher.h](../Source/ThirdParty/SimpleFileWatcher/include/FileWatcher/FileWatcher.h).
 
 ## Patched vcpkg ports
 
@@ -86,6 +93,17 @@ under the [MIT licence](../Projects/FluentEmoji-LICENSE.txt). Include the notice
   Compared with the [Irrlicht sample](https://github.com/zaki/irrlicht/blob/97472da9c22ae4a49dfcefb9da5156601fa6a82a/media/dwarf-Read-Me.txt),
   `dwarf.x` has different material data and two additional animation sets.
   The mesh geometry and `dwarf.jpg` match.
+
+## Grass card textures
+
+- `Assets/MiscImages/grass_meadow_{dense,tall,short,mixed}.png` are composed from the
+  [Grass Medium 02](https://polyhaven.com/a/grass_medium_02) blade atlas by Rico Cilliers (Poly Haven,
+  [CC0](https://polyhaven.com/license)): its 1k diffuse, dry diffuse and alpha maps. Blades were cut out,
+  narrowed, tinted, arranged into 2:1 clumps and darkened towards the root, and their colour was spread
+  into transparent texels.
+- `Assets/MiscImages/grass_meadow_*_normal.png` and `grass_meadow_*_orm.png` place the same blades from that
+  atlas's 1k OpenGL normal, roughness and ambient occlusion maps. The normals follow each blade's mirror and
+  lean. The packed maps hold occlusion in red, roughness in green and no metalness in blue.
 
 ## Terrain ground textures
 

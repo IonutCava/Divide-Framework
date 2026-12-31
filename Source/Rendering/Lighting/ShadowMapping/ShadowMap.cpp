@@ -32,6 +32,7 @@
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "Environment/Terrain/Headers/Terrain.h"
 #include "Rendering/Lighting/Headers/CascadeGridAnchor.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -254,7 +255,7 @@ namespace Divide
         ShadowStaticCacheKey key
         {
             ._owner = light.getGUID(),
-            ._coverageRevision = light.sgn()->sceneGraph()->worldAORevision(),
+            ._coverageRevision = sceneGraph->staticShadowRevision(),
             ._renderMask = (filter.primitives ? toBit(0) : 0u) |
                            (filter.meshes ? toBit(1) : 0u) |
                            (filter.terrain ? toBit(2) : 0u) |
@@ -577,7 +578,7 @@ namespace Divide
         // Start with the smallest layout. updateCSMLayout grows it when local players join.
         s_csmLayout = RequiredCSMLayout( context.context().config(), 1u, 1u );
         const U16 csmLayerCount = s_csmLayout.layerCount();
-        Console::printfn( "[ShadowMap] CSM slots: {}, cascades per slot: {}, resolution: {}",
+        Console::printfn( LOCALE_STR( "LOG_LIGHT_SHADOWMAP_CSM_SLOTS_CASCADES_PER_SLOT" ),
                           s_csmLayout._slotCount, s_csmLayout._cascadesPerSlot, s_csmLayout._resolution );
         settings.spot.shadowMapResolution = ShadowMapResolution( settings.spot.shadowMapResolution );
         settings.point.shadowMapResolution = ShadowMapResolution( settings.point.shadowMapResolution );
@@ -964,7 +965,7 @@ namespace Divide
         }
         DIVIDE_ASSERT( layout.layerCount() <= CSM_LAYER_COUNT && layout._resolution > 0u );
 
-        Console::printfn( "[ShadowMap] CSM slots: {} -> {}, cascades per slot: {} -> {}, resolution: {} -> {}",
+        Console::printfn( LOCALE_STR( "LOG_LIGHT_SHADOWMAP_CSM_SLOTS_CASCADES_PER_SLOT_2" ),
                           s_csmLayout._slotCount, layout._slotCount,
                           s_csmLayout._cascadesPerSlot, layout._cascadesPerSlot,
                           s_csmLayout._resolution, layout._resolution );
@@ -987,8 +988,7 @@ namespace Divide
             }
             if ( !usable )
             {
-                Console::errorfn( "[ShadowMap] Failed to recreate the CSM targets with {} layers of {} x {}. "
-                                  "Directional shadows may be wrong. Try a lower shadowMapResolution.",
+                Console::errorfn( LOCALE_STR( "ERROR_LIGHT_SHADOWMAP_FAILED_RECREATE_CSM_TARGETS_WITH" ),
                                   layerCount, layout._resolution, layout._resolution );
             }
         }
@@ -1026,7 +1026,7 @@ namespace Divide
     {
         if ( !commitLayerRange( light ) )
         {
-            Console::errorfn( "Unable to allocate shadow layers for light [{}] (requested {}).",
+            Console::errorfn( LOCALE_STR( "ERROR_LIGHT_UNABLE_ALLOCATE_SHADOW_LAYERS_LIGHT_REQUESTED" ),
                               light.getGUID(), getLightLayerRequirements( light ) );
             return false;
         }
@@ -1048,7 +1048,7 @@ namespace Divide
         const U8 shadowTypeIdx = to_base( getShadowTypeForLightType( light.getLightType() ) );
         if ( s_shadowMapGenerators[shadowTypeIdx] == nullptr ) [[unlikely]]
         {
-            Console::errorfn( "Missing shadow generator for light [{}] (shadow type {}).", light.getGUID(), shadowTypeIdx );
+            Console::errorfn( LOCALE_STR( "ERROR_LIGHT_MISSING_SHADOW_GENERATOR_LIGHT_SHADOW_TYPE" ), light.getGUID(), shadowTypeIdx );
             return false;
         }
 
@@ -1170,7 +1170,7 @@ namespace Divide
     {
         if ( type == LightType::COUNT )
         {
-            Console::errorfn( "[Shadow Preview] Cannot preview an invalid light type." );
+            Console::errorfn( LOCALE_STR( "ERROR_LIGHT_SHADOW_PREVIEW_CANNOT_PREVIEW_INVALID_LIGHT" ) );
             return false;
         }
 
@@ -1186,7 +1186,7 @@ namespace Divide
         Handle<ShaderProgram> created = CreateShadowPreviewShader( cubemap );
         if ( created == INVALID_HANDLE<ShaderProgram> )
         {
-            Console::errorfn( "[Shadow Preview] Failed to load the shadow preview shader." );
+            Console::errorfn( LOCALE_STR( "ERROR_LIGHT_SHADOW_PREVIEW_FAILED_LOAD_SHADOW_PREVIEW" ) );
             return false;
         }
 
@@ -1241,14 +1241,14 @@ namespace Divide
             const LightType lightType = light->getLightType();
             if ( lightType == LightType::COUNT )
             {
-                Console::errorfn( "[Shadow Preview] Cannot preview an invalid light type." );
+                Console::errorfn( LOCALE_STR( "ERROR_LIGHT_SHADOW_PREVIEW_CANNOT_PREVIEW_INVALID_LIGHT" ) );
                 s_shadowPreviewLight = nullptr;
                 return;
             }
             const Handle<ShaderProgram> previewShader = lightType == LightType::POINT ? s_cubePreviewShader : s_layeredPreviewShader;
             if ( previewShader == INVALID_HANDLE<ShaderProgram> )
             {
-                Console::errorfn( "[Shadow Preview] Failed to load the shadow preview shader." );
+                Console::errorfn( LOCALE_STR( "ERROR_LIGHT_SHADOW_PREVIEW_FAILED_LOAD_SHADOW_PREVIEW" ) );
                 s_shadowPreviewLight = nullptr;
                 return;
             }

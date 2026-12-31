@@ -6,6 +6,7 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Geometry/Material/Headers/Material.h"
+#include "Physics/Headers/CollisionGeometry.h"
 
 namespace Divide {
 
@@ -94,6 +95,11 @@ void Box3D::registerEditorFields( PlatformContext& context )
                                CLAMPED( size.z, MIN_SIDE_LENGTH, MAX_SIDE_LENGTH ) } * 0.5f );
     };
     _editorComponent->registerField( MOV( sizeField ) );
+}
+
+CollisionGeometry Box3D::collisionGeometry() const
+{
+    return { ._bounds = getBounds(), ._shape = CollisionShape::BOX };
 }
 
 void Box3D::setHalfExtent(const float3& halfExtent)

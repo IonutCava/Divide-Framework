@@ -4,6 +4,7 @@
 #include "Headers/Editor.h"
 
 #include "Headers/NodeCreator.h"
+#include "Headers/TerrainEditor.h"
 #include "Headers/Utils.h"
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/Application.h"
@@ -28,6 +29,7 @@
 #include "Editor/Widgets/Headers/ImGuiExtensions.h"
 #include "Editor/Widgets/Headers/MenuBar.h"
 #include "Editor/Widgets/Headers/StatusBar.h"
+#include "Editor/Widgets/Headers/TerrainWidget.h"
 #include "GUI/Headers/GUI.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Rendering/Camera/Headers/Camera.h"
@@ -41,12 +43,14 @@
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Scenes/Headers/SceneInput.h"
+#include "Scenes/Headers/SceneShaderData.h"
 
 #include "Utility/Headers/XMLParser.h"
 
 #include <IconsForkAwesome.h>
 #include <imgui_memory_editor/imgui_memory_editor.h>
 #include <imgui_internal.h>
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -117,11 +121,6 @@ namespace Divide
             {
                 Set( data, type == TextureType::TEXTURE_2D ? texture : Texture::DefaultTexture2D(), sampler );
             }
-        }
-
-        [[nodiscard]] F32 SRGBToLinear( const F32 value ) noexcept
-        {
-            return value <= 0.04045f ? value / 12.92f : std::pow( (value + 0.055f) / 1.055f, 2.4f );
         }
 
         inline void Reset( Editor::FocusedWindowState& state ) noexcept
@@ -311,7 +310,9 @@ namespace Divide
         _statusBar = std::make_unique<StatusBar>( context );
         _optionsWindow = std::make_unique<EditorOptionsWindow>( context );
         _nodeCreator = std::make_unique<NodeCreator>( *this );
-        _addNodeMenu = std::make_unique<AddNodeMenu>( *_nodeCreator );
+        _terrainEditor = std::make_unique<TerrainEditor>( *this, *_nodeCreator );
+        _terrainWidget = std::make_unique<TerrainWidget>( _context, *_terrainEditor, *_nodeCreator );
+        _addNodeMenu   = std::make_unique<AddNodeMenu>( *_nodeCreator, *_terrainWidget );
 
         _undoManager         = std::make_unique<UndoManager>( 25 );
         g_windowManager      = &context.app().windowManager();
@@ -931,53 +932,53 @@ namespace Divide
         descriptor.position = ImVec2( 0, 0 );
         descriptor.size = ImVec2( 300, 550 );
         descriptor.minSize = ImVec2( 200, 200 );
-        descriptor.name = ICON_FK_HUBZILLA " Solution Explorer";
+        descriptor.name = ImGui::LocalisedIconLabel( ICON_FK_HUBZILLA, LOCALE_TEXT( "EDITOR_WIN_SOLUTION_EXPLORER" ), ICON_FK_HUBZILLA " Solution Explorer" ).c_str();
         descriptor.showCornerButton = true;
         _dockedWindows[to_base( WindowType::SolutionExplorer )] = std::make_unique<SolutionExplorerWindow>( *this, _context, descriptor );
 
         descriptor.position = ImVec2( 0, 550 );
         descriptor.size = ImVec2( 300, 400 );
-        descriptor.name = ICON_FK_TACHOMETER " Diagnostics";
+        descriptor.name = ImGui::LocalisedIconLabel( ICON_FK_TACHOMETER, LOCALE_TEXT( "EDITOR_WIN_DIAGNOSTICS" ), ICON_FK_TACHOMETER " Diagnostics" ).c_str();
         _dockedWindows[to_base( WindowType::Diagnostics )] = std::make_unique<SolutionExplorerWindow>( *this, _context, descriptor, SolutionExplorerWindow::Content::Diagnostics );
 
         descriptor.position = ImVec2( 0, 0 );
         descriptor.size = ImVec2( 300, 550 );
-        descriptor.name = ICON_FK_SUN_O " Day/Night";
+        descriptor.name = ImGui::LocalisedIconLabel( ICON_FK_SUN_O, LOCALE_TEXT( "EDITOR_WIN_DAY_NIGHT" ), ICON_FK_SUN_O " Day/Night" ).c_str();
         _dockedWindows[to_base( WindowType::DayNight )] = std::make_unique<SolutionExplorerWindow>( *this, _context, descriptor, SolutionExplorerWindow::Content::DayNight );
 
-        descriptor.name = ICON_FK_PICTURE_O " PostFX Settings";
+        descriptor.name = ImGui::LocalisedIconLabel( ICON_FK_PICTURE_O, LOCALE_TEXT( "EDITOR_WIN_POSTFX" ), ICON_FK_PICTURE_O " PostFX Settings" ).c_str();
         _dockedWindows[to_base( WindowType::PostFX )] = std::make_unique<PostFXWindow>( *this, _context, descriptor );
 
         descriptor.showCornerButton = false;
         descriptor.position = ImVec2( to_F32( renderResolution.width ) - 300, 0 );
-        descriptor.name = ICON_FK_PENCIL_SQUARE_O " Property Explorer";
+        descriptor.name = ImGui::LocalisedIconLabel( ICON_FK_PENCIL_SQUARE_O, LOCALE_TEXT( "EDITOR_WIN_PROPERTIES" ), ICON_FK_PENCIL_SQUARE_O " Property Explorer" ).c_str();
         _dockedWindows[to_base( WindowType::Properties )] = std::make_unique<PropertyWindow>( *this, _context, descriptor );
 
-        descriptor.name = ICON_FK_PAINT_BRUSH " Material";
+        descriptor.name = ImGui::LocalisedIconLabel( ICON_FK_PAINT_BRUSH, LOCALE_TEXT( "EDITOR_WIN_MATERIAL" ), ICON_FK_PAINT_BRUSH " Material" ).c_str();
         _dockedWindows[to_base( WindowType::Material )] = std::make_unique<MaterialWindow>( *this, _context, descriptor );
 
         const F32 bottomHeight = std::max( 120.f, (to_F32( renderResolution.height ) - 550.f - 3.f) * 0.5f );
         descriptor.position = ImVec2( 0, to_F32( renderResolution.height ) - bottomHeight - 3.f );
         descriptor.size = ImVec2( to_F32( renderResolution.width * 0.5f ), bottomHeight );
         descriptor.minSize = ImVec2( 200, 120 );
-        descriptor.name = ICON_FK_FOLDER_OPEN " Content Explorer";
+        descriptor.name = ImGui::LocalisedIconLabel( ICON_FK_FOLDER_OPEN, LOCALE_TEXT( "EDITOR_WIN_CONTENT_EXPLORER" ), ICON_FK_FOLDER_OPEN " Content Explorer" ).c_str();
         descriptor.flags |= ImGuiWindowFlags_NoTitleBar;
         _dockedWindows[to_base( WindowType::ContentExplorer )] = std::make_unique<ContentExplorerWindow>( *this, descriptor );
 
         descriptor.position = ImVec2( to_F32( renderResolution.width * 0.5f ), to_F32( renderResolution.height ) - bottomHeight - 3.f );
         descriptor.size = ImVec2( to_F32( renderResolution.width * 0.5f ), bottomHeight );
         descriptor.minSize = ImVec2( 200, 120 );
-        descriptor.name = ICON_FK_PRINT " Application Output";
+        descriptor.name = ImGui::LocalisedIconLabel( ICON_FK_PRINT, LOCALE_TEXT( "EDITOR_WIN_OUTPUT" ), ICON_FK_PRINT " Application Output" ).c_str();
         _dockedWindows[to_base( WindowType::Output )] = std::make_unique<OutputWindow>( *this, descriptor );
 
         descriptor.position = ImVec2( 150, 150 );
         descriptor.size = ImVec2( 640, 480 );
-        descriptor.name = ICON_FK_EYE " Node Preview";
+        descriptor.name = ImGui::LocalisedIconLabel( ICON_FK_EYE, LOCALE_TEXT( "EDITOR_WIN_NODE_PREVIEW" ), ICON_FK_EYE " Node Preview" ).c_str();
         descriptor.minSize = ImVec2( 100, 100 );
         descriptor.flags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
         _dockedWindows[to_base( WindowType::NodePreview )] = std::make_unique<NodePreviewWindow>( *this, descriptor );
 
-        descriptor.name = SceneViewWindow::WINDOW_NAME;
+        descriptor.name = Util::StringFormat( "{} ###AnimatedTitlePlayState", LOCALE_TEXT( "EDITOR_WIN_SCENE_VIEW" ) );
         descriptor.focusOnFirstDraw = true;
         _dockedWindows[to_base( WindowType::SceneView )] = std::make_unique<SceneViewWindow>( *this, descriptor );
 
@@ -1041,7 +1042,13 @@ namespace Divide
         processInput(false);
         releaseIsolatedMouseButtons();
         onUnloadActiveScene();
-        for ( _nodeCreator->processRequests(); _nodeCreator->busy(); _nodeCreator->processRequests() )
+        const auto releaseAssets = [this]()
+        {
+            _nodeCreator->processRequests();
+            _terrainEditor->process();
+            return !_nodeCreator->busy() && !_terrainEditor->loading();
+        };
+        while ( !releaseAssets() )
         {
             PlatformContextIdleCall();
             std::this_thread::yield();
@@ -1051,7 +1058,7 @@ namespace Divide
         {
             if ( _canSaveSettings && !saveToXML() )
             {
-                Console::errorfn( "Failed to save personal editor settings." );
+                Console::errorfn( LOCALE_STR( "ERROR_EDITOR_FAILED_SAVE_PERSONAL_EDITOR_SETTINGS" ) );
             }
             _context.config().save();
         }
@@ -1224,7 +1231,7 @@ namespace Divide
 
         const PlayerIndex player = firstPlayer();
         UndoEntry<CameraPose> undo{};
-        undo._name       = "Copy editor camera to player";
+        undo._name       = LOCALE_TEXT( "EDITOR_UNDO_COPY_CAMERA_TO_PLAYER" );
         undo._ownerGUID  = Attorney::ProjectManagerEditor::playerNodeGUID( _context.kernel().projectManager().get(), player );
         undo._oldVal     = previousPose;
         undo._newVal     = CaptureCameraPose( *cameras._gameplay );
@@ -1502,6 +1509,11 @@ namespace Divide
         return ImGui::GetTopMostPopupModal() != nullptr;
     }
 
+    bool Editor::needsSelection() const noexcept
+    {
+        return _terrainWidget->needsSelection();
+    }
+
     SceneGraphNode* Editor::findSceneNode( const I64 guid ) const
     {
         const Scene* scene = activeSceneOrNull();
@@ -1757,13 +1769,11 @@ namespace Divide
             {
                 _simulationStopStatusPending = false;
                 _gizmoSelectionRefresh.request();
-                char       msgBuffer[96];
-                const auto msgResult =
-                    std::format_to_n( msgBuffer,
-                                      sizeof( msgBuffer ),
-                                      "Simulation stopped: {} nodes restored",
+                Str<128> msgBuffer;
+                Util::StringFormatTo( msgBuffer,
+                                      LOCALE_TEXT( "EDITOR_STATUS_SIMULATION_STOPPED" ),
                                       activeScene->simulationBaseline().stats()._restoredTransforms );
-                showStatusMessage( std::string_view( msgBuffer, msgResult.out ),
+                showStatusMessage( std::string_view( msgBuffer.c_str(), msgBuffer.size() ),
                                    Time::SecondsToMilliseconds<F32>( 3.0f ),
                                    false );
             }
@@ -1864,6 +1874,7 @@ namespace Divide
                 };
             }
             Attorney::ProjectManagerEditor::editorPreviewNode( sMgr.get(), _previewView._nodeGUID );
+            _context.gfx().sceneData()->previewLight( _previewView._light );
 
             updateEditorCamera( Time::MicrosecondsToSeconds<F32>( deltaTimeUS ) );
 
@@ -1965,7 +1976,7 @@ namespace Divide
             {
 
                 static MemoryEditor memEditor;
-                memEditor.DrawWindow( "Memory Editor", _memoryEditorData.first, _memoryEditorData.second );
+                memEditor.DrawWindow( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_WIN_MEMORY_EDITOR" ), "Memory Editor" ).c_str(), _memoryEditorData.first, _memoryEditorData.second );
 
                 if ( !memEditor.Open )
                 {
@@ -1981,6 +1992,7 @@ namespace Divide
         }
 
         _addNodeMenu->drawModelPicker();
+        _terrainWidget->drawDialog();
 
         if (readOnly)
         {
@@ -2177,7 +2189,11 @@ namespace Divide
 
     bool Editor::frameEnded( [[maybe_unused]] const FrameEvent& evt ) noexcept
     {
-        _nodeCreator->processRequests();
+        if ( !_terrainEditor->writing() )
+        {
+            _nodeCreator->processRequests();
+        }
+        _terrainEditor->process();
 
         // Hiding the editor can leave a cancelled load to drain after its callback returns.
         if ( auto* explorer = static_cast<ContentExplorerWindow*>( _dockedWindows[to_base( WindowType::ContentExplorer )].get() ) )
@@ -2318,19 +2334,18 @@ namespace Divide
 
         if ( editorPass )
         {
-            ImVec4 windowBGColour = ImGui::GetStyle().Colors[ImGuiCol_WindowBg];
+            const ImVec4& styleColour = ImGui::GetStyle().Colors[ImGuiCol_WindowBg];
+            FColour4 windowBGColour{ styleColour.x, styleColour.y, styleColour.z, 1.f };
             if ( !g_imguiTargetIsLinearScreen )
             {
                 // ImGui colours are sRGB authored, but clear values get encoded to sRGB by the screen (same as our shader outputs)
-                windowBGColour.x = SRGBToLinear( windowBGColour.x );
-                windowBGColour.y = SRGBToLinear( windowBGColour.y );
-                windowBGColour.z = SRGBToLinear( windowBGColour.z );
+                windowBGColour = Util::SRGBToLinear( windowBGColour );
             }
 
             auto beginRenderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut );
             beginRenderPassCmd->_target = SCREEN_TARGET_ID;
             beginRenderPassCmd->_name = "Render IMGUI [ External ]";
-            beginRenderPassCmd->_clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = {{windowBGColour.x, windowBGColour.y, windowBGColour.z, 1.f}, true};
+            beginRenderPassCmd->_clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = { windowBGColour, true };
             beginRenderPassCmd->_descriptor._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
         }
         else
@@ -2792,6 +2807,11 @@ namespace Divide
             return false;
         }
 
+        if ( const char* reason = _terrainEditor->undoBlockedReason(); reason != nullptr )
+        {
+            showStatusMessage( reason, Time::SecondsToMilliseconds<F32>( 2.0f ), true );
+            return false;
+        }
         if ( const string reason = _undoManager->undoBlockedReason(); !reason.empty() )
         {
             showStatusMessage( reason, Time::SecondsToMilliseconds<F32>( 3.0f ), true );
@@ -2804,13 +2824,13 @@ namespace Divide
                 unsavedSceneChanges( true );
             }
             showStatusMessage(
-                Util::StringFormat( "Undo: {}", _undoManager->lasActionName().c_str() ),
+                Util::StringFormat( LOCALE_TEXT( "EDITOR_STATUS_UNDO" ), _undoManager->lasActionName().c_str() ),
                 Time::SecondsToMilliseconds<F32>( 2.0f ),
                 false );
             return true;
         }
 
-        showStatusMessage( _undoManager->UndoStackSize() == 0u ? "Nothing to Undo" : "This change can't be undone right now", Time::SecondsToMilliseconds<F32>( 2.0f ), true );
+        showStatusMessage( _undoManager->UndoStackSize() == 0u ? LOCALE_TEXT( "EDITOR_STATUS_NOTHING_TO_UNDO" ) : LOCALE_TEXT( "EDITOR_STATUS_CANNOT_UNDO_NOW" ), Time::SecondsToMilliseconds<F32>( 2.0f ), true );
         return false;
     }
 
@@ -2821,6 +2841,11 @@ namespace Divide
             return false;
         }
 
+        if ( const char* reason = _terrainEditor->undoBlockedReason(); reason != nullptr )
+        {
+            showStatusMessage( reason, Time::SecondsToMilliseconds<F32>( 2.0f ), true );
+            return false;
+        }
         if ( _undoManager->Redo() )
         {
             if ( _undoManager->lastActionEditsScene() )
@@ -2828,13 +2853,13 @@ namespace Divide
                 unsavedSceneChanges( true );
             }
             showStatusMessage(
-                Util::StringFormat( "Redo: {}", _undoManager->lasActionName().c_str() ),
+                Util::StringFormat( LOCALE_TEXT( "EDITOR_STATUS_REDO" ), _undoManager->lasActionName().c_str() ),
                 Time::SecondsToMilliseconds<F32>( 2.0f ),
                 false );
             return true;
         }
 
-        showStatusMessage( _undoManager->RedoStackSize() == 0u ? "Nothing to Redo" : "This change can't be redone right now", Time::SecondsToMilliseconds<F32>( 2.0f ), true );
+        showStatusMessage( _undoManager->RedoStackSize() == 0u ? LOCALE_TEXT( "EDITOR_STATUS_NOTHING_TO_REDO" ) : LOCALE_TEXT( "EDITOR_STATUS_CANNOT_REDO_NOW" ), Time::SecondsToMilliseconds<F32>( 2.0f ), true );
         return false;
     }
 
@@ -3660,7 +3685,7 @@ namespace Divide
         }
         if ( _canSaveSettings && !saveToXML() )
         {
-            Console::errorfn( "Failed to save personal editor settings." );
+            Console::errorfn( LOCALE_STR( "ERROR_EDITOR_FAILED_SAVE_PERSONAL_EDITOR_SETTINGS" ) );
         }
         _context.config().save();
         return true;
@@ -3745,6 +3770,7 @@ namespace Divide
     void Editor::onUnloadActiveScene()
     {
         _nodeCreator->cancel();
+        _terrainEditor->cancel();
         clearNodePreview();
         if ( MaterialWindow* materials = materialWindow() )
         {
@@ -3781,6 +3807,7 @@ namespace Divide
         if ( sceneChanged )
         {
             _nodeCreator->cancel();
+            _terrainEditor->cancel();
             unsavedSceneChanges( false );
         }
         _activeSceneUndoGUID = newScene == nullptr ? I64{ -1 } : newScene->getGUID();
@@ -3887,7 +3914,7 @@ namespace Divide
             g_modalTextureData._isDepthTexture = IsDepthTexture( texPtr->descriptor()._packing );
             if ( !HasPreview( texPtr->descriptor()._texType ) )
             {
-                ImGui::Text( "No preview for %s textures", Names::textureType[to_base( texPtr->descriptor()._texType )] );
+                ImGui::Text( LOCALE_TEXT( "EDITOR_TEXVIEW_NO_PREVIEW" ), Names::textureType[to_base( texPtr->descriptor()._texType )] );
             }
             
             const U8 numChannels = NumChannels( texPtr->descriptor()._baseFormat );
@@ -3897,11 +3924,11 @@ namespace Divide
             bool isArray = false;
             if ( g_modalTextureData._isDepthTexture )
             {
-                ImGui::Text( "Depth: " );
+                ImGui::TextUnformatted( LOCALE_TEXT( "EDITOR_TEXVIEW_DEPTH" ) );
                 ImGui::SameLine();
                 ImGui::ToggleButton( "Depth", &state[0] );
                 ImGui::SameLine();
-                ImGui::Text( "Range: " );
+                ImGui::TextUnformatted( LOCALE_TEXT( "EDITOR_TEXVIEW_RANGE" ) );
                 ImGui::SameLine();
                 ImGui::DragFloatRange2( "",
                                         &g_modalTextureData._depthRange[0],
@@ -3941,7 +3968,7 @@ namespace Divide
                 }
             }
             ImGui::SameLine();
-            ImGui::Text( "Flip: " );
+            ImGui::TextUnformatted( LOCALE_TEXT( "EDITOR_TEXVIEW_FLIP" ) );
             ImGui::SameLine();
             ImGui::ToggleButton( "Flip", &g_modalTextureData._flip );
             if ( IsLayeredTexture( texPtr->descriptor()._texType ) )
@@ -3954,7 +3981,7 @@ namespace Divide
                 }
                 maxLayers -= 1u;
                 U32 minLayers = 0u;
-                ImGui::Text( "Layer: " );
+                ImGui::TextUnformatted( LOCALE_TEXT( "EDITOR_TEXVIEW_LAYER" ) );
                 ImGui::SameLine();
                 Util::SliderScalar( "##modalTextureLayerSelect",
                                     ImGuiDataType_U32,
@@ -3967,7 +3994,7 @@ namespace Divide
             {
                 maxMip -= 1u;
                 U32 minMip = 0u;
-                ImGui::Text( "Mip: " );
+                ImGui::TextUnformatted( LOCALE_TEXT( "EDITOR_TEXVIEW_MIP" ) );
                 ImGui::SameLine();
                 Util::SliderScalar( "##modalTextureMipSelect",
                                     ImGuiDataType_U32,
@@ -4009,10 +4036,9 @@ namespace Divide
                 ImGui::GetWindowDrawList()->AddCallback( toggleColours, &defaultData );
             }
 
-            ImGui::Text( "Mouse: Wheel = scroll | CTRL + Wheel = zoom | Hold Wheel "
-                         "Button = pan" );
+            ImGui::TextUnformatted( LOCALE_TEXT( "EDITOR_TEXVIEW_MOUSE_HINT" ) );
 
-            if ( ImGui::Button( "Close" ) )
+            if ( ImGui::Button( LOCALE_TEXT( "EDITOR_COMMON_CLOSE" ) ) )
             {
                 zoom = 1.0f;
                 zoomCenter = ImVec2( 0.5f, 0.5f );
@@ -4139,21 +4165,21 @@ namespace Divide
             {
                 showStatusMessage(
                     Util::StringFormat(
-                        "Saved node [ {} ] to file! (Saved parent: {}) (Saved scene: {})",
+                        LOCALE_TEXT( "EDITOR_STATUS_SAVED_NODE" ),
                         name,
-                        savedParent ? "Yes" : "No",
+                        savedParent ? LOCALE_TEXT( "EDITOR_COMMON_YES" ) : LOCALE_TEXT( "EDITOR_COMMON_NO" ),
                         savedScene ),
                     Time::SecondsToMilliseconds<F32>( 3 ),
                     error );
             };
             const auto onSceneSaved = [report]( const bool saved )
             {
-                report( saved ? "Yes" : "Failed", !saved );
+                report( saved ? LOCALE_TEXT( "EDITOR_COMMON_YES" ) : LOCALE_TEXT( "EDITOR_COMMON_FAILED" ), !saved );
             };
             // Saving the default scene does nothing and never reports back
             if ( !unsavedSceneChanges() || isDefaultScene() )
             {
-                report( "No", false );
+                report( LOCALE_TEXT( "EDITOR_COMMON_NO" ), false );
             }
             else if ( !saveSceneChanges( {}, onSceneSaved ) )
             {
@@ -4171,9 +4197,9 @@ namespace Divide
         string message;
         switch ( result )
         {
-            case NodeLoadResult::COMPLETE:        message = Util::StringFormat( "Reloaded node [ {} ] from file!", sgn->name() ); break;
-            case NodeLoadResult::COMPONENTS_ONLY: message = Util::StringFormat( "Reloaded only the components of [ {} ]: its file belongs to another node", sgn->name() ); break;
-            case NodeLoadResult::FAILED:          message = Util::StringFormat( "Couldn't read the file of [ {} ]", sgn->name() ); break;
+            case NodeLoadResult::COMPLETE:        message = Util::StringFormat( LOCALE_TEXT( "EDITOR_STATUS_RELOADED_NODE" ), sgn->name() ); break;
+            case NodeLoadResult::COMPONENTS_ONLY: message = Util::StringFormat( LOCALE_TEXT( "EDITOR_STATUS_RELOADED_NODE_COMPONENTS" ), sgn->name() ); break;
+            case NodeLoadResult::FAILED:          message = Util::StringFormat( LOCALE_TEXT( "EDITOR_STATUS_RELOAD_NODE_FAILED" ), sgn->name() ); break;
         }
         showStatusMessage( message, Time::SecondsToMilliseconds<F32>( 3 ), result != NodeLoadResult::COMPLETE );
     }
@@ -4346,7 +4372,7 @@ namespace Divide
                                                        g_editorSaveFile.c_str() );
             if ( !_canSaveSettings )
             {
-                Console::errorfn( "Cannot recover personal editor settings. Using shared defaults without saving." );
+                Console::errorfn( LOCALE_STR( "ERROR_EDITOR_CANNOT_RECOVER_PERSONAL_EDITOR_SETTINGS_USING" ) );
             }
             else if ( personal.rootNode() )
             {

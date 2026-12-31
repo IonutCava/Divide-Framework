@@ -23,6 +23,7 @@
 #include <IconsForkAwesome.h>
 #include <imgui_internal.h>
 #include <imgui_stdlib.h>
+#include "Utility/Headers/Localization.h"
 
 namespace Divide {
     namespace {
@@ -296,7 +297,7 @@ namespace Divide {
                 if ( !_discardPendingMesh )
                 {
                     Attorney::EditorGeneralWidget::showStatusMessage( _parent,
-                                                                      "Could not load mesh preview",
+                                                                      LOCALE_TEXT( "EDITOR_CONTENT_STATUS_LOAD_PREVIEW_FAILED" ),
                                                                       Time::SecondsToMilliseconds<F32>( 3 ),
                                                                       true );
                 }
@@ -312,7 +313,7 @@ namespace Divide {
             if ( _pendingPreviewMesh == INVALID_HANDLE<Mesh> )
             {
                 Attorney::EditorGeneralWidget::showStatusMessage( _parent,
-                                                                  "Could not load mesh preview",
+                                                                  LOCALE_TEXT( "EDITOR_CONTENT_STATUS_LOAD_PREVIEW_FAILED" ),
                                                                   Time::SecondsToMilliseconds<F32>( 3 ),
                                                                   true );
             }
@@ -361,7 +362,7 @@ namespace Divide {
 
         if ( listError != FileError::NONE )
         {
-            Console::errorfn( "Content explorer: cannot fully list [ {} ]: {}", directoryPath.string().c_str(), Names::fileError[to_base( listError )] );
+            Console::errorfn( LOCALE_STR( "ERROR_EDITOR_CONTENT_EXPLORER_CANNOT_FULLY_LIST" ), directoryPath.string().c_str(), Names::fileError[to_base( listError )] );
         }
 
         directoryOut._name = getTopLevelFolderName(directoryPath);
@@ -458,7 +459,7 @@ namespace Divide {
 
             if (openFile(textEditor.string(), path, file._path.string()) != FileError::NONE)
             {
-                Attorney::EditorGeneralWidget::showStatusMessage(_parent, "ERROR: Couldn't open specified source file!", Time::SecondsToMilliseconds<F32>(3), true);
+                Attorney::EditorGeneralWidget::showStatusMessage(_parent, LOCALE_TEXT("EDITOR_CONTENT_STATUS_OPEN_FILE_FAILED"), Time::SecondsToMilliseconds<F32>(3), true);
             }
         };
 
@@ -479,7 +480,7 @@ namespace Divide {
         }
         if ( ImGui::IsItemHovered() )
         {
-            ImGui::SetTooltip( "Find files in all folders" );
+            ImGui::SetTooltip( "%s", LOCALE_TEXT( "EDITOR_CONTENT_TOOLTIP_FIND" ) );
         }
         ImGui::SameLine();
         if ( ImGui::Button( ICON_FK_REFRESH "##RefreshFiles" ) )
@@ -488,7 +489,7 @@ namespace Divide {
         }
         if ( ImGui::IsItemHovered() )
         {
-            ImGui::SetTooltip( "Read the folders from disk again" );
+            ImGui::SetTooltip( "%s", LOCALE_TEXT( "EDITOR_CONTENT_TOOLTIP_REFRESH" ) );
         }
 
         ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 5.0f);
@@ -527,11 +528,11 @@ namespace Divide {
                 const size_t fileCount = searching ? _searchResults.size() : _selectedDir->_files.size();
                 if ( folderCount + fileCount == 0u )
                 {
-                    ImGui::TextDisabled( searching ? "No files found" : "This folder is empty" );
+                    ImGui::TextDisabled( "%s", searching ? LOCALE_TEXT( "EDITOR_CONTENT_NO_FILES_FOUND" ) : LOCALE_TEXT( "EDITOR_CONTENT_FOLDER_EMPTY" ) );
                 }
                 else if ( searching && _matchCount > fileCount )
                 {
-                    ImGui::TextDisabled( "Showing the first %zu of %zu files", fileCount, _matchCount );
+                    ImGui::TextDisabled( LOCALE_TEXT( "EDITOR_CONTENT_SHOWING_FIRST" ), fileCount, _matchCount );
                 }
 
                 const I32 fittingColumns = std::max( 1, to_I32( ImGui::GetContentRegionAvail().x / (ImGui::GetFontSize() * 8.f) ) );
@@ -625,7 +626,7 @@ namespace Divide {
                         hasTooltip = true;
                         if ( ImGui::IsItemHovered() )
                         {
-                            ImGui::SetTooltip( "%s\nClick to preview\nDouble-click to zoom or pick channels", s_pathString.c_str() );
+                            ImGui::SetTooltip( LOCALE_TEXT( "EDITOR_CONTENT_TOOLTIP_IMAGE" ), s_pathString.c_str() );
                         }
                     }
                     else if (format != GeometryFormat::COUNT)
@@ -654,7 +655,9 @@ namespace Divide {
                         if (ImGui::IsItemHovered())
                         {
                             const SceneGraphNode* target = Attorney::EditorGeneralWidget::nodeCreator( _parent ).targetParent();
-                            ImGui::SetTooltip( "Click to preview\nDouble-click to add to %s", target != nullptr && target->parent() != nullptr ? target->name().c_str() : "the scene root" );
+                            ImGui::SetTooltip( LOCALE_TEXT( "EDITOR_CONTENT_TOOLTIP_MESH" ),
+                                               target != nullptr && target->parent() != nullptr ? target->name().c_str()
+                                                                                                : LOCALE_TEXT( "EDITOR_ADD_NODE_THE_SCENE_ROOT" ) );
                         }
                     }
                     else if (isSoundFile(file._extension.c_str()))
@@ -724,12 +727,12 @@ namespace Divide {
             ImGui::EndChild();
         }
 
-        const bool closed = Attorney::EditorGeneralWidget::modalTextureView( _parent,            //editor
-                                                                             "Image Preview",    //modalName
-                                                                             _popupTexture,      //tex
-                                                                             float2( 512, 512 ), //dimensions
-                                                                             true,               //preserveAspect
-                                                                             true );             //useModal
+        const bool closed = Attorney::EditorGeneralWidget::modalTextureView( _parent,                                        //editor
+                                                                             LOCALE_TEXT( "EDITOR_CONTENT_IMAGE_PREVIEW" ), //modalName
+                                                                             _popupTexture,                                  //tex
+                                                                             float2( 512, 512 ),                             //dimensions
+                                                                             true,                                           //preserveAspect
+                                                                             true );                                         //useModal
         if ( closed )
         {
             _popupTexture = INVALID_HANDLE<Texture>;
