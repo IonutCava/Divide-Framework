@@ -1123,16 +1123,18 @@ namespace Divide
 
         const NodeSaveLocation location = parentLocation.child( sceneNode.name.c_str(), sceneNode.generated, sceneNode.sameNameIndex );
 
-        XML::Document nodeDocument;
+        const ResourcePath nodePath = GetSceneFullPath( *this ) / Paths::g_nodesSaveLocation / (location.fileName() + ".xml");
         const bool captured = sceneNode.snapshot != nullptr;
-        bool hasFile = false, fileRead = false;
-        if ( !captured )
+        const bool hasState = captured || fileExists( nodePath );
+
+        XML::Document nodeDocument;
+        XML::Node nodeState;
+        const auto readState = [&sceneNode, &nodePath, &nodeDocument, &nodeState, captured]() -> bool
         {
-            const ResourcePath nodePath = GetSceneFullPath( *this ) / Paths::g_nodesSaveLocation / (location.fileName() + ".xml");
-            hasFile = fileExists( nodePath );
-            fileRead = hasFile && XML::readXML( nodePath, nodeDocument );
-        }
-        const XML::Node savedNode = captured ? sceneNode.snapshot->_document.root() : nodeDocument.root();
+            const bool read = captured || XML::readXML( nodePath, nodeDocument );
+            nodeState = captured ? sceneNode.snapshot->_document.root() : nodeDocument.root();
+            return read;
+        };
 
         SceneGraphNode* crtNode = parent;
         SceneGraphNode* loadedNode = nullptr;
@@ -1167,28 +1169,31 @@ namespace Divide
             }
 
             crtNode = loadedNode = generatedNode;
-            if ( captured || fileRead )
+            if ( hasState && readState() )
             {
-                crtNode->loadFromXML( savedNode );
+                crtNode->loadFromXML( nodeState );
             }
         }
-        else if ( captured || hasFile )
+        else if ( hasState )
         {
+            const bool stateRead = readState();
+            DIVIDE_UNUSED( stateRead );
+
             if ( sceneNode.typeHash == _ID( "SUBMESH" ) )
             {
                 // SubMesh (change component properties, as the meshes should already be loaded)
                 SceneGraphNode* subMesh = parent->findChild( _ID( sceneNode.name.c_str() ), false, true );
                 if ( subMesh != nullptr )
                 {
-                    subMesh->loadFromXML( savedNode );
+                    subMesh->loadFromXML( nodeState );
                     crtNode = loadedNode = subMesh;
                 }
             }
             else
             {
-                loadedNode = addNodeFromXML( sceneNode, parent, savedNode, xmlLoadPath );
+                loadedNode = addNodeFromXML( sceneNode, parent, nodeState, xmlLoadPath );
                 // Older scenes saved the sky's own geometry node
-                if ( loadedNode != nullptr && sceneNode.typeHash != _ID( "SKY" ) )
+                if ( loadedNode != nullptr && ( captured || sceneNode.typeHash != _ID( "SKY" ) ) )
                 {
                     crtNode = loadedNode;
                 }

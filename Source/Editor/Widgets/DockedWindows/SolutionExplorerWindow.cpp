@@ -125,7 +125,7 @@ namespace Divide {
     }
 
     void SolutionExplorerWindow::drawContextMenu(SceneGraphNode* sgn) {
-        if (ImGui::BeginPopupContextItem("Context menu")) {
+        if (ImGui::BeginPopupContextItem()) {
             const SceneNode& node = sgn->getNode();
             const bool isSubMesh = node.type() == SceneNodeType::TYPE_SUBMESH;
 

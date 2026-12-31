@@ -169,6 +169,16 @@ namespace Divide
             return nullptr;
         }
 
+        [[nodiscard]] bool IsBelowOneOf( const SceneGraphNode& node, const std::span<const I64> nodeGUIDs )
+        {
+            const SceneGraphNode* above = node.parent();
+            while ( above != nullptr && std::ranges::find( nodeGUIDs, above->getGUID() ) == nodeGUIDs.end() )
+            {
+                above = above->parent();
+            }
+            return above != nullptr;
+        }
+
         [[nodiscard]] const char* RemovalBlockedReason( const SceneGraphNode& node, const bool simulationPlaying )
         {
             if ( node.parent() == nullptr )
@@ -514,12 +524,7 @@ namespace Divide
         for ( const I64 guid : nodeGUIDs )
         {
             const SceneGraphNode* node = scene->sceneGraph()->findNodeByGUID( guid );
-            const SceneGraphNode* above = node != nullptr ? node->parent() : nullptr;
-            while ( above != nullptr && std::ranges::find( nodeGUIDs, above->getGUID() ) == nodeGUIDs.end() )
-            {
-                above = above->parent();
-            }
-            if ( node == nullptr || above != nullptr )
+            if ( node == nullptr || IsBelowOneOf( *node, nodeGUIDs ) )
             {
                 continue;
             }
@@ -552,6 +557,15 @@ namespace Divide
     void NodeCreator::removeNodes( Scene& scene, const std::shared_ptr<NodeGroup>& group )
     {
         SceneGraph& sceneGraph = *scene.sceneGraph();
+        vector<I64> nodeGUIDs;
+        for ( const NodeGroup::Entry& entry : group->_entries )
+        {
+            if ( entry._inScene )
+            {
+                nodeGUIDs.push_back( currentGUID( entry._nodeGUID ) );
+            }
+        }
+
         string removedName;
         U32 removedCount = 0u;
         for ( NodeGroup::Entry& entry : group->_entries )
@@ -565,11 +579,20 @@ namespace Divide
                 }
                 continue;
             }
+            if ( IsBelowOneOf( *node, nodeGUIDs ) )
+            {
+                continue; // It was moved there after an Undo, and leaves and comes back with that node
+            }
 
             XML::SceneNode captured;
             if ( node->savedWithScene() )
             {
                 captured = SceneGraph::CaptureNode( *node );
+            }
+            else if ( group->_inHistory )
+            {
+                showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_REMOVE_NODE_NOT_SAVED" ), node->name() ), true );
+                continue;
             }
             entry._name       = node->name();
             entry._nodeGUID   = node->getGUID();
@@ -613,10 +636,6 @@ namespace Divide
         {
             if ( entry._inScene )
             {
-                if ( sceneGraph.findNodeByGUID( currentGUID( entry._nodeGUID ) ) == nullptr )
-                {
-                    showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_DELETED_CANNOT_READD" ), entry._name ), true );
-                }
                 continue;
             }
 
@@ -654,6 +673,13 @@ namespace Divide
             entry._inScene  = true;
             _lastAddedGUID  = entry._nodeGUID;
             restored.push_back( node );
+        }
+        for ( const NodeGroup::Entry& entry : group._entries )
+        {
+            if ( entry._inScene && sceneGraph.findNodeByGUID( currentGUID( entry._nodeGUID ) ) == nullptr )
+            {
+                showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_DELETED_CANNOT_READD" ), entry._name ), true );
+            }
         }
         if ( restored.empty() )
         {

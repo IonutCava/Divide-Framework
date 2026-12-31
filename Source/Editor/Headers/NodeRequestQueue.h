@@ -38,7 +38,7 @@ namespace Divide
             NodeAssets _assets{};
             AssetState _assetState{ AssetState::READY };
             bool       _add{ true };          ///< False for Undo
-            bool       _fromHistory{ false }; ///< Undo and Redo depend on the steps before them
+            bool       _fromHistory{ false }; ///< Every later request waits for it
             bool       _cancelled{ false };
         };
 
@@ -80,7 +80,9 @@ namespace Divide
         for ( size_t i = 0u; i < _requests.size(); )
         {
             Request& request = _requests[i];
-            if ( request._assetState == AssetState::NOT_REQUESTED && !request._cancelled )
+            // Redo only knows the assets of a node once Undo has taken it out
+            const bool mayLoad = !request._fromHistory || !historyWaits;
+            if ( request._assetState == AssetState::NOT_REQUESTED && mayLoad && !request._cancelled )
             {
                 request._assets     = load( request._node );
                 request._assetState = request._assets.empty() ? AssetState::FAILED : AssetState::LOADING;
@@ -90,7 +92,7 @@ namespace Divide
                 request._assetState = inspect( request._assets );
             }
 
-            const bool mayApply = request._cancelled || ( canApply && !( request._fromHistory && historyWaits ) );
+            const bool mayApply = request._cancelled || ( canApply && !historyWaits );
             if ( !mayApply || request._assetState == AssetState::LOADING )
             {
                 historyWaits = historyWaits || ( request._fromHistory && !request._cancelled );

@@ -993,12 +993,13 @@ namespace Divide
 
         Queue queue;
         AssetState modelState = AssetState::LOADING;
-        vector<string> applied;
-        const auto process = [&queue, &modelState, &applied, &model]()
+        vector<string> applied, requested;
+        const auto process = [&queue, &modelState, &applied, &requested, &model]( const bool canApply = true )
         {
             applied.clear();
-            queue.process( true,
-                           [&model]( const string& ) { return model; },
+            requested.clear();
+            queue.process( canApply,
+                           [&requested, &model]( const string& node ) { requested.push_back( node ); return model; },
                            [&modelState]( const NodeAssets& ) { return modelState; },
                            [&applied]( const Queue::Request& request ) { applied.push_back( request._node ); },
                            []( NodeAssets& ) {} );
@@ -1009,19 +1010,33 @@ namespace Divide
         queue.push( { ._node = "undo parent", ._add = false, ._fromHistory = true } );
         queue.push( { ._node = "new box" } );
         process();
-        CHECK( applied == vector<string>{ "undo child", "new box" } );
+        CHECK( applied == vector<string>{ "undo child" } );
         process();
         CHECK( applied == vector<string>{ "undo parent" } );
+        process();
+        CHECK( applied == vector<string>{ "new box" } );
 
         // A child can't come back before its parent has loaded
         queue.push( { ._node = "redo parent", ._assetState = AssetState::NOT_REQUESTED, ._fromHistory = true } );
         queue.push( { ._node = "redo child", ._fromHistory = true } );
+        queue.push( { ._node = "new sky" } );
         process();
         CHECK( applied.empty() );
         modelState = AssetState::READY;
         process();
-        CHECK( applied == vector<string>{ "redo parent", "redo child" } );
+        CHECK( applied == vector<string>{ "redo parent", "redo child", "new sky" } );
         CHECK( queue.empty() );
+
+        // Until Undo has taken a node out, nobody knows what Redo has to load
+        queue.push( { ._node = "undo model", ._add = false, ._fromHistory = true } );
+        queue.push( { ._node = "redo model", ._assetState = AssetState::NOT_REQUESTED, ._fromHistory = true } );
+        process( false );
+        process();
+        CHECK( applied == vector<string>{ "undo model" } );
+        CHECK( requested.empty() );
+        process();
+        CHECK( requested == vector<string>{ "redo model" } );
+        CHECK( applied == vector<string>{ "redo model" } );
     }
 
     TEST_CASE( "Node Preview orbit and wheel zoom drive the preview camera on their own", "[editor][input][camera]" )
