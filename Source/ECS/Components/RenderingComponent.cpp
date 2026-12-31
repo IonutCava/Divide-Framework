@@ -35,7 +35,9 @@
 #include "Core/Memory/Headers/AllocationTracker.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
+#include "Rendering/Headers/Renderer.h"
 #include "Rendering/RenderPass/Headers/NodeBufferedData.h"
+#include "Rendering/RenderPass/Headers/PlanarReflectionFilter.h"
 #include "Rendering/RenderPass/Headers/PlanarReflector.h"
 #include "Rendering/RenderPass/Headers/RenderPassExecutor.h"
 
@@ -1238,7 +1240,13 @@ namespace Divide
                                                       : renderPlanarReflection( params, bufferInOut, memCmdInOut );
             if ( rendered )
             {
-                RTAttachment* targetAtt = _gfxContext.renderTargetPool().getRenderTarget(reflectRTID)->getAttachment(RTAttachmentType::COLOUR);
+                const RTAttachment* targetAtt = _gfxContext.renderTargetPool().getRenderTarget(reflectRTID)->getAttachment(RTAttachmentType::COLOUR);
+                if ( !_reflectionCallback && Get( _materialInstance )->properties().roughReflections() )
+                {
+                    // Null for a few frames: the sharp image stands in
+                    const RTAttachment* filteredAtt = _gfxContext.getRenderer().planarReflectionFilter().filteredAttachment( reflectionIndex );
+                    targetAtt = filteredAtt != nullptr ? filteredAtt : targetAtt;
+                }
 
                 LockGuard<SharedMutex> w_lock( _renderPackagesLock );
                 if (reflectorType == ReflectorType::PLANAR)
@@ -1298,10 +1306,14 @@ namespace Divide
             Util::StringFormatTo( cameraName, "PlanarReflection_{}", _parentSGN->getGUID() );
             _mirrorPass = std::make_unique<PlanarReflector>( cameraName );
         }
+
+        const bool roughReflections = Get( _materialInstance )->properties().roughReflections();
         const PlanarReflector::Settings settings
         {
-            ._blurKernelSize = Config::PLANAR_MIRROR_BLUR_KERNEL_SIZE,
-            ._gaussianBlur   = false
+            ._sampleMargin    = roughReflections ? Config::PlanarFilter::MAX_SHIFT : 0.f,
+            ._blurKernelSize  = Config::PLANAR_MIRROR_BLUR_KERNEL_SIZE,
+            ._gaussianBlur    = false,
+            ._filterRoughness = roughReflections
         };
         const std::array<float3, 4> faceCorners = PlanarReflector::FaceCorners( pose._translation,
                                                                                 pose._orientation,
