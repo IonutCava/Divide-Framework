@@ -744,7 +744,13 @@ namespace Divide
                 const Scene* activeScene = Attorney::EditorNodeCreator::activeScene( _parent );
                 const I64 guid = currentGUID( group->_entries.front()._nodeGUID );
                 const SceneGraphNode* node = activeScene != nullptr ? activeScene->sceneGraph()->findNodeByGUID( guid ) : nullptr;
-                return node != nullptr && HasAddedChildren( *node ) ? Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_UNDO_BLOCKED_CHILDREN" ), node->name() ) : string{};
+                if ( node == nullptr )
+                {
+                    return {};
+                }
+                return !node->savedWithScene()     ? Util::StringFormat( LOCALE_TEXT( "EDITOR_REMOVE_NODE_NOT_SAVED" ), node->name() )
+                       : HasAddedChildren( *node ) ? Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_UNDO_BLOCKED_CHILDREN" ), node->name() )
+                                                   : string{};
             };
         }
         _parent.registerUndoEntry( undo );
