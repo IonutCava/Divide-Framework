@@ -515,7 +515,7 @@ void WarScene::postLoadMainThread() {
                      }
 
                      float3 eyePos = cam->snapshot()._eye;
-                     const vec3<Angle::DEGREES_F> euler = CameraEuler( cam->snapshot()._orientation );
+                     const float3 euler = CameraEuler( cam->snapshot()._orientation );
                      static Str<512> line;
      
                      Util::StringFormatTo(line, LOCALE_TEXT("WAR_HUD_RENDER_BIN_COUNT_UPDATED"),
