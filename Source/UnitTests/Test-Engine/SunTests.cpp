@@ -2,8 +2,50 @@
 #include "UnitTests/unitTestCommon.h"
 #include "Environment/Sky/Headers/Sun.h"
 
+#include <cstdlib>
+#include <ctime>
+
 namespace Divide
 {
+    namespace
+    {
+        class ScopedTimeZone
+        {
+        public:
+            explicit ScopedTimeZone( const char* zone )
+            {
+                const char* previous = std::getenv( "TZ" );
+                _previous = previous != nullptr ? previous : "";
+                Set( zone );
+            }
+
+            ~ScopedTimeZone()
+            {
+                Set( _previous.c_str() );
+            }
+
+            ScopedTimeZone( const ScopedTimeZone& ) = delete;
+            ScopedTimeZone& operator=( const ScopedTimeZone& ) = delete;
+
+        private:
+            static void Set( const char* zone )
+            {
+#if defined(IS_WINDOWS_BUILD)
+                const auto ret = _putenv_s( "TZ", zone );
+                _tzset();
+#else //IS_WINDOWS_BUILD
+                const auto ret = zone[0] == '\0' ? unsetenv( "TZ" ) : setenv( "TZ", zone, 1 );
+                tzset();
+#endif //IS_WINDOWS_BUILD
+                DIVIDE_UNUSED( ret );
+            }
+
+            std::string _previous;
+        };
+
+        constexpr const char* g_zoneWithSummerTime = "EST5EDT";
+    }
+
     TEST_CASE( "Sun date and time come only from scene data", "[sun][determinism]" )
     {
         const std::tm dateTime = MakeSunDateTime( SimpleDate{ 7u, 12u }, SimpleTime{ 14u, 30u } );
@@ -13,7 +55,6 @@ namespace Divide
         CHECK( dateTime.tm_hour == 14 );
         CHECK( dateTime.tm_min == 30 );
         CHECK( dateTime.tm_sec == 0 );
-        CHECK( dateTime.tm_isdst == -1 );
     }
 
     TEST_CASE( "Sun date and time clamp out-of-range scene data", "[sun][determinism]" )
@@ -55,11 +96,54 @@ namespace Divide
         CHECK( backward.tm_sec == 59 );
     }
 
+    TEST_CASE( "The sky light follows the sun in small steps, and in smaller ones while the sun is low", "[sun][sky]" )
+    {
+        using namespace Config::DayNight;
+        const auto direction = []( const F32 altitude )
+        {
+            const F32 radians = Angle::to_RADIANS( Angle::DEGREES_F{ altitude } ).value;
+            return float3{ std::cos( radians ), std::sin( radians ), 0.f };
+        };
+        const auto capturesBetween = [&direction]( const F32 from, const F32 to )
+        {
+            U32 count = 0u;
+            float3 captured = direction( from );
+            for ( U32 i = 1u; i <= 1000u; ++i )
+            {
+                const float3 sun = direction( from + ( to - from ) * to_F32( i ) / 1000.f );
+                if ( SkyLightOutdated( captured, sun ) )
+                {
+                    captured = sun;
+                    ++count;
+                }
+            }
+            return count;
+        };
+
+        CHECK( SkyLightOutdated( VECTOR3_ZERO, direction( 45.f ) ) );
+        for ( const F32 altitude : { -80.f, -5.f, 0.f, 5.f, 45.f, 89.f } )
+        {
+            CAPTURE( altitude );
+            const bool lowSun = altitude > SKY_LIGHT_LOW_SUN_MIN_DEGREES && altitude < SKY_LIGHT_LOW_SUN_MAX_DEGREES;
+            const F32 step = lowSun ? SKY_LIGHT_LOW_SUN_STEP_DEGREES : SKY_LIGHT_SUN_STEP_DEGREES;
+            CHECK_FALSE( SkyLightOutdated( direction( altitude ), direction( altitude ) ) );
+            for ( const F32 side : { -1.f, 1.f } )
+            {
+                CHECK_FALSE( SkyLightOutdated( direction( altitude + side * step * 0.9f ), direction( altitude ) ) );
+                CHECK( SkyLightOutdated( direction( altitude + side * step * 1.1f ), direction( altitude ) ) );
+            }
+        }
+
+        CHECK( capturesBetween( 9.f, -11.f ) >= 30u );
+        CHECK( capturesBetween( -11.f, 9.f ) >= 30u );
+        CHECK( capturesBetween( 60.f, 40.f ) <= 7u );
+        CHECK( capturesBetween( -40.f, -60.f ) <= 7u );
+    }
+
     TEST_CASE( "Sun declination matches the solstices and the March equinox", "[sun][determinism]" )
     {
         const SimpleTime noon{ 12u, 0u };
 
-        // The machine's time zone moves the instant by at most 14 hours, which changes the declination by less than the margin.
         const auto declination = []( const SimpleDate date, const SimpleTime time )
         {
             return SunPosition::CalculateSunPosition( MakeSunDateTime( date, time ), 51.4545f, -2.5879f ).declination;
@@ -68,6 +152,78 @@ namespace Divide
         CHECK( declination( SimpleDate{ 21u, 6u }, noon ) == Catch::Approx( 23.44f ).margin( 0.5f ) );
         CHECK( declination( SimpleDate{ 21u, 12u }, noon ) == Catch::Approx( -23.44f ).margin( 0.5f ) );
         CHECK( declination( SimpleDate{ 20u, 3u }, noon ) == Catch::Approx( 0.f ).margin( 0.5f ) );
+    }
+
+    TEST_CASE( "The haze turns dark before the sun sets", "[sun][sky]" )
+    {
+        const auto darkness = []( const F32 degrees )
+        {
+            return Sun::HazeDarkness( Angle::to_RADIANS( Angle::DEGREES_F{ degrees } ) );
+        };
+        CHECK( darkness( 90.f ) == 0.f );
+        CHECK( darkness( 9.f ) == 0.f );
+        CHECK( darkness( 5.f ) > 0.8f );
+        CHECK( darkness( 5.f ) < 1.f );
+        CHECK( darkness( 2.f ) == 1.f );
+        CHECK( darkness( -90.f ) == 1.f );
+        for ( I32 degrees = 90; degrees > -90; --degrees )
+        {
+            CHECK( darkness( to_F32( degrees - 1 ) ) >= darkness( to_F32( degrees ) ) );
+        }
+    }
+
+    TEST_CASE( "The longitude alone decides the time zone", "[sun][determinism][timezone]" )
+    {
+        CHECK( SunPosition::UTCOffsetHours( -2.5879f ) == 0.0 );
+        CHECK( SunPosition::UTCOffsetHours( 8.1203f ) == 1.0 );
+        CHECK( SunPosition::UTCOffsetHours( -74.f ) == -5.0 );
+        CHECK( SunPosition::UTCOffsetHours( 180.f ) == 12.0 );
+
+        const auto at = []( const U8 hour, const Angle::DEGREES_F longitude )
+        {
+            const std::tm dateTime = MakeSunDateTime( SimpleDate{ 21u, 6u }, SimpleTime{ hour, 0u } );
+            return SunPosition::CalculateSunPosition( dateTime, 51.4545f, longitude );
+        };
+        const SunInfo here = at( 15u, 0.f );
+        const SunInfo sameClockFurtherEast = at( 15u, 45.f );
+        CHECK( sameClockFurtherEast.altitude.value == Catch::Approx( here.altitude.value ).margin( 1e-3f ) );
+        CHECK( sameClockFurtherEast.azimuth.value == Catch::Approx( here.azimuth.value ).margin( 1e-3f ) );
+    }
+
+    TEST_CASE( "The time zone of the computer does not move the sun", "[sun][determinism][timezone]" )
+    {
+        const auto afternoonSun = []()
+        {
+            std::tm dateTime = MakeSunDateTime( SimpleDate{ 21u, 6u }, SimpleTime{ 15u, 0u } );
+            NormalizeSunDateTime( dateTime );
+            Sun sun;
+            sun.SetLocation( -2.5879f, 51.4545f );
+            sun.SetDate( dateTime );
+            return sun.GetDetails();
+        };
+
+        const SunInfo here = afternoonSun();
+        const ScopedTimeZone zone{ g_zoneWithSummerTime };
+        const SunInfo elsewhere = afternoonSun();
+        CHECK( elsewhere.altitude.value == here.altitude.value );
+        CHECK( elsewhere.azimuth.value == here.azimuth.value );
+        CHECK( elsewhere.noonTime._hour == here.noonTime._hour );
+    }
+
+    TEST_CASE( "A scene's clock never skips or repeats an hour", "[sun][determinism][timezone]" )
+    {
+        const ScopedTimeZone zone{ g_zoneWithSummerTime };
+        constexpr I32 hoursPerYear = 365 * 24;
+
+        std::tm clock = MakeSunDateTime( SimpleDate{ 1u, 1u }, SimpleTime{ 0u, 30u } );
+        I32 wrongHours = 0;
+        for ( I32 hour = 0; hour < hoursPerYear; ++hour )
+        {
+            NormalizeSunDateTime( clock );
+            wrongHours += ( clock.tm_hour != hour % 24 || clock.tm_yday != hour / 24 ) ? 1 : 0;
+            clock.tm_sec += 3600;
+        }
+        CHECK( wrongHours == 0 );
     }
 
     TEST_CASE( "Sunrise, noon and sunset are clock times at every longitude and latitude", "[sun][determinism]" )
@@ -79,7 +235,6 @@ namespace Divide
             return to_I32( time._hour ) * 60 + to_I32( time._minutes );
         };
 
-        // The times are in the machine's time zone, so a place far east or west of it has them on the day before or after.
         // The polar latitudes cover a day with no sunrise and a day with no sunset.
         for ( const SimpleDate date : { SimpleDate{ 21u, 6u }, SimpleDate{ 21u, 12u } } )
         {
@@ -89,6 +244,7 @@ namespace Divide
             {
                 const F32 longitude = to_F32( hourAngle ) * 15.f;
                 const I32 equatorNoon = minutesOfDay( SunPosition::CalculateSunPosition( dateTime, 0.f, longitude ).noonTime );
+                CHECK( equatorNoon == Catch::Approx( 720 ).margin( 5 ) );
 
                 for ( const F32 latitude : { -80.f, 0.f, 51.4545f, 80.f } )
                 {
@@ -108,93 +264,137 @@ namespace Divide
             }
         }
     }
+
+    namespace
+    {
+        constexpr D64 TICK_SECONDS = 1.0 / 60.0;
+
+        [[nodiscard]] float3 SunDirection( Sun& sun, const SunClock& clock )
+        {
+            std::tm dateTime = clock.dateTime();
+            sun.SetDate( dateTime, clock.secondFraction() );
+            return sun.GetSunPosition();
+        }
+
+        [[nodiscard]] F32 DegreesBetween( const float3& a, const float3& b )
+        {
+            return Angle::to_DEGREES( Angle::RADIANS_F{ 2.f * std::asin( std::min( ( a - b ).length() * 0.5f, 1.f ) ) } ).value;
+        }
+
+        [[nodiscard]] D64 SecondsOfDay( const SunClock& clock )
+        {
+            const std::tm& time = clock.dateTime();
+            return time.tm_hour * 3600.0 + time.tm_min * 60.0 + time.tm_sec + clock.secondFraction();
+        }
+    } // namespace
+
+    TEST_CASE( "The day/night cycle moves the sun in steps too small to see", "[sun]" )
+    {
+        const F32 speed    = GENERATE( 1.f, 24.f, 72.f, -1.f, -72.f );
+        const F32 latitude = GENERATE( 0.f, 51.4545f );
+        CAPTURE( speed, latitude );
+
+        // An equinox, when the sun crosses the sky fastest, and six hours before a midnight
+        SunClock clock;
+        clock.set( SimpleDate{ 20u, 3u }, SimpleTime{ 18u, 0u } );
+        Sun sun;
+        sun.SetLocation( 0.f, latitude );
+
+        const D64 step  = to_D64( speed ) * TICK_SECONDS;
+        const U32 ticks = to_U32( 86400.0 / std::abs( step ) );
+        float3 shown    = SunDirection( sun, clock );
+        F32 largest     = 0.f;
+        U32 moves       = 0u;
+        for ( U32 tick = 0u; tick < ticks; ++tick )
+        {
+            if ( clock.advance( step ) )
+            {
+                const float3 next = SunDirection( sun, clock );
+                largest           = std::max( largest, DegreesBetween( shown, next ) );
+                shown             = next;
+                ++moves;
+            }
+        }
+        // The equation of time makes the sun a little faster than the clock on some days
+        CHECK( largest <= Config::DayNight::SUN_STEP_DEGREES * 1.01f );
+        // A move can come up to one tick early. No more often than that, so slow cycles leave the shadows alone most of the time.
+        const F32 shortest = Config::DayNight::SUN_STEP_DEGREES - to_F32( std::abs( step ) / 240.0 );
+        CHECK( largest > shortest * 0.99f );
+        CHECK( moves <= to_U32( 360.f / shortest * 1.01f ) );
+        // No time gets lost
+        const D64 behind = std::abs( std::remainder( SecondsOfDay( clock ) - 18.0 * 3600.0, 86400.0 ) );
+        CHECK( behind <= Config::DayNight::SUN_STEP_DEGREES * 240.0 * 1.01 );
+        CHECK( clock.dateTime().tm_mday == ( speed > 0.f ? 21 : 19 ) );
+    }
+
+    TEST_CASE( "A change of the day/night speed does not make the sun jump", "[sun]" )
+    {
+        constexpr D64 TICK = 1.0 / 30.0;
+        constexpr U32 TICKS_BEFORE = 141u; // Almost a whole step pending at real-time speed
+        constexpr U32 TICKS_AFTER  = 60u;
+
+        const auto [before, after] = GENERATE( std::pair{ 1.0, 72.0 }, std::pair{ 72.0, 1.0 }, std::pair{ -1.0, -72.0 }, std::pair{ 1.0, -72.0 } );
+        CAPTURE( before, after );
+
+        SunClock clock;
+        clock.set( SimpleDate{ 20u, 3u }, SimpleTime{ 18u, 0u } );
+        Sun sun;
+        sun.SetLocation( 0.f, 0.f );
+
+        float3 shown = SunDirection( sun, clock );
+        F32 largest  = 0.f;
+        for ( U32 tick = 0u; tick < TICKS_BEFORE + TICKS_AFTER; ++tick )
+        {
+            if ( clock.advance( ( tick < TICKS_BEFORE ? before : after ) * TICK ) )
+            {
+                const float3 next = SunDirection( sun, clock );
+                largest           = std::max( largest, DegreesBetween( shown, next ) );
+                shown             = next;
+            }
+        }
+        CHECK( largest > 0.f );
+        CHECK( largest <= Config::DayNight::SUN_STEP_DEGREES * 1.01f );
+
+        const D64 expected = 18.0 * 3600.0 + ( before * TICKS_BEFORE + after * TICKS_AFTER ) * TICK;
+        CHECK( std::abs( SecondsOfDay( clock ) - expected ) <= Config::DayNight::SUN_STEP_DEGREES * 240.0 * 1.01 );
+    }
+
+    TEST_CASE( "The sun moves on every tick of a very fast cycle and never without one", "[sun]" )
+    {
+        SunClock clock;
+        clock.set( SimpleDate{ 21u, 6u }, SimpleTime{ 12u, 0u } );
+        for ( U32 tick = 0u; tick < 600u; ++tick )
+        {
+            REQUIRE_FALSE( clock.advance( 0.0 ) );
+        }
+        CHECK( SecondsOfDay( clock ) == 43200.0 );
+
+        for ( U32 tick = 0u; tick < 60u; ++tick )
+        {
+            REQUIRE( clock.advance( 500.0 * TICK_SECONDS ) );
+        }
+        CHECK( SecondsOfDay( clock ) == Catch::Approx( 43700.0 ) );
+
+        // Paused in between two moves
+        REQUIRE_FALSE( clock.advance( TICK_SECONDS ) );
+        CHECK_FALSE( clock.advance( 0.0 ) );
+    }
+
+    TEST_CASE( "The sun follows seconds and their fractions", "[sun]" )
+    {
+        std::tm dateTime = MakeSunDateTime( SimpleDate{ 20u, 3u }, SimpleTime{ 9u, 0u } );
+        Sun sun;
+        sun.SetDate( dateTime );
+        const float3 hour = sun.GetSunPosition();
+
+        dateTime.tm_sec = 5;
+        sun.SetDate( dateTime );
+        const float3 fiveSeconds = sun.GetSunPosition();
+        CHECK( DegreesBetween( hour, fiveSeconds ) == Catch::Approx( 5.0 / 240.0 ).epsilon( 0.02 ) );
+
+        sun.SetDate( dateTime, 5.0 );
+        CHECK( DegreesBetween( hour, sun.GetSunPosition() ) == Catch::Approx( 10.0 / 240.0 ).epsilon( 0.02 ) );
+        sun.SetDate( dateTime, 0.5 );
+        CHECK( DegreesBetween( fiveSeconds, sun.GetSunPosition() ) == Catch::Approx( 0.5 / 240.0 ).epsilon( 0.05 ) );
+    }
 } // namespace Divide
-
-#if defined(IS_MACOS_BUILD)
-
-#include <cstdlib>
-#include <ctime>
-
-namespace
-{
-    class ScopedTimeZone
-    {
-    public:
-        ScopedTimeZone()
-        {
-            if (const char* zone = std::getenv("TZ"))
-            {
-                _hadPrevious = true;
-                _previous = zone;
-            }
-        }
-
-        ~ScopedTimeZone()
-        {
-            if (_hadPrevious)
-            {
-                (void)::setenv("TZ", _previous.c_str(), 1);
-            }
-            else
-            {
-                (void)::unsetenv("TZ");
-            }
-            ::tzset();
-        }
-
-        void set(const char* zone)
-        {
-            REQUIRE(::setenv("TZ", zone, 1) == 0);
-            ::tzset();
-        }
-
-    private:
-        bool _hadPrevious = false;
-        std::string _previous;
-    };
-}
-
-TEST_CASE("Sun uses the local UTC offset for the requested instant", "[sun][timezone]")
-{
-    ScopedTimeZone timeZone;
-
-    const auto verifyOffset = [&timeZone](const char* zone, const int month, const int day,
-                                          const int hour, const int minute, const int offsetMinutes)
-    {
-        std::tm dateTime{};
-        dateTime.tm_year = 2024 - 1900;
-        dateTime.tm_mon = month - 1;
-        dateTime.tm_mday = day;
-        dateTime.tm_hour = hour;
-        dateTime.tm_min = minute;
-
-        timeZone.set("UTC0");
-        const auto utc = Divide::SunPosition::CalculateSunPosition(dateTime, 0.f, 0.f);
-        timeZone.set(zone);
-        const auto local = Divide::SunPosition::CalculateSunPosition(dateTime, 0.f, 0.f);
-
-        const auto minutes = [](const Divide::SimpleTime time)
-        {
-            return static_cast<int>(time._hour) * 60 + static_cast<int>(time._minutes);
-        };
-        const int actual = (minutes(local.noonTime) - minutes(utc.noonTime) + 1440) % 1440;
-        const int expected = (offsetMinutes + 1440) % 1440;
-        const int difference = std::abs(actual - expected);
-        CAPTURE(zone, month, day, hour, minute, actual, expected);
-        CHECK((difference <= 1 || difference >= 1439));
-    };
-
-    verifyOffset("UTC0", 1, 1, 0, 1, 0);
-    verifyOffset("EST5", 1, 1, 0, 1, -300);
-    verifyOffset("NPT-5:45", 1, 15, 12, 0, 345);
-    verifyOffset("LINT-14", 12, 31, 23, 59, 840);
-
-    constexpr const char* eastern = "EST5EDT,M3.2.0/2,M11.1.0/2";
-    verifyOffset(eastern, 1, 15, 12, 0, -300);
-    verifyOffset(eastern, 7, 15, 12, 0, -240);
-    verifyOffset(eastern, 3, 10, 6, 59, -300);
-    verifyOffset(eastern, 3, 10, 7, 0, -240);
-    verifyOffset(eastern, 11, 3, 5, 59, -240);
-    verifyOffset(eastern, 11, 3, 6, 0, -300);
-}
-#endif //IS_MACOS_BUILD

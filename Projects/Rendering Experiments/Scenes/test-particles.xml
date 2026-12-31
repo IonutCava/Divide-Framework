@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <assets>assets.xml</assets>
+<Icon>preview.jpg</Icon>
 <options>
     <visibility>250</visibility>
 </options>
@@ -13,5 +14,5 @@
     </Player_Cam_0>
 </camera>
 <dayNight enabled="false">
-    <timeOfDay hour="14" minute="30" timeFactor="1" />
+    <timeOfDay hour="13" minute="30" timeFactor="1" />
 </dayNight>
