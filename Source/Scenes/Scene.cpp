@@ -2550,7 +2550,10 @@ namespace Divide
             decals->syncToPool( *_decalPool );
             if constexpr ( Config::Build::ENABLE_EDITOR )
             {
-                decals->drawSelectedBoxes( _context.gfx(), _context.editor().inEditMode() );
+                if ( _context.editor().running() )
+                {
+                    decals->drawSelectedBoxes( _context.gfx(), _context.editor().inEditMode() );
+                }
             }
         }
         if ( HeatHazeSystem* heatHaze = _sceneGraph->GetECSEngine().GetSystemManager()->GetSystem<HeatHazeSystem>() )

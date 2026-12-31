@@ -299,7 +299,10 @@ namespace Divide
         namesOut.reserve( _componentCache.size() );
         for ( const DecalComponent* comp : _componentCache )
         {
-            namesOut.push_back( comp->settings().definitionName() );
+            if ( !comp->settings().definitionName().empty() )
+            {
+                namesOut.push_back( comp->settings().definitionName() );
+            }
         }
 
         const auto nameLess = []( const Str<64>& lhs, const Str<64>& rhs ) noexcept

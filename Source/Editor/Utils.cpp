@@ -1053,7 +1053,7 @@ namespace Divide
                                             textStart,                                 //min
                                             previewEnd - ImVec2( padding.x, 0.f ),     //max
                                             preview,                                   //text
-                                            ImGui::FindRenderedTextEnd( preview ),     //text end
+                                            nullptr,                                   //text end
                                             nullptr,                                   //text size
                                             ImVec2( 0.5f, 0.f ),                       //align
                                             &clipRect );                               //clip rect

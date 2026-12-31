@@ -17,6 +17,9 @@
 #include "Platform/File/Headers/FileManagement.h"
 #include "Rendering/Camera/Headers/CameraSnapshot.h"
 #include "Utility/Headers/XMLNode.h"
+#include <ECS/ComponentManager.h>
+#include <ECS/Engine.h>
+#include <ECS/EntityManager.h>
 
 namespace DecalTests
 {
@@ -1003,6 +1006,40 @@ TEST_CASE( "Decal component settings reject sizes and colours a box cannot use",
     CHECK( settings.opacity() == 1.f );
     CHECK_FALSE( settings.opacity( std::numeric_limits<F32>::quiet_NaN() ) );
     CHECK( settings.opacity() == 1.f );
+}
+
+TEST_CASE( "A decal without a definition name asks the pool for nothing", "[decals]" )
+{
+    struct DecalEntity final : ECS::Entity<DecalEntity>
+    {
+    };
+
+    platformInitRunListener::PlatformInit();
+    Application     app{};
+    PlatformContext context{ app };
+    ECS::ECSEngine  engine{};
+    DecalSystem     system{ engine };
+    vector<Str<64>> names;
+
+    const auto addDecal = [&engine, &context]( const std::string_view definition )
+    {
+        const ECS::EntityId   entity = engine.GetEntityManager()->CreateEntity<DecalEntity>();
+        SceneGraphNode* const noNode = nullptr;
+        engine.GetComponentManager()->AddComponent<DecalComponent>( entity, noNode, context )->definitionName( definition );
+    };
+
+    addDecal( "" );
+    system.collectDefinitionNames( names );
+    CHECK( names.empty() );
+
+    addDecal( "blood" );
+    addDecal( "" );
+    addDecal( "a" );
+    addDecal( "blood" );
+    system.collectDefinitionNames( names );
+    REQUIRE( names.size() == 2u );
+    CHECK( names[0] == "a" );
+    CHECK( names[1] == "blood" );
 }
 
 TEST_CASE( "Decal definition catalogue lists descriptor names sorted and once", "[decals]" )
