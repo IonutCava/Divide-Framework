@@ -37,10 +37,13 @@
 
 #include "ECS/Components/Headers/BoundsComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
+#include "ECS/Components/Headers/RigidBodyComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 
 #include <bit>
 #include <numeric>
+#include <ranges>
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -1017,7 +1020,7 @@ namespace Divide
             if ( !_descriptor.billboardNormalArray.empty() &&
                  !bindSurfaceMaps( TextureSlot::NORMALMAP, "Vegetation Billboard Normals", _descriptor.billboardNormalArray, true ) )
             {
-                Console::warnfn( "Vegetation {} could not bind its billboard normal maps. The grass keeps its geometric normals.", _descriptor.name.c_str() );
+                Console::warnfn( LOCALE_STR( "WARN_VEGETATION_CANNOT_BIND_BILLBOARD_NORMAL_MAPS" ), _descriptor.name.c_str() );
             }
             if ( !_descriptor.billboardORMArray.empty() )
             {
@@ -1028,7 +1031,7 @@ namespace Divide
                 }
                 else
                 {
-                    Console::warnfn( "Vegetation {} could not bind its billboard occlusion, roughness and metalness maps.", _descriptor.name.c_str() );
+                    Console::warnfn( LOCALE_STR( "WARN_VEGETATION_CANNOT_BIND_BILLBOARD_ORM_MAPS" ), _descriptor.name.c_str() );
                 }
             }
 
@@ -1046,7 +1049,7 @@ namespace Divide
                 if ( !matPtr->setTexture( TextureSlot::UNIT1, groundColourMap, groundSampler, TextureOperation::NONE, true ) )
                 {
                     DestroyResource( groundColourMap );
-                    Console::warnfn( "Vegetation {} could not bind the terrain's ground colour map.", _descriptor.name.c_str() );
+                    Console::warnfn( LOCALE_STR( "WARN_VEGETATION_CANNOT_BIND_GROUND_COLOUR_MAP" ), _descriptor.name.c_str() );
                 }
             }
         }
@@ -1060,13 +1063,13 @@ namespace Divide
             const vector<U8> coverage = BakeGrassCoverage( _descriptor.grassMaps, Config::Terrain::COVERAGE_TINT_MAP_SIZE );
             TerrainCoverageTint tint{};
             tint._coverage = coverage;
-            tint._label    = "Grass coverage";
+            tint._label    = LOCALE_TEXT( "VEGETATION_GRASS_COVERAGE" );
             tint._colour   = groundBlend._tintColour;
             tint._strength = groundBlend._tintStrength;
             tint._size     = Config::Terrain::COVERAGE_TINT_MAP_SIZE;
             if ( !_descriptor.parentTerrain->coverageTint( tint ) )
             {
-                Console::warnfn( "Vegetation {} could not tint its terrain where distant grass grows.", _descriptor.name.c_str() );
+                Console::warnfn( LOCALE_STR( "WARN_VEGETATION_CANNOT_TINT_TERRAIN" ), _descriptor.name.c_str() );
             }
         }
 
@@ -1219,7 +1222,16 @@ namespace Divide
     {
         applyWindAnimation();
         VegetationInstance* instance = findInstance( sgn->dataFlag() );
-        if ( instance == nullptr || instance->_initialized )
+        if ( instance == nullptr )
+        {
+            return;
+        }
+
+        if ( RigidBodyComponent* body = sgn->get<RigidBodyComponent>(); body != nullptr )
+        {
+            UpdateTrunkColliders( *body, instance->_trunkColliders, sceneState.waterBodies() );
+        }
+        if ( instance->_initialized )
         {
             return;
         }
@@ -1502,7 +1514,7 @@ namespace Divide
                                                   surface._moss );              //moss
         if ( !Material::Clone( source, variant, suffix.c_str() ) || variant == INVALID_HANDLE<Material> )
         {
-            Console::errorfn( "Failed to create a vegetation tree material for {}", Get( source )->resourceName().c_str() );
+            Console::errorfn( LOCALE_STR( "ERROR_VEGETATION_FAILED_CREATE_VEGETATION_TREE_MATERIAL" ), Get( source )->resourceName().c_str() );
             return INVALID_HANDLE<Material>;
         }
 
@@ -1575,7 +1587,6 @@ namespace Divide
             owner->setPreparationOwner( owner );
             // Package LoD picks the billboard-plane partition (6 → 3 → 2). The cull shader's per-instance
             // fade thins coverage at the visibility edge so chunks do not hard-cut.
-            sgn->get<BoundsComponent>()->collisionsEnabled( false );///< Grass collision detection should be handled in shaders (for now)
         }
 
         const U32 ID = sgn->dataFlag();
@@ -1650,7 +1661,7 @@ namespace Divide
                     const Handle<Material> source = node.getMaterialTemplate();
                     if ( source == INVALID_HANDLE<Material> )
                     {
-                        Console::errorfn( "Tree submesh {} has no material", node.resourceName().c_str() );
+                        Console::errorfn( LOCALE_STR( "ERROR_VEGETATION_TREE_SUBMESH_HAS_NO_MATERIAL" ), node.resourceName().c_str() );
                         return;
                     }
                     const Handle<Material> variant = treeMaterialFor( source, _descriptor.treeSurfaces[meshID] );
@@ -1671,7 +1682,7 @@ namespace Divide
                 const U32 meshBit = 1u << meshID;
                 if ( (_flatTreeMeshesReported.fetch_or( meshBit, std::memory_order_relaxed ) & meshBit) == 0u )
                 {
-                    Console::errorfn( "Tree mesh {} has no height above its root. Its wind sway and canopy shading use a placeholder height",
+                    Console::errorfn( LOCALE_STR( "ERROR_VEGETATION_TREE_MESH_HAS_NO_HEIGHT_ABOVE" ),
                                       meshName.c_str() );
                 }
             }
@@ -1927,9 +1938,8 @@ namespace Divide
                     uniforms->set( _ID( "dvd_treeRangeOffsets" ), PushConstantType::UVEC4, treeRangeOffsets );
                     uniforms->set( _ID( "dvd_treeRangeCounts" ), PushConstantType::UVEC4, treeRangeCounts );
                 }
-                // mat4 'a * b' composes as b·a, so name the order: the cull shader expects P·V, as GFXDevice::occlusionCull passes it
-                uniforms->set( _ID( "dvd_occlusionViewProjection" ), PushConstantType::MAT4,
-                               mat4<F32>::Multiply( cameraSnapshot._projectionMatrix, cameraSnapshot._viewMatrix ) );
+                // Uncropped as in GFXDevice::occlusionCull: the Hi-Z buffer spans the whole target
+                uniforms->set( _ID( "dvd_occlusionViewProjection" ), PushConstantType::MAT4, Camera::FullViewProjection( cameraSnapshot ) );
                 // The dispatch runs after every local player's pass is recorded, and each pass prepares this package again
                 CullConstantSnapshots().record( GFXDevice::FrameCount(), *uniforms, [&cullConstantsCmd]( UniformData& snapshot )
                 {
@@ -2214,6 +2224,13 @@ namespace Divide
         return nullptr;
     }
 
+    std::string_view Vegetation::treeMeshAt( const U32 chunkID, const float3& point )
+    {
+        const VegetationInstance* instance = findInstance( chunkID );
+        const std::optional<size_t> trunk  = instance != nullptr ? NearestTrunk( instance->_trunkColliders, point ) : std::nullopt;
+        return trunk.has_value() ? std::string_view{ _treeMeshNames[instance->_trunkMeshes[*trunk]].c_str() } : std::string_view{};
+    }
+
     void Vegetation::registerInstance( const U32 chunkID, VegetationInstance* instance )
     {
         LockGuard<SharedMutex> w_lock(_instanceLock);
@@ -2302,7 +2319,7 @@ namespace Divide
                                                  &habitat );
         }
         fields->_trees = BuildTreeSuitability( fields->_treeRules, fields->grids(), FIELD_SIZE, FIELD_SIZE );
-        Console::printfn( "Vegetation [ {} ] measured its terrain and forest for the placement rules in {:.1f} ms", resourceName().c_str(), Time::App::ElapsedMilliseconds() - startTime );
+        Console::printfn( LOCALE_STR( "LOG_VEGETATION_MEASURED_TERRAIN_AND_FOREST" ), resourceName().c_str(), Time::App::ElapsedMilliseconds() - startTime );
         return fields;
     }
 
@@ -2351,7 +2368,7 @@ namespace Divide
         }
 
         std::shared_ptr<const GrassSuitability> suitability = std::make_shared<const GrassSuitability>( BuildGrassSuitability( rules._grass, grids, FIELD_SIZE, FIELD_SIZE ) );
-        Console::printfn( "Vegetation [ {} ] answered the grass placement rules in {:.1f} ms", resourceName().c_str(), Time::App::ElapsedMilliseconds() - startTime );
+        Console::printfn( LOCALE_STR( "LOG_VEGETATION_ANSWERED_GRASS_RULES" ), resourceName().c_str(), Time::App::ElapsedMilliseconds() - startTime );
         return suitability;
     }
 
@@ -2421,6 +2438,64 @@ namespace Divide
         LockGuard<Mutex> lock( _placementFieldsLock );
         _placementFields.reset();
         _grassSuitability.reset();
+    }
+
+    std::optional<ManualCollider> BuildTrunkCollider( const VegetationData& placement, const float2 dimensions ) noexcept
+    {
+        // Trees stand upright and only spin about Y, which leaves an upright capsule unchanged
+        const float4& base       = placement._positionAndScale;
+        const F32     radius     = dimensions.x * base.w;
+        const F32     halfHeight = dimensions.y * base.w * 0.5f;
+        if ( radius <= 0.f || halfHeight <= radius || !std::isfinite( radius ) || !std::isfinite( halfHeight ) ||
+             !std::isfinite( base.x ) || !std::isfinite( base.z ) || !std::isfinite( base.y + 2.f * halfHeight ) )
+        {
+            return std::nullopt;
+        }
+        return ManualCollider{ float3{ base.x, base.y + halfHeight, base.z }, radius, halfHeight - radius };
+    }
+
+    std::optional<size_t> NearestTrunk( const std::span<const ManualCollider> trunks, const float3& point ) noexcept
+    {
+        std::optional<size_t> nearest;
+        F32 smallest = std::numeric_limits<F32>::max();
+        for ( size_t i = 0u; i < trunks.size(); ++i )
+        {
+            const ManualCollider& trunk = trunks[i];
+            const F32 up = std::clamp( point.y - trunk._centre.y, -trunk._halfCylinderHeight, trunk._halfCylinderHeight );
+            const F32 distance = std::abs( ( point - trunk._centre - WORLD_Y_AXIS * up ).length() - trunk._radius );
+            if ( distance < smallest )
+            {
+                smallest = distance;
+                nearest  = i;
+            }
+        }
+        return nearest;
+    }
+
+    void UpdateTrunkColliders( RigidBodyComponent& body, const std::span<const ManualCollider> trunks,
+                               const std::span<const WaterBodyData> waterBodies )
+    {
+        auto dryTrunks = trunks | std::views::filter( [waterBodies]( const ManualCollider& trunk )
+        {
+            float3 treeBase = trunk._centre;
+            treeBase.y -= trunk._halfCylinderHeight + trunk._radius;
+            return std::ranges::none_of( waterBodies, [&treeBase]( const WaterBodyData& water )
+            {
+                return PointInsideWater( water, treeBase );
+            } );
+        } );
+        if ( std::ranges::equal( dryTrunks, body.manualColliders() ) )
+        {
+            return;
+        }
+
+        vector<ManualCollider> colliders;
+        colliders.reserve( trunks.size() );
+        for ( const ManualCollider& trunk : dryTrunks )
+        {
+            colliders.push_back( trunk );
+        }
+        body.manualColliders( MOV( colliders ) );
     }
 
     vector<U32> PackVegetationChunks( const std::span<const U32> placedCounts, const U32 elementAlignment )
@@ -2497,7 +2572,7 @@ namespace Divide
         {
             treesByMesh.append( Util::StringFormat( "{}{}", mesh == 0u ? "" : ", ", census->total( VegetationPlacementKind::TREES, 1u << mesh ) ) );
         }
-        Console::printfn( "Vegetation [ {} ] placed {} trees and undergrowth ({} by mesh) and {} grass clumps",
+        Console::printfn( LOCALE_STR( "LOG_VEGETATION_PLACED" ),
                           resourceName().c_str(),
                           census->total( VegetationPlacementKind::TREES ),
                           treesByMesh.c_str(),
@@ -2547,10 +2622,10 @@ namespace Divide
         {
             return to_U8( std::lround( CANOPY_SHADE_OPENNESS( texel ) * 255.f ) );
         } );
-        const Handle<Texture> map = _descriptor.parentTerrain->skyOpenness( texels, FIELD_SIZE, "Canopy shade" );
+        const Handle<Texture> map = _descriptor.parentTerrain->skyOpenness( texels, FIELD_SIZE, LOCALE_TEXT( "VEGETATION_CANOPY_SHADE" ) );
         if ( map == INVALID_HANDLE<Texture> )
         {
-            Console::warnfn( "Vegetation {} could not shade the ground under its trees.", _descriptor.name.c_str() );
+            Console::warnfn( LOCALE_STR( "WARN_VEGETATION_COULD_NOT_SHADE_GROUND" ), _descriptor.name.c_str() );
             return;
         }
         _skyOpennessMap = GetResourceRef( map );
@@ -2626,11 +2701,16 @@ namespace Divide
         const size_t padding = chunkCount * alignment;
         if ( bases.back() > capacity && capacity > padding )
         {
-            Console::errorfn( "Vegetation [ {} ] placed {} {}, but this device's buffers only hold {}. Thinning them out.",
-                              resourceName().c_str(), bases.back(), kind == VegetationPlacementKind::TREES ? "trees" : "grass clumps", capacity );
+            const bool trees = kind == VegetationPlacementKind::TREES;
+            Console::errorfn( trees ? LOCALE_STR( "ERROR_VEGETATION_TOO_MANY_TREES" ) : LOCALE_STR( "ERROR_VEGETATION_TOO_MANY_GRASS_CLUMPS" ),
+                              resourceName().c_str(), bases.back(), capacity );
             for ( const auto& [chunkID, instance] : _instances )
             {
                 ThinVegetation( candidatesOf( *instance ), to_D64( capacity - padding ) / bases.back() );
+                if ( trees && _descriptor.hasTrunkCollision() )
+                {
+                    instance->buildTrunkColliders();
+                }
             }
             bases = pack();
         }
@@ -2659,7 +2739,7 @@ namespace Divide
         }
 
         constexpr D64 instanceMiB = 2. * sizeof( VegetationData ) / (1024. * 1024.);
-        Console::printfn( "Vegetation [ {} ] holds {} grass clumps ({:.1f} MiB) and {} trees and undergrowth plants ({:.1f} MiB) in {} chunks",
+        Console::printfn( LOCALE_STR( "LOG_VEGETATION_INSTANCE_BUFFER_SIZES" ),
                           resourceName().c_str(), _grassChunkBases.back(), _grassChunkBases.back() * instanceMiB,
                           _treeChunkBases.back(), _treeChunkBases.back() * instanceMiB, chunkCount );
     }
@@ -2682,9 +2762,38 @@ namespace Divide
         {
             hasEnabledTrees |= parentPtr->_descriptor.treeDensities[i] > 0.f;
         }
-        if ( context().config().debug.renderFilter.treeInstances && hasEnabledTrees )
+        const bool renderTrees = context().config().debug.renderFilter.treeInstances;
+        const bool collide     = parentPtr->_descriptor.hasTrunkCollision();
+        if ( hasEnabledTrees && ( renderTrees || collide ) )
         {
             _treeCandidates = computeTransforms( true );
+            if ( collide )
+            {
+                buildTrunkColliders();
+            }
+            if ( !renderTrees )
+            {
+                _treeCandidates.clear();
+            }
+        }
+    }
+
+    void VegetationInstance::buildTrunkColliders()
+    {
+        ResourcePtr<Vegetation> parent = Get( _parent );
+        const auto& dimensions = parent->_descriptor.trunkDimensions;
+        _trunkColliders.clear();
+        _trunkMeshes.clear();
+        _trunkColliders.reserve( _treeCandidates.size() );
+        _trunkMeshes.reserve( _treeCandidates.size() );
+        for ( const VegetationData& entry : _treeCandidates )
+        {
+            const U8 mesh = to_U8( entry._data.x );
+            if ( const auto collider = BuildTrunkCollider( entry, dimensions[mesh] ) )
+            {
+                _trunkColliders.push_back( *collider );
+                _trunkMeshes.push_back( mesh );
+            }
         }
     }
 
@@ -2863,7 +2972,7 @@ namespace Divide
             }
             if ( !cacheValid )
             {
-                Console::warnfn( "Regenerating incompatible or invalid vegetation cache: {}", cacheFileName.c_str() );
+                Console::warnfn( LOCALE_STR( "WARN_VEGETATION_REGENERATING_INCOMPATIBLE_OR_INVALID_VEGETATION" ), cacheFileName.c_str() );
             }
         }
         if ( !cacheValid )
@@ -2960,11 +3069,8 @@ namespace Divide
 
                 // terrain slope should be taken into account
                 const F32 dot = Dot( vert._normal, WORLD_Y_AXIS );
-                //const F32 lengthSq1 = vert._normal.lengthSquared(); = 1.0f (normalised)
-                //const F32 lengthSq2 = WORLD_Y_AXIS.lengthSquared(); = 1.0f (normalised)
-                //const F32 length = Sqrt(lengthSq1 * lengthSq2); = 1.0f
-                constexpr F32 length = 1.0f;
-                const Angle::DEGREES_F angle = Angle::to_DEGREES( Angle::RADIANS_F(std::acos( std::clamp( dot / length, -1.f, 1.f ) ) ));
+                // Both vectors are normalised, so the dot product is the cosine of the angle
+                const Angle::DEGREES_F angle = Angle::to_DEGREES( Angle::RADIANS_F( std::acos( std::clamp( dot, -1.f, 1.f ) ) ) );
                 if ( !thinnedByRules && angle > slopeLimit )
                 {
                     continue;

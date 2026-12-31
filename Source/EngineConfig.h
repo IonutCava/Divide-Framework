@@ -361,6 +361,8 @@ namespace Navigation
     constexpr U32 GEOMETRY_PARTITION_SIZE = 8u * 1024u;
     /// LZ4 HC level for baked tile cache layers. Decoding speed does not depend on it; higher levels bake slower and store less
     constexpr I32 TILE_CACHE_LZ4HC_LEVEL = 9;
+    constexpr F32 BLOCKED_VOLUME_MARGIN = 0.01f; ///< cells; ground this close to the top or bottom is level with it
+    constexpr F32 WADING_DEPTH_FRACTION = 0.5f; ///< of the agent's height, when the scene sets no wading depth
 } // namespace Navigation
 
 namespace TextureCache
@@ -427,6 +429,11 @@ namespace Terrain
     constexpr F32 MAX_GROUND_COLOUR_SCALE = 8.f; ///< Most a colour channel of a ground material is scaled. More would show the steps of 8-bit colours
     /// Upward part of the ground's normal below which it is too steep for loose cover to lie on (35 degrees)
     constexpr F32 GROUND_DECAL_MIN_NORMAL_Y = 0.82f;
+    /// Fewest height samples along each side of a terrain made in the editor
+    constexpr U16 MIN_SIDE       = 64u;
+    constexpr U8  MAX_BLEND_MAPS = 8u;
+    /// Pixels along each side of a ground material's images, one for each texture quality
+    inline constexpr U16 GROUND_IMAGE_SIDES[] = { 512u, 1024u, 4096u };
 } // namespace Terrain
 
 namespace Vegetation
@@ -555,6 +562,12 @@ namespace Editor
     constexpr F32 GIZMO_THICKNESS = 2.f; ///< 1 is ImGuizmo's own size
     constexpr F32 GIZMO_MIN_THICKNESS = 1.f;
     constexpr F32 GIZMO_MAX_THICKNESS = 4.f;
+    /// A new node goes to the surface in view if it is within this distance, in metres
+    constexpr F32 NEW_NODE_MAX_DISTANCE = 100.f;
+    /// Distance from the camera, in metres, without such a surface
+    constexpr F32 NEW_NODE_FREE_DISTANCE = 5.f;
+    /// Height above the surface, in metres, for lights and other nodes without a shape
+    constexpr F32 NEW_NODE_RAISED_HEIGHT = 2.f;
 } // namespace Editor
 
 namespace Camera
@@ -847,6 +860,23 @@ constexpr U8 MAX_CULL_DISTANCES = 1u;
 constexpr U8 MAX_REFLECTIVE_PLANAR_NODES_IN_VIEW = Build::IS_DEBUG_BUILD ? 3u : 5u;
 constexpr U8 MAX_REFLECTIVE_CUBE_NODES_IN_VIEW = Build::IS_DEBUG_BUILD ? 3u : 5u;
 
+constexpr U16 PLANAR_MIRROR_BLUR_KERNEL_SIZE = 1u; ///< Texels. Softens the reflection's aliased edges
+
+constexpr I32 PLANAR_REFLECTION_FILTER_MARGIN = 2; ///< Texels drawn around the face, so that filtering does not reach the clear colour
+
+namespace PlanarFilter { ///< See PlanarReflectionFilter and iblComposition.cmn
+    constexpr U8 LEVEL_COUNT = 6u;                 ///< Blurred levels after the sharp one, each half the size of the one before
+    constexpr U32 SAMPLE_COUNT = 32u;              ///< Image reads per texel of each blurred level
+    constexpr U32 GROUP_SIZE = 8u;                 ///< Local size on both axes
+    constexpr F32 MIN_ROUGHNESS = 0.05f;           ///< Surfaces up to this roughness read the sharp level
+    constexpr F32 MAX_ROUGHNESS = 0.8f;            ///< Of the last level. Rougher surfaces show the probes alone
+    constexpr F32 FADE_START = 0.5f;               ///< The reflection starts to give way to the probes here
+    constexpr F32 MAX_CONTACT_SHARPNESS = 10.f;    ///< Divides the roughness where an object touches the surface
+    constexpr F32 SHIFT_SCALE = 0.085f;            ///< Screen fraction by which a unit of normal tilt shifts the lookup
+    constexpr F32 MAX_SHIFT = SHIFT_SCALE / 8.f;   ///< Screen fraction that the shift approaches
+    constexpr F32 ORTHO_TAN_HALF_FOV = 0.4f;       ///< Stands in for the missing field of view of an orthographic view
+} // namespace PlanarFilter
+
 /// Similar to MAX_REFLECTIVE_*_NODES_IN_VIEW but for custom refraction passes (e.g. Water, special glass, etc). Also a candidate for removal
 constexpr U8 MAX_REFRACTIVE_PLANAR_NODES_IN_VIEW = Build::IS_DEBUG_BUILD ? 2u : 4u;
 constexpr U8 MAX_REFRACTIVE_CUBE_NODES_IN_VIEW = Build::IS_DEBUG_BUILD ? 2u : 4u;
@@ -959,6 +989,7 @@ namespace Lighting {
     /// Bits per world AO depth texel: 16 (unsigned normalised) or 32 (float). 16 bits resolve about 1/65535 of the scene's
     /// static height range plus margins, so a world several kilometres tall needs 32
     constexpr U8 WORLD_AO_DEPTH_BITS = 16u;
+    constexpr F32 WORLD_AO_MIN_CASTER_EXTENT = 1.75f; ///< Metres. Casters smaller than this along every axis stay out of world AO
 
     /// Maximum number of lights we process per frame. We need this upper bound for pre-allocating arrays and setting up shaders. Increasing it shouldn't hurt performance in a linear fashion
     constexpr U16 MAX_ACTIVE_LIGHTS_PER_FRAME = 1 << 12;
@@ -1121,6 +1152,8 @@ namespace DayNight {
     /// The day/night cycle moves the sun in steps of this size, about a 25th of the sun's disc: too small to see, but large enough
     /// that a scene at real-time speed redraws its cached shadows only every 5 seconds
     constexpr F32 SUN_STEP_DEGREES = 0.02f;
+    constexpr D64 SECONDS_PER_DAY = 86400.0;
+    constexpr F32 CLOCK_JUMP_SECONDS = 60.f; ///< A clock set from outside that moves further than this in one update has jumped
 
     constexpr F32 SKY_LIGHT_SUN_STEP_DEGREES = 3.f;       ///< Sun movement between two sky light captures
     constexpr F32 SKY_LIGHT_LOW_SUN_STEP_DEGREES = 0.5f;  ///< The same, between the two altitudes below

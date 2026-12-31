@@ -12,7 +12,7 @@ Everything outside a local reflection probe takes its indirect light and its ref
 
 The sky light shows flat ground below the horizon. The [sky shader](../../Assets/Shaders/glsl/sky.glsl) draws it only into the sky light's own capture, so the visible sky, planar reflections and local probes do not change. The scene's [ground albedo](../../Source/Environment/Sky/Headers/Sky.h) reflects the sun and the sky above it with the [formula](../../Assets/Shaders/glsl/common/skyGround.cmn) that a rough material follows under the same lights.
 
-The sun's intensity is resolved through the lighting snapshot of [0028](0028-scene-lighting.md), which this record does not change. The lights and the ground read the same value, so both fade together at sunset. The sky light is captured again whenever the sun has moved far enough or the light is edited.
+The sun's intensity is resolved through the lighting snapshot of [0028](0028-scene-lighting.md), which this record does not change. The lights and the ground read the same value, so both fade together at sunset. The sky light is captured again when the sun has moved a step or its light is edited, not on every change of the faded intensity.
 
 Below 2 degrees the sky keeps the light of a 2 degree sun and [dims it](../../Assets/Shaders/glsl/common/skyTwilight.cmn) until the night is complete, so the atmosphere's curves never reach their steep end at the horizon. The least light of a cloud follows the clear sky and falls to half of it by then, so sky, clouds and the ground light taken from them fade together and the clouds stay readable at night.
 

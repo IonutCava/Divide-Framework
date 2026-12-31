@@ -224,6 +224,7 @@ class Material final : public CachedResource {
         /// Widens roughness where the vertex normal turns quickly across a pixel, so small or distant highlights do not flicker.
         /// Opt-in: it also softens a surface that is meant to be a mirror.
         PROPERTY_R(bool, specularAntiAliasing, false);
+        PROPERTY_R(bool, roughReflections, false); ///< PLANAR reflectors only: roughness blurs the image (PlanarReflectionFilter) and normal maps distort it
         /// The vertex colour attribute multiplies the base colour (glTF COLOR_0). Off for geometry whose colour attribute holds other data
         PROPERTY_R(bool, multipliesByVertexColour, false);
         /// glTF KHR_materials_specular and KHR_materials_ior factors, as authored. Stored in the material's extension block
@@ -283,6 +284,7 @@ class Material final : public CachedResource {
         void parallaxClipUV( bool state ) noexcept;
         void parallaxCurvature( bool state ) noexcept;
         void specularAntiAliasing(bool state) noexcept;
+        void roughReflections(bool state) noexcept;
         void multipliesByVertexColour(bool state) noexcept;
         void dielectricSpecular(const MaterialExtensions::DielectricSpecular& value) noexcept;
         void albedoAlphaIsOpacity(bool state) noexcept;
@@ -381,8 +383,8 @@ class Material final : public CachedResource {
                           bool useInGeometryPasses = false );
     void setTextureOperation(TextureSlot textureUsageSlot, TextureOperation op);
     /// Names what the bound texture holds when its owner puts something other than the slot's usual map there, such
-    /// as a mask in a slot its shaders never read. The editor shows it in place of the slot's name. label must have
-    /// static storage duration. Binding another texture to the slot clears it.
+    /// as a mask in a slot its shaders never read. The editor shows it in place of the slot's name. label must come from
+    /// the language file or have static storage duration. Binding another texture to the slot clears it.
     void setTextureLabel(TextureSlot textureUsageSlot, const char* label);
     /// The UV set a texture samples and its UV transform. A set the mesh lacks falls back to the first one in the shader.
     void setTextureUVMapping(TextureSlot textureUsageSlot, U8 uvSet, const UVTransform& transform);

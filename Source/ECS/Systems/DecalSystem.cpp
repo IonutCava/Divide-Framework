@@ -5,6 +5,7 @@
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Rendering/Decals/Headers/DecalPool.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -68,7 +69,7 @@ namespace Divide
                     if ( !reported )
                     {
                         reported = true;
-                        Console::errorfn( "DecalSystem: node [ {} ] names decal definition [ {} ], which the scene did not load; the decal is not drawn",
+                        Console::errorfn( LOCALE_STR( "ERROR_DECAL_DECALSYSTEM_NODE_NAMES_DECAL_DEFINITION_WHICH" ),
                                           comp.parentSGN()->name(),
                                           comp.settings().definitionName() );
                     }
@@ -165,7 +166,7 @@ namespace Divide
                 if ( !_reportedSlotsFull )
                 {
                     _reportedSlotsFull = true;
-                    Console::errorfn( "DecalSystem: all {} authored decal slots are in use; further decals are not drawn until slots free up",
+                    Console::errorfn( LOCALE_STR( "ERROR_DECAL_DECALSYSTEM_ALL_AUTHORED_DECAL_SLOTS_USE" ),
                                       Decals::DecalStore::AUTHORED_SLOT_COUNT );
                 }
                 break;

@@ -3,8 +3,10 @@
 #include "Editor/Headers/Utils.h"
 
 #include "Editor/Headers/Editor.h"
+#include "Editor/Widgets/Headers/ImGuiExtensions.h"
 #include "Headers/EditorOptionsWindow.h"
 #include "Core/Headers/PlatformContext.h"
+#include "Utility/Headers/Localization.h"
 
 #include <IconsForkAwesome.h>
 
@@ -15,12 +17,6 @@ namespace Divide {
         constexpr F32 WINDOW_WIDTH = 34.f;
         constexpr F32 LABEL_WIDTH = 8.f;
         constexpr F32 BUTTON_WIDTH = 7.f;
-
-#if defined(IS_WINDOWS_BUILD)
-        constexpr std::array PROGRAM_FILTERS = { FileDialogFilter{ "Programs", "exe" }, FileDialogFilter{ "All files", "*" } };
-#else //IS_WINDOWS_BUILD
-        constexpr std::array<FileDialogFilter, 0> PROGRAM_FILTERS{};
-#endif //IS_WINDOWS_BUILD
 
         /// "Copy as path" adds quotes, and a completed macOS program folder ends in a slash
         [[nodiscard]] std::string_view CleanProgramPath( std::string_view path ) noexcept
@@ -44,7 +40,7 @@ namespace Divide {
             ImGui::PushID( id );
             ImGui::BeginDisabled( isDefault );
             const bool pressed = ImGui::Button( ICON_FK_UNDO, ImVec2( ImGui::GetFrameHeight(), 0.f ) );
-            ImGui::SetItemTooltip( "Back to the default" );
+            ImGui::SetItemTooltip( "%s", LOCALE_TEXT( "EDITOR_OPTIONS_TOOLTIP_RESET_DEFAULT" ) );
             ImGui::EndDisabled();
             ImGui::PopID();
             return pressed;
@@ -78,7 +74,9 @@ namespace Divide {
             _initialGizmoThickness = _context.editor().gizmoThickness();
             _externalTextEditorPathDraft = Attorney::EditorOptionsWindow::externalTextEditorPath( _context.editor() ).string().c_str();
             const string defaultTextEditor = DefaultTextEditorName();
-            _defaultTextEditorLabel = defaultTextEditor.empty() ? "System default" : std::format( "{} (system default)", defaultTextEditor.c_str() );
+            _defaultTextEditorLabel = defaultTextEditor.empty()
+                ? std::string{ LOCALE_TEXT( "EDITOR_OPTIONS_SYSTEM_DEFAULT" ) }
+                : std::string{ Util::StringFormat( LOCALE_TEXT( "EDITOR_OPTIONS_SYSTEM_DEFAULT_NAMED" ), defaultTextEditor.c_str() ).c_str() };
             _sessionOpen = true;
         }
 
@@ -88,14 +86,15 @@ namespace Divide {
         }
         if ( _textEditorDialog.takeFailure() )
         {
-            Attorney::EditorGeneralWidget::showStatusMessage( _context.editor(), "The system's file dialog can't open. Type the path instead", Time::SecondsToMilliseconds<F32>( 5.0f ), true );
+            Attorney::EditorGeneralWidget::showStatusMessage( _context.editor(), LOCALE_TEXT( "EDITOR_COMMON_FILE_DIALOG_FAILED" ), Time::SecondsToMilliseconds<F32>( 5.0f ), true );
         }
 
         constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking;
 
         Util::CenterNextWindow( ImGuiCond_Appearing );
         ImGui::SetNextWindowSize( ImVec2( ImGui::GetFontSize() * WINDOW_WIDTH, 0.f ) );
-        if (ImGui::Begin("Editor options", nullptr, flags))
+        const Str<256> windowTitle = ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_OPTIONS_TITLE" ), "Editor options" );
+        if ( ImGui::Begin( windowTitle.c_str(), nullptr, flags ) )
         {
             ImGui::BeginDisabled( _textEditorDialog.isOpen() );
             drawAppearance();
@@ -112,11 +111,17 @@ namespace Divide {
     {
         Editor& editor = _context.editor();
 
-        ImGui::SeparatorText( "Appearance" );
+        ImGui::SeparatorText( LOCALE_TEXT( "EDITOR_OPTIONS_APPEARANCE" ) );
 
-        SettingLabel( "Theme" );
+        SettingLabel( LOCALE_TEXT( "EDITOR_OPTIONS_THEME" ) );
         I32 theme = Attorney::EditorOptionsWindow::getTheme( editor );
-        if ( Util::Combo( "##Theme", &theme, EditorTheme::NAMES.data(), EditorTheme::COUNT ) )
+        const std::array<const char*, EditorTheme::COUNT> themeLabels
+        {
+            LOCALE_TEXT( "EDITOR_THEME_LIGHT" ),
+            LOCALE_TEXT( "EDITOR_THEME_DARK" ),
+            LOCALE_TEXT( "EDITOR_THEME_SYSTEM" )
+        };
+        if ( Util::Combo( "##Theme", &theme, themeLabels.data(), EditorTheme::COUNT ) )
         {
             Attorney::EditorOptionsWindow::setTheme( editor, theme );
         }
@@ -125,7 +130,7 @@ namespace Divide {
             Attorney::EditorOptionsWindow::setTheme( editor, EditorTheme::SYSTEM );
         }
 
-        SettingLabel( "UI scale" );
+        SettingLabel( LOCALE_TEXT( "EDITOR_OPTIONS_UI_SCALE" ) );
         const I32 currentScale = Attorney::EditorOptionsWindow::getUIScalePercent( editor );
         char scalePreview[16]{};
         const auto [scaleEnd, _] = std::format_to_n( scalePreview, sizeof( scalePreview ) - 1u, "{}%", currentScale );
@@ -156,9 +161,9 @@ namespace Divide {
     {
         Editor& editor = _context.editor();
 
-        ImGui::SeparatorText( "Grid" );
+        ImGui::SeparatorText( LOCALE_TEXT( "EDITOR_OPTIONS_GRID" ) );
 
-        SettingLabel( "Line spacing" );
+        SettingLabel( LOCALE_TEXT( "EDITOR_OPTIONS_LINE_SPACING" ) );
         F32 lineSpacing = 1.f / editor.infiniteGridScale();
         if ( Util::SliderFloat( "##LineSpacing",                                                //label
                                 &lineSpacing,                                                   //value
@@ -174,7 +179,7 @@ namespace Divide {
             editor.infiniteGridScale( Config::Editor::GRID_SCALE );
         }
 
-        SettingLabel( "Axis width" );
+        SettingLabel( LOCALE_TEXT( "EDITOR_OPTIONS_AXIS_WIDTH" ) );
         F32 axisWidth = editor.infiniteGridAxisWidth() * 2.f;
         if ( Util::SliderFloat( "##AxisWidth",                             //label
                                 &axisWidth,                                //value
@@ -195,9 +200,9 @@ namespace Divide {
     {
         Editor& editor = _context.editor();
 
-        ImGui::SeparatorText( "Gizmo" );
+        ImGui::SeparatorText( LOCALE_TEXT( "EDITOR_OPTIONS_GIZMO" ) );
 
-        SettingLabel( "Thickness" );
+        SettingLabel( LOCALE_TEXT( "EDITOR_OPTIONS_THICKNESS" ) );
         F32 thickness = editor.gizmoThickness();
         if ( Util::SliderFloat( "##GizmoThickness",                  //label
                                 &thickness,                          //value
@@ -208,7 +213,7 @@ namespace Divide {
         {
             editor.gizmoThickness( thickness );
         }
-        ImGui::SetItemTooltip( "Width of the move, rotate and scale handles, and of the area you can click" );
+        ImGui::SetItemTooltip( "%s", LOCALE_TEXT( "EDITOR_OPTIONS_TOOLTIP_GIZMO_THICKNESS" ) );
         if ( ResetButton( "GizmoThickness", COMPARE( editor.gizmoThickness(), Config::Editor::GIZMO_THICKNESS ) ) )
         {
             editor.gizmoThickness( Config::Editor::GIZMO_THICKNESS );
@@ -217,24 +222,33 @@ namespace Divide {
 
     void EditorOptionsWindow::drawExternalTools()
     {
-        ImGui::SeparatorText( "External tools" );
+        ImGui::SeparatorText( LOCALE_TEXT( "EDITOR_OPTIONS_EXTERNAL_TOOLS" ) );
 
-        SettingLabel( "Text editor" );
+        SettingLabel( LOCALE_TEXT( "EDITOR_OPTIONS_TEXT_EDITOR" ) );
         const ImGuiStyle& style = ImGui::GetStyle();
-        const F32 browseWidth = ImGui::CalcTextSize( "Browse..." ).x + style.FramePadding.x * 2.f;
+        const char* browseLabel = LOCALE_TEXT( "EDITOR_COMMON_BROWSE" );
+        const F32 browseWidth = ImGui::CalcTextSize( browseLabel ).x + style.FramePadding.x * 2.f;
         ImGui::SetNextItemWidth( -(browseWidth + ImGui::GetFrameHeight() + style.ItemSpacing.x * 2.f) );
 
         Util::InputTextWithHint( "##TextEditor", _defaultTextEditorLabel.c_str(), _externalTextEditorPathDraft );
         const bool useDefault = _externalTextEditorPathDraft.empty();
-        ImGui::SetItemTooltip( "Opens shaders and other source files: %s", ( useDefault ? _defaultTextEditorLabel : _externalTextEditorPathDraft ).c_str() );
+        ImGui::SetItemTooltip( LOCALE_TEXT( "EDITOR_OPTIONS_TOOLTIP_TEXT_EDITOR" ), ( useDefault ? _defaultTextEditorLabel : _externalTextEditorPathDraft ).c_str() );
 
         ImGui::SameLine();
-        if ( ImGui::Button( "Browse..." ) )
+        if ( ImGui::Button( browseLabel ) )
         {
-            _textEditorDialog.open( _context.mainWindow().getRawWindow(),         //parent
-                                    "Choose text editor",                         //title
-                                    ResourcePath{ _externalTextEditorPathDraft }, //startLocation
-                                    PROGRAM_FILTERS );                            //filters
+#if defined(IS_WINDOWS_BUILD)
+            const std::array programFilters = {
+                FileDialogFilter{ LOCALE_TEXT( "EDITOR_OPTIONS_FILTER_PROGRAMS" ), "exe" },
+                FileDialogFilter{ LOCALE_TEXT( "EDITOR_OPTIONS_FILTER_ALL_FILES" ), "*" }
+            };
+#else //IS_WINDOWS_BUILD
+            const std::array<FileDialogFilter, 0> programFilters{};
+#endif //IS_WINDOWS_BUILD
+            _textEditorDialog.open( _context.mainWindow().getRawWindow(),               //parent
+                                    LOCALE_TEXT( "EDITOR_OPTIONS_CHOOSE_TEXT_EDITOR" ), //title
+                                    ResourcePath{ _externalTextEditorPathDraft },       //startLocation
+                                    programFilters );                                   //filters
         }
         if ( ResetButton( "TextEditor", useDefault ) )
         {
@@ -251,7 +265,7 @@ namespace Divide {
         ImGui::Spacing();
 
         const ImVec2 buttonSize( ImGui::GetFontSize() * BUTTON_WIDTH, 0.f );
-        if ( ImGui::Button( "Defaults", buttonSize ) )
+        if ( ImGui::Button( LOCALE_TEXT( "EDITOR_OPTIONS_DEFAULTS" ), buttonSize ) )
         {
             Attorney::EditorOptionsWindow::setTheme( editor, EditorTheme::SYSTEM );
             Attorney::EditorOptionsWindow::setUIScalePercent( editor, EditorUIScale::DEFAULT_PERCENT );
@@ -262,7 +276,7 @@ namespace Divide {
         }
 
         ImGui::SameLine( ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x - ImGui::GetStyle().ItemSpacing.x - buttonSize.x * 2.f );
-        if ( Util::CancelButton( "Cancel", buttonSize ) || (!_textEditorDialog.isOpen() && ImGui::Shortcut( ImGuiKey_Escape )) )
+        if ( Util::CancelButton( LOCALE_TEXT( "EDITOR_COMMON_CANCEL" ), buttonSize ) || (!_textEditorDialog.isOpen() && ImGui::Shortcut( ImGuiKey_Escape )) )
         {
             open = false;
             Attorney::EditorOptionsWindow::setTheme( editor, _initialTheme );
@@ -274,7 +288,8 @@ namespace Divide {
 
         ImGui::SameLine();
         const bool enterPressed = !_textEditorDialog.isOpen() && !ImGui::GetIO().NavVisible && (ImGui::Shortcut( ImGuiKey_Enter ) || ImGui::Shortcut( ImGuiKey_KeypadEnter ));
-        const bool save = Util::ConfirmButton( ICON_FK_FLOPPY_O " Save", buttonSize ) || enterPressed;
+        const Str<256> saveLabel = ImGui::LocalisedIconLabel( ICON_FK_FLOPPY_O, LOCALE_TEXT( "EDITOR_COMMON_SAVE" ) );
+        const bool save = Util::ConfirmButton( saveLabel.c_str(), buttonSize ) || enterPressed;
         ImGui::SetItemDefaultFocus();
         if ( save )
         {
@@ -282,7 +297,7 @@ namespace Divide {
             Attorney::EditorOptionsWindow::externalTextEditorPath( editor, ResourcePath{ CleanProgramPath( _externalTextEditorPathDraft ) } );
             if ( !editor.saveToXML() )
             {
-                Attorney::EditorGeneralWidget::showStatusMessage( editor, "Save failed!", Time::SecondsToMilliseconds<F32>( 3.0f ), true );
+                Attorney::EditorGeneralWidget::showStatusMessage( editor, LOCALE_TEXT( "EDITOR_OPTIONS_STATUS_SAVE_FAILED" ), Time::SecondsToMilliseconds<F32>( 3.0f ), true );
             }
         }
     }
