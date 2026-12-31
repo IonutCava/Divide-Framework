@@ -84,6 +84,16 @@ void Init( TerrainDescriptor& descriptor, std::string_view name );
 [[nodiscard]] bool ParseGrassMaps( const XML::Node& vegetationNode, TerrainDescriptor::GrassMaps& mapsOut, std::string_view terrainDescriptorName );
               void SaveToXML( const TerrainDescriptor& descriptor, const XML::Node& pt);
 
+/// The grass billboards' comma-separated texture lists, in billboard order
+struct GrassBillboardLists
+{
+    string _albedo;
+    string _normals; ///< Empty unless every billboard names a normal map, so its layers match the albedo list's
+    string _orm; ///< Empty unless every billboard names a packed occlusion, roughness and metalness map
+};
+/// Logs once for a surface map that only some billboards name
+[[nodiscard]] GrassBillboardLists BuildGrassBillboardLists( const TerrainDescriptor& descriptor );
+
 void AddVariable( TerrainDescriptor& descriptor, std::string_view name, std::string_view value );
 [[nodiscard]] string GetVariable( const TerrainDescriptor& descriptor, std::string_view name );
 
