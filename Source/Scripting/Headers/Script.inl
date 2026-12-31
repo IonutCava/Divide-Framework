@@ -389,7 +389,9 @@ bool Script::call( FunctionHandle handle, Args... args )
 template<typename... Args>
 bool Script::call( NamedFunction function, Args... args )
 {
-    return function._scriptGUID == getGUID() && call( _followedFunctions[function._index]._handle, args... );
+    return function._scriptGUID == getGUID() &&
+           function._index < _followedFunctions.size() &&
+           call( _followedFunctions[function._index]._handle, args... );
 }
 
 } //namespace Divide
