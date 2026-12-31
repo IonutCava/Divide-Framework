@@ -1419,13 +1419,18 @@ namespace Divide
                 graph.unload();
             };
 
-            const auto addNode = []( SceneGraphNode& parent, const char* name, const NodeUsageContext usage = NodeUsageContext::NODE_STATIC )
+            const auto addNode = []( SceneGraphNode& parent, const char* name,
+                                     const NodeUsageContext usage = NodeUsageContext::NODE_STATIC,
+                                     const bool serialize = true,
+                                     const bool generated = false )
             {
                 SceneGraphNodeDescriptor descriptor{};
                 descriptor._name          = name;
                 descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
                 descriptor._componentMask = to_base( ComponentType::TRANSFORM );
                 descriptor._usageContext  = usage;
+                descriptor._serialize     = serialize;
+                descriptor._generated     = generated;
                 return parent.addChildNode( descriptor );
             };
             SceneGraphNode& root = *graph.getRoot();
