@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
 #include "UnitTests/Test-Engine/LightPoolTestAccess.h"
+#include "UnitTests/Test-Platform/TemporaryDirectory.h"
 #include "Utility/Headers/XMLNode.h"
 #include "Platform/File/Headers/FileManagement.h"
 
@@ -2320,16 +2321,14 @@ namespace Divide
     static_assert( !UniformScalarCanBeSet<std::vector<float4>> );
     static_assert( sizeof(float4) == 4u * sizeof(F32) );
 
-    TEST_CASE( "SSAO preserves each configured blur kernel size", "[renderer][ssao]" )
+    TEST_CASE( "SSAO keeps the blur kernel size of each resolution", "[renderer][ssao]" )
     {
         Configuration::SSAOSettings fullRes;
         Configuration::SSAOSettings halfRes;
         fullRes.BlurKernelSize = 0;
         halfRes.BlurKernelSize = 4;
 
-        const std::array<I32, 2> sizes = SSAO::ConfiguredBlurKernelSizes( fullRes, halfRes );
-        CHECK( sizes[0] == 0 );
-        CHECK( sizes[1] == 4 );
+        CHECK( SSAO::ConfiguredBlurKernelSizes( fullRes, halfRes ) == std::array<I32, 2>{ 0, 4 } );
     }
 
     TEST_CASE( "SSAO resizes all full- and half-resolution targets together", "[renderer][ssao]" )
@@ -6598,15 +6597,8 @@ namespace Divide
     {
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
-                                                ( "divide-vma-config-" + std::to_string( suffix ) );
-        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( ResourcePath{ directory } );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-vma-config" };
+        const std::filesystem::path directory = temporary._path.fileSystemPath();
         const ResourcePath path{ directory.string() };
         {
             std::ofstream missing{ directory / "missing.xml" };
