@@ -67,6 +67,11 @@ namespace Divide
         return false;
     }
 
+    PhysicsCastResult PhysicsAPIWrapper::castClosest( [[maybe_unused]] const PhysicsCast& query ) const
+    {
+        return {};
+    }
+
     void PhysicsAPIWrapper::fixedUpdate(const U64 simulatedStepUS)
     {
         PROFILE_SCOPE_AUTO(Profiler::Category::Physics);

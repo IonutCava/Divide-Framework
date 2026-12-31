@@ -98,5 +98,6 @@
                 </node>
             </node>
         </node>
+        <node name="Builder Hills" type="TERRAIN" />
     </node>
 </entities>

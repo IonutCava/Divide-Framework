@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "Headers/SourceIndex.h"
 
+#include "Core/Math/Headers/SeededRandom.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/File/Headers/ResourcePath.h"
 
@@ -302,24 +303,13 @@ namespace
 
 U64 HashBytes( const U8* data, const size_t size, const U64 seed ) noexcept
 {
-    // splitmix64 finaliser: every input bit flips about half of the output bits
-    constexpr auto mix = []( U64 x ) constexpr noexcept
-    {
-        x ^= x >> 30u;
-        x *= 0xBF58476D1CE4E5B9ull;
-        x ^= x >> 27u;
-        x *= 0x94D049BB133111EBull;
-        x ^= x >> 31u;
-        return x;
-    };
-
-    U64 hash = mix( seed );
+    U64 hash = MixBits( seed );
     size_t offset = 0u;
     for ( ; offset + sizeof( U64 ) <= size; offset += sizeof( U64 ) )
     {
         U64 word = 0u;
         std::memcpy( &word, data + offset, sizeof( U64 ) );
-        hash = (std::rotl( hash, 27 ) ^ mix( word )) * 0x9E3779B97F4A7C15ull + 0x52DCE729ull;
+        hash = (std::rotl( hash, 27 ) ^ MixBits( word )) * 0x9E3779B97F4A7C15ull + 0x52DCE729ull;
     }
 
     U64 tail = 0u;
@@ -327,8 +317,8 @@ U64 HashBytes( const U8* data, const size_t size, const U64 seed ) noexcept
     {
         tail |= to_U64( data[offset] ) << shift;
     }
-    hash = (std::rotl( hash, 27 ) ^ mix( tail ^ (to_U64( size ) << 56u) )) * 0x9E3779B97F4A7C15ull + 0x52DCE729ull;
-    return mix( hash ^ size );
+    hash = (std::rotl( hash, 27 ) ^ MixBits( tail ^ (to_U64( size ) << 56u) )) * 0x9E3779B97F4A7C15ull + 0x52DCE729ull;
+    return MixBits( hash ^ size );
 }
 
 bool ContentHash( const ResourcePath& file, U64& hashOut, vector<U8>* bytesOut )
