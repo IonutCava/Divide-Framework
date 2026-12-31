@@ -50,7 +50,7 @@ void main()
     Out_Color = vec4(DecodeTexture(textureLod(Texture, Frag_UV, 0.f).rgb), 1.f);
 #else
     // ImGui colours are sRGB authored. Do all maths in linear space.
-    Out_Color = vec4(ToLinearAccurate(Frag_Color.rgb), Frag_Color.a);
+    Out_Color = ToLinearAccurate(Frag_Color);
     vec2 uv = Frag_UV.st;
     if (flip != 0u) {
         uv.t = 1.f - uv.t;
@@ -82,6 +82,6 @@ void main()
     // Screen doesn't encode on write: do it here
     if ( convertToSRGB )
     {
-        Out_Color.rgb = ToSRGBAccurate( Out_Color.rgb );
+        Out_Color = ToSRGBAccurate( Out_Color );
     }
 }

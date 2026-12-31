@@ -388,11 +388,13 @@ namespace Divide
         hits.push_back({ 42, 1.f, false, false, "stale" });
         CHECK(none.intersect(ray, float2{0.f, 10.f}, hits, scratch) == PhysicsQueryStatus::UNAVAILABLE);
         CHECK(hits.empty());
+        CHECK( none.castClosest( {} )._status == PhysicsQueryStatus::UNAVAILABLE );
 
         PhysicsJolt jolt{ context };
         hits.push_back({ 42, 1.f, false, false, "stale" });
         CHECK(jolt.intersect(ray, float2{0.f, 10.f}, hits, scratch) == PhysicsQueryStatus::UNAVAILABLE);
         CHECK(hits.empty());
+        CHECK( jolt.castClosest( {} )._status == PhysicsQueryStatus::UNAVAILABLE );
         REQUIRE(jolt.initPhysicsAPI(1.f) == ErrorCode::NO_ERR);
         SCOPE_EXIT { CHECK(jolt.closePhysicsAPI()); };
         hits.push_back({ 42, 1.f, false, false, "stale" });
@@ -401,6 +403,255 @@ namespace Divide
         hits.push_back({ 42, 1.f, false, false, "stale" });
         CHECK(jolt.intersect(ray, float2{10.f, 0.f}, hits, scratch) == PhysicsQueryStatus::EXECUTED);
         CHECK(hits.empty());
+    }
+
+    namespace
+    {
+        /// A unit box with a scene node and a body in the world
+        class CastTarget
+        {
+        public:
+            CastTarget( PhysicsJolt& jolt,
+                        const float3& position,
+                        const PhysicsGroup group,
+                        const Angle::DEGREES_F yaw = Angle::DEGREES_F{ 0.f } )
+                : _box( jolt.context() )
+            {
+                _box.node().get<TransformComponent>()->setPosition( position );
+                _box.node().get<TransformComponent>()->setRotationY( yaw );
+                _box.body().physicsCollisionGroup( group );
+                _asset.reset( jolt.createRigidActor( &_box.node(), _box.body() ) );
+                REQUIRE( _asset != nullptr );
+            }
+
+            [[nodiscard]] I64 guid() const { return _box.node().getGUID(); }
+
+        private:
+            BoxTestNode _box;
+            std::unique_ptr<PhysicsAsset> _asset;
+        };
+
+        /// A closed triangle mesh of a 2 m cube around the world origin with a scene node and a body in the world
+        class CastMeshTarget
+        {
+        public:
+            explicit CastMeshTarget( PhysicsJolt& jolt )
+                : _mesh( jolt.context(), CollisionGeometry{ ._bounds     = BoundingBox{ float3{ -1.f }, float3{ 1.f } },
+                                                            ._vertices   = &_vertices,
+                                                            ._indices    = &_indices,
+                                                            ._indexCount = _indices.size(),
+                                                            ._shape      = CollisionShape::MESH } )
+            {
+                _mesh.body().physicsCollisionGroup( PhysicsGroup::GROUP_STATIC );
+                _mesh.body().staticSubmeshCollider( StaticSubmeshCollider::TRIANGLE_MESH );
+                const ResourcePath cacheLocation    = Paths::g_collisionMeshCacheLocation;
+                Paths::g_collisionMeshCacheLocation = ResourcePath{};
+                _asset.reset( jolt.createRigidActor( &_mesh.node(), _mesh.body() ) );
+                Paths::g_collisionMeshCacheLocation = cacheLocation;
+                REQUIRE( _asset != nullptr );
+            }
+
+            [[nodiscard]] I64 guid() const { return _mesh.node().getGUID(); }
+
+        private:
+            const vector<VertexBuffer::Vertex> _vertices
+            {
+                { ._position = { -1.f, -1.f, -1.f } },
+                { ._position = {  1.f, -1.f, -1.f } },
+                { ._position = {  1.f, -1.f,  1.f } },
+                { ._position = { -1.f, -1.f,  1.f } },
+                { ._position = { -1.f,  1.f, -1.f } },
+                { ._position = {  1.f,  1.f, -1.f } },
+                { ._position = {  1.f,  1.f,  1.f } },
+                { ._position = { -1.f,  1.f,  1.f } }
+            };
+            const vector<U32> _indices
+            {
+                4u, 6u, 5u, 4u, 7u, 6u, 0u, 1u, 2u, 0u, 2u, 3u,
+                0u, 5u, 1u, 0u, 4u, 5u, 3u, 2u, 6u, 3u, 6u, 7u,
+                0u, 3u, 7u, 0u, 7u, 4u, 1u, 5u, 6u, 1u, 6u, 2u
+            };
+            BoxTestNode _mesh;
+            std::unique_ptr<PhysicsAsset> _asset;
+        };
+
+        [[nodiscard]] PhysicsCast CastAlongX( const float3& origin, const float2 range, const F32 radius )
+        {
+            PhysicsCast query{};
+            query._ray._origin    = float4{ origin, 1.f };
+            query._ray._direction = float4{ 1.f, 0.f, 0.f, 0.f };
+            query._range          = range;
+            query._radius         = radius;
+            return query;
+        }
+
+        [[nodiscard]] PhysicsCastHit RequireCastHit( const PhysicsJolt& jolt, const PhysicsCast& query )
+        {
+            const PhysicsCastResult result = jolt.castClosest( query );
+            REQUIRE( result._status == PhysicsQueryStatus::EXECUTED );
+            REQUIRE( result._hit.has_value() );
+            return *result._hit;
+        }
+    }
+
+    TEST_CASE( "A closest cast returns the nearest node that its filter accepts", "[physics][jolt][raycast]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application app;
+        PlatformContext context{ app };
+        PhysicsJolt jolt{ context };
+        REQUIRE( jolt.initPhysicsAPI( 1.f ) == ErrorCode::NO_ERR );
+        SCOPE_EXIT { CHECK( jolt.closePhysicsAPI() ); };
+
+        // Added out of order, with a box in front that has no scene node
+        const CastTarget dynamicBox( jolt, { 9.f, 0.f, 0.f }, PhysicsGroup::GROUP_DYNAMIC );
+        const CastTarget staticBox( jolt, { 3.f, 0.f, 0.f }, PhysicsGroup::GROUP_STATIC );
+        const CastTarget kinematicBox( jolt, { 6.f, 0.f, 0.f }, PhysicsGroup::GROUP_KINEMATIC );
+        PhysicsJoltRayTestAccess::CharacterProbeBox nodelessBox{};
+        nodelessBox._center = { 1.5f, 0.f, 0.f };
+        PhysicsJoltRayTestAccess::CharacterRigSetup character{};
+        character._start = { 12.f, -0.9f, 0.f };
+        const PhysicsJoltRayTestAccess::CharacterRig rig( jolt, { nodelessBox }, { character } );
+
+        for ( const F32 radius : { 0.f, 0.25f } )
+        {
+            CAPTURE( radius );
+            PhysicsCast query = CastAlongX( {}, { 0.f, 20.f }, radius );
+            const PhysicsCastHit nearest = RequireCastHit( jolt, query );
+            CHECK( nearest._nodeGUID == staticBox.guid() );
+            CHECK( nearest._distance == Catch::Approx( 2.5f - radius ).margin( 0.01f ) );
+            CHECK( nearest._position.x == Catch::Approx( 2.5f ).margin( 0.01f ) );
+            CHECK( nearest._position.y == Catch::Approx( 0.f ).margin( 0.01f ) );
+            CHECK( nearest._normal.x == Catch::Approx( -1.f ).margin( 0.01f ) );
+
+            const I64 ignored   = staticBox.guid();
+            query._ignoredNodes = std::span<const I64>{ &ignored, 1u };
+            const PhysicsCastHit behindIgnored = RequireCastHit( jolt, query );
+            CHECK( behindIgnored._nodeGUID == kinematicBox.guid() );
+            CHECK( behindIgnored._distance == Catch::Approx( 5.5f - radius ).margin( 0.01f ) );
+
+            query._ignoredNodes  = {};
+            query._includeStatic = false;
+            CHECK( RequireCastHit( jolt, query )._nodeGUID == kinematicBox.guid() );
+            query._includeKinematic = false;
+            CHECK( RequireCastHit( jolt, query )._nodeGUID == dynamicBox.guid() );
+            query._includeDynamic = false;
+            CHECK( RequireCastHit( jolt, query )._nodeGUID == rig.nodeGUID() );
+
+            query._includeCharacters = false;
+            const PhysicsCastResult none = jolt.castClosest( query );
+            CHECK( none._status == PhysicsQueryStatus::EXECUTED );
+            CHECK_FALSE( none._hit.has_value() );
+        }
+    }
+
+    TEST_CASE( "A closest cast covers its range and sphere only", "[physics][jolt][raycast]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application app;
+        PlatformContext context{ app };
+        PhysicsJolt jolt{ context };
+        REQUIRE( jolt.initPhysicsAPI( 1.f ) == ErrorCode::NO_ERR );
+        SCOPE_EXIT { CHECK( jolt.closePhysicsAPI() ); };
+
+        const CastTarget first( jolt, { 3.f, 0.f, 0.f }, PhysicsGroup::GROUP_STATIC );
+        const CastTarget second( jolt, { 6.f, 0.f, 0.f }, PhysicsGroup::GROUP_STATIC );
+
+        SECTION( "A range that starts in a body hits it there, and skips it only around the ray's origin" )
+        {
+            for ( const F32 radius : { 0.f, 0.25f } )
+            {
+                CAPTURE( radius );
+                PhysicsCast query = CastAlongX( { 3.f, 0.f, 0.f }, { 0.25f, 20.f }, radius );
+                const PhysicsCastHit around = RequireCastHit( jolt, query );
+                CHECK( around._nodeGUID == first.guid() );
+                CHECK( around._distance == 0.25f );
+                query._skipAroundOrigin = true;
+                const PhysicsCastHit next = RequireCastHit( jolt, query );
+                CHECK( next._nodeGUID == second.guid() );
+                CHECK( next._distance == Catch::Approx( 2.5f - radius ).margin( 0.01f ) );
+
+                query = CastAlongX( {}, { 3.f, 20.f }, radius );
+                query._skipAroundOrigin = true;
+                const PhysicsCastHit outside = RequireCastHit( jolt, query );
+                CHECK( outside._nodeGUID == first.guid() );
+                CHECK( outside._distance == 3.f );
+            }
+            CHECK( RequireCastHit( jolt, CastAlongX( { 3.f, 0.f, 0.f }, { 0.f, 20.f }, 0.f ) )._normal == float3{} );
+        }
+
+        SECTION( "A sphere that starts inside a box touches its closest face" )
+        {
+            const PhysicsCast query       = CastAlongX( { 3.f, 0.f, 0.f }, { 0.25f, 20.f }, 0.25f );
+            const PhysicsCastHit embedded = RequireCastHit( jolt, query );
+            CHECK( embedded._nodeGUID == first.guid() );
+            CHECK( embedded._position.x == Catch::Approx( 3.5f ).margin( 0.01f ) );
+            CHECK( embedded._position.y == Catch::Approx( 0.f ).margin( 0.02f ) );
+            CHECK( embedded._position.z == Catch::Approx( 0.f ).margin( 0.02f ) );
+            CHECK( embedded._normal.x == Catch::Approx( 1.f ).margin( 0.01f ) );
+        }
+
+        SECTION( "A ray's normal comes from the pose of the nearest body" )
+        {
+            const CastTarget behind( jolt, { 6.f, 0.f, 5.f }, PhysicsGroup::GROUP_STATIC );
+            const CastTarget turned( jolt, { 3.f, 0.f, 5.f }, PhysicsGroup::GROUP_STATIC, Angle::DEGREES_F{ 30.f } );
+            const PhysicsCastHit face = RequireCastHit( jolt, CastAlongX( { 0.f, 0.f, 5.f }, { 0.f, 20.f }, 0.f ) );
+            CHECK( face._nodeGUID == turned.guid() );
+            CHECK( face._position.x == Catch::Approx( 2.4226f ).margin( 0.01f ) );
+            CHECK( face._normal.x == Catch::Approx( -0.866f ).margin( 0.01f ) );
+            CHECK( std::abs( face._normal.z ) == Catch::Approx( 0.5f ).margin( 0.01f ) );
+        }
+
+        SECTION( "A sphere touches what a ray passes beside" )
+        {
+            const float3 beside{ 0.f, 0.f, 0.6f };
+            CHECK_FALSE( jolt.castClosest( CastAlongX( beside, { 0.f, 20.f }, 0.f ) )._hit.has_value() );
+            const PhysicsCastHit edge = RequireCastHit( jolt, CastAlongX( beside, { 0.f, 20.f }, 0.25f ) );
+            CHECK( edge._nodeGUID == first.guid() );
+            CHECK( edge._position.z == Catch::Approx( 0.5f ).margin( 0.02f ) );
+            CHECK( edge._normal.z > 0.3f );
+        }
+
+        SECTION( "A body past the range and malformed casts hit nothing" )
+        {
+            CHECK_FALSE( jolt.castClosest( CastAlongX( {}, { 0.f, 2.f }, 0.25f ) )._hit.has_value() );
+            CHECK_FALSE( jolt.castClosest( CastAlongX( {}, { 20.f, 0.f }, 0.f ) )._hit.has_value() );
+            CHECK_FALSE( jolt.castClosest( CastAlongX( {}, { 0.f, 20.f }, -1.f ) )._hit.has_value() );
+            PhysicsCast query     = CastAlongX( {}, { 0.f, 20.f }, 0.25f );
+            query._ray._direction = float4{ 0.f, 0.f, 0.f, 0.f };
+            CHECK_FALSE( jolt.castClosest( query )._hit.has_value() );
+        }
+    }
+
+    TEST_CASE( "A sphere cast hits a mesh it leaves only where it starts in contact", "[physics][jolt][raycast]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application app;
+        PlatformContext context{ app };
+        PhysicsJolt jolt{ context };
+        REQUIRE( jolt.initPhysicsAPI( 1.f ) == ErrorCode::NO_ERR );
+        SCOPE_EXIT { CHECK( jolt.closePhysicsAPI() ); };
+
+        const CastMeshTarget mesh( jolt );
+
+        const PhysicsCast    leaving  = CastAlongX( { 1.25f, 0.3f, -0.3f }, { 0.f, 20.f }, 0.5f );
+        const PhysicsCastHit touching = RequireCastHit( jolt, leaving );
+        CHECK( touching._nodeGUID == mesh.guid() );
+        CHECK( touching._distance == 0.f );
+        CHECK( touching._position.x == Catch::Approx( 1.f ).margin( 0.01f ) );
+        CHECK( touching._position.y == Catch::Approx( 0.3f ).margin( 0.01f ) );
+        CHECK( touching._normal.x == Catch::Approx( 1.f ).margin( 0.01f ) );
+
+        CHECK_FALSE( jolt.castClosest( CastAlongX( { 0.f, 0.3f, -0.3f }, { 0.f, 20.f }, 0.25f ) )._hit.has_value() );
+        CHECK_FALSE( jolt.castClosest( CastAlongX( { 1.75f, 0.3f, -0.3f }, { 0.f, 20.f }, 0.5f ) )._hit.has_value() );
+
+        const PhysicsCast    towards  = CastAlongX( { -5.f, 0.3f, -0.3f }, { 0.f, 20.f }, 0.5f );
+        const PhysicsCastHit entering = RequireCastHit( jolt, towards );
+        CHECK( entering._distance == Catch::Approx( 3.5f ).margin( 0.01f ) );
+        CHECK( entering._normal.x == Catch::Approx( -1.f ).margin( 0.01f ) );
     }
 
     TEST_CASE( "A paused game tick simulates no time", "[physics]" )
