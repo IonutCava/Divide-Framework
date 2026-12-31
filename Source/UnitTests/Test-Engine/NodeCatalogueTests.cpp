@@ -35,8 +35,7 @@ namespace Divide
     {
         constexpr std::pair<SceneNodeType, const char*> notOffered[] = {
             { SceneNodeType::TYPE_SUBMESH, "a mesh adds its own" },
-            { SceneNodeType::TYPE_VEGETATION, "a terrain adds its own" },
-            { SceneNodeType::TYPE_TERRAIN, "needs a creation dialog, which does not exist yet" }
+            { SceneNodeType::TYPE_VEGETATION, "a terrain adds its own" }
         };
 
         for ( U16 i = 0u; i < to_base( SceneNodeType::COUNT ); ++i )
@@ -129,6 +128,7 @@ namespace Divide
         const NodeAddContext child{ ._parentIsRoot = false };
         CHECK( NodeKindBlockedReason( NodeKind::SKY, child ) != nullptr );
         CHECK( NodeKindBlockedReason( NodeKind::INFINITE_PLANE, child ) != nullptr );
+        CHECK( NodeKindBlockedReason( NodeKind::TERRAIN, child ) != nullptr );
         CHECK( NodeKindBlockedReason( NodeKind::BOX, child ) == nullptr );
         CHECK( NodeKindBlockedReason( NodeKind::WATER, child ) == nullptr );
 
@@ -136,6 +136,8 @@ namespace Divide
         CHECK( NodeKindBlockedReason( NodeKind::SKY, { ._infinitePlanes = 1u } ) == nullptr );
         CHECK( NodeKindBlockedReason( NodeKind::INFINITE_PLANE, { ._infinitePlanes = 1u } ) != nullptr );
         CHECK( NodeKindBlockedReason( NodeKind::INFINITE_PLANE, { ._skies = 1u } ) == nullptr );
+        CHECK( NodeKindBlockedReason( NodeKind::TERRAIN, { ._terrains = 1u } ) != nullptr );
+        CHECK( NodeKindBlockedReason( NodeKind::TERRAIN, { ._skies = 1u, ._infinitePlanes = 1u } ) == nullptr );
 
         CHECK( NodeKindBlockedReason( NodeKind::WATER, { ._waterBodies = GLOBAL_WATER_BODIES_COUNT - 1u } ) == nullptr );
         CHECK( NodeKindBlockedReason( NodeKind::WATER, { ._waterBodies = GLOBAL_WATER_BODIES_COUNT } ) != nullptr );

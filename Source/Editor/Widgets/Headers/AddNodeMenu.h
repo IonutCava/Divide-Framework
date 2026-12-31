@@ -12,12 +12,13 @@ namespace Divide
 {
     class NodeCreator;
     class SceneGraphNode;
+    class TerrainWidget;
 
     /// The add button, the hierarchy's context menu and the Object menu all draw these entries
     class AddNodeMenu final : NonCopyable, NonMovable
     {
     public:
-        explicit AddNodeMenu( NodeCreator& creator ) noexcept;
+        AddNodeMenu( NodeCreator& creator, TerrainWidget& terrainWidget ) noexcept;
 
         /// Call inside an open menu or popup. Without a parent, nodes go to the selected node or the root
         void drawEntries( const SceneGraphNode* parent = nullptr );
@@ -32,6 +33,7 @@ namespace Divide
 
     private:
         NodeCreator& _creator;
+        TerrainWidget& _terrainWidget;
         ImGuiTextFilter _modelFilter;
         vector<string> _models; ///< Relative to Paths::g_modelsLocation
         vector<U32> _shownModels;
