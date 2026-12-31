@@ -180,4 +180,24 @@ namespace Divide
         CheckExactly( node.pendingScale(), { 4.f, 1.f, 0.5f } );
         CheckExactly( transform.getLocalValues()._scale, resolvedScale );
     }
+
+    TEST_CASE( "Interpolated world values run from the previous tick to the current one", "[transform]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application             app;
+        PlatformContext         context{ app };
+        const TransformOnlyNode node{ context };
+        TransformComponent&     transform = node.transform();
+
+        // The previous tick keeps the default pose
+        transform.setPosition( float3{ 20.f, 0.f, -8.f } );
+        transform.setScale( float3{ 5.f, 1.f, 1.f } );
+        Attorney::TransformComponentTestAccess::ResolvePendingValues( transform );
+
+        const TransformValues quarter = transform.getInterpolatedWorldValues( 0.25f );
+        CheckExactly( quarter._translation, { 5.f, 0.f, -2.f } );
+        CheckExactly( quarter._scale, { 2.f, 1.f, 1.f } );
+        CheckExactly( transform.getInterpolatedWorldValues( 1.f )._translation, { 20.f, 0.f, -8.f } );
+    }
 } // namespace Divide
