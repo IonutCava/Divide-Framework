@@ -250,6 +250,8 @@ namespace Divide
         bool intersect( const IntersectionRay& ray, float2 range, bool includeActiveColliders, vector<SGNRayResult>& intersections ) const;
 
         void changeUsageContext( const NodeUsageContext& newContext );
+        /// Swaps the scene node for a loaded one of the same type. Keeps the name, components and children. Main thread only, outside scene updates
+        void replaceNode( SceneNodeHandle nodeHandle );
 
         void invalidateWorldAO() const noexcept;
 
@@ -414,7 +416,7 @@ namespace Divide
         mutable std::atomic<I8> _frustPlaneCache{ -1 };
 
         private:
-          const SceneGraphNodeDescriptor _descriptor;
+          SceneGraphNodeDescriptor _descriptor;
     };
 
     namespace Attorney
