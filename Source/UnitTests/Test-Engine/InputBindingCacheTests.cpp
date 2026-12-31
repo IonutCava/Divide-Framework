@@ -1,7 +1,11 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "UnitTests/unitTestCommon.h"
+
+#include "Core/Headers/StringHelper.h"
+#include "Platform/File/Headers/ResourcePath.h"
 #include "Scenes/Headers/SceneInput.h"
+#include "Utility/Headers/XMLNode.h"
 
 namespace Divide
 {
@@ -154,5 +158,45 @@ namespace Divide
         cache.endDispatch();
         CHECK( cache.retiredCount() == 0u );
         CHECK( cache.findJoystick( Input::Joystick::JOYSTICK_1, key ) == nullptr );
+    }
+
+    TEST_CASE( "Every shipped left button release binding ends a drag selection", "[input][xml]" )
+    {
+        XML::Document bindings;
+        string error;
+        const bool isLoaded = bindings.load( ResourcePath{ "Config" } / "KeyBindings.xml", XML::Whitespace::TRIM, &error );
+        INFO( error.c_str() );
+        REQUIRE( isLoaded );
+
+        std::optional<U16> dragSelectEnd;
+        for ( const XML::Node action : bindings.root().child( "actions" ).children() )
+        {
+            if ( action.attribute( "name" ) == "drag select end" )
+            {
+                dragSelectEnd = action.tryAttribute<U16>( "id" );
+            }
+        }
+        REQUIRE( dragSelectEnd.has_value() );
+
+        size_t releaseBindings = 0u;
+        for ( const XML::Node button : bindings.root().child( "mouseButtons" ).children() )
+        {
+            const std::string releaseActions{ button.attribute( "actionUp" ).value_or( "" ) };
+            if ( button.text() != "LEFT" || releaseActions.empty() )
+            {
+                continue;
+            }
+
+            ++releaseBindings;
+            bool endsDrag = false;
+            for ( const std::string& action : Util::Split<vector<std::string>, std::string>( releaseActions.c_str(), ',' ) )
+            {
+                U16 id = 0u;
+                endsDrag = endsDrag || ( XML::ParseValue( action, id ) && id == *dragSelectEnd );
+            }
+            CAPTURE( releaseActions );
+            CHECK( endsDrag );
+        }
+        CHECK( releaseBindings > 0u );
     }
 }
