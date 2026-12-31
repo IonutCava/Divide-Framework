@@ -60,6 +60,7 @@ namespace Divide
             { "Terrain::saveToXML", "Saved terrain node vegetation settings survive until the vegetation exists" },
             { "TerrainDescriptor::LoadFromXML", "Terrain descriptors round-trip underwater blend tuning" },
             { "TerrainDescriptor::SaveToXML", "Terrain descriptors round-trip underwater blend tuning" },
+            { "TerrainFolder::LoadTerrainSettings", "A new terrain folder loads and reads back as it was asked for" },
             { "ToneMapSettings::LoadSceneToneMapSettings", "Scene tone mapping saves only explicit overrides" },
             { "ToneMapSettings::SaveSceneToneMapSettings", "Scene tone mapping saves only explicit overrides" },
             { "Vegetation::loadSettingsFromXML", "Grass camera push settings round-trip and reject invalid values" },
