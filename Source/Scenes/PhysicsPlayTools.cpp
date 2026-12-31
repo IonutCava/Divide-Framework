@@ -198,27 +198,17 @@ namespace Divide
         }
 
         const Camera* camera = _parentScene.displayCamera( idx );
-        if (_parentScene.context().pfx().intersect(Ray{ origin, rayDirectionOut }, camera->snapshot()._zPlanes, _hits, _rayScratch) != PhysicsQueryStatus::EXECUTED)
+        const PhysicsCast query{ ._ray              = Ray{ origin, rayDirectionOut },
+                                 ._range            = camera->snapshot()._zPlanes,
+                                 ._skipAroundOrigin = true };
+        const std::optional<PhysicsCastHit> hit = _parentScene.context().pfx().castClosest( query )._hit;
+        if ( !hit.has_value() )
         {
             return nullptr;
         }
 
-        const SGNRayResult* nearest = nullptr;
-        for (const SGNRayResult& hit : _hits)
-        {
-            if (!hit.inside && hit.dist >= 0.f && (nearest == nullptr || hit.dist < nearest->dist))
-            {
-                nearest = &hit;
-            }
-        }
-
-        if (nearest == nullptr)
-        {
-            return nullptr;
-        }
-
-        hitPointOut = origin + rayDirectionOut * nearest->dist;
-        return _parentScene.sceneGraph()->findNodeByGUID(nearest->sgnGUID);
+        hitPointOut = hit->_position;
+        return _parentScene.sceneGraph()->findNodeByGUID( hit->_nodeGUID );
     }
 
     void PhysicsPlayTools::beginGrab(const PlayerIndex idx, PlayerState& state)

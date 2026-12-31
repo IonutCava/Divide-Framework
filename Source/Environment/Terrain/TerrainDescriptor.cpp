@@ -10,8 +10,10 @@ namespace Divide
 {
     namespace
     {
-        constexpr U8 g_minTerrainSideLength = 8u;
-        constexpr std::array<const char*, 4> CHANNEL_NAMES = { "red", "green", "blue", "alpha" };
+        constexpr U8                         g_minTerrainSideLength = 8u;
+        constexpr F32                        MIN_TILE_FACTOR        = 1.f / Config::Terrain::TEXTURE_TILE_REPEATS; ///< One texture across the whole terrain
+        constexpr F32                        MAX_TILE_FACTOR        = 255.f;
+        constexpr std::array<const char*, 4> CHANNEL_NAMES          = { "red", "green", "blue", "alpha" };
 
         [[nodiscard]] string ChannelMaterial( const TerrainDescriptor& descriptor, const U8 blendMap, const U8 channel )
         {
@@ -205,7 +207,8 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
         AddVariableF( descriptor, "grassCameraPushHeight", grassCameraPushHeight );
         AddVariableF( descriptor, "grassCameraPushSpringFrequency", grassCameraPushSpringFrequency );
         AddVariableF( descriptor, "grassCameraPushSpringDamping", grassCameraPushSpringDamping );
-        if ( !ParseGrassMaps( vegetation, descriptor._grassMaps, terrainDescriptorPath.string() ) )
+        descriptor._hasVegetation = !!vegetation;
+        if ( descriptor._hasVegetation && !ParseGrassMaps( vegetation, descriptor._grassMaps, terrainDescriptorPath.string() ) )
         {
             return false;
         }
@@ -218,6 +221,8 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
             AddVariable( descriptor, Util::StringFormat( "grassBillboard{}", j ), grassBillboard.text() );
             AddVariable( descriptor, Util::StringFormat( "treeMesh{}", j ), treeMesh.text() );
             AddVariableF( descriptor, Util::StringFormat( "grassScale{}", j ), grassBillboard.attribute( "scale", 1.0f ) );
+            AddVariable( descriptor, Util::StringFormat( "grassNormal{}", j ), grassBillboard.attribute( "normal" ).value_or( "" ) );
+            AddVariable( descriptor, Util::StringFormat( "grassORM{}", j ), grassBillboard.attribute( "orm" ).value_or( "" ) );
             AddVariableF( descriptor, Util::StringFormat( "treeScale{}", j ), treeMesh.attribute( "scale", 1.0f ) );
             const F32 density = treeMesh.attribute( "density", 1.0f );
             if ( !std::isfinite( density ) || density < 0.f )
@@ -257,8 +262,8 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
                 if ( layerIndex < 4 )
                 {
                     float2& tileFactors = entry[layerIndex];
-                    tileFactors.s = CLAMPED( layerData.attribute( "s", 1.f ), 1.f, 255.f );
-                    tileFactors.t = CLAMPED( layerData.attribute( "t", 1.f ), 1.f, 255.f );
+                    tileFactors.s = CLAMPED( layerData.attribute( "s", 1.f ), MIN_TILE_FACTOR, MAX_TILE_FACTOR );
+                    tileFactors.t = CLAMPED( layerData.attribute( "t", 1.f ), MIN_TILE_FACTOR, MAX_TILE_FACTOR );
                 }
             }
         }
@@ -275,14 +280,20 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
         DIVIDE_UNUSED( alphaRead );
         const XML::Node alphaData = alphaDocument.root().child( "AlphaData" );
 
-        const U8 numLayers = alphaData.child( "nImages" ).value<U8>( 0u );
+        const U32 numLayers = alphaData.child( "nImages" ).value<U32>( 0u );
+        if ( numLayers == 0u || numLayers > Config::Terrain::MAX_BLEND_MAPS )
+        {
+            Console::errorfn( LOCALE_STR( "ERROR_TERRAIN_BLEND_MAP_COUNT" ), name, terrainDescriptorPath.string(), numLayers, Config::Terrain::MAX_BLEND_MAPS );
+            return false;
+        }
+
         const U8 numImages = alphaData.child( "nLayers" ).value<U8>( 0u );
-        if ( numLayers == 0 || numImages == 0 )
+        if ( numImages == 0 )
         {
             return false;
         }
 
-        descriptor._textureLayers = numLayers;
+        descriptor._textureLayers = to_U8( numLayers );
 
         I32 i = 0;
         for ( const XML::Node image : alphaData.child( "ImageList" ).children() )
@@ -301,6 +312,20 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
     }
 
     return true;
+}
+
+std::optional<ResourceDescriptor<Terrain>> TerrainResourceDescriptor( const XML::Node& pt, const std::string_view nodeName, const U32 revision )
+{
+    TerrainDescriptor terrain{};
+    Init( terrain, Util::StringFormat( "{}_descriptor", nodeName ) );
+    terrain._revision = revision;
+    if ( !LoadFromXML( terrain, pt, nodeName ) )
+    {
+        return std::nullopt;
+    }
+    ResourceDescriptor<Terrain> descriptor( nodeName, terrain );
+    descriptor.flag( terrain._active );
+    return descriptor;
 }
 
 bool ParseGrassMaps( const XML::Node& vegetationNode, TerrainDescriptor::GrassMaps& mapsOut, const std::string_view terrainDescriptorName )
@@ -338,6 +363,51 @@ bool ParseGrassMaps( const XML::Node& vegetationNode, TerrainDescriptor::GrassMa
     }
 
     return true;
+}
+
+GrassBillboardLists BuildGrassBillboardLists( const TerrainDescriptor& descriptor )
+{
+    GrassBillboardLists lists{};
+    bool everyBillboardHasNormals = true;
+    bool everyBillboardHasORM = true;
+    bool anyBillboardHasNormals = false;
+    bool anyBillboardHasORM = false;
+    for ( I32 i = 1; i < 5; ++i )
+    {
+        const string image = GetVariable( descriptor, Util::StringFormat( "grassBillboard{}", i ) );
+        if ( image.empty() )
+        {
+            continue;
+        }
+
+        const string normalMap = GetVariable( descriptor, Util::StringFormat( "grassNormal{}", i ) );
+        const string ormMap = GetVariable( descriptor, Util::StringFormat( "grassORM{}", i ) );
+        everyBillboardHasNormals = everyBillboardHasNormals && !normalMap.empty();
+        everyBillboardHasORM = everyBillboardHasORM && !ormMap.empty();
+        anyBillboardHasNormals = anyBillboardHasNormals || !normalMap.empty();
+        anyBillboardHasORM = anyBillboardHasORM || !ormMap.empty();
+
+        const char* separator = lists._albedo.empty() ? "" : ",";
+        lists._albedo.append( separator ).append( image );
+        lists._normals.append( separator ).append( normalMap );
+        lists._orm.append( separator ).append( ormMap );
+    }
+
+    const auto dropPartialList = [&descriptor]( string& list, const bool complete, const bool named, const char* attribute )
+    {
+        if ( !complete )
+        {
+            if ( named )
+            {
+                Console::warnfn( "Terrain descriptor {} names a grass billboard {} map for some billboards only. The grass ignores those maps.", descriptor._name.c_str(), attribute );
+            }
+            list.clear();
+        }
+    };
+    dropPartialList( lists._normals, everyBillboardHasNormals, anyBillboardHasNormals, "normal" );
+    dropPartialList( lists._orm, everyBillboardHasORM, anyBillboardHasORM, "orm" );
+
+    return lists;
 }
 
 void SaveToXML( const TerrainDescriptor& descriptor, const XML::Node& pt)
