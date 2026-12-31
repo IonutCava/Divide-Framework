@@ -443,10 +443,10 @@ namespace Divide
         NavModelData serial;
         NavModelData parallel;
         snapshot.sortByNodePath();
-        REQUIRE( BuildModelData( snapshot, serial, nullptr ) );
+        REQUIRE( BuildModelData( snapshot, serial, 0.f, nullptr ) );
         std::ranges::reverse( snapshot._entries );
         snapshot.sortByNodePath();
-        REQUIRE( BuildModelData( snapshot, parallel, &pool ) );
+        REQUIRE( BuildModelData( snapshot, parallel, 0.f, &pool ) );
 
         REQUIRE( serial.getVertCount() == parallel.getVertCount() );
         REQUIRE( serial.getTriCount() == parallel.getTriCount() );
