@@ -42,7 +42,7 @@ namespace Divide::AI::Navigation
     class NavModelData;
 
     constexpr I32 TILE_CACHE_MAGIC = 'T' << 24 | 'C' << 16 | 'N' << 8 | 'M';
-    constexpr I32 TILE_CACHE_VERSION = 3;
+    constexpr I32 TILE_CACHE_VERSION = 4;
     /// Extra cells added to the agent radius to form the overlap around each tile.
     constexpr I32 TILE_BORDER_PADDING = 3;
     constexpr I32 MAX_TILE_LAYERS = 32;
@@ -57,6 +57,11 @@ namespace Divide::AI::Navigation
 
     /// Polygon flags assigned to a Detour polygon from its Recast area id (SamplePolyAreas + 1).
     [[nodiscard]] U16 PolyFlagsForArea( U8 area ) noexcept;
+    /// Removes the ground in the model's blocked volumes, then the ground within walkableRadius cells of any edge.
+    [[nodiscard]] bool ErodeWalkableArea( rcContext& ctx,
+                                          const NavModelData& data,
+                                          I32 walkableRadius,
+                                          rcCompactHeightfield& heightfieldInOut );
 
     struct TileGridInfo
     {

@@ -92,6 +92,8 @@ struct WaterBodyData;
 class RigidBodyComponent;
 
 [[nodiscard]] std::optional<ManualCollider> BuildTrunkCollider( const VegetationData& placement, float2 dimensions ) noexcept;
+/// Index of the collider whose surface is closest to the point, empty without colliders
+[[nodiscard]] std::optional<size_t> NearestTrunk( std::span<const ManualCollider> trunks, const float3& point ) noexcept;
 /// Gives the body every trunk that does not stand in water. The body only changes when that set of trunks does.
 void UpdateTrunkColliders( RigidBodyComponent& body, std::span<const ManualCollider> trunks,
                            std::span<const WaterBodyData> waterBodies );
@@ -455,6 +457,8 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     void flushSceneData( SceneGraphNode* sgn, SceneState& sceneState ) override;
 
     void finalizeInstance(SceneGraphNode* sgn, const SceneState& sceneState);
+    /// Mesh name of the tree whose trunk is closest to a world point, empty for a chunk without trunks
+    [[nodiscard]] std::string_view treeMeshAt( U32 chunkID, const float3& point );
 
     void saveSettingsToXML( const XML::Node& pt ) const;
     void loadSettingsFromXML( const XML::Node& pt );
@@ -637,6 +641,7 @@ protected:
     vector<VegetationData> _grassCandidates;
     vector<VegetationData> _treeCandidates;
     vector<ManualCollider> _trunkColliders; ///< Every trunk, also those under water
+    vector<U8> _trunkMeshes; ///< Tree mesh of each trunk collider
     VegetationInstanceBounds _grassBounds{};
     VegetationChunkDrawState _drawState;
     /// Largest absolute wind components the chunk's node bounds are padded for. Negative until they are first set.
