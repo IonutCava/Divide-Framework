@@ -2,6 +2,7 @@
 
 #include "Headers/SceneState.h"
 #include "Platform/Video/Headers/RenderStagePass.h"
+#include "Utility/Headers/Localization.h"
 #include "Utility/Headers/XMLNode.h"
 #include "Core/Headers/Console.h"
 
