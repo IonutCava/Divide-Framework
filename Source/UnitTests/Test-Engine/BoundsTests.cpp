@@ -372,6 +372,26 @@ namespace Divide
             checkProjected( copy.snapshot()._projectionMatrix, float3{ 2.f, 1.f, -8.f }, float2{ 1.f, 1.f }, 1.f );
         }
 
+        SECTION( "An orthographic matrix that swaps the axes keeps the rectangle finite" )
+        {
+            mat4<F32> turned{ MAT4_ZERO };
+            turned.m[0][1] =  0.5f;
+            turned.m[1][0] = -0.25f;
+            turned.m[2][2] = -0.25f;
+            turned.m[3][2] = -0.25f;
+            turned.m[3][3] =  1.f;
+
+            Camera source{ "camera-copy-turned-source", Camera::Mode::STATIC };
+            source.setProjection( orthoRect, zPlanes );
+            source.setProjection( turned, zPlanes, true );
+            CHECK( source.orthoRect() == orthoRect );
+
+            Camera copy{ "camera-copy-turned-target", Camera::Mode::STATIC };
+            const float4 previous = copy.orthoRect();
+            copy.fromSnapshot( source.snapshot() );
+            CHECK( copy.orthoRect() == previous );
+        }
+
         SECTION( "A crop on a directly set matrix copies once" )
         {
             Camera source{ "camera-copy-cropped-matrix-source", Camera::Mode::STATIC };

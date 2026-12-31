@@ -451,6 +451,16 @@ namespace Divide
             CheckProjection( camera );
         }
 
+        SECTION( "An edit that changes nothing keeps a ready-made projection" )
+        {
+            const float2 zPlanes{ 0.1f, 0.105f };
+            mat4<F32> projection = snapshot._projectionMatrix;
+            projection.m[2][0]   = 0.2f;
+            camera.setProjection( projection, zPlanes, false );
+            SetCameraLens( camera, CameraLensField::NEAR_PLANE, 5.f );
+            CHECK( camera.projectionMatrix() == projection );
+        }
+
         SECTION( "The far plane of a perspective camera leaves room for the lowest near plane" )
         {
             camera.setProjection( float2{ 0.01f, 80.f } );

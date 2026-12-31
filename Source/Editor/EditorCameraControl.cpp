@@ -350,8 +350,12 @@ namespace Divide
 
     void SetCameraLens( Camera& camera, const CameraLensField field, const F32 value )
     {
-        const float2 limits = CameraLensLimits( field, camera.snapshot() );
-        WriteLens( camera, field, CLAMPED( value, limits.min, limits.max ) );
+        const float2 limits  = CameraLensLimits( field, camera.snapshot() );
+        const F32    clamped = CLAMPED( value, limits.min, limits.max );
+        if ( clamped != CameraLens( camera, field ) )
+        {
+            WriteLens( camera, field, clamped ); // Rebuilds the projection, also one that was set as a matrix
+        }
     }
 
     void RestoreCameraLens( Camera& camera, const CameraLensField field, const F32 value )
