@@ -33,6 +33,7 @@ namespace Divide
     }
 
     /// From min to max. Both products are exact, so a fused multiply-add gives the same result.
+    /// Subnormal ends or results may differ between CPUs.
     [[nodiscard]] constexpr F32 RandomRange( const U64 bits, const F32 min, const F32 max ) noexcept
     {
         const U64 weight = bits >> 40u;
