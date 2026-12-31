@@ -37,8 +37,8 @@ namespace Divide
             Node       _node{};
             NodeAssets _assets{};
             AssetState _assetState{ AssetState::READY };
-            bool       _add{ true };          ///< False for Undo
-            bool       _fromHistory{ false }; ///< Every later request waits for it
+            bool       _add{ true };      ///< False for a node to take out
+            bool       _inOrder{ false }; ///< Every later request waits for it
             bool       _cancelled{ false };
         };
 
@@ -76,12 +76,12 @@ namespace Divide
     template<typename Load, typename Inspect, typename Apply, typename Release>
     void NodeRequestQueue<Node>::process( const bool canApply, Load&& load, Inspect&& inspect, Apply&& apply, Release&& release )
     {
-        bool historyWaits = false;
+        bool laterWait = false;
         for ( size_t i = 0u; i < _requests.size(); )
         {
             Request& request = _requests[i];
             // Redo only knows the assets of a node once Undo has taken it out
-            const bool mayLoad = !request._fromHistory || !historyWaits;
+            const bool mayLoad = !request._inOrder || !laterWait;
             if ( request._assetState == AssetState::NOT_REQUESTED && mayLoad && !request._cancelled )
             {
                 request._assets     = load( request._node );
@@ -92,10 +92,10 @@ namespace Divide
                 request._assetState = inspect( request._assets );
             }
 
-            const bool mayApply = request._cancelled || ( canApply && !historyWaits );
+            const bool mayApply = request._cancelled || ( canApply && !laterWait );
             if ( !mayApply || request._assetState == AssetState::LOADING )
             {
-                historyWaits = historyWaits || ( request._fromHistory && !request._cancelled );
+                laterWait = laterWait || ( request._inOrder && !request._cancelled );
                 ++i;
                 continue;
             }
@@ -105,7 +105,7 @@ namespace Divide
             if ( !ready._cancelled )
             {
                 // Removed nodes only leave the graph when the frame ends
-                historyWaits = historyWaits || ( ready._fromHistory && !ready._add );
+                laterWait = laterWait || ( ready._inOrder && !ready._add );
                 apply( ready );
             }
             if ( !ready._assets.empty() )

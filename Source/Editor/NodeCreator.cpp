@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/NodeCreator.h"
+#include "Headers/NodeNames.h"
 
 #include "Editor/Headers/Editor.h"
 #include "Editor/Widgets/DockedWindows/Headers/ContentExplorerWindow.h"
@@ -130,25 +131,6 @@ namespace Divide
         [[nodiscard]] bool IsSavedAs( const SceneGraphNode& node, const string& fileName )
         {
             return !node.generated() && Util::CompareIgnoreCase( node.saveFileName(), fileName );
-        }
-
-        /// Mesh::addSubMeshNode names the parts of a model after it
-        void RenameParts( XML::SceneNode& modelInOut, const std::string_view oldName, const std::string_view newName )
-        {
-            for ( XML::SceneNode& child : modelInOut.children )
-            {
-                const bool isSubMesh = child.typeHash == _ID( "SUBMESH" );
-                if ( !isSubMesh && !child.generated )
-                {
-                    continue;
-                }
-                const std::string_view partName = child.name.c_str();
-                if ( !child.generated && partName.starts_with( oldName ) && partName.substr( oldName.size() ).starts_with( '_' ) )
-                {
-                    child.name = Util::StringFormat<Str<64>>( "{}{}", newName, partName.substr( oldName.size() ) );
-                }
-                RenameParts( child, oldName, newName );
-            }
         }
 
         [[nodiscard]] SceneGraphNode* FindRestored( const SceneGraphNode& parent, const XML::SceneNode& captured )
@@ -336,7 +318,7 @@ namespace Divide
         _requests.push( { ._node        = { ._group = group },
                           ._assetState  = inScene ? AssetState::NOT_REQUESTED : AssetState::READY,
                           ._add         = inScene,
-                          ._fromHistory = true } );
+                          ._inOrder     = true } );
     }
 
     void NodeCreator::processRequests()
@@ -631,6 +613,7 @@ namespace Divide
     void NodeCreator::restoreNodes( Scene& scene, NodeGroup& group )
     {
         const SceneGraph& sceneGraph = *scene.sceneGraph();
+        NodeNames names{ sceneGraph }; // Other nodes can have taken them in the meantime
         vector<SceneGraphNode*> restored;
         for ( NodeGroup::Entry& entry : group._entries )
         {
@@ -645,19 +628,14 @@ namespace Divide
                 showMessage( LOCALE_TEXT( "EDITOR_ADD_NODE_PARENT_GONE" ), true );
                 continue;
             }
-
-            const string fileName = parent->saveLocation().child( entry._name.c_str(), false, 0u ).fileName();
-            if ( AnyNode( sceneGraph, [&fileName]( const SceneGraphNode* node ) { return IsSavedAs( *node, fileName ); } ) )
+            if ( !parent->savedWithScene() )
             {
-                // Another node was moved here in the meantime
-                entry._captured.name = UniqueNodeName( entry._name.c_str(), [&sceneGraph, parent]( const std::string_view name )
-                {
-                    return IsNameTaken( sceneGraph, *parent, name );
-                } );
-                RenameParts( entry._captured, entry._name.c_str(), entry._captured.name.c_str() );
-                entry._name = entry._captured.name;
+                showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_PARENT_NOT_SAVED" ), entry._name, parent->name() ), true );
+                continue;
             }
 
+            names.take( entry._captured, parent->saveLocation() );
+            entry._name = entry._captured.name;
             SceneGraphNode* node = scene.addCapturedNode( entry._captured, *parent, XMLChildLoadPath( ADDED_NODE_LOAD_PATH, _addedCount++ ) );
             if ( node == nullptr )
             {
@@ -869,6 +847,7 @@ namespace Divide
     void NodeCreator::cancel() noexcept
     {
         _requests.cancel();
+        _replacedGUIDs.clear();
     }
 
     void NodeCreator::showMessage( const std::string_view message, const bool error ) const

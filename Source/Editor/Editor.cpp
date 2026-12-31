@@ -2711,7 +2711,9 @@ namespace Divide
         }
         // A drag of the gizmo or of a field still works on the selection
         const ImGuiContext& imgui = *_imguiContexts[to_base( ImGuiContextType::Editor )];
-        const bool dragging = _gizmo->isUsing() || ( imgui.ActiveId != 0u && imgui.IO.MouseDown[ImGuiMouseButton_Left] );
+        const bool dragging = _gizmo->isUsing() ||
+                              _cameraControl.drag() != EditorCameraControl::Drag::NONE ||
+                              ( imgui.ActiveId != 0u && imgui.IO.MouseDown[ImGuiMouseButton_Left] );
         if ( key._key == Input::KeyCode::KC_DELETE )
         {
             // In the other panels it isn't about the selected nodes

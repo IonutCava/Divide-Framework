@@ -1006,8 +1006,8 @@ namespace Divide
         };
 
         // A removed node only leaves the scene when the frame ends
-        queue.push( { ._node = "undo child", ._add = false, ._fromHistory = true } );
-        queue.push( { ._node = "undo parent", ._add = false, ._fromHistory = true } );
+        queue.push( { ._node = "undo child", ._add = false, ._inOrder = true } );
+        queue.push( { ._node = "undo parent", ._add = false, ._inOrder = true } );
         queue.push( { ._node = "new box" } );
         process();
         CHECK( applied == vector<string>{ "undo child" } );
@@ -1017,8 +1017,8 @@ namespace Divide
         CHECK( applied == vector<string>{ "new box" } );
 
         // A child can't come back before its parent has loaded
-        queue.push( { ._node = "redo parent", ._assetState = AssetState::NOT_REQUESTED, ._fromHistory = true } );
-        queue.push( { ._node = "redo child", ._fromHistory = true } );
+        queue.push( { ._node = "redo parent", ._assetState = AssetState::NOT_REQUESTED, ._inOrder = true } );
+        queue.push( { ._node = "redo child", ._inOrder = true } );
         queue.push( { ._node = "new sky" } );
         process();
         CHECK( applied.empty() );
@@ -1028,8 +1028,8 @@ namespace Divide
         CHECK( queue.empty() );
 
         // Until Undo has taken a node out, nobody knows what Redo has to load
-        queue.push( { ._node = "undo model", ._add = false, ._fromHistory = true } );
-        queue.push( { ._node = "redo model", ._assetState = AssetState::NOT_REQUESTED, ._fromHistory = true } );
+        queue.push( { ._node = "undo model", ._add = false, ._inOrder = true } );
+        queue.push( { ._node = "redo model", ._assetState = AssetState::NOT_REQUESTED, ._inOrder = true } );
         process( false );
         process();
         CHECK( applied == vector<string>{ "undo model" } );

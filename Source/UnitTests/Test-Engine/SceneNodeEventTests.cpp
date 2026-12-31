@@ -12,6 +12,7 @@
 #include "ECS/Components/Headers/RigidBodyComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "Editor/Headers/NodeCreator.h"
+#include "Editor/Headers/NodeNames.h"
 #include "Editor/Widgets/DockedWindows/Headers/PropertyWindowEdits.h"
 #include "Environment/Sky/Headers/Sky.h"
 #include "Geometry/Material/Headers/Material.h"
@@ -1433,6 +1434,40 @@ namespace Divide
                 CHECK( NodeCreator::IsNameTaken( graph, *parent, "b_c" ) );
                 CHECK_FALSE( NodeCreator::IsNameTaken( graph, *parent, "B_C 2" ) );
                 CHECK_FALSE( NodeCreator::IsNameTaken( graph, *otherParent, "B_C" ) );
+            }
+
+            SECTION( "Only nodes whose file was taken in the meantime come back under a new name" )
+            {
+                SceneGraphNode* otherParent = addNode( root, "A_B" );
+                addNode( *otherParent, "C" );
+                addNode( *addNode( *otherParent, "Mesh 2" ), "mesh 2_0" );
+                addNode( root, "Free" );
+
+                const auto makeNode = []( const char* name, const char* type, vector<XML::SceneNode> children = {} )
+                {
+                    XML::SceneNode node;
+                    node.name     = name;
+                    node.typeHash = _ID( type );
+                    node.children = MOV( children );
+                    return node;
+                };
+                NodeNames names{ graph };
+
+                XML::SceneNode parent = makeNode( "A", "TRANSFORM", { makeNode( "B_C", "TRANSFORM" ), makeNode( "Free", "TRANSFORM" ) } );
+                names.take( parent, root.saveLocation() );
+                CHECK( parent.name == "A" );
+                CHECK( parent.children[0].name == "B_C 2" );
+                CHECK( parent.children[1].name == "Free" );
+
+                // Its own file is free, but not that of its part
+                XML::SceneNode model = makeNode( "Mesh 2", "MESH", { makeNode( "Mesh 2_0", "SUBMESH" ) } );
+                names.take( model, root.saveLocation() );
+                CHECK( model.name == "Mesh 2 2" );
+                CHECK( model.children[0].name == "Mesh 2 2_0" );
+
+                XML::SceneNode sameAgain = makeNode( "A", "TRANSFORM" );
+                names.take( sameAgain, root.saveLocation() );
+                CHECK( sameAgain.name == "A 2" );
             }
 
             SECTION( "A node under one that moves can't be made static" )
