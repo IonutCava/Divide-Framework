@@ -11,16 +11,6 @@ namespace Divide
 {
     namespace
     {
-        [[nodiscard]] string LowerCase( const std::string_view text )
-        {
-            string ret{ text };
-            for ( char& character : ret )
-            {
-                character = static_cast<char>( std::tolower( static_cast<U8>( character ) ) );
-            }
-            return ret;
-        }
-
         /// A model creates it and decides about its name
         [[nodiscard]] bool IsModelPart( const XML::SceneNode& node ) noexcept
         {
@@ -32,7 +22,6 @@ namespace Divide
             return parentLocation.child( node.name.c_str(), node.generated, node.sameNameIndex );
         }
 
-        /// Mesh::addSubMeshNode names the parts of a model after it
         void RenameParts( XML::SceneNode& modelInOut, const std::string_view oldName, const std::string_view newName )
         {
             for ( XML::SceneNode& child : modelInOut.children )
@@ -41,10 +30,9 @@ namespace Divide
                 {
                     continue;
                 }
-                const std::string_view partName = child.name.c_str();
-                if ( !child.generated && partName.starts_with( oldName ) && partName.substr( oldName.size() ).starts_with( '_' ) )
+                if ( !child.generated )
                 {
-                    child.name = Util::StringFormat<Str<64>>( "{}{}", newName, partName.substr( oldName.size() ) );
+                    child.name = RenamedPart( child.name.c_str(), oldName, newName );
                 }
                 RenameParts( child, oldName, newName );
             }
@@ -68,8 +56,8 @@ namespace Divide
 
     void NodeNames::add( const SceneGraphNode& node, const NodeSaveLocation& location )
     {
-        _names.insert( LowerCase( node.name().c_str() ) );
-        _files.insert( LowerCase( location.fileName() ) );
+        _names.insert( node.name().c_str() );
+        _files.insert( location.fileName() );
 
         const SceneGraphNode::ChildContainer& children = node.getChildren();
         SharedLock<SharedMutex> r_lock( children._lock );
@@ -95,8 +83,8 @@ namespace Divide
         }
 
         const NodeSaveLocation location = LocationOf( nodeInOut, parentLocation );
-        _names.insert( LowerCase( nodeInOut.name.c_str() ) );
-        _files.insert( LowerCase( location.fileName() ) );
+        _names.insert( nodeInOut.name.c_str() );
+        _files.insert( location.fileName() );
         for ( XML::SceneNode& child : nodeInOut.children )
         {
             take( child, location );
@@ -106,7 +94,7 @@ namespace Divide
     bool NodeNames::isNameTaken( const XML::SceneNode& node ) const
     {
         // Models repeat the names of the nodes that they generate
-        const bool taken = !node.generated && _names.contains( LowerCase( node.name.c_str() ) );
+        const bool taken = !node.generated && _names.contains( node.name.c_str() );
         return taken || std::ranges::any_of( node.children, [this]( const XML::SceneNode& child )
         {
             return IsModelPart( child ) && isNameTaken( child );
@@ -116,7 +104,7 @@ namespace Divide
     bool NodeNames::isFileTaken( const XML::SceneNode& node, const NodeSaveLocation& parentLocation ) const
     {
         const NodeSaveLocation location = LocationOf( node, parentLocation );
-        const bool taken = _files.contains( LowerCase( location.fileName() ) );
+        const bool taken = _files.contains( location.fileName() );
         return taken || std::ranges::any_of( node.children, [this, &location]( const XML::SceneNode& child )
         {
             return IsModelPart( child ) && isFileTaken( child, location );

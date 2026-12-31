@@ -40,6 +40,12 @@ namespace Divide
             return entry;
         }
 
+        /// Loading finds these by the names that their model gives them
+        [[nodiscard]] bool IsModelPart( const SceneGraphNode& node )
+        {
+            return node.generated() || node.getNode().type() == SceneNodeType::TYPE_SUBMESH;
+        }
+
         [[nodiscard]] bool HasAddedChildren( const SceneGraphNode& node )
         {
             const SceneGraphNode::ChildContainer& children = node.getChildren();
@@ -47,7 +53,7 @@ namespace Divide
             for ( U32 i = 0u; i < children._count; ++i )
             {
                 const SceneGraphNode* child = children._data[i];
-                const bool ownPart = child->generated() || !child->serialize() || child->getNode().type() == SceneNodeType::TYPE_SUBMESH;
+                const bool ownPart = IsModelPart( *child ) || !child->serialize();
                 if ( !ownPart || HasAddedChildren( *child ) )
                 {
                     return true;
@@ -59,8 +65,7 @@ namespace Divide
         /// True for what models, skies and terrains add themselves, unless it was moved to another node
         [[nodiscard]] bool IsOwnPart( const SceneGraphNode& node )
         {
-            const SceneNodeType type = node.getNode().type();
-            if ( node.generated() || type == SceneNodeType::TYPE_SUBMESH )
+            if ( IsModelPart( node ) )
             {
                 return true;
             }
@@ -68,6 +73,7 @@ namespace Divide
             {
                 return false;
             }
+            const SceneNodeType   type   = node.getNode().type();
             const SceneGraphNode& parent = *node.parent();
             switch ( parent.getNode().type() )
             {
@@ -213,7 +219,7 @@ namespace Divide
             {
                 return LOCALE_TEXT( "EDITOR_SE_TIP_REMOVE_ROOT" );
             }
-            if ( node.generated() || node.getNode().type() == SceneNodeType::TYPE_SUBMESH )
+            if ( IsModelPart( node ) )
             {
                 return LOCALE_TEXT( "EDITOR_SE_TIP_REMOVE_GENERATED" );
             }
@@ -270,28 +276,15 @@ namespace Divide
             ForEachChild( parent, location, collect );
         }
 
-        /// Loading finds these by the names that their model gives them
-        [[nodiscard]] bool IsModelPart( const SceneGraphNode& node )
-        {
-            return node.generated() || node.getNode().type() == SceneNodeType::TYPE_SUBMESH;
-        }
-
         struct ModelNames
         {
             std::string_view _old;
             std::string_view _new;
         };
 
-        /// The name that Mesh::addSubMeshNode gives the part once its model has the new name
         [[nodiscard]] Str<64> PartName( const SceneGraphNode& part, const ModelNames& model )
         {
-            const std::string_view name = part.name().c_str();
-            const bool isNamedAfterModel = !part.generated() &&
-                                           name.starts_with( model._old ) &&
-                                           name.substr( model._old.size() ).starts_with( '_' );
-            return isNamedAfterModel
-                       ? Util::StringFormat<Str<64>>( "{}{}", model._new, name.substr( model._old.size() ) )
-                       : part.name();
+            return part.generated() ? part.name() : RenamedPart( part.name().c_str(), model._old, model._new );
         }
 
         void RenameParts( const SceneGraphNode& parent, const ModelNames& model )

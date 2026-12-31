@@ -1468,6 +1468,7 @@ namespace Divide
                 addNode( *otherParent, "C" );
                 addNode( *addNode( *otherParent, "Mesh 2" ), "mesh 2_0" );
                 addNode( root, "Free" );
+                addNode( root, "\xC3\x89" ); // E with an acute accent
 
                 const auto makeNode = []( const char* name, const char* type, vector<XML::SceneNode> children = {} )
                 {
@@ -1494,6 +1495,10 @@ namespace Divide
                 XML::SceneNode sameAgain = makeNode( "A", "TRANSFORM" );
                 names.take( sameAgain, root.saveLocation() );
                 CHECK( sameAgain.name == "A 2" );
+
+                XML::SceneNode accented = makeNode( "\xC3\xA9", "TRANSFORM" );
+                names.take( accented, root.saveLocation() );
+                CHECK( accented.name == "\xC3\xA9 2" );
             }
 
             const auto move = [&graph]( SceneGraphNode& node, SceneGraphNode& parent )

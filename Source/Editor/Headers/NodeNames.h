@@ -4,6 +4,8 @@
 #ifndef DVD_EDITOR_NODE_NAMES_H_
 #define DVD_EDITOR_NODE_NAMES_H_
 
+#include "Platform/File/Headers/FileManagement.h"
+
 #include <set>
 
 namespace Divide
@@ -32,8 +34,8 @@ namespace Divide
         [[nodiscard]] bool isFileTaken( const XML::SceneNode& node, const NodeSaveLocation& parentLocation ) const;
 
     private:
-        std::set<string> _names;
-        std::set<string> _files;
+        std::set<string, FileNameLess> _names;
+        std::set<string, FileNameLess> _files;
     };
 } //namespace Divide
 
