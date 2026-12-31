@@ -28,6 +28,7 @@
 #include "Physics/Headers/CollisionGeometry.h"
 
 #include "Geometry/Material/Headers/Material.h"
+#include "Geometry/Material/Headers/SurfaceHeight.h"
 #include "Platform/Headers/PlatformDefines.h"
 #include "Platform/Headers/PlatformRuntime.h"
 #include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
@@ -636,11 +637,7 @@ bool Terrain::load( PlatformContext& context )
     normalDescriptor._textureOptions._alphaChannelTransparency = false; //not really needed
     normalDescriptor._textureOptions._isNormalMap = true;
 
-    TextureDescriptor& extraDescriptor = textureExtraMaps._propertyDescriptor;
-    extraDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
-    extraDescriptor._layerCount = extraMapCount;
-    extraDescriptor._textureOptions._alphaChannelTransparency = false; //who knows what we pack here?
-    extraDescriptor._textureOptions._isNormalMap = false;
+    textureExtraMaps._propertyDescriptor = SurfaceHeightDescriptor( extraMapCount );
 
     ResourceDescriptor<Material> terrainMaterialDescriptor("terrainMaterial_" + name);
     Handle<Material> terrainMaterialHandle = CreateResource(terrainMaterialDescriptor);
@@ -662,18 +659,15 @@ bool Terrain::load( PlatformContext& context )
     terrainMaterial->properties().shadingMode(ShadingMode::PBR_MR);
 
     const Configuration::Terrain terrainConfig = context.config().terrain;
-    const U8   mode        = std::min( terrainConfig.parallaxMode, to_U8( ParallaxMode::OCCLUSION ) );
-    const auto pMode       = static_cast<ParallaxMode>( mode );
     const bool heightBlend = terrainConfig.heightBlend && GetVariableF( _descriptor, "heightBlend" ) > 0.f;
     const bool validHeight = extraMapCount > 0u;
     const bool useHeight   = validHeight && tessParams().fineRingRadius() > 0.f;
-    const bool useParallax = pMode == ParallaxMode::OCCLUSION && useHeight;
     const bool useBlend    = heightBlend && useHeight;
-    if ( ( heightBlend || pMode == ParallaxMode::OCCLUSION ) && !validHeight )
+    if ( !validHeight )
     {
         Console::warnfn( LOCALE_STR( "WARN_TERRAIN_LACKS_HEIGHT_LAYERS" ), name.c_str() );
     }
-    if ( useBlend || useParallax )
+    if ( useHeight )
     {
         const auto radius = Util::StringFormat( "TERRAIN_FINE_RADIUS {:.9e}", tessParams().fineRingRadius() );
         terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, radius );
@@ -682,20 +676,21 @@ bool Terrain::load( PlatformContext& context )
     {
         terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, "TERRAIN_HEIGHT_BLEND" );
     }
-    if ( useParallax )
+    if ( useHeight )
     {
         terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, "TERRAIN_POM" );
         terrainMaterial->properties().bumpMethod( BumpMethod::PARALLAX_OCCLUSION );
     }
     else
     {
-        terrainMaterial->properties().bumpMethod( pMode == ParallaxMode::NORMAL ? BumpMethod::PARALLAX : BumpMethod::NONE );
+        terrainMaterial->properties().bumpMethod( BumpMethod::NONE );
     }
 
     terrainMaterial->properties().baseColour(FColour4(DefaultColours::WHITE.rgb * 0.5f, 1.0f));
     terrainMaterial->properties().metallic(0.0f);
     terrainMaterial->properties().roughness(0.8f);
     terrainMaterial->properties().parallaxFactor(0.3f);
+    terrainMaterial->properties().parallaxSelfShadow( GetVariableF( _descriptor, "parallaxSelfShadow" ) > 0.f );
     terrainMaterial->properties().toggleTransparency(false);
 
     const TerrainDescriptor::LayerData& layerTileData = _descriptor._layerDataEntries;
@@ -749,7 +744,7 @@ bool Terrain::load( PlatformContext& context )
                                        textureExtraMaps,
                                        albedoSampler,
                                        TextureOperation::NONE,
-                                       useParallax || useBlend ) ||
+                                       useHeight ) ||
          !terrainMaterial->setTexture( TextureSlot::EMISSIVE, GetResourceRef( Texture::DefaultTexture2DArray() ), albedoSampler, TextureOperation::NONE ) )
     {
         DestroyResource( terrainMaterialHandle );
@@ -774,6 +769,10 @@ bool Terrain::load( PlatformContext& context )
         terrainMaterial->addShaderDefine("REDUCE_TEXTURE_TILE_ARTIFACT");
     }
     terrainMaterial->addShaderDefine(ShaderType::FRAGMENT, tileFactorStr, false);
+    if ( useHeight )
+    {
+        terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, BuildTerrainLayerReliefLookup( _descriptor._layerReliefs, layerCount ), false );
+    }
     terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, BuildTerrainChannelLookup( _descriptor ), false );
 
     if (!terrainMaterial->properties().receivesShadows())
@@ -781,7 +780,7 @@ bool Terrain::load( PlatformContext& context )
         terrainMaterial->addShaderDefine(ShaderType::FRAGMENT, "DISABLE_SHADOW_MAPPING");
     }
 
-    terrainMaterial->computeShaderCBK([name, terrainConfig]([[maybe_unused]] Material* material, const RenderStagePass stagePass) {
+    terrainMaterial->computeShaderCBK([name, terrainConfig, useHeight, &config = context.config()](Material* material, const RenderStagePass stagePass) {
         
         const Terrain::WireframeMode wMode = terrainConfig.wireframe 
                                                     ? Terrain::WireframeMode::EDGES 
@@ -872,6 +871,10 @@ bool Terrain::load( PlatformContext& context )
             }
             shaderDescriptor._name = ((storesMoments ? "Terrain_ShadowVSM-" : "Terrain_ShadowDepth-") + name + propName).c_str();
         } else if (stagePass._stage == RenderStage::DISPLAY) {
+            if ( useHeight && Material::ShadesReliefForward( config ) )
+            {
+                shaderDescriptor._globalDefines.emplace_back( "RELIEF_FORWARD_ONLY", true );
+            }
             if (stagePass._passType == RenderPassType::PRE_PASS) {
                 for (ShaderModuleDescriptor& shaderModule : shaderDescriptor._modules) {
                     if (shaderModule._moduleType == ShaderType::FRAGMENT) {
@@ -881,6 +884,10 @@ bool Terrain::load( PlatformContext& context )
                 }
                 shaderDescriptor._name = ("Terrain_PrePass-" + name + propName).c_str();
             } else {
+                if ( useHeight && material->properties().parallaxSelfShadow() )
+                {
+                    shaderDescriptor._globalDefines.emplace_back( "SURFACE_RELIEF_SHADOW", true );
+                }
                 shaderDescriptor._name = ("Terrain_Colour-" + name + propName).c_str();
             }
         } else { // Not RenderStage::DISPLAY

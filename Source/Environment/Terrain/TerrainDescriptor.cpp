@@ -26,6 +26,62 @@ string BuildTerrainTileFactorArrayHeader( const U8 layerCount )
     return Util::StringFormat( "const vec2 CURRENT_TILE_FACTORS[{}] = {{\n", layerCount * 4 );
 }
 
+string BuildTerrainLayerReliefLookup( const TerrainDescriptor::LayerReliefs& reliefs, const U8 layerCount )
+{
+    const auto toVec3 = []( const TerrainLayerRelief& relief )
+    {
+        return Util::StringFormat( "vec3( {:.6f}, {:.6f}, {:.6f} )", relief._depth, relief._bottom, relief._top );
+    };
+
+    // Not a constant array, for the reason given in BuildTerrainChannelLookup
+    string ret = "vec3 TerrainLayerRelief( const uint layer )\n{\n";
+    for ( U8 i = 0u; i < layerCount; ++i )
+    {
+        for ( U8 j = 0u; j < reliefs[i].size(); ++j )
+        {
+            if ( reliefs[i][j] != TerrainLayerRelief{} )
+            {
+                ret.append( Util::StringFormat( "    if ( layer == {}u ) return {};\n", i * 4u + j, toVec3( reliefs[i][j] ) ) );
+            }
+        }
+    }
+    ret.append( Util::StringFormat( "    return {};\n}}", toVec3( TerrainLayerRelief{} ) ) );
+    return ret;
+}
+
+TerrainLayerRelief ReadTerrainLayerRelief( const XML::Node& layerData, const float2 tileFactors, const std::string_view descriptorPath )
+{
+    TerrainLayerRelief relief{};
+
+    if ( const std::optional<std::string_view> text = layerData.attribute( "reliefDepth" ) )
+    {
+        F32 depth = 0.f;
+        if ( XML::ParseValue( *text, depth ) && std::isfinite( depth ) && depth >= 0.f )
+        {
+            relief._depth = std::min( depth, Config::Terrain::MAX_RELIEF_DEPTH ) / std::max( tileFactors.s, tileFactors.t );
+        }
+        else
+        {
+            Console::warnfn( LOCALE_STR( "WARN_TERRAIN_DESCRIPTOR_UNUSABLE_RELIEF_DEPTH" ), descriptorPath, *text );
+        }
+    }
+
+    const F32 bottom = layerData.attribute( "reliefBottom", relief._bottom );
+    const F32 top = layerData.attribute( "reliefTop", relief._top );
+    if ( bottom >= 0.f && top <= 1.f && top - bottom >= Config::Terrain::MIN_RELIEF_HEIGHT_RANGE - EPSILON_F32 )
+    {
+        relief._bottom = bottom;
+        relief._top = top;
+    }
+    else
+    {
+        Console::warnfn( LOCALE_STR( "WARN_TERRAIN_DESCRIPTOR_UNUSABLE_RELIEF_RANGE" ),
+                         descriptorPath, bottom, top, Config::Terrain::MIN_RELIEF_HEIGHT_RANGE );
+    }
+
+    return relief;
+}
+
 vector<string> TerrainChannelMaterials( const TerrainDescriptor& descriptor )
 {
     vector<string> materials;
@@ -301,6 +357,7 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
         descriptor._groundVariation = ReadGroundVariation( descTree, terrainDescriptorPath.string() );
 
         const XML::Node alphaMaps = descTree.child( "alphaMaps" );
+        AddVariableF( descriptor, "parallaxSelfShadow", alphaMaps.attribute( "parallaxSelfShadow", false ) ? 1.f : 0.f );
         AddVariableF( descriptor, "heightBlend", alphaMaps.attribute( "heightBlend", false ) ? 1.f : 0.f );
         alphaMapDescriptor = ResourcePath{ alphaMaps.attribute( "file" ).value_or( "" ) };
         descriptor._layerLookup = alphaMaps.attribute( "layerLookup", false );
@@ -317,6 +374,7 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
                     float2& tileFactors = entry[layerIndex];
                     tileFactors.s = CLAMPED( layerData.attribute( "s", 1.f ), MIN_TILE_FACTOR, MAX_TILE_FACTOR );
                     tileFactors.t = CLAMPED( layerData.attribute( "t", 1.f ), MIN_TILE_FACTOR, MAX_TILE_FACTOR );
+                    descriptor._layerReliefs[matIndex][layerIndex] = ReadTerrainLayerRelief( layerData, tileFactors, terrainDescriptorPath.string() );
                 }
             }
         }

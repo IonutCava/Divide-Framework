@@ -78,7 +78,9 @@ namespace Divide
             _ID( "EDITOR_MAT_SET_SPECULAR_STRENGTH" ), _ID( "EDITOR_MAT_SET_IOR" ), _ID( "EDITOR_MAT_SET_SPECULAR_TINT" ),
             _ID( "EDITOR_MAT_SET_METALLIC" ), _ID( "EDITOR_MAT_SET_ROUGHNESS" ), _ID( "EDITOR_MAT_SET_OCCLUSION" ),
             _ID( "EDITOR_MAT_SET_OCCLUSION_STRENGTH" ), _ID( "EDITOR_MAT_SET_NORMAL_SCALE" ), _ID( "EDITOR_MAT_SET_RELIEF" ),
-            _ID( "EDITOR_MAT_SET_PARALLAX_DEPTH" ), _ID( "EDITOR_MAT_SET_TRANSMISSION" ), _ID( "EDITOR_MAT_SET_SEE_THROUGH" ),
+            _ID( "EDITOR_MAT_SET_PARALLAX_DEPTH" ), _ID( "EDITOR_MAT_SET_PARALLAX_SHADOWS" ), _ID( "EDITOR_MAT_SET_PARALLAX_DEPTH_OFFSET" ),
+            _ID( "EDITOR_MAT_SET_PARALLAX_CLIP_UV" ), _ID( "EDITOR_MAT_SET_PARALLAX_CURVATURE" ),
+            _ID( "EDITOR_MAT_SET_TRANSMISSION" ), _ID( "EDITOR_MAT_SET_SEE_THROUGH" ),
             _ID( "EDITOR_MAT_SET_DROP_CLEAR_TEXELS" ), _ID( "EDITOR_MAT_SET_CUT_OUT" ), _ID( "EDITOR_MAT_SET_CUTOUT_EDGE" ),
             _ID( "EDITOR_MAT_SET_IGNORE_ALBEDO_ALPHA" ), _ID( "EDITOR_MAT_SET_ALBEDO_ALPHA_OPACITY" ), _ID( "EDITOR_MAT_SET_DOUBLE_SIDED" ),
             _ID( "EDITOR_MAT_SET_RECEIVES_SHADOWS" ), _ID( "EDITOR_MAT_SET_DECAL_LAYERS" ), _ID( "EDITOR_MAT_SET_STEADY_HIGHLIGHTS" ),
@@ -225,6 +227,25 @@ namespace Divide
         [[nodiscard]] bool Toggle( bool& value )
         {
             return ImGui::Checkbox( "##value", &value );
+        }
+
+        [[nodiscard]] bool BumpMethodCombo( BumpMethod& value )
+        {
+            if ( !Util::BeginCombo( "##value", BumpMethodName( value ) ) )
+            {
+                return false;
+            }
+
+            const BumpMethod previous = value;
+            for ( const BumpMethod method : { BumpMethod::NONE, BumpMethod::NORMAL, BumpMethod::PARALLAX_OCCLUSION } )
+            {
+                if ( ImGui::Selectable( BumpMethodName( method ), method == previous ) )
+                {
+                    value = method;
+                }
+            }
+            ImGui::EndCombo();
+            return value != previous;
         }
 
         [[nodiscard]] bool UnitSlider( F32& value )
@@ -1529,13 +1550,32 @@ namespace Divide
                        Toggle );
         propertyField( { ._settings = MaterialSettingBit( BUMP_METHOD ), ._tooltip = LOCALE_TEXT( "EDITOR_MAT_TIP_BUMP_METHOD" ) },
                        []( auto& p, const auto... value ) { return p.bumpMethod( value... ); },
-                       []( BumpMethod& value ) { return EnumCombo( value, BumpMethodName ); } );
+                       BumpMethodCombo );
+        if ( const Material& material = *Get( _material );
+             material.properties().bumpMethod() == BumpMethod::PARALLAX_OCCLUSION && material.getTexture( TextureSlot::HEIGHTMAP ) == INVALID_HANDLE<Texture> )
+        {
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex( 1 );
+            ImGui::TextDisabled( "%s", LOCALE_TEXT( "EDITOR_MAT_NO_HEIGHT_TEXTURE" ) );
+        }
         propertyField( { ._settings = MaterialSettingBit( NORMAL_SCALE ), ._tooltip = LOCALE_TEXT( "EDITOR_MAT_TIP_NORMAL_SCALE" ) },
                        []( auto& p, const auto... value ) { return p.normalScale( value... ); },
                        []( F32& value ) { return DragField( value, 0.01f, -FLT_MAX, FLT_MAX ); } );
         propertyField( { ._settings = MaterialSettingBit( PARALLAX_FACTOR ) },
                        []( auto& p, const auto... value ) { return p.parallaxFactor( value... ); },
-                       UnitSlider );
+                       []( F32& value ) { return Util::SliderFloat( "##value", &value, 0.f, 0.2f, "%.3f", ImGuiSliderFlags_AlwaysClamp ); } );
+        propertyField( { ._settings = MaterialSettingBit( PARALLAX_SELF_SHADOW ), ._tooltip = LOCALE_TEXT( "EDITOR_MAT_TIP_PARALLAX_SHADOWS" ) },
+                       []( auto& p, const auto... value ) { return p.parallaxSelfShadow( value... ); },
+                       Toggle );
+        propertyField( { ._settings = MaterialSettingBit( PARALLAX_DEPTH_OFFSET ), ._tooltip = LOCALE_TEXT( "EDITOR_MAT_TIP_PARALLAX_DEPTH_OFFSET" ) },
+                       []( auto& p, const auto... value ) { return p.parallaxDepthOffset( value... ); },
+                       Toggle );
+        propertyField( { ._settings = MaterialSettingBit( PARALLAX_CLIP_UV ), ._tooltip = LOCALE_TEXT( "EDITOR_MAT_TIP_PARALLAX_CLIP_UV" ) },
+                       []( auto& p, const auto... value ) { return p.parallaxClipUV( value... ); },
+                       Toggle );
+        propertyField( { ._settings = MaterialSettingBit( PARALLAX_CURVATURE ), ._tooltip = LOCALE_TEXT( "EDITOR_MAT_TIP_PARALLAX_CURVATURE" ) },
+                       []( auto& p, const auto... value ) { return p.parallaxCurvature( value... ); },
+                       Toggle );
     }
 
     void MaterialWindow::drawRendering()

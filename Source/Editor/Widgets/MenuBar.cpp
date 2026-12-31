@@ -1311,6 +1311,29 @@ namespace Divide
                     _context.sfx().setMusicEnabled( musicEnabled );
                 }
 
+                if ( ImGui::BeginMenu( LOCALE_TEXT( "EDITOR_MENU_PARALLAX" ) ) )
+                {
+                    const char* const names[] = { LOCALE_TEXT( "EDITOR_COMMON_OFF" ), LOCALE_TEXT( "EDITOR_MENU_PARALLAX_LOW" ), LOCALE_TEXT( "EDITOR_MENU_PARALLAX_HIGH" ) };
+                    for ( U8 tier = 0u; tier < std::size( names ); ++tier )
+                    {
+                        if ( ImGui::MenuItem( names[tier], nullptr, config.rendering.parallax.quality == tier ) )
+                        {
+                            if ( (config.rendering.parallax.quality == 0u) != (tier == 0u) )
+                            {
+                                // Display shaders compile parallax out while it is off
+                                Material::RecomputeShaders();
+                            }
+                            _context.config().rendering.parallax.quality = tier;
+                            _context.config().changed( true );
+                        }
+                    }
+                    if ( ImGui::MenuItem( LOCALE_TEXT( "EDITOR_MENU_PARALLAX_SELF_SHADOW" ), nullptr, &_context.config().rendering.parallax.selfShadow ) )
+                    {
+                        _context.config().changed( true );
+                    }
+                    ImGui::EndMenu();
+                }
+
                 if ( ImGui::BeginMenu( LOCALE_TEXT( "EDITOR_MENU_MSAA" ) ) )
                 {
                     for ( U8 i = 0; 1 << i <= DisplayManager::MaxMSAASamples(); ++i )

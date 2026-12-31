@@ -63,14 +63,18 @@ float climateHeight( int layer, vec2 uv, vec2 uvDx, vec2 uvDy )
 #endif
 }
 
+// The deepest point the selected pair can reach. Mixing the depths keeps it continuous across splat boundaries.
+float g_terrainReliefDepth;
+
 float terrainHeight( vec2 uv, vec2 uvDx, vec2 uvDy )
 {
-    const float first = climateHeight( g_heightLayers.x, uv, uvDx, uvDy );
+    float depth = terrainCarvedDepth( climateHeight( g_heightLayers.x, uv, uvDx, uvDy ), TerrainLayerRelief( g_heightLayers.x ) );
     if ( g_secondHeightWeight > 0.f )
     {
-        return mix( first, climateHeight( g_heightLayers.y, uv, uvDx, uvDy ), g_secondHeightWeight );
+        const float second = terrainCarvedDepth( climateHeight( g_heightLayers.y, uv, uvDx, uvDy ), TerrainLayerRelief( g_heightLayers.y ) );
+        depth = mix( depth, second, g_secondHeightWeight );
     }
-    return first;
+    return 1.f - depth / g_terrainReliefDepth;
 }
 
 #define PARALLAX_MARCH_NAME terrainMarch
@@ -78,25 +82,46 @@ float terrainHeight( vec2 uv, vec2 uvDx, vec2 uvDy )
 #define PARALLAX_SAMPLE_HEIGHT(UV, DX, DY) terrainHeight( UV, DX, DY )
 #include "parallaxMarch.cmn"
 
-const float TERRAIN_POM_END = min( 12.f, TERRAIN_FINE_RADIUS );
+// The shortest and longest distances at which relief can end.
+vec2 terrainReachLimits()
+{
+    return min( dvd_ParallaxQuality == 2 ? vec2( 12.f, 30.f ) : vec2( 8.f, 20.f ), vec2( TERRAIN_FINE_RADIUS ) );
+}
 
 bool terrainNeedsRay( vec3 eyeWV, float submerged, uint ring )
 {
-    return ring == 0u && submerged < 1.f && dot( eyeWV, eyeWV ) < TERRAIN_POM_END * TERRAIN_POM_END;
+    const float endDistance = terrainReachLimits().y;
+    return dvd_ParallaxQuality > 0 && ring == 0u && submerged < 1.f && dot( eyeWV, eyeWV ) < endDistance * endDistance;
 }
 
 #if defined( TERRAIN_POM )
+#if defined( SURFACE_RELIEF_SHADOW )
+mat3 g_terrainFrameWV;
+
+vec3 surfaceLightTS( vec3 lightWV )
+{
+    return lightWV * g_terrainFrameWV;
+}
+
+#define SURFACE_SHADOW_MARCH terrainShadow
+#include "surfaceShadow.frag"
+#endif
+
 vec2 marchTerrainUV( vec2 baseUV, vec2 uvDx, vec2 uvDy, vec3 viewTS, float fade )
 {
-    const int  MIN_STEPS = 2;
-    const int  MAX_STEPS = 5;
+    // The step counts suit this depth, which is also Config::Terrain::DEFAULT_RELIEF_DEPTH. Deeper layers take more steps, up to twice as many, to keep the spacing between samples.
+    const float TUNED_DEPTH = 0.025f;
+    const float stepScale   = clamp( g_terrainReliefDepth / TUNED_DEPTH, 1.f, 2.f );
+    const int   MIN_STEPS   = 2;
+    const int   MAX_STEPS   = int( ( dvd_ParallaxQuality == 2 ? 8.f : 3.f ) * stepScale + 0.5f );
+    const float relief = g_terrainReliefDepth * fade * smoothstep( 0.f, 0.2f, viewTS.z );
     ParallaxRay ray;
     ray._uvBounds  = vec4( 0.f );
     ray._uv        = baseUV;
-    ray._shift     = ParallaxShiftUV( viewTS, vec2( 1.f ), 0.025f * fade * smoothstep( 0.f, 0.3f, viewTS.z ) );
-    ray._curvature = vec2( 0.f );
+    ray._shift     = ParallaxShiftUV( viewTS, vec2( 1.f ), relief );
+    ray._curvature = vec3( 0.f );
     ray._steps     = ParallaxStepCount( viewTS.z, fade, MIN_STEPS, MAX_STEPS );
-    ray._flags     = PARALLAX_FLAG_REFINE;
+    ray._flags     = dvd_ParallaxQuality == 2 ? PARALLAX_FLAG_REFINE : 0u;
 
     // At grazing angles adjacent samples can be many texels apart. Filter height over that interval
     // using the continuous step count so the mip level does not jump when the march rounds it.
@@ -105,7 +130,22 @@ vec2 marchTerrainUV( vec2 baseUV, vec2 uvDx, vec2 uvDy, vec3 viewTS, float fade 
     const float widthUV  = max( strideUV, max( length( uvDx ), length( uvDy ) ) );
     ray._dUVdx = vec2( widthUV, 0.f );
     ray._dUVdy = vec2( 0.f, widthUV );
-    return terrainMarch( ray )._uv;
+    const ParallaxHit hit = terrainMarch( ray );
+#if defined( MATERIAL_DEBUG_VIEWS )
+    if ( ray._steps > 0 )
+    {
+        recordReliefWork( g_secondHeightWeight > 0.f ? 3 : 2 );
+        g_terrainSources = g_heightLayers;
+        recordReliefHit( hit._t );
+    }
+#endif
+#if defined( SURFACE_RELIEF_SHADOW )
+    g_surfaceRay      = ray;
+    g_surfaceHit      = hit;
+    g_reliefScale     = relief;
+    g_shadowStepScale = stepScale;
+#endif
+    return hit._uv;
 }
 
 #endif
@@ -128,7 +168,10 @@ vec2 terrainDetailUV( vec2 baseUV, vec2 splatUV, vec3 eyeTS, float submerged, fl
 #if defined( TERRAIN_POM )
     if ( eyeTS.z > 0.f )
     {
-        fade = ParallaxDistanceFade( distanceToEye, TERRAIN_POM_END / 3.f, TERRAIN_POM_END ) * ( 1.f - submerged );
+        // eyeTS is in metres, so z is the height of the eye above the ground at this point.
+        const vec2 limits       = terrainReachLimits();
+        const float endDistance = terrainReliefReach( eyeTS.z, limits.x, limits.y );
+        fade = ParallaxDistanceFade( distanceToEye, endDistance / 3.f, endDistance ) * ( 1.f - submerged );
     }
 #endif
     float blend = 0.f;
@@ -177,7 +220,10 @@ vec2 terrainDetailUV( vec2 baseUV, vec2 splatUV, vec3 eyeTS, float submerged, fl
 
     vec2 uv = baseUV;
 #if defined( TERRAIN_POM )
-    if ( fade > 0.f )
+    g_terrainReliefDepth = mix( TerrainLayerRelief( g_heightLayers.x ).x,
+                                TerrainLayerRelief( g_heightLayers.y ).x,
+                                g_secondHeightWeight );
+    if ( fade > 0.f && g_terrainReliefDepth > 0.f )
     {
         uv = marchTerrainUV( baseUV, uvDx, uvDy, normalize( eyeTS ), fade );
     }

@@ -1061,7 +1061,12 @@ namespace Divide
         const F32 altitudeShare = IS_ZERO( sunAltitudeMax.value ) ? 1.f : (sunAltitude / sunAltitudeMax).value;
 
         sceneData->sunDetails( activeScene->getSunDirection(), sunColour, altitudeShare, sunAzimuth);
-        sceneData->appData( _elapsedGameTimeMS, _elapsedAppTimeMS, gfx.materialDebugFlag() );
+        const auto& parallax = parent().platformContext().config().rendering.parallax;
+        sceneData->appData( _elapsedGameTimeMS,
+                            _elapsedAppTimeMS,
+                            gfx.materialDebugFlag(),
+                            parallax.quality,
+                            parallax.selfShadow );
 
         const SceneRenderState& renderState = activeScene->state()->renderState();
         FogDetails fog = renderState.fogDetails();

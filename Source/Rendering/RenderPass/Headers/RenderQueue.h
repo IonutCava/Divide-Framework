@@ -149,7 +149,7 @@ class RenderQueue final : public KernelComponent {
   public:
     explicit RenderQueue(Kernel& parent, RenderStage stage);
 
-    [[nodiscard]] static RenderBinType getBinForNode(const SceneGraphNode* node, Handle<Material> matInstance);
+    [[nodiscard]] static RenderBinType getBinForNode( const SceneGraphNode* node, Handle<Material> matInstance, RenderStage stage );
     /// The order a pass draws a bin in unless the caller asks for another one
     [[nodiscard]] static RenderingOrder GetSortOrder( RenderStagePass stagePass, RenderBinType rbType );
     /// Single threaded, before a parallel addNodeToQueue fill: makes room for `maxItems` more nodes in every bin selected by `binMask`.

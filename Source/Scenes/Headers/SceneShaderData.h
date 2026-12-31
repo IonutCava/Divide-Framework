@@ -66,6 +66,7 @@ class SceneShaderData
         float4 _appData = {0.f, 0.f, to_F32(MaterialDebugFlag::COUNT), 0.f};
         float4 _windGust = VECTOR4_ZERO; // See WindGustShaderData
         float4 _windGustRange = VECTOR4_ZERO;
+        float4 _sunDetails = VECTOR4_ZERO; // x - unused, y - parallax quality in bits 0-1, self-shadow enable in bit 2, z,w - unused
         FogDetails _fogDetails{};
         WaterBodyData _waterEntities[GLOBAL_WATER_BODIES_COUNT] = {};
         // x,y - how far the wind has carried the clouds, z - height of the clouds' underside, w - strength (0 = off)
@@ -73,7 +74,7 @@ class SceneShaderData
         // Material preview: rgb - light of the sun, w - 1: lit by the scene, 0: by the studio
         float4 _previewLight = VECTOR4_ZERO;
         // Must match dvd_SceneData in sceneData.cmn
-        float4 _padding[12];
+        float4 _padding[11];
     };
     static_assert(sizeof(SceneShaderBufferData) % Config::Shaders::MAX_UNIFORM_BUFFER_OFFSET_ALIGNMENT == 0u,
                   "SceneShaderBufferData must be padded to the largest uniform buffer offset alignment");
@@ -81,7 +82,8 @@ class SceneShaderData
   public:
     explicit SceneShaderData(GFXDevice& context);
 
-    void appData(const U32 elapsedGameTimeMS, const U32 elapsedAppTimeMS,const MaterialDebugFlag materialDebugFlag)
+    void appData( const U32 elapsedGameTimeMS, const U32 elapsedAppTimeMS,
+                  const MaterialDebugFlag materialDebugFlag, const U8 parallaxQuality, const bool selfShadow )
     {
         if (!COMPARE(_sceneBufferData._appData.x, to_F32(elapsedGameTimeMS)))
         {
@@ -91,6 +93,12 @@ class SceneShaderData
         if (!COMPARE(_sceneBufferData._appData.y, to_F32(elapsedAppTimeMS)))
         {
             _sceneBufferData._appData.y = to_F32(elapsedAppTimeMS);
+            _sceneDataDirty = true;
+        }
+        const F32 flags = to_F32( parallaxQuality | ( selfShadow ? 4u : 0u ) );
+        if ( !COMPARE( _sceneBufferData._sunDetails.y, flags ) )
+        {
+            _sceneBufferData._sunDetails.y = flags;
             _sceneDataDirty = true;
         }
         setMaterialDebugFlag( materialDebugFlag );
