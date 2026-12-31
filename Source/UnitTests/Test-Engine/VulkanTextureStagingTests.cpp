@@ -230,6 +230,66 @@ namespace Divide
         CHECK( arrayBarrier.layerCount == 3u );
     }
 
+    TEST_CASE( "Vulkan texture clears use the clear value type of the texture format", "[vulkan][textures]" )
+    {
+        const UColour4 colour{ 255u, 200u, 100u, 0u };
+
+        TextureDescriptor descriptor{};
+        descriptor._baseFormat = GFXImageFormat::RGBA;
+
+        const auto clearValue = [&descriptor, &colour]( const GFXDataFormat dataType, const GFXImagePacking packing )
+        {
+            descriptor._dataType = dataType;
+            descriptor._packing  = packing;
+            return vkTexture::MakeClearColour( descriptor, colour );
+        };
+
+        const auto checkFloat = []( const VkClearColorValue& value )
+        {
+            CHECK( value.float32[0] == 1.f );
+            CHECK( std::lround( value.float32[1] * 255.f ) == 200 );
+            CHECK( std::lround( value.float32[2] * 255.f ) == 100 );
+            CHECK( value.float32[3] == 0.f );
+        };
+
+        for ( const GFXDataFormat dataType : { GFXDataFormat::UNSIGNED_BYTE, GFXDataFormat::SIGNED_BYTE, GFXDataFormat::UNSIGNED_SHORT, GFXDataFormat::SIGNED_SHORT } )
+        {
+            CAPTURE( to_base( dataType ) );
+            checkFloat( clearValue( dataType, GFXImagePacking::NORMALIZED ) );
+        }
+        checkFloat( clearValue( GFXDataFormat::FLOAT_16, GFXImagePacking::UNNORMALIZED ) );
+        checkFloat( clearValue( GFXDataFormat::FLOAT_32, GFXImagePacking::UNNORMALIZED ) );
+        checkFloat( clearValue( GFXDataFormat::FLOAT_16, GFXImagePacking::RGB_111110F ) );
+
+        for ( const GFXDataFormat dataType : { GFXDataFormat::UNSIGNED_BYTE, GFXDataFormat::UNSIGNED_SHORT, GFXDataFormat::UNSIGNED_INT } )
+        {
+            CAPTURE( to_base( dataType ) );
+            const VkClearColorValue value = clearValue( dataType, GFXImagePacking::UNNORMALIZED );
+            CHECK( value.uint32[0] == 255u );
+            CHECK( value.uint32[1] == 200u );
+            CHECK( value.uint32[2] == 100u );
+            CHECK( value.uint32[3] == 0u );
+        }
+
+        for ( const GFXDataFormat dataType : { GFXDataFormat::SIGNED_BYTE, GFXDataFormat::SIGNED_SHORT, GFXDataFormat::SIGNED_INT } )
+        {
+            CAPTURE( to_base( dataType ) );
+            const I32 largest = dataType == GFXDataFormat::SIGNED_BYTE ? 127 : 255;
+            const VkClearColorValue value = clearValue( dataType, GFXImagePacking::UNNORMALIZED );
+            CHECK( value.int32[0] == std::min( 255, largest ) );
+            CHECK( value.int32[1] == std::min( 200, largest ) );
+            CHECK( value.int32[2] == 100 );
+            CHECK( value.int32[3] == 0 );
+        }
+
+        // The image encodes these again, which gives back 200 and 100
+        const VkClearColorValue linear = clearValue( GFXDataFormat::UNSIGNED_BYTE, GFXImagePacking::NORMALIZED_SRGB );
+        CHECK( linear.float32[0] == Catch::Approx( 1.f ) );
+        CHECK( linear.float32[1] == Catch::Approx( 0.57758f ).epsilon( 1e-4 ) );
+        CHECK( linear.float32[2] == Catch::Approx( 0.12744f ).epsilon( 1e-4 ) );
+        CHECK( linear.float32[3] == 0.f );
+    }
+
     TEST_CASE( "Vulkan image copies keep transfer layers separate from volume barriers", "[vulkan][textures]" )
     {
         constexpr VkImageSubresourceRange source{ VK_IMAGE_ASPECT_COLOR_BIT, 2u, 1u, 0u, VK_REMAINING_ARRAY_LAYERS };

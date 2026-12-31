@@ -1,6 +1,8 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #pragma once
 
+#include "Core/Math/Headers/SeededRandom.h"
+
 namespace Divide
 {
     template<typename Value, size_t Capacity>
@@ -46,12 +48,7 @@ namespace Divide
 
         [[nodiscard]] static constexpr size_t IndexFor( const U64 revision, const U8 slot ) noexcept
         {
-            U64 hash = revision ^ (to_U64( slot ) * 0x9E3779B97F4A7C15ull);
-            hash ^= hash >> 30u;
-            hash *= 0xBF58476D1CE4E5B9ull;
-            hash ^= hash >> 27u;
-            hash *= 0x94D049BB133111EBull;
-            hash ^= hash >> 31u;
+            const U64 hash = MixBits( revision ^ (to_U64( slot ) * 0x9E3779B97F4A7C15ull) );
             return to_size( hash & (Capacity - 1u) );
         }
 
