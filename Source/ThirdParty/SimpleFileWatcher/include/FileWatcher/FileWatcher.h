@@ -139,6 +139,9 @@ namespace FW
 		/// @param action Action that was performed
 		virtual void handleFileAction(WatchID watchid, const String& dir, const String& filename, Action action) = 0;
 
+		/// Called when too much changed at once and the system does not tell which files
+		virtual void handleMissedChanges(WatchID /*watchid*/, const String& /*dir*/) {}
+
 	};//class FileWatchListener
 
 };//namespace FW
