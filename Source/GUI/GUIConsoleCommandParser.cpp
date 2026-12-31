@@ -65,7 +65,7 @@ bool GUIConsoleCommandParser::processCommand(const string& commandString) {
             string command = commandString.substr(1, commandEnd - 1);
             const string commandArgs = commandEnd == string::npos ? string{} : commandString.substr( commandEnd + 1u );
             for (auto& it : command) {
-                it = static_cast<char>(tolower(it));
+                it = static_cast<char>(tolower(static_cast<U8>(it)));
             }
             if (_commands.find(_ID(command.c_str())) != std::end(_commands)) {
                 _commands[_ID(command.c_str())](commandArgs);

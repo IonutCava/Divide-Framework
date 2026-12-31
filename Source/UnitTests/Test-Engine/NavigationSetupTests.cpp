@@ -68,6 +68,9 @@ namespace Divide
         CHECK( TerrainHeightCacheName( "a.b", "heightfield.raw", dims, range, 1u, false ) !=
                TerrainHeightCacheName( "a_b", "heightfield.raw", dims, range, 1u, false ) );
 
+        const std::string accented = TerrainHeightCacheName( "Main", "\xC3\xA9.raw", dims, range, 1u, false );
+        CHECK( accented != TerrainHeightCacheName( "Main", "\xC3\xA8.raw", dims, range, 1u, false ) );
+
         // Old caches are found by the terrain folder
         CHECK( SameTerrainHeightSource( main, TerrainHeightCacheName( "Main", "heightfield.raw", vec2<U16>{ 128u, 64u }, float2{ 0.f, 6.f }, 2u, true ) ) );
         CHECK_FALSE( SameTerrainHeightSource( main, featureTests ) );
