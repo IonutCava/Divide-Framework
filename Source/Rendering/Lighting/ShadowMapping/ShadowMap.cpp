@@ -255,7 +255,7 @@ namespace Divide
         ShadowStaticCacheKey key
         {
             ._owner = light.getGUID(),
-            ._coverageRevision = light.sgn()->sceneGraph()->worldAORevision(),
+            ._coverageRevision = sceneGraph->staticShadowRevision(),
             ._renderMask = (filter.primitives ? toBit(0) : 0u) |
                            (filter.meshes ? toBit(1) : 0u) |
                            (filter.terrain ? toBit(2) : 0u) |
