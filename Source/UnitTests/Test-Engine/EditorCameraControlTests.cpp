@@ -454,11 +454,21 @@ namespace Divide
         SECTION( "An edit that changes nothing keeps a ready-made projection" )
         {
             const float2 zPlanes{ 0.1f, 0.105f };
+
             mat4<F32> projection = snapshot._projectionMatrix;
             projection.m[2][0]   = 0.2f;
             camera.setProjection( projection, zPlanes, false );
             SetCameraLens( camera, CameraLensField::NEAR_PLANE, 5.f );
             CHECK( camera.projectionMatrix() == projection );
+        }
+
+        SECTION( "The far plane stays when the near plane leaves no room for another value" )
+        {
+            const F32 typed = GENERATE( 0.f, 9.96e8f, 2.0e9f );
+            camera.setProjection( float2{ 9.95e8f, 1.0e9f } );
+            SetCameraLens( camera, CameraLensField::FAR_PLANE, typed );
+            CHECK( snapshot._zPlanes.min == 9.95e8f );
+            CHECK( snapshot._zPlanes.max == 1.0e9f );
         }
 
         SECTION( "The far plane of a perspective camera leaves room for the lowest near plane" )
@@ -485,6 +495,7 @@ namespace Divide
         SECTION( "The clip planes of a camera with a ready-made orthographic projection" )
         {
             const float2 zPlanes{ 0.1f, 80.f };
+
             const mat4<F32> projection = Camera::Ortho( -6.f,          //left
                                                         2.f,           //right
                                                         -4.f,          //bottom

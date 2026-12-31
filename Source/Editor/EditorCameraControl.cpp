@@ -325,7 +325,11 @@ namespace Divide
                 const F32 nearPlane   = snapshot._isOrthoCamera ? zPlanes.min
                                                                 : std::max( zPlanes.min, Camera::s_minNearZ );
                 const F32 minFarPlane = nearPlane + MinClipRange( nearPlane );
-                return { minFarPlane, std::max( minFarPlane, MAX_FAR_PLANE ) };
+                if ( minFarPlane > MAX_FAR_PLANE )
+                {
+                    return { zPlanes.max, zPlanes.max }; // No room for another value
+                }
+                return { minFarPlane, MAX_FAR_PLANE };
             }
             default: break;
         }
