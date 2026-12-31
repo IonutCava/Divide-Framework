@@ -67,6 +67,7 @@ T* CommandBuffer::emplaceCommand( Args&&... args )
     }
     T* command = std::construct_at( static_cast<T*>( allocateCommandStorage( sizeof( T ), alignof( T ) ) ), FWD( args )... );
     _commands.push_back( command );
+    _batched = false;
     return command;
 }
 

@@ -2,6 +2,7 @@
 
 #include "Headers/ScreenSpaceShadowSettings.h"
 #include "Core/Headers/Configuration.h"
+#include "Utility/Headers/Localization.h"
 #include "Utility/Headers/XMLNode.h"
 
 namespace Divide::ScreenSpaceShadows
@@ -57,7 +58,7 @@ namespace Divide::ScreenSpaceShadows
         settings._reach = ReadPositive( reach );
         if ( ( strength && !settings._strength ) || ( reach && !settings._reach ) )
         {
-            Console::warnfn( "Invalid scene postFX.screenSpaceShadows fields will inherit global settings." );
+            Console::warnfn( LOCALE_STR( "WARN_POSTFX_INVALID_SCENE_POSTFX_SS_SHADOWS_FIELDS_WILL" ) );
         }
         return settings;
     }
