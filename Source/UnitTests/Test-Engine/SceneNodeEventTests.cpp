@@ -1480,6 +1480,19 @@ namespace Divide
                 CHECK( NodeCreator::MoveTakesSavedFile( graph, *moved, *parent ) );
             }
 
+            SECTION( "Two nodes with one name can't share a generated parent" )
+            {
+                SceneGraphNode* robot = addNode( root, "Robot" );
+                SceneGraphNode* arm = addNode( *robot, "Arm", NodeUsageContext::NODE_STATIC, true, true );
+                addNode( *arm, "Lamp" );
+                const SceneGraphNode* lamp = addNode( root, "Lamp" );
+                CHECK( NodeCreator::MoveTakesSavedFile( graph, *lamp, *arm ) );
+
+                SceneGraphNode* secondArm = addNode( root, "Arm", NodeUsageContext::NODE_STATIC, true, true );
+                addNode( *secondArm, "Lamp" );
+                CHECK_FALSE( NodeCreator::MoveTakesSavedFile( graph, *secondArm, *robot ) );
+            }
+
             SECTION( "Nodes below the moved one can clash with each other" )
             {
                 SceneGraphNode* robot = addNode( root, "Robot" );

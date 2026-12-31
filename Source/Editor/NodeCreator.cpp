@@ -124,9 +124,24 @@ namespace Divide
                                                           const SceneGraphNode& moved,
                                                           const SceneGraphNode& newParent )
         {
-            const NodeSaveLocation parent = &node == &moved ? newParent.saveLocation()
-                                                            : LocationAfterMove( *node.parent(), moved, newParent );
-            return parent.child( node.name().c_str(), node.generated(), node.generatedOccurrence() );
+            if ( &node != &moved )
+            {
+                const NodeSaveLocation parent = LocationAfterMove( *node.parent(), moved, newParent );
+                return parent.child( node.name().c_str(), node.generated(), node.generatedOccurrence() );
+            }
+
+            U32 occurrence = 0u; // It becomes the last child
+            const SceneGraphNode::ChildContainer& children = newParent.getChildren();
+            SharedLock<SharedMutex> r_lock( children._lock );
+            for ( U32 i = 0u; i < children._count; ++i )
+            {
+                const SceneGraphNode* sibling = children._data[i];
+                if ( sibling != &moved && sibling->generated() && sibling->nameHash() == moved.nameHash() )
+                {
+                    ++occurrence;
+                }
+            }
+            return newParent.saveLocation().child( moved.name().c_str(), moved.generated(), occurrence );
         }
     }
 
@@ -535,13 +550,9 @@ namespace Divide
             const bool moves = IsAtOrBelow( saved, node );
             const NodeSaveLocation location = moves ? LocationAfterMove( *saved, node, newParent )
                                                     : saved->saveLocation();
-            // The files of generated nodes, and of those below them, are always unique
-            if ( !location._generatedPath )
-            {
-                string name = location.fileName();
-                const bool changes = moves && saved->saveFileName() != name;
-                files.push_back( { ._name = MOV( name ), ._changes = changes } );
-            }
+            string name = location.fileName();
+            const bool changes = moves && saved->saveFileName() != name;
+            files.push_back( { ._name = MOV( name ), ._changes = changes } );
         }
 
         for ( const SavedFile& changed : files )
