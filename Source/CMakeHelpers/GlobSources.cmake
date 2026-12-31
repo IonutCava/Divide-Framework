@@ -354,6 +354,7 @@ set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
                            Editor/Widgets/DockedWindows/Headers/SceneViewWindow.h
                            Editor/Widgets/DockedWindows/Headers/SolutionExplorerWindow.h
                            Editor/Widgets/Headers/AddNodeMenu.h
+                           Editor/Widgets/Headers/GroundMaterialWidget.h
                            Editor/Widgets/Headers/ImageField.h
                            Editor/Widgets/Headers/TerrainWidget.h
                            Editor/Widgets/Headers/DockedWindow.h
@@ -375,6 +376,7 @@ set( EDITOR_SOURCE Editor/Editor.cpp
                    Editor/UndoManager.cpp
                    Editor/Utils.cpp
                    Editor/Widgets/AddNodeMenu.cpp
+                   Editor/Widgets/GroundMaterialWidget.cpp
                    Editor/Widgets/ImageField.cpp
                    Editor/Widgets/TerrainWidget.cpp
                    Editor/Widgets/DockedWindow.cpp
@@ -399,6 +401,7 @@ set( ENVIRONMENT_SOURCE_HEADERS Environment/Sky/Headers/CloudDrift.h
                                 Environment/Sky/Headers/CloudShadowMap.h
                                 Environment/Sky/Headers/Sky.h
                                 Environment/Sky/Headers/Sun.h
+                                Environment/Terrain/Headers/GroundMaterial.h
                                 Environment/Terrain/Headers/InfinitePlane.h
                                 Environment/Terrain/Headers/Terrain.h
                                 Environment/Terrain/Headers/TerrainChunk.h
@@ -424,6 +427,7 @@ set( ENVIRONMENT_SOURCE Environment/Sky/CloudDrift.cpp
                         Environment/Sky/CloudShadowMap.cpp
                         Environment/Sky/Sky.cpp
                         Environment/Sky/Sun.cpp
+                        Environment/Terrain/GroundMaterial.cpp
                         Environment/Terrain/InfinitePlane.cpp
                         Environment/Terrain/Terrain.cpp
                         Environment/Terrain/TerrainChunk.cpp
@@ -1207,6 +1211,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/OpenGLSyncTests.cpp
                         UnitTests/Test-Engine/StartupLaunchTests.cpp
                         UnitTests/Test-Engine/TaskPoolTests.cpp
+                        UnitTests/Test-Engine/GroundMaterialTests.cpp
                         UnitTests/Test-Engine/TerrainFolderTests.cpp
                         UnitTests/Test-Engine/TerrainTests.cpp
                         UnitTests/Test-Engine/TextInputRequestsTests.cpp

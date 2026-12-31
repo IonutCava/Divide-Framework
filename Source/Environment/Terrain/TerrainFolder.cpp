@@ -422,20 +422,6 @@ namespace Divide
             }
         }
 
-        [[nodiscard]] vector<string> SubfolderNames( const ResourcePath& folder )
-        {
-            vector<ResourcePath> folders;
-            const bool           found = getAllDirectoriesInDirectory( folder, folders );
-            DIVIDE_UNUSED( found );
-            vector<string> names;
-            for ( const ResourcePath& subfolder : folders )
-            {
-                names.emplace_back( subfolder.string() );
-            }
-            std::ranges::sort( names );
-            return names;
-        }
-
         void DeleteStagedFiles( const ResourcePath& folder )
         {
             vector<ResourcePath> files;
@@ -517,6 +503,20 @@ namespace Divide
         return hasMaterial ? nullptr : LOCALE_TEXT( "EDITOR_TERRAIN_PROBLEM_NO_MATERIAL" );
     }
 
+    vector<string> SubfolderNames( const ResourcePath& folder )
+    {
+        vector<ResourcePath> folders;
+        const bool           found = getAllDirectoriesInDirectory( folder, folders );
+        DIVIDE_UNUSED( found );
+        vector<string> names;
+        for ( const ResourcePath& subfolder : folders )
+        {
+            names.emplace_back( subfolder.string() );
+        }
+        std::ranges::sort( names );
+        return names;
+    }
+
     string UsableFolderName( const std::string_view text )
     {
         constexpr size_t MAX_NUMBER_LENGTH = 8u;
@@ -536,7 +536,7 @@ namespace Divide
         return name.empty() ? "Terrain" : name;
     }
 
-    const char* TerrainNameProblem( const std::string_view name )
+    const char* FolderNameProblem( const std::string_view name, const vector<string>& taken )
     {
         if ( name.empty() || !IsAlphanumeric( name.front() ) || !IsAlphanumeric( name.back() ) )
         {
@@ -554,9 +554,13 @@ namespace Divide
         {
             return LOCALE_TEXT( "EDITOR_TERRAIN_PROBLEM_NAME_DEVICE" );
         }
-        const vector<string> folders = SubfolderNames( Paths::g_heightmapLocation );
-        const bool           taken   = std::ranges::any_of( folders, [name]( const string& folder ) { return Util::CompareIgnoreCase( std::string_view{ folder }, name ); } );
-        return taken ? LOCALE_TEXT( "EDITOR_TERRAIN_PROBLEM_NAME_TAKEN" ) : nullptr;
+        const bool isTaken = std::ranges::any_of( taken, [name]( const string& folder ) { return Util::CompareIgnoreCase( std::string_view{ folder }, name ); } );
+        return isTaken ? LOCALE_TEXT( "EDITOR_TERRAIN_PROBLEM_NAME_TAKEN" ) : nullptr;
+    }
+
+    const char* TerrainNameProblem( const std::string_view name )
+    {
+        return FolderNameProblem( name, SubfolderNames( Paths::g_heightmapLocation ) );
     }
 
     TerrainSettings ReadTerrainSettings( const XML::Node& descriptor, const XML::Node& alphaMaps )
@@ -859,10 +863,5 @@ namespace Divide
         vector<string> names = SubfolderNames( Paths::g_heightmapLocation );
         erase_if( names, []( const string& name ) { return !fileExists( Paths::g_heightmapLocation / name / DESCRIPTOR_FILE ); } );
         return names;
-    }
-
-    vector<string> GroundMaterialNames()
-    {
-        return SubfolderNames( Paths::g_climatesLowResLocation );
     }
 }
