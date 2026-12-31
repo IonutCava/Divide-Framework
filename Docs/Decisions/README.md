@@ -54,6 +54,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0053 · Split-screen shadow cache slots](0053-split-screen-shadow-slots.md)
 - [0054 · Flat clutter cards](0054-flat-clutter-cards.md)
 - [0055 · View-attached nodes](0055-view-attached-nodes.md)
+- [0056 · Ground in the sky light](0056-sky-light-ground.md)
 - [0057 · Network trust boundary](0057-network-trust-boundary.md)
 - [0058 · Game-stepped characters](0058-game-stepped-characters.md)
 - [0059 · Render thread](0059-render-thread.md)

@@ -66,13 +66,14 @@ class SceneShaderData
         float4 _appData = {0.f, 0.f, to_F32(MaterialDebugFlag::COUNT), 0.f};
         float4 _windGust = VECTOR4_ZERO; // See WindGustShaderData
         float4 _windGustRange = VECTOR4_ZERO;
-        float4 _sunDetails = VECTOR4_ZERO; // x - unused, y - parallax quality in bits 0-1, self-shadow enable in bit 2, z,w - unused
         FogDetails _fogDetails{};
         WaterBodyData _waterEntities[GLOBAL_WATER_BODIES_COUNT] = {};
         // x,y - how far the wind has carried the clouds, z - height of the clouds' underside, w - strength (0 = off)
         float4 _cloudShadow = VECTOR4_ZERO;
         // Material preview: rgb - light of the sun, w - 1: lit by the scene, 0: by the studio
         float4 _previewLight = VECTOR4_ZERO;
+        // x - intensity of the sun's light, 0 once it has set, y - parallax quality in bits 0-1, self-shadow enable in bit 2, z,w - unused
+        float4 _sunDetails = VECTOR4_ZERO;
         // Must match dvd_SceneData in sceneData.cmn
         float4 _padding[11];
     };
@@ -122,6 +123,15 @@ class SceneShaderData
         {
             _sceneBufferData._sunDirection.set( sunDirection, altitude );
             _sceneBufferData._sunColour.set(colour, azimuth);
+            _sceneDataDirty = true;
+        }
+    }
+
+    void sunIntensity(const F32 intensity) noexcept
+    {
+        if (!COMPARE(_sceneBufferData._sunDetails.x, intensity))
+        {
+            _sceneBufferData._sunDetails.x = intensity;
             _sceneDataDirty = true;
         }
     }
