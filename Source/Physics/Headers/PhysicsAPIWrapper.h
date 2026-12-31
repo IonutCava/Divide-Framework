@@ -38,6 +38,7 @@
 #include "PhysicsSceneSettings.h"
 #include "Core/Headers/PlatformContextComponent.h"
 #include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
+#include "Core/Math/Headers/Ray.h"
 
 #include <concepts>
 
@@ -45,7 +46,6 @@ namespace Divide
 {
 
 struct SGNRayResult;
-struct Ray;
 struct TransformValues;
 class TransformComponent;
 
@@ -71,20 +71,49 @@ enum class ErrorCode : I8;
 enum class PhysicsGroup : U8;
 class RigidBodyComponent;
 
-/// How a play-mode drag moves its body toward the target
-enum class PhysicsDragMode : U8
-{
-    SPRING = 0,
-    CARRY,
-    COUNT
-};
-
 /// Which bodies a query can hit
 enum class PhysicsQueryScope : U8
 {
     /// Everything except non-blocking bodies
     DEFAULT = 0,
     WITH_NON_BLOCKING
+};
+
+/// Distances are in lengths of the ray's direction, which are metres when it is a unit vector
+struct PhysicsCast
+{
+    Ray                  _ray{};
+    std::span<const I64> _ignoredNodes{}; ///< Scene node GUIDs, borrowed for the call
+    float2               _range{ 0.f, 0.f };
+    F32                  _radius            = 0.f; ///< 0 casts a ray, more sweeps a sphere
+    PhysicsQueryScope    _scope             = PhysicsQueryScope::DEFAULT;
+    bool                 _includeStatic     = true;
+    bool                 _includeKinematic  = true;
+    bool                 _includeDynamic    = true;
+    bool                 _includeCharacters = true;  ///< Characters count as no other type
+    bool                 _skipAroundOrigin  = false; ///< Skip hits at the start of the range on a body around the ray's origin
+};
+
+struct PhysicsCastHit
+{
+    I64    _nodeGUID = -1;
+    float3 _position{};     ///< World-space contact point; the start of the range for a ray that starts in the body
+    float3 _normal{};       ///< Outward surface normal; zero for a ray, approximate for a sphere, when the range starts in the body
+    F32    _distance = 0.f; ///< Travel of the ray or the sphere's centre from the ray's origin
+};
+
+struct PhysicsCastResult
+{
+    std::optional<PhysicsCastHit> _hit{};
+    PhysicsQueryStatus            _status = PhysicsQueryStatus::UNAVAILABLE;
+};
+
+/// How a play-mode drag moves its body toward the target
+enum class PhysicsDragMode : U8
+{
+    SPRING = 0,
+    CARRY,
+    COUNT
 };
 
 /// Sphere collider radius for local bounds scaled by a (possibly mirrored) world scale.
@@ -231,6 +260,9 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
     [[nodiscard]] virtual PhysicsRagdoll_uptr createRagdoll( const PhysicsRagdollDescription& description );
     /// World position of the slot's grab point. False when the slot has no drag, including after its body left the world.
     [[nodiscard]] virtual bool dragGrabPoint(U8 slot, float3& pointOut) const;
+    /// Nearest body with a scene node. An empty range, a zero direction or a negative radius hits nothing.
+    /// Triangle meshes and terrain are hollow: a sphere hits back faces only at the start of the range, a ray never.
+    [[nodiscard]] virtual PhysicsCastResult castClosest( const PhysicsCast& query ) const;
 
     void noteSyncMatched() noexcept { ++_perfSyncMatched; }
     void noteSyncTeleported() noexcept { ++_perfSyncTeleported; }

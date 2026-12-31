@@ -19,7 +19,7 @@ void main(void){
         const vec3 straightColour = colour.a > 0.f ? min(colour.rgb / colour.a, vec3(1.f)) : vec3(0.f);
         _colourOut = vec4(ToLinearAccurate(straightColour) * colour.a, colour.a);
     } else {
-        _colourOut = convertToSRGB != 0u ? vec4(ToSRGBAccurate(colour.rgb), colour.a) : colour;
+        _colourOut = convertToSRGB != 0u ? ToSRGBAccurate(colour) : colour;
     }
 #else
     gl_FragDepth = texture(tex, VAR._texCoord).r;

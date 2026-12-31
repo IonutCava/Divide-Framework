@@ -87,7 +87,9 @@ namespace Divide
 
     void TransformComponent::reset()
     {
+        const U32 snapCount = _world._snapCount;
         _local = _world = {};
+        _world._snapCount = snapCount;
         _transformInterface.setTransforms( MAT4_IDENTITY );
 
         while (!_transformStack.empty())
@@ -495,6 +497,11 @@ namespace Divide
         setTransformDirty(TransformType::ALL);
     }
 
+    void TransformComponent::snap() noexcept
+    {
+        setTransformDirty( TransformType::SNAP );
+    }
+
     TransformValues TransformComponent::getLocalValues() const
     {
         return TransformValues
@@ -573,6 +580,11 @@ namespace Divide
     const quatf& TransformComponent::getWorldOrientation() const
     {
         return _world._values._orientation;
+    }
+
+    TransformValues TransformComponent::getInterpolatedWorldValues( const F32 factor ) const
+    {
+        return Lerp( _world._previousValues, _world._values, factor );
     }
 
     const float3& TransformComponent::getLocalPosition() const

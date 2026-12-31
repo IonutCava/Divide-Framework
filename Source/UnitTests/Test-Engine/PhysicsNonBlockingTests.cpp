@@ -106,7 +106,7 @@ namespace Divide
         CHECK( withNonBlocking._dynamicBoxEnd.z == Catch::Approx( withNonBlocking._dynamicBoxStart.z ).margin( 0.01f ) );
     }
 
-    TEST_CASE( "Rays and blasts miss non-blocking bodies unless the caller asks", "[physics][jolt][non_blocking][raycast]" )
+    TEST_CASE( "Rays, casts and blasts miss non-blocking bodies unless the caller asks", "[physics][jolt][non_blocking][raycast]" )
     {
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
@@ -135,6 +135,22 @@ namespace Divide
             REQUIRE( hits.size() == 1u );
             CHECK( hits.front().sgnGUID == box.node().getGUID() );
             CHECK( hits.front().inside == ( originAndStart.y > 0.f ) );
+        }
+
+        // A ray and a sphere, again starting outside and inside
+        for ( const F32 radius : { 0.f, 0.25f } )
+        {
+            for ( const F32 originX : { -3.f, 0.f } )
+            {
+                CAPTURE( radius, originX );
+                ray._origin = float4{ originX, 0.f, 0.f, 1.f };
+                PhysicsCast query{ ._ray = ray, ._range = { 0.f, 10.f }, ._radius = radius };
+                CHECK_FALSE( world.jolt().castClosest( query )._hit.has_value() );
+                query._scope = PhysicsQueryScope::WITH_NON_BLOCKING;
+                const std::optional<PhysicsCastHit> hit = world.jolt().castClosest( query )._hit;
+                REQUIRE( hit.has_value() );
+                CHECK( hit->_nodeGUID == box.node().getGUID() );
+            }
         }
 
         CHECK( world.jolt().applyRadialImpulse( float3{ 1.f, 0.f, 0.f }, 8.f, 20'000.f, 40.f ) == 0u );
