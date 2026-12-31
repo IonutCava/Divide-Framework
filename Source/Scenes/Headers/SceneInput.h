@@ -69,12 +69,14 @@ namespace Divide
             fixed_vector<Input::KeyCode, to_base( PressReleaseActions::Modifier::COUNT ), true> _modifiers;
             std::array<vector<DELEGATE<void, InputParams>>, to_base( PressReleaseActions::Action::COUNT )> _actions;
 
-            /// Every modifier key the binding needs is in the event's KeyModifier bits. Bindings test the event, not the live
-            /// keyboard, so replayed input sees the modifiers it was recorded with.
+            /// Tests the event's KeyModifier bits, not the live keyboard, so replays match
             [[nodiscard]] bool modifiersHeld( U16 modifierMask ) const noexcept;
         };
 
         vector<Entry> _entries;
+
+        /// Runs the first entry whose modifiers are held and that has actions. True if one ran.
+        bool run( const InputParams& params, U16 modifierMask, bool onPress ) const;
 
         void from( const PressReleaseActions& actions, const InputActionList& actionList );
     };
@@ -192,7 +194,6 @@ namespace Divide
         void onRemoveActive();
 
         protected:
-        /// modifierMask holds the KeyModifier bits of the event; a binding entry fires only if all its modifier keys are in it
         bool handleCallbacks( const PressReleaseActionCbks* cbks,
                               const InputParams& params,
                               U16 modifierMask,

@@ -18,8 +18,7 @@ namespace Divide::Input
         constexpr size_t RELEASE_RESERVE = Config::InputRecording::MAX_RELEASE_EVENTS;
         static_assert( RELEASE_RESERVE >= 256u + to_base( MouseButton::COUNT ), "A stopped recording releases every key and button" );
 
-        /// Coordinates and wheel amounts in thousandths, limited to what a script can hold (the parser reads +/- I32_MAX).
-        /// NaN becomes 0.
+        /// Limited to what a script can hold: the parser reads +/- I32_MAX
         [[nodiscard]] I32 ToThousandths( const F32 value ) noexcept
         {
             const D64 scaled = std::round( to_D64( value ) * INPUT_COORDINATE_SCALE );
@@ -35,7 +34,6 @@ namespace Divide::Input
             return to_F32( thousandths ) / to_F32( INPUT_COORDINATE_SCALE );
         }
 
-        /// The keys and buttons events leave held and, optionally, the device that pressed each
         [[nodiscard]] HeldInput Replay( const vector<RecordedInputEvent>& events, HeldInputDevices* devicesOut = nullptr ) noexcept
         {
             HeldInput held{};
@@ -90,6 +88,8 @@ namespace Divide::Input
         {
             RecordedInputEvent recorded{};
             recorded._deviceIndex = event._deviceIndex;
+            recorded._absX = ToThousandths( event.state().X.abs );
+            recorded._absY = ToThousandths( event.state().Y.abs );
             if ( event._wheelEvent )
             {
                 recorded._type = RecordedInputType::MOUSE_WHEEL;
@@ -101,18 +101,14 @@ namespace Divide::Input
             else
             {
                 recorded._type = RecordedInputType::MOUSE_MOVE;
-                recorded._absX = ToThousandths( event.state().X.abs );
-                recorded._absY = ToThousandths( event.state().Y.abs );
                 recorded._relX = ToThousandths( event.state().X.rel );
                 recorded._relY = ToThousandths( event.state().Y.rel );
             }
             return recorded;
         }
 
-        /// Where and how the releases of held input are stamped
         struct ReleaseContext
         {
-            /// Each release names the device that pressed its key or button
             const HeldInputDevices* _devices{ nullptr };
             I32 _cursorX{ 0 };
             I32 _cursorY{ 0 };
@@ -120,7 +116,6 @@ namespace Divide::Input
             U16 _lockBits{ 0u };
         };
 
-        /// The keys behind the KeyModifier bits that are not locks
         constexpr std::array MODIFIER_KEYS{ KeyCode::KC_LSHIFT, KeyCode::KC_RSHIFT, KeyCode::KC_LCONTROL, KeyCode::KC_RCONTROL,
                                             KeyCode::KC_LMENU,  KeyCode::KC_RMENU,  KeyCode::KC_LWIN,     KeyCode::KC_RWIN };
 
@@ -129,48 +124,47 @@ namespace Divide::Input
             return KeyModifierForKey( static_cast<KeyCode>( key ) ) != 0u;
         }
 
-        /// Calls emit with a release for every held key, modifier keys last, and then every held button. Each carries the
-        /// modifier keys still held after it plus the lock bits.
+        /// Modifier keys go last, so the other releases still carry them
         template<typename Emit>
         void EmitReleases( HeldInput held, const ReleaseContext& context, Emit&& emit )
         {
-            for ( const bool modifierPass : { false, true } )
+            const auto release = [&]( const RecordedInputType type, const size_t code )
+            {
+                RecordedInputEvent event{};
+                event._type = type;
+                event._code = to_U8( code );
+                event._state = InputState::RELEASED;
+                event._deviceIndex = context._devices->deviceOf( event );
+                event._tick = context._tick;
+                if ( type == RecordedInputType::MOUSE_BUTTON )
+                {
+                    event._absX = context._cursorX;
+                    event._absY = context._cursorY;
+                }
+                held.apply( event );
+                event._modMask = held.modifierMask() | context._lockBits;
+                emit( event );
+            };
+            const auto releaseKeys = [&]( const bool modifiers )
             {
                 for ( size_t key = 0u; key < held._keys.size(); ++key )
                 {
-                    if ( !held._keys.test( key ) || IsModifierKey( key ) != modifierPass )
+                    if ( held._keys.test( key ) && IsModifierKey( key ) == modifiers )
                     {
-                        continue;
+                        release( RecordedInputType::KEY, key );
                     }
-
-                    RecordedInputEvent event{};
-                    event._type = RecordedInputType::KEY;
-                    event._code = to_U8( key );
-                    event._state = InputState::RELEASED;
-                    event._deviceIndex = context._devices->deviceOf( event );
-                    event._tick = context._tick;
-                    held.apply( event );
-                    event._modMask = held.modifierMask() | context._lockBits;
-                    emit( event );
                 }
-            }
+            };
+
+            releaseKeys( false );
             for ( size_t button = 0u; button < held._buttons.size(); ++button )
             {
                 if ( held._buttons.test( button ) )
                 {
-                    RecordedInputEvent event{};
-                    event._type = RecordedInputType::MOUSE_BUTTON;
-                    event._code = to_U8( button );
-                    event._state = InputState::RELEASED;
-                    event._deviceIndex = context._devices->deviceOf( event );
-                    event._absX = context._cursorX;
-                    event._absY = context._cursorY;
-                    event._tick = context._tick;
-                    held.apply( event );
-                    event._modMask = held.modifierMask() | context._lockBits;
-                    emit( event );
+                    release( RecordedInputType::MOUSE_BUTTON, button );
                 }
             }
+            releaseKeys( true );
         }
     } // namespace
 
@@ -240,6 +234,8 @@ namespace Divide::Input
             {
                 MouseMoveEvent arg{ window, event._deviceIndex, true };
                 MouseState& state = Attorney::MouseEventInputHandler::state( arg );
+                state.X.abs = FromThousandths( event._absX );
+                state.Y.abs = FromThousandths( event._absY );
                 state.Wheel.xTicks = event._wheelX;
                 state.Wheel.yTicks = event._wheelY;
                 state.Wheel.xAmount = FromThousandths( event._wheelAmountX );
@@ -329,8 +325,7 @@ namespace Divide::Input
         _isRecording = true;
         _isFull = false;
 
-        // What is held now becomes presses on the first tick: modifier keys first, so every later press carries them, then the
-        // other keys in key code order and then the buttons
+        // Modifier keys go first, so every later press carries them
         HeldInput pressed{};
         for ( const bool modifierPass : { true, false } )
         {
@@ -385,19 +380,31 @@ namespace Divide::Input
         observe( recorded, tick );
     }
 
-    void InputRecorder::observeMouseButton( const MouseButtonEvent& event, const U64 tick )
+    void InputRecorder::observeMouseButton( const MouseButtonEvent& event, const U64 tick, const bool inMainWindow )
     {
-        const RecordedInputEvent recorded = FromMouseButtonEvent( event );
-        if ( recorded._type == RecordedInputType::COUNT )
+        RecordedInputEvent recorded = FromMouseButtonEvent( event );
+        const bool isPress = recorded._state == InputState::PRESSED;
+        // A release follows its press, whichever window it lands in
+        if ( recorded._type == RecordedInputType::COUNT || ( isPress ? !inMainWindow : !_held.isHeld( recorded ) ) )
         {
             observeUnsupported();
             return;
         }
+        if ( !inMainWindow )
+        {
+            recorded._absX = _cursorX;
+            recorded._absY = _cursorY;
+        }
         observe( recorded, tick );
     }
 
-    void InputRecorder::observeMouseMove( const MouseMoveEvent& event, const U64 tick )
+    void InputRecorder::observeMouseMove( const MouseMoveEvent& event, const U64 tick, const bool inMainWindow )
     {
+        if ( !inMainWindow )
+        {
+            observeUnsupported();
+            return;
+        }
         observe( FromMouseMoveEvent( event ), tick );
     }
 
@@ -415,7 +422,7 @@ namespace Divide::Input
         {
             _lockBits = event._modMask & LOCK_MODIFIER_MASK;
         }
-        if ( event._type == RecordedInputType::MOUSE_MOVE || event._type == RecordedInputType::MOUSE_BUTTON )
+        if ( event._type != RecordedInputType::KEY )
         {
             _cursorX = event._absX;
             _cursorY = event._absY;
@@ -491,7 +498,6 @@ namespace Divide::Input
             _events.resize( kept );
         }
 
-        // Release everything the recorded stream still holds so a playback never leaves input down
         HeldInputDevices streamDevices{};
         const HeldInput streamHeld = Replay( _events, &streamDevices );
         ReleaseContext context{};
@@ -636,7 +642,7 @@ namespace Divide::Input
         {
             _lockBits = event._modMask & LOCK_MODIFIER_MASK;
         }
-        if ( event._type == RecordedInputType::MOUSE_MOVE || event._type == RecordedInputType::MOUSE_BUTTON )
+        if ( event._type != RecordedInputType::KEY )
         {
             _cursorX = event._absX;
             _cursorY = event._absY;
@@ -673,7 +679,6 @@ namespace Divide::Input
 
     bool DeviceInputGate::admitMouseMove( const MouseMoveEvent& event, const bool playbackRunning ) noexcept
     {
-        // Moves carry no modifier mask, so nothing is delivered
         RecordedInputEvent recorded = FromMouseMoveEvent( event );
         return admit( recorded, playbackRunning, nullptr, nullptr );
     }
@@ -682,11 +687,10 @@ namespace Divide::Input
     {
         if ( event._type == RecordedInputType::COUNT )
         {
-            // Unnamed keys and unknown buttons are not tracked
             return !playbackRunning;
         }
 
-        if ( event._type == RecordedInputType::MOUSE_MOVE || event._type == RecordedInputType::MOUSE_BUTTON )
+        if ( event._type != RecordedInputType::KEY )
         {
             _cursorX = event._absX;
             _cursorY = event._absY;
@@ -699,7 +703,6 @@ namespace Divide::Input
 
         if ( playbackRunning )
         {
-            // A press dropped now leaves a release (and repeats) to swallow later; a release ends that
             _swallowed.apply( event );
             _heldDevices.apply( event );
             return false;
@@ -708,12 +711,10 @@ namespace Divide::Input
         {
             if ( event._state == InputState::RELEASED )
             {
-                // The consumers never saw this press, or already saw it released
                 _swallowed.apply( event );
                 return false;
             }
-            // The key is still down after the playback (a repeat) or its release went missing (a new press). Either way the
-            // consumers get a first press, and the key is held as usual from here.
+            // Still down after the playback, or its release went missing: the consumers get a first press
             RecordedInputEvent swallowEnds = event;
             swallowEnds._state = InputState::RELEASED;
             _swallowed.apply( swallowEnds );
@@ -778,7 +779,6 @@ namespace Divide::Input
             const bool pressed = event._state == InputState::PRESSED;
             if ( playbackRunning )
             {
-                // A press dropped now leaves a release to swallow later; a release ends that
                 gamepad._swallowedButtons.set( element, pressed );
                 return false;
             }
@@ -835,7 +835,7 @@ namespace Divide::Input
             event._type = JoystickElementType::AXIS_MOVE;
             event._state = InputState::COUNT;
             event._axisMovement[0] = 0;
-            event._axisMovement[1] = 0;
+            event._axisMovement[1] = Config::Input::AXIS_DEADZONE;
             for ( size_t axis = 0u; axis < GamepadState::MAX_AXES; ++axis )
             {
                 if ( held._axes[axis] != 0 )

@@ -51,20 +51,50 @@ namespace Divide {
     /// hour and minute. Out-of-range fields clamp to the nearest valid value. Never depends on the wall clock.
     [[nodiscard]] std::tm MakeSunDateTime( SimpleDate date, SimpleTime time ) noexcept;
 
-    /// Normalizes carried fields (e.g. seconds added by the day/night cycle) in local time, then wraps the result back
+    /// Normalizes carried fields (e.g. seconds added by the day/night cycle), then wraps the result back
     /// into Config::DayNight::SUN_YEAR, so a cycle that crosses the year boundary never leaves the sun year.
-    time_t NormalizeSunDateTime( std::tm& dateTime ) noexcept;
+    void NormalizeSunDateTime( std::tm& dateTime ) noexcept;
+
+    /// Takes unit vectors towards the sun, or a zero `capturedSunDirection` if nothing has been captured yet
+    [[nodiscard]] bool SkyLightOutdated( const float3& capturedSunDirection, const float3& sunDirection ) noexcept;
+
+    /// The date and time of a scene's day/night cycle
+    class SunClock
+    {
+    public:
+        void set( SimpleDate date, SimpleTime time ) noexcept;
+        /// Runs on by this many seconds, or back if negative. True if the sun has to move, which it does before it falls behind by more
+        /// than Config::DayNight::SUN_STEP_DEGREES. One move is never longer than that, unless this call alone is.
+        [[nodiscard]] bool advance( D64 seconds ) noexcept;
+
+        /// As of the last move of the sun
+        [[nodiscard]] const std::tm& dateTime() const noexcept { return _dateTime; }
+        /// What is left after the whole seconds in dateTime(), 0 up to 1
+        [[nodiscard]] D64 secondFraction() const noexcept { return _secondFraction; }
+
+    private:
+        std::tm _dateTime{};
+        D64 _secondFraction = 0.0;
+        D64 _pending = 0.0; // Seconds the sun is behind the clock
+    };
 
     struct SunPosition
     {
-        [[nodiscard]] static SunInfo CalculateSunPosition(const struct tm &dateTime, Angle::DEGREES_F latitude, Angle::DEGREES_F longitude);
+        /// Hours the clocks at a longitude are ahead of UTC, without summer time and national borders
+        [[nodiscard]] static D64 UTCOffsetHours( Angle::DEGREES_F longitude ) noexcept;
+        /// The seconds after the date and time can have fractions
+        [[nodiscard]] static SunInfo CalculateSunPosition(const struct tm &dateTime, Angle::DEGREES_F latitude, Angle::DEGREES_F longitude, D64 secondsAfter = 0.0);
     };
 
     struct Sun
     {
+        [[nodiscard]] static F32 AmbientShare(Angle::RADIANS_F altitude, const float3& travelDirection) noexcept;
         [[nodiscard]] static F32 LightVisibility(Angle::RADIANS_F altitude, const float3& travelDirection) noexcept;
+        /// How far the haze near the horizon has turned from its day colour to its night colour: 0 while the sun stands higher than
+        /// about 9 degrees, 1 from 2 degrees down. The sky low over the horizon goes dark as early.
+        [[nodiscard]] static F32 HazeDarkness(Angle::RADIANS_F altitude) noexcept;
         void SetLocation(Angle::DEGREES_F longitude, Angle::DEGREES_F latitude) noexcept;
-        void SetDate(struct tm &dateTime) noexcept;
+        void SetDate(const struct tm &dateTime, D64 secondsAfter = 0.0) noexcept;
         SimpleTime GetTimeOfDay() const noexcept;
         SimpleLocation GetGeographicLocation() const noexcept;
 
@@ -72,10 +102,11 @@ namespace Divide {
 
         [[nodiscard]] float3 GetSunPosition(F32 radius = 1.f) const;
     private:
+        struct tm _dateTime {};
         mutable SunInfo _cachedDetails;
+        D64 _secondsAfterDateTime = 0.0;
         Angle::DEGREES_F _longitude = 0.f;
         Angle::DEGREES_F _latitude = 0.f;
-        struct tm _dateTime {};
         mutable bool _dirty = true;
     };
 
@@ -84,17 +115,22 @@ namespace Divide {
 
     struct Atmosphere
     {
-        FColour3 _rayleighColour = { 0.26f, 0.41f, 0.58f };
+        FColour3 _rayleighColour = { 0.07f, 0.17f, 0.45f };
         FColour3 _mieColour = { 0.63f, 0.77f, 0.92f };
         float2 _cloudLayerMinMaxHeight = { 1500.f, 4000.f };
-        F32 _rayleigh = 2.f;
-        F32 _mie = 0.005f;
+        F32 _rayleigh = 1.5f;
+        F32 _mie = 0.003f;
         F32 _mieEccentricity = 0.8f;
-        F32 _turbidity = 10.f;
+        F32 _turbidity = 2.f;
         F32 _sunDiskSize = 1.f;
         F32 _planetRadius = 6'371'000.f;
-        F32 _cloudCoverage = 0.35f;
+        F32 _cloudCoverage = 0.14f;
         F32 _cloudDensity = 0.05f;
+        /// Metres per second for each unit of scene wind speed
+        F32 _cloudWindSpeed = Config::Sky::DEFAULT_CLOUD_WIND_SPEED;
+        /// Metres per second the cloud noise rises through the clouds. 0 keeps their shape.
+        F32 _cloudShapeSpeed = Config::Sky::DEFAULT_CLOUD_SHAPE_SPEED;
+        F32 _cloudShadowStrength = Config::Sky::DEFAULT_CLOUD_SHADOW_STRENGTH; ///< 0 - no shadows, 1 - no sun gets through thick clouds
     };
 }  // namespace Divide
 

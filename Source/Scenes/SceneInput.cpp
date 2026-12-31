@@ -124,6 +124,31 @@ namespace Divide
         return true;
     }
 
+    bool PressReleaseActionCbks::run( const InputParams& params, const U16 modifierMask, const bool onPress ) const
+    {
+        for ( const Entry& entry : _entries )
+        {
+            if ( !entry.modifiersHeld( modifierMask ) )
+            {
+                continue;
+            }
+
+            const auto& actions = entry._actions[to_base( onPress ? PressReleaseActions::Action::PRESS
+                                                                  : PressReleaseActions::Action::RELEASE )];
+            if ( !actions.empty() )
+            {
+                for ( const auto& action : actions )
+                {
+                    action( params );
+                }
+
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     SceneInput::SceneInput( Scene& parentScene )
         : _parentScene( parentScene )
     {
@@ -177,27 +202,7 @@ namespace Divide
             _bindingCache.endDispatch();
         };
 
-        for ( const PressReleaseActionCbks::Entry& entry : cbks->_entries )
-        {
-            if ( !entry.modifiersHeld( modifierMask ) )
-            {
-                continue;
-            }
-
-            const auto& actions = entry._actions[to_base( onPress ? PressReleaseActions::Action::PRESS
-                                                                  : PressReleaseActions::Action::RELEASE )];
-            if ( !actions.empty() )
-            {
-                for ( const auto& action : actions )
-                {
-                    action( params );
-                }
-
-                return true;
-            }
-        }
-
-        return false;
+        return cbks->run( params, modifierMask, onPress );
     }
 
     bool SceneInput::onKeyInternal( Input::KeyEvent& argInOut)

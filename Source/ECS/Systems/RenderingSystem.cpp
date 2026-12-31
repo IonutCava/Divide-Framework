@@ -35,7 +35,7 @@ namespace Divide
             {
                 if (comp->_worldAOParticipant)
                 {
-                    comp->parentSGN()->sceneGraph()->invalidateWorldAO();
+                    comp->parentSGN()->invalidateWorldAO();
                     comp->_worldAOParticipant = false;
                 }
                 comp->_worldAOPolicyRevision = U64_MAX;
@@ -61,7 +61,7 @@ namespace Divide
                 const bool participates = comp->worldAOContributor();
                 if (participates != comp->_worldAOParticipant || (participates && coverageChanged))
                 {
-                    graph.invalidateWorldAO();
+                    comp->parentSGN()->invalidateWorldAO();
                 }
                 comp->_worldAOParticipant = participates;
                 comp->_worldAOPolicyRevision = graph.worldAORevision();
@@ -70,15 +70,28 @@ namespace Divide
             comp->_nodeCoverageRevision = nodeRevision;
         }
 
+        bool sceneNodeChanged = false;
         for ( RenderingComponent* comp : _componentCache )
         {
             comp->updateReflectRefractDescriptors( false, false );
-            if ( comp->rebuildDrawCommands() || comp->parentSGN()->getNode().rebuildDrawCommands() )
+            comp->updateViewUse();
+            const bool nodeChanged = comp->parentSGN()->getNode().rebuildDrawCommands();
+            sceneNodeChanged = sceneNodeChanged || nodeChanged;
+            if ( comp->rebuildDrawCommands() || nodeChanged )
             {
-                comp->parentSGN()->getNode().rebuildDrawCommands( false );
                 comp->rebuildDrawCommands( false );
+                comp->_drawCommands.reset();
                 comp->_materialUpdateMask |= to_base( MaterialUpdateResult::NEW_SHADER |
                                                       MaterialUpdateResult::NEW_CULL );
+            }
+        }
+
+        if ( sceneNodeChanged )
+        {
+            // Several graph nodes can share one scene node
+            for ( RenderingComponent* comp : _componentCache )
+            {
+                comp->parentSGN()->getNode().rebuildDrawCommands( false );
             }
         }
     }
@@ -99,7 +112,8 @@ namespace Divide
             DIVIDE_ASSERT( comp->_materialInstance != INVALID_HANDLE<Material> );
 
             if ( comp->_materialUpdateMask & to_base(MaterialUpdateResult::NEW_SHADER |
-                                                     MaterialUpdateResult::NEW_CULL ) )
+                                                     MaterialUpdateResult::NEW_CULL |
+                                                     MaterialUpdateResult::NEW_RENDER_STATE ) )
             {
                 comp->clearDrawPackages();
                 Get(comp->_materialInstance)->clearRenderStates();

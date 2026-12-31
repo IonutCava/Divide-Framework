@@ -226,22 +226,22 @@ namespace Input {
         KC_STOP = 0x95, //                     (NEC PC98)
         KC_AX = 0x96, //                     (Japan AX)
         KC_UNLABELED = 0x97, //                        (J3100)
-        KC_NEXTTRACK = 0x99, // Next Track
+        KC_NEXTTRACK = 0x99,
         KC_NUMPADENTER = 0x9C, // Enter on numeric keypad
         KC_RCONTROL = 0x9D,
-        KC_MUTE = 0xA0, // Mute
-        KC_CALCULATOR = 0xA1, // Calculator
-        KC_PLAYPAUSE = 0xA2, // Play / Pause
-        KC_MEDIASTOP = 0xA4, // Media Stop
+        KC_MUTE = 0xA0,
+        KC_CALCULATOR = 0xA1,
+        KC_PLAYPAUSE = 0xA2,
+        KC_MEDIASTOP = 0xA4,
         KC_TWOSUPERIOR = 0xAA, // ² on French AZERTY keyboard (same place as ~ ` on QWERTY)
-        KC_VOLUMEDOWN = 0xAE, // Volume -
-        KC_VOLUMEUP = 0xB0, // Volume +
-        KC_WEBHOME = 0xB2, // Web home
+        KC_VOLUMEDOWN = 0xAE,
+        KC_VOLUMEUP = 0xB0,
+        KC_WEBHOME = 0xB2,
         KC_NUMPADCOMMA = 0xB3, // , on numeric keypad (NEC PC98)
         KC_DIVIDE = 0xB5, // / on numeric keypad
         KC_SYSRQ = 0xB7,
         KC_RMENU = 0xB8, // right Alt
-        KC_PAUSE = 0xC5, // Pause
+        KC_PAUSE = 0xC5,
         KC_HOME = 0xC7, // Home on arrow keypad
         KC_UP = 0xC8, // UpArrow on arrow keypad
         KC_PGUP = 0xC9, // PgUp on arrow keypad
@@ -255,15 +255,15 @@ namespace Input {
         KC_LWIN = 0xDB, // Left Windows key
         KC_RWIN = 0xDC, // Right Windows key
         KC_APPS = 0xDD, // AppMenu key
-        KC_POWER = 0xDE, // System Power
-        KC_SLEEP = 0xDF, // System Sleep
-        KC_WAKE = 0xE3, // System Wake
-        KC_WEBSEARCH = 0xE5, // Web Search
-        KC_WEBFAVORITES = 0xE6, // Web Favorites
-        KC_WEBREFRESH = 0xE7, // Web Refresh
-        KC_WEBSTOP = 0xE8, // Web Stop
-        KC_WEBFORWARD = 0xE9, // Web Forward
-        KC_WEBBACK = 0xEA, // Web Back
+        KC_POWER = 0xDE,
+        KC_SLEEP = 0xDF,
+        KC_WAKE = 0xE3,
+        KC_WEBSEARCH = 0xE5,
+        KC_WEBFAVORITES = 0xE6,
+        KC_WEBREFRESH = 0xE7,
+        KC_WEBSTOP = 0xE8,
+        KC_WEBFORWARD = 0xE9,
+        KC_WEBBACK = 0xEA,
         KC_MYCOMPUTER = 0xEB, // My Computer
         KC_MAIL = 0xEC, // Mail
         KC_MEDIASELECT = 0xED, // Media Select
@@ -304,11 +304,9 @@ namespace Input {
     InputState GetKeyState(U32 deviceIndex, KeyCode key) noexcept;
     InputState GetMouseButtonState(U32 deviceIndex, MouseButton button) noexcept;
 
-    /// KeyModifier bits for an SDL_Keymod value
     [[nodiscard]] U16 KeyModifierMaskFromSDL( U16 sdlModifiers ) noexcept;
-    /// KeyModifier bits of the keyboard state SDL holds now
     [[nodiscard]] U16 CurrentKeyModifierMask() noexcept;
-    /// The KeyModifier bit a modifier key sets while it is held, or 0 for any other key
+    /// 0 for a key that is not a modifier
     [[nodiscard]] U16 KeyModifierForKey( KeyCode key ) noexcept;
 
     }; //namespace Input

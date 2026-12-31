@@ -31,13 +31,11 @@ namespace Divide
             InputState _state{ InputState::COUNT };
         };
 
-        /// Captures what a player delivers and, optionally, feeds it to a recorder on the target's current tick
         class CaptureTarget final : public InputAggregatorInterface
         {
           public:
             vector<DeliveredInput> _delivered;
             vector<JoystickEvent> _joystickEvents;
-            /// Runs after each delivery, like a consumer callback reacting to the event
             std::function<void( const DeliveredInput& )> _onDelivered;
             InputRecorder* _recorder{ nullptr };
             U64 _tick{ 0u };
@@ -141,7 +139,7 @@ namespace Divide
             event._joystick = slot;
             event._elementIndex = axis;
             event._axisMovement[0] = value;
-            event._axisMovement[1] = 8000;
+            event._axisMovement[1] = Config::Input::AXIS_DEADZONE;
             return event;
         }
 
@@ -164,8 +162,6 @@ namespace Divide
             return event;
         }
 
-        /// The gate may rewrite a key event; tests that do not look at it pass a copy. Without a target, what the gate delivers
-        /// is dropped.
         [[nodiscard]] bool AdmitKey( DeviceInputGate& gate, KeyEvent event, const bool playbackRunning, InputAggregatorInterface* target = nullptr )
         {
             CaptureTarget unused{};
@@ -390,7 +386,6 @@ namespace Divide
         CHECK( reparsed._durationTicks == authored._durationTicks );
         CHECK( reparsed._startsMidSession );
         CHECK( written.find( "wait 3 ticks\n" ) != std::string::npos );
-        // Seconds are written as whole ticks
         CHECK( written.find( "wait 0." ) == std::string::npos );
         // A wheel amount is written only where it differs from the whole ticks
         CHECK( written.find( "wheel 1 -1\n" ) != std::string::npos );
@@ -428,6 +423,8 @@ namespace Divide
                 {
                     event._wheelX = 3;
                     event._wheelY = -4;
+                    event._absX = 1'500;
+                    event._absY = -2'250;
                     event._wheelAmountX = 2500;
                     event._wheelAmountY = -4000;
                 } break;
@@ -556,7 +553,6 @@ namespace Divide
         // Pressed again later, a chord modifier is ordinary input
         recorder.observeKey( Key( KeyCode::KC_LSHIFT, InputState::PRESSED, LSHIFT ), 14u );
         recorder.observeKey( Key( KeyCode::KC_LSHIFT, InputState::RELEASED ), 15u );
-        // The chord pressed to stop
         recorder.observeKey( Key( KeyCode::KC_RCONTROL, InputState::PRESSED, to_base( KeyModifier::RCTRL ) ), 20u );
         recorder.observeKey( Key( KeyCode::KC_RSHIFT, InputState::PRESSED, to_base( KeyModifier::RCTRL ) | to_base( KeyModifier::RSHIFT ) ), 20u );
 
@@ -643,7 +639,6 @@ namespace Divide
             CHECK( events[i]._code == to_base( keys[i] ) );
             CHECK( events[i]._state == InputState::PRESSED );
             CHECK( events[i]._tick == i );
-            // Only what the recording pressed is released
             CHECK( events[3u + i]._state == InputState::RELEASED );
             CHECK( events[3u + i]._code == to_base( keys[i] ) );
         }
@@ -746,6 +741,17 @@ namespace Divide
             CHECK( error.find( "steps of repeated lines and look ticks" ) != std::string::npos );
         }
 
+        // Scanning one long line again and again costs as much as many short ones
+        for ( const std::string& filler : { std::string( 1'000'000u, ' ' ), "#" + std::string( 1'000'000u, 'x' ) } )
+        {
+            const std::string error = ParseError( "inputscript 1\nrepeat 10000\nrepeat 10000\n" + filler + "\nend\nend\n" );
+            CHECK( error.starts_with( "line 4:" ) );
+            CHECK( error.find( "steps of repeated lines and look ticks" ) != std::string::npos );
+
+            const InputScript once = Parse( "inputscript 1\n" + filler + "\nwait 1 ticks\n" );
+            CHECK( once._durationTicks == 1u );
+        }
+
         // Large repeats that stay within the budget still compile
         const InputScript script = Parse( "inputscript 1\nrepeat 10000\nrepeat 10\nwait 1 ticks\nend\nend\n" );
         CHECK( script._durationTicks == 100000u );
@@ -775,7 +781,6 @@ namespace Divide
         const InputScript script = Parse( "\xEF\xBB\xBFinputscript 1\npress Q\n" );
         REQUIRE( script._events.size() == 1u );
         CHECK( script._events[0]._code == to_base( KeyCode::KC_Q ) );
-        // Only at the start
         CHECK( ParseError( "inputscript 1\n\xEF\xBB\xBFpress Q\n" ).starts_with( "line 2:" ) );
     }
 
@@ -811,6 +816,102 @@ namespace Divide
         ctrlBinding._modifiers.push_back( KeyCode::KC_RSHIFT );
         CHECK_FALSE( ctrlBinding.modifiersHeld( LCTRL ) );
         CHECK( ctrlBinding.modifiersHeld( LCTRL | to_base( KeyModifier::RSHIFT ) ) );
+    }
+
+    TEST_CASE( "Releases made up for held input still run the release action of a modifier binding", "[input][input_playback]" )
+    {
+        U32 presses = 0u;
+        U32 releases = 0u;
+        PressReleaseActionCbks binding{};
+        PressReleaseActionCbks::Entry& entry = binding._entries.emplace_back();
+        entry._modifiers.push_back( KeyCode::KC_LCONTROL );
+        entry._actions[to_base( PressReleaseActions::Action::PRESS )].push_back( [&presses]( InputParams ) { ++presses; } );
+        entry._actions[to_base( PressReleaseActions::Action::RELEASE )].push_back( [&releases]( InputParams ) { ++releases; } );
+
+        CaptureTarget target{};
+        target._onDelivered = [&binding]( const DeliveredInput& input )
+        {
+            if ( input._type == RecordedInputType::MOUSE_BUTTON )
+            {
+                const bool ran = binding.run( InputParams{ InputDeviceType::MOUSE, input._deviceIndex, input._code }, input._modMask, input._state == InputState::PRESSED );
+                CHECK( ran );
+            }
+        };
+
+        SECTION( "At the end of a playback" )
+        {
+            InputPlayer player{};
+            REQUIRE( player.start( Parse( "inputscript 1\npress Left_Ctrl\npress mouse:Left\nwait 1 ticks\n" ), 0u, 0u, 0u ) == InputPlaybackError::NONE );
+            player.update( 0u, target, nullptr );
+            CHECK( presses == 1u );
+            player.update( 1u, target, nullptr );
+        }
+        SECTION( "When a playback starts over live input" )
+        {
+            DeviceInputGate gate{};
+            CHECK( AdmitKey( gate, Key( KeyCode::KC_LCONTROL, InputState::PRESSED, LCTRL ), false ) );
+            CHECK( AdmitButton( gate, Button( MouseButton::MB_Left, InputState::PRESSED, 0u, LCTRL ), false ) );
+            gate.releaseHeld( target, nullptr );
+        }
+        CHECK( releases == 1u );
+        REQUIRE( target._delivered.size() >= 2u );
+        CHECK( target._delivered[target._delivered.size() - 2u]._modMask == LCTRL );
+        CHECK( target._delivered.back()._code == to_base( KeyCode::KC_LCONTROL ) );
+        CHECK( target._delivered.back()._modMask == 0u );
+    }
+
+    TEST_CASE( "Input recordings leave out mouse input from other windows", "[input][input_recording]" )
+    {
+        InputRecorder recorder{};
+        CaptureTarget target{};
+        target._recorder = &recorder;
+        // Held in another window before the recording starts
+        recorder.observeMouseButton( Button( MouseButton::MB_Middle, InputState::PRESSED ), 0u, false );
+        REQUIRE( recorder.start( {} ) );
+
+        InputPlayer player{};
+        REQUIRE( player.start( Parse( "inputscript 1\nmove 30 40 0 0\npress mouse:Left\nwait 9 ticks\n" ), 0u, 0u, 0u ) == InputPlaybackError::NONE );
+        player.update( 0u, target, nullptr );
+
+        recorder.observeMouseMove( MouseMoveEvent{ nullptr, 0u, false }, 1u, false );
+        recorder.observeMouseMove( MouseMoveEvent{ nullptr, 0u, true }, 1u, false );
+        recorder.observeMouseButton( Button( MouseButton::MB_Right, InputState::PRESSED ), 1u, false );
+        recorder.observeMouseButton( Button( MouseButton::MB_Right, InputState::RELEASED ), 1u );
+        recorder.observeMouseButton( Button( MouseButton::MB_Left, InputState::RELEASED ), 2u, false );
+
+        InputScript script{};
+        InputRecordingStats stats{};
+        REQUIRE( recorder.stop( 3u, nullptr, script, stats ) );
+        CHECK( stats._skippedEvents == 4u );
+        const vector<RecordedInputEvent> events = EventsInOrder( script );
+        REQUIRE( events.size() == 3u );
+        CHECK( events[2]._code == to_base( MouseButton::MB_Left ) );
+        CHECK( events[2]._state == InputState::RELEASED );
+        CHECK( events[2]._tick == 2u );
+        CHECK( events[2]._absX == 30 * INPUT_COORDINATE_SCALE );
+        CHECK( events[2]._absY == 40 * INPUT_COORDINATE_SCALE );
+    }
+
+    TEST_CASE( "Wheel events keep the cursor position", "[input][input_recording]" )
+    {
+        InputRecorder recorder{};
+        CaptureTarget target{};
+        target._recorder = &recorder;
+        REQUIRE( recorder.start( {} ) );
+
+        InputPlayer player{};
+        REQUIRE( player.start( Parse( "inputscript 1\nmove 30 40 0 0\nwheel 0 1\nwheel 0 1 at=50.5,60\nwheel 0 1\n" ), 0u, 0u, 0u ) == InputPlaybackError::NONE );
+        player.update( 0u, target, nullptr );
+        REQUIRE( target._delivered.size() == 4u );
+        CHECK( target._delivered[1]._absX == 30.f );
+        CHECK( target._delivered[1]._absY == 40.f );
+        CHECK( target._delivered[2]._absX == 50.5f );
+        CHECK( target._delivered[3]._absX == 50.5f );
+
+        InputScript script{};
+        InputRecordingStats stats{};
+        REQUIRE( recorder.stop( 0u, nullptr, script, stats ) );
+        CHECK( WriteInputScript( script ).ends_with( "move 30 40 0 0\nwheel 0 1\nwheel 0 1 at=50.5,60\nwheel 0 1\n" ) );
     }
 
     TEST_CASE( "Input recordings press held modifier keys before the keys they modify", "[input][input_recording]" )
@@ -917,13 +1018,13 @@ namespace Divide
         CHECK( target._delivered[0]._code == to_base( KeyCode::KC_W ) );
         CHECK( target._delivered[0]._state == InputState::RELEASED );
         CHECK( target._delivered[0]._modMask == LSHIFT );
-        CHECK( target._delivered[1]._code == to_base( KeyCode::KC_LSHIFT ) );
-        CHECK( target._delivered[1]._modMask == 0u );
-        CHECK( target._delivered[2]._type == RecordedInputType::MOUSE_BUTTON );
-        CHECK( target._delivered[2]._state == InputState::RELEASED );
+        CHECK( target._delivered[1]._type == RecordedInputType::MOUSE_BUTTON );
+        CHECK( target._delivered[1]._state == InputState::RELEASED );
+        CHECK( target._delivered[1]._modMask == LSHIFT );
+        CHECK( target._delivered[2]._code == to_base( KeyCode::KC_LSHIFT ) );
+        CHECK( target._delivered[2]._modMask == 0u );
         CHECK_FALSE( gate.held().any() );
 
-        // During the playback everything from the devices is dropped
         CHECK_FALSE( AdmitKey( gate, Key( KeyCode::KC_W, InputState::PRESSED, LSHIFT, true ), true ) );
         CHECK_FALSE( AdmitKey( gate, Key( KeyCode::KC_LSHIFT, InputState::RELEASED ), true ) );
         CHECK_FALSE( AdmitKey( gate, Key( KeyCode::KC_D, InputState::PRESSED ), true ) );
@@ -946,7 +1047,6 @@ namespace Divide
         CHECK( AdmitKey( gate, Key( KeyCode::KC_W, InputState::RELEASED ), false ) );
         CHECK_FALSE( gate.swallowed().any() );
 
-        // Once a release is swallowed, the next press and release pass as usual
         CHECK( AdmitKey( gate, Key( KeyCode::KC_D, InputState::PRESSED ), false ) );
         CHECK( AdmitKey( gate, Key( KeyCode::KC_D, InputState::RELEASED ), false ) );
         CHECK_FALSE( gate.held().any() );
@@ -983,6 +1083,7 @@ namespace Divide
         CHECK( target._joystickEvents[2]._type == JoystickElementType::AXIS_MOVE );
         CHECK( target._joystickEvents[2]._elementIndex == 0u );
         CHECK( target._joystickEvents[2]._axisMovement[0] == 0 );
+        CHECK( target._joystickEvents[2]._axisMovement[1] == Config::Input::AXIS_DEADZONE );
 
         CHECK_FALSE( gate.admitJoystick( PadAxis( SLOT, PAD, 0u, -30000 ), true ) );
         CHECK_FALSE( gate.admitJoystick( PadButton( SLOT, PAD, PRESSED_DURING, InputState::PRESSED ), true ) );
@@ -1042,12 +1143,11 @@ namespace Divide
 
     TEST_CASE( "Input script look moves spend the expansion budget on every tick", "[input][input_script]" )
     {
-        // 10000 passes of a look spread over 108000 ticks would loop about 10^9 times while adding no ops
+        // 10000 passes of a look spread over 216000 ticks would loop about 10^9 times while adding no ops
         const std::string error = ParseError( "inputscript 1\nrepeat 10000\nlook counts 0 0 over 3600\nend\n" );
         CHECK( error.starts_with( "line 3:" ) );
         CHECK( error.find( "steps of repeated lines and look ticks" ) != std::string::npos );
 
-        // One long look still compiles
         const InputScript script = Parse( "inputscript 1\nlook counts 0 0 over 3600\n" );
         CHECK( script._durationTicks == 3600u * TICKS_PER_SECOND );
     }
@@ -1188,7 +1288,6 @@ namespace Divide
         CHECK( target._delivered[2]._code == to_base( MouseButton::MB_Right ) );
         CHECK( target._delivered[2]._deviceIndex == 2u );
 
-        // The player, at the end of a script
         CaptureTarget played{};
         InputPlayer player{};
         REQUIRE( player.start( Parse( "inputscript 1\npress mouse:Left dev=1\npress mouse:Right dev=2\nmove 0 0 0 0 dev=3\n" ), 0u, 0u, 0u ) == InputPlaybackError::NONE );
@@ -1199,7 +1298,6 @@ namespace Divide
         CHECK( played._delivered[4]._code == to_base( MouseButton::MB_Right ) );
         CHECK( played._delivered[4]._deviceIndex == 2u );
 
-        // The recorder, when it stops
         InputRecorder recorder{};
         REQUIRE( recorder.start( {} ) );
         recorder.observeMouseButton( Button( MouseButton::MB_Left, InputState::PRESSED, 1u ), 0u );
@@ -1260,7 +1358,6 @@ namespace Divide
         CHECK( target._delivered[1]._modMask == ( LSHIFT | to_base( KeyModifier::RCTRL ) ) );
         CHECK_FALSE( gate.swallowed().any() );
 
-        // Their releases now pass
         CHECK( AdmitKey( gate, Key( KeyCode::KC_RCONTROL, InputState::RELEASED, LSHIFT ), false, &target ) );
         CHECK( AdmitKey( gate, Key( KeyCode::KC_LSHIFT, InputState::RELEASED ), false, &target ) );
 
