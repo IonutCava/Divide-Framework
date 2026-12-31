@@ -97,6 +97,7 @@ inline size_t GetHash( const PropertyDescriptor<Texture>& descriptor ) noexcept;
 [[nodiscard]] bool IsCubeTexture(TextureType texType) noexcept;
 [[nodiscard]] bool IsArrayTexture(TextureType texType) noexcept;
 [[nodiscard]] bool IsNormalizedTexture(GFXImagePacking packing) noexcept;
+[[nodiscard]] bool HasIntegerTexels(const PropertyDescriptor<Texture>& descriptor) noexcept;
 [[nodiscard]] bool IsDepthTexture(GFXImagePacking packing) noexcept;
 [[nodiscard]] bool SupportsZOffsetTexture(TextureType texType) noexcept;
 [[nodiscard]] bool IsBGRTexture(GFXImageFormat format) noexcept;

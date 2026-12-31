@@ -207,9 +207,9 @@ namespace Divide
                 shaderDescriptor._modules.push_back( fragModule );
             }
 
-            shaderDescriptor._globalDefines.emplace_back( "_refractionTint PushData0[0].xyz" );
+            shaderDescriptor._globalDefines.emplace_back( "_refractionTint PushData0[0].rgb" );
             shaderDescriptor._globalDefines.emplace_back( "_specularShininess PushData0[0].w" );
-            shaderDescriptor._globalDefines.emplace_back( "_waterDistanceFogColour PushData0[1].xyz" );
+            shaderDescriptor._globalDefines.emplace_back( "_waterDistanceFogColour PushData0[1].rgb" );
             shaderDescriptor._globalDefines.emplace_back( "_foamWidth PushData0[1].w" );
             shaderDescriptor._globalDefines.emplace_back( "_noiseTile PushData0[2].xy" );
             shaderDescriptor._globalDefines.emplace_back( "_noiseFactor PushData0[2].zw" );

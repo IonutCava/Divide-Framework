@@ -54,6 +54,8 @@ namespace Divide
 
             { ._label = "Sky",                       ._labelKey = _ID( "EDITOR_NODE_KIND_SKY" ),                  ._nodeName = "Sky",                  ._icon = ICON_FK_CLOUD,            ._templateName = "sky",
               ._type = SceneNodeType::TYPE_SKY, ._group = NodeKindGroup::ENVIRONMENT, ._placement = NodePlacement::TEMPLATE, ._limit = NodeKindLimit::ONE_UNDER_ROOT },
+            { ._label = "Terrain...",                ._labelKey = _ID( "EDITOR_NODE_KIND_TERRAIN" ),              ._nodeName = "Terrain",              ._icon = ICON_FK_TREE,             ._templateName = "terrain",
+              ._type = SceneNodeType::TYPE_TERRAIN, ._group = NodeKindGroup::ENVIRONMENT, ._placement = NodePlacement::TEMPLATE, ._limit = NodeKindLimit::ONE_UNDER_ROOT },
             { ._label = "Water",                     ._labelKey = _ID( "EDITOR_NODE_KIND_WATER" ),                ._nodeName = "Water",                ._icon = ICON_FK_SHIP,             ._templateName = "water",
               ._type = SceneNodeType::TYPE_WATER, ._group = NodeKindGroup::ENVIRONMENT, ._limit = NodeKindLimit::WATER_BODIES },
             { ._label = "Reflection Probe",          ._labelKey = _ID( "EDITOR_NODE_KIND_REFLECTION_PROBE" ),     ._nodeName = "Reflection Probe",     ._icon = ICON_FK_GLOBE,            ._templateName = "reflection_probe",
@@ -121,11 +123,17 @@ namespace Divide
         {
             case NodeKindLimit::ONE_UNDER_ROOT:
             {
-                const bool isSky = info._type == SceneNodeType::TYPE_SKY;
-                if ( ( isSky ? context._skies : context._infinitePlanes ) > 0u )
+                if ( info._type == SceneNodeType::TYPE_SKY && context._skies > 0u )
                 {
-                    return isSky ? LOCALE_TEXT( "EDITOR_ADD_NODE_BLOCKED_HAS_SKY" )
-                                 : LOCALE_TEXT( "EDITOR_ADD_NODE_BLOCKED_HAS_INF_PLANE" );
+                    return LOCALE_TEXT( "EDITOR_ADD_NODE_BLOCKED_HAS_SKY" );
+                }
+                if ( info._type == SceneNodeType::TYPE_TERRAIN && context._terrains > 0u )
+                {
+                    return LOCALE_TEXT( "EDITOR_ADD_NODE_BLOCKED_HAS_TERRAIN" );
+                }
+                if ( info._type == SceneNodeType::TYPE_INFINITEPLANE && context._infinitePlanes > 0u )
+                {
+                    return LOCALE_TEXT( "EDITOR_ADD_NODE_BLOCKED_HAS_INF_PLANE" );
                 }
                 if ( !context._parentIsRoot )
                 {
