@@ -431,6 +431,18 @@ namespace Divide
             CheckProjection( camera );
         }
 
+        SECTION( "The clip planes of a camera with a ready-made orthographic projection" )
+        {
+            const float2 zPlanes{ 0.1f, 80.f };
+            camera.setProjection( Camera::Ortho( -6.f, 2.f, -4.f, 4.f, zPlanes.min, zPlanes.max ), zPlanes, true );
+            CHECK( camera.orthoRect().compare( float4{ -6.f, 2.f, -4.f, 4.f }, TOLERANCE ) );
+
+            SetCameraLens( camera, CameraLensField::FAR_PLANE, 40.f );
+            CHECK( snapshot._zPlanes.max == 40.f );
+            CHECK( camera.orthoRect().compare( float4{ -6.f, 2.f, -4.f, 4.f }, TOLERANCE ) );
+            CheckProjection( camera );
+        }
+
         SECTION( "A restored value may be outside the limits" )
         {
             camera.setProjection( 16.f / 9.f, Angle::DEGREES_F{ 60.f }, { 1.f, 1000.f } );

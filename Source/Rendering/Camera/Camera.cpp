@@ -644,6 +644,10 @@ namespace Divide
         _data._hasCustomProjection = true;
         _projectionDirty           = false;
         _frustumDirty              = true;
+        if ( isOrtho )
+        {
+            _orthoRect = OrthoRectOf( _data );
+        }
 
         return _data._projectionMatrix;
     }
