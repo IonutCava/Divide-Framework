@@ -42,12 +42,12 @@ namespace Divide
         field._undoOwnerGUID = target._guid;
         field._userData      = field._data;
 
-        field._dataSetter = [target]( const void* data, void* shown )
+        field._dataSetter = [target]( const void* data, void* shownOut )
         {
             if ( Camera* camera = target.find() )
             {
                 SetCameraLens( *camera, Lens, *static_cast<const F32*>( data ) );
-                *static_cast<F32*>( shown ) = CameraLens( *camera, Lens );
+                *static_cast<F32*>( shownOut ) = CameraLens( *camera, Lens );
             }
         };
 
