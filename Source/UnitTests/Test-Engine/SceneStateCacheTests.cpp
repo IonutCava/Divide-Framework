@@ -769,6 +769,42 @@ namespace Divide
         } );
     }
 
+    TEST_CASE( "A visit below a node takes parents first and can skip a branch or stop", "[scene_graph]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            using VisitResult = SceneGraphNode::VisitResult;
+
+            const TestNode arm{ "Arm", 0, false, { { "Hand", 0, false, { { "Finger" } } }, { "Sleeve" } } };
+            const TestNode body{ "Body", 0, false, { arm, { "Leg" } } };
+            TestScene scene{ context, project, { "ROOT", 0, false, { body, { "Crate" } } } };
+
+            std::string visited;
+            const auto visit = [&visited]( const SceneGraphNode& top, std::string_view name, const VisitResult atName )
+            {
+                visited.clear();
+                return top.visitDescendants( [&visited, name, atName]( const SceneGraphNode& node )
+                {
+                    visited.append( node.name().c_str() ).append( " " );
+                    return name == node.name().c_str() ? atName : VisitResult::CONTINUE;
+                } );
+            };
+            const SceneGraphNode& bodyNode = scene.node( { 0u } );
+
+            CHECK( visit( bodyNode, "", VisitResult::CONTINUE ) );
+            CHECK( visited == "Arm Hand Finger Sleeve Leg " );
+
+            CHECK( visit( bodyNode, "Hand", VisitResult::SKIP_CHILDREN ) );
+            CHECK( visited == "Arm Hand Sleeve Leg " );
+
+            CHECK_FALSE( visit( bodyNode, "Finger", VisitResult::STOP ) );
+            CHECK( visited == "Arm Hand Finger " );
+
+            CHECK( visit( scene.node( { 1u } ), "", VisitResult::STOP ) );
+            CHECK( visited.empty() );
+        } );
+    }
+
     TEST_CASE( "Every node has a material of its own, also when names repeat", "[scene_graph][materials]" )
     {
         WithProject( []( PlatformContext& context, Project& project )
