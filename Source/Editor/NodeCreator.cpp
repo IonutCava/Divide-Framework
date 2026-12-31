@@ -54,6 +54,50 @@ namespace Divide
             return false;
         }
 
+        /// True for what models, skies and terrains add themselves, unless it was moved to another node
+        [[nodiscard]] bool IsOwnPart( const SceneGraphNode& node )
+        {
+            const SceneNodeType type = node.getNode().type();
+            if ( node.generated() || type == SceneNodeType::TYPE_SUBMESH )
+            {
+                return true;
+            }
+            if ( node.serialize() || !node.persistOnReset() )
+            {
+                return false;
+            }
+            const SceneGraphNode& parent = *node.parent();
+            switch ( parent.getNode().type() )
+            {
+                case SceneNodeType::TYPE_SKY:        return type == SceneNodeType::TYPE_SPHERE_3D;
+                case SceneNodeType::TYPE_TERRAIN:    return type == SceneNodeType::TYPE_TRANSFORM && !node.HasComponents( ComponentType::UNIT );
+                case SceneNodeType::TYPE_VEGETATION: return type == SceneNodeType::TYPE_MESH;
+                case SceneNodeType::TYPE_TRANSFORM:  return type == SceneNodeType::TYPE_VEGETATION && !parent.serialize() &&
+                                                            parent.parent()->getNode().type() == SceneNodeType::TYPE_TERRAIN;
+                default:                             return false;
+            }
+        }
+
+        [[nodiscard]] const SceneGraphNode* FindLostChild( const SceneGraphNode& node, const bool isSaved )
+        {
+            const SceneGraphNode::ChildContainer& children = node.getChildren();
+            SharedLock<SharedMutex> r_lock( children._lock );
+            for ( size_t i = 0u; i < children._data.size(); ++i )
+            {
+                const SceneGraphNode* child = children.authoredAt( i );
+                const bool childIsSaved = isSaved && child->serialize() && !child->simulationSpawned();
+                if ( !childIsSaved && !IsOwnPart( *child ) )
+                {
+                    return child;
+                }
+                if ( const SceneGraphNode* lostNode = FindLostChild( *child, childIsSaved ) )
+                {
+                    return lostNode;
+                }
+            }
+            return nullptr;
+        }
+
         void MakeSubmeshesSolid( const SceneGraphNode& node )
         {
             const SceneGraphNode::ChildContainer& children = node.getChildren();
@@ -518,13 +562,17 @@ namespace Divide
             }
 
             ret._nodeGUIDs.push_back( guid );
-            ret._canUndo = ret._canUndo && node->savedWithScene();
             if ( ret._blockedReason == nullptr )
             {
                 ret._blockedReason = RemovalBlockedReason( *node, simulationPlaying );
             }
         }
         return ret;
+    }
+
+    const SceneGraphNode* NodeCreator::FindLostNode( const SceneGraphNode& node )
+    {
+        return node.savedWithScene() ? FindLostChild( node, true ) : &node;
     }
 
     void NodeCreator::remove( const Removal& removal )
@@ -721,13 +769,10 @@ namespace Divide
         {
             queueGroup( group, inScene );
         };
-        if ( added )
+        undo._blockedReason = [this, group]()
         {
-            undo._undoBlockedReason = [this, group]()
-            {
-                return removalBlockedReason( *group );
-            };
-        }
+            return removalBlockedReason( *group );
+        };
         _parent.registerUndoEntry( undo );
     }
 
@@ -751,9 +796,9 @@ namespace Divide
             {
                 return Util::StringFormat( LOCALE_TEXT( "EDITOR_REMOVE_NODE_SIM_REMOVED" ), node->name() );
             }
-            if ( !node->savedWithScene() )
+            if ( const SceneGraphNode* lostNode = FindLostNode( *node ) )
             {
-                return Util::StringFormat( LOCALE_TEXT( "EDITOR_REMOVE_NODE_NOT_SAVED" ), node->name() );
+                return Util::StringFormat( LOCALE_TEXT( "EDITOR_REMOVE_NODE_NOT_SAVED" ), lostNode->name() );
             }
             if ( group._added && HasAddedChildren( *node ) )
             {

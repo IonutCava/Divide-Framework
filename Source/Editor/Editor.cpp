@@ -2868,6 +2868,11 @@ namespace Divide
             showStatusMessage( reason, Time::SecondsToMilliseconds<F32>( 2.0f ), true );
             return false;
         }
+        if ( const string reason = _undoManager->redoBlockedReason(); !reason.empty() )
+        {
+            showStatusMessage( reason, Time::SecondsToMilliseconds<F32>( 3.0f ), true );
+            return false;
+        }
         if ( _undoManager->Redo() )
         {
             if ( _undoManager->lastActionEditsScene() )

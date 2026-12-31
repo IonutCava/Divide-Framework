@@ -1268,6 +1268,16 @@ namespace Divide
             std::array<WaterBodyData, GLOBAL_WATER_BODIES_COUNT> _water{};
             U32 _flushes = 0u;
         };
+
+        class TestTypedNode final : public SceneNode
+        {
+          public:
+            TestTypedNode( const ResourceDescriptorBase& descriptor, const SceneNodeType type )
+                : SceneNode( descriptor, type, to_base( ComponentType::TRANSFORM ) )
+            {
+                setState( ResourceState::RES_LOADED );
+            }
+        };
     }
 
     TEST_CASE( "A scene hears of each destroyed node once, while the node still has its components", "[scene_graph][ecs]" )
@@ -1494,6 +1504,12 @@ namespace Divide
         WithEngine( []( PlatformContext& context, ProjectManager& manager )
         {
             Project project{ manager, ProjectID{ ._name = "CapturedNodeTest" } };
+            TestTypedNode skyNode{ ResourceDescriptor<TransformNode>{ "Sky" }, SceneNodeType::TYPE_SKY };
+            TestTypedNode geometryNode{ ResourceDescriptor<TransformNode>{ "Geometry" }, SceneNodeType::TYPE_SPHERE_3D };
+            TestTypedNode terrainNode{ ResourceDescriptor<TransformNode>{ "Terrain" }, SceneNodeType::TYPE_TERRAIN };
+            TestTypedNode vegetationNode{ ResourceDescriptor<TransformNode>{ "Vegetation" }, SceneNodeType::TYPE_TRANSFORM };
+            TestTypedNode chunkNode{ ResourceDescriptor<TransformNode>{ "Chunk" }, SceneNodeType::TYPE_VEGETATION };
+            TestTypedNode playerNode{ ResourceDescriptor<TransformNode>{ "Player" }, SceneNodeType::TYPE_TRANSFORM };
             DestroyRecordingScene scene{ context, project };
             SceneGraph& graph = *scene.sceneGraph();
             graph.load();
@@ -1533,6 +1549,9 @@ namespace Divide
             addNode( *lamp, "Moth", 5.f, false );
             addNode( *street, "Bench", 6.f );
             REQUIRE( list( list, *street ) == "Street:1(Lamp:2 Lamp:3(Bulb:4 Moth:5) Bench:6)" );
+            const SceneGraphNode* lostNode = NodeCreator::FindLostNode( *street );
+            REQUIRE( lostNode != nullptr );
+            CHECK( lostNode->name() == "Moth" );
 
             const I64 streetGUID = street->getGUID();
             const I64 lampGUID   = lamp->getGUID();
@@ -1552,7 +1571,44 @@ namespace Divide
                 REQUIRE( restored != nullptr );
                 CHECK( restored->parent() == &root );
                 CHECK( list( list, *restored ) == "Street:1(Lamp:2 Lamp:3(Bulb:4) Bench:6)" );
+                CHECK( NodeCreator::FindLostNode( *restored ) == nullptr );
             }
+
+            // A sky and a terrain add their own parts again. Nothing brings back a player, or parts that were moved to another node
+            const auto addTyped = []( SceneGraphNode& parent, SceneNode& node, const char* name, const bool saved, const ComponentType component )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name           = name;
+                descriptor._nodeHandle     = { ._handle  = { ._generation = 0u, ._index = 0u },
+                                               ._nodePtr = &node,
+                                               ._type    = node.type(),
+                                               ._deleter = [](){} };
+                descriptor._componentMask  = to_base( ComponentType::TRANSFORM ) | to_base( component );
+                descriptor._serialize      = saved;
+                descriptor._persistOnReset = true;
+                return parent.addChildNode( descriptor );
+            };
+            SceneGraphNode* sky      = addTyped( root, skyNode, "Sky", true, ComponentType::TRANSFORM );
+            SceneGraphNode* terrain  = addTyped( root, terrainNode, "Terrain", true, ComponentType::TRANSFORM );
+            SceneGraphNode* geometry = addTyped( *sky, geometryNode, "Geometry", false, ComponentType::TRANSFORM );
+            SceneGraphNode* plants   = addTyped( *terrain, vegetationNode, "Vegetation", false, ComponentType::TRANSFORM );
+            SceneGraphNode* chunk    = addTyped( *plants, chunkNode, "Chunk", false, ComponentType::TRANSFORM );
+            CHECK( NodeCreator::FindLostNode( *sky ) == nullptr );
+            CHECK( NodeCreator::FindLostNode( *terrain ) == nullptr );
+            CHECK( NodeCreator::FindLostNode( *geometry ) == geometry );
+
+            SceneGraphNode* player = addTyped( *terrain, playerNode, "Player", false, ComponentType::UNIT );
+            CHECK( NodeCreator::FindLostNode( *terrain ) == player );
+            player->setParent( sky );
+            CHECK( NodeCreator::FindLostNode( *terrain ) == nullptr );
+            chunk->setParent( geometry );
+            CHECK( NodeCreator::FindLostNode( *sky ) == chunk );
+            chunk->setParent( plants );
+            const SceneGraphNode* nest = addNode( *geometry, "Nest", 2.f );
+            CHECK( NodeCreator::FindLostNode( *sky ) == nest );
+            geometry->setParent( terrain );
+            CHECK( NodeCreator::FindLostNode( *sky ) == player );
+            CHECK( NodeCreator::FindLostNode( *terrain ) == geometry );
         } );
     }
 

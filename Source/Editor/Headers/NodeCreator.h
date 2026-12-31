@@ -30,7 +30,6 @@ namespace Divide
         {
             vector<I64> _nodeGUIDs;               ///< Without nodes that go with one above them
             const char* _blockedReason = nullptr; ///< Set if one of them has to stay
-            bool        _canUndo       = true;    ///< Undo can only bring back what the scene saves
         };
 
         explicit NodeCreator( Editor& parent ) noexcept;
@@ -47,6 +46,8 @@ namespace Divide
         void addTerrain( std::string_view folder, std::string_view name, I64 parentGUID );
         [[nodiscard]] I64 lastAddedGUID() const noexcept { return _lastAddedGUID; }
         [[nodiscard]] Removal checkRemoval( std::span<const I64> nodeGUIDs ) const;
+        /// Null if Undo could bring back the node and everything below it. Locks the children, as drawing the hierarchy does
+        [[nodiscard]] static const SceneGraphNode* FindLostNode( const SceneGraphNode& node );
         /// Takes the nodes and everything below them out of the scene as one step for Undo
         void remove( const Removal& removal );
         /// Undo and Redo give a node a new GUID. Takes any GUID the node had

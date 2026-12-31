@@ -181,7 +181,7 @@ namespace Divide {
             ImGui::BeginDisabled( removal._blockedReason != nullptr );
             if ( ImGui::Selectable( ImGui::LocalisedIconLabel( ICON_FK_TRASH, removeText.c_str(), "Remove" ).c_str() ) )
             {
-                removeSelectedNodes();
+                _removeSelection = true;
             }
             ImGui::EndDisabled();
             if ( removal._blockedReason != nullptr && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
@@ -462,6 +462,10 @@ namespace Divide {
                     }
                     printSceneGraphNode(projectManager, root, 0, true, false, modifierPressed);
                     _nodeToReveal = nullptr;
+                    if (std::exchange(_removeSelection, false))
+                    {
+                        removeSelectedNodes();
+                    }
                 }
             }
 
@@ -991,16 +995,20 @@ namespace Divide {
         if ( removal._blockedReason != nullptr )
         {
             Attorney::EditorGeneralWidget::showStatusMessage( _parent, removal._blockedReason, Time::SecondsToMilliseconds<F32>( 3 ), true );
+            return true;
         }
-        else if ( removal._canUndo )
+
+        for ( const I64 guid : removal._nodeGUIDs )
         {
-            Attorney::EditorGeneralWidget::nodeCreator( _parent ).remove( removal );
+            if ( const SceneGraphNode* lostNode = NodeCreator::FindLostNode( *resolveNode( guid ) ) )
+            {
+                _lostNodeName     = lostNode->name();
+                _removalToConfirm = MOV( removal );
+                _descriptor.focusOnFirstDraw = true; // This window draws the dialog
+                return true;
+            }
         }
-        else
-        {
-            _removalToConfirm = MOV( removal );
-            _descriptor.focusOnFirstDraw = true; // This window draws the dialog
-        }
+        Attorney::EditorGeneralWidget::nodeCreator( _parent ).remove( removal );
         return true;
     }
 
@@ -1021,7 +1029,7 @@ namespace Divide {
             const string removedName   = removeCount > 1u     ? Util::StringFormat( LOCALE_TEXT( "EDITOR_SE_NODE_COUNT" ), removeCount )
                                          : node != nullptr ? string{ node->name().c_str() }
                                                            : string{};
-            ImGui::Text( LOCALE_TEXT( "EDITOR_SE_REMOVE_PROMPT" ), removedName.c_str() );
+            ImGui::Text( LOCALE_TEXT( "EDITOR_SE_REMOVE_PROMPT" ), removedName.c_str(), _lostNodeName.c_str() );
             ImGui::Separator();
 
             if (Util::CancelButton(LOCALE_TEXT("EDITOR_COMMON_CANCEL"), ImVec2(120, 0)))

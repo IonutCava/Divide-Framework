@@ -142,8 +142,10 @@ class SolutionExplorerWindow final : public DockedWindow, public PlatformContext
 
       ImGuiTextFilter _filter;
       NodeCreator::Removal _removalToConfirm;
+      Str<64> _lostNodeName; ///< The confirmation names it
       I64 _lastAddedGUID = -1;
       const SceneGraphNode* _nodeToReveal = nullptr; ///< Only while drawing the hierarchy
+      bool _removeSelection = false;                 ///< Only while drawing the hierarchy
       bool _treeFocused = false;
       /// Used when changing parents
       bool _reparentSelectRequested = false;
