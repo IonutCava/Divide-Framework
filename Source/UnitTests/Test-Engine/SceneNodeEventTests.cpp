@@ -1513,6 +1513,31 @@ namespace Divide
                 CHECK( lamp->name() == "Lamp 3" );
             }
 
+            SECTION( "A node added below a part of a renamed model doesn't take the file of a later part" )
+            {
+                const auto addPart = []( SceneGraphNode& model, const char* name )
+                {
+                    SceneGraphNodeDescriptor descriptor{};
+                    descriptor._name          = name;
+                    descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<SubMesh>{ name } ) );
+                    descriptor._componentMask = to_base( ComponentType::TRANSFORM );
+                    return model.addChildNode( descriptor );
+                };
+                SceneGraphNode* parent = addNode( root, "A" );
+                addNode( *parent, "Car" );
+                SceneGraphNode* car = addNode( root, "Car" );
+                SceneGraphNode* firstPart = addPart( *car, "Car_0" );
+                const SceneGraphNode* secondPart = addPart( *car, "Car_1" );
+                SceneGraphNode* group = addNode( *firstPart, "Car__2" );
+                const SceneGraphNode* added = addNode( *group, "Car__2_1" );
+
+                move( *car, *parent );
+                CHECK( car->name() == "Car 2" );
+                CHECK( firstPart->name() == "Car 2_0" );
+                CHECK( secondPart->name() == "Car 2_1" );
+                CHECK( added->saveFileName() != secondPart->saveFileName() );
+            }
+
             SECTION( "Nodes below one that leaves a model don't share a file either" )
             {
                 SceneGraphNode* robot = addNode( root, "Robot" );

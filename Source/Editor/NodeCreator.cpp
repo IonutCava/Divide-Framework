@@ -213,6 +213,24 @@ namespace Divide
             return taken;
         }
 
+        /// Takes the files of the node and of its parts if it is a model
+        void ReserveFiles( const SceneGraphNode& node, const NodeSaveLocation& location, SavedFiles& filesInOut )
+        {
+            if ( node.serialize() )
+            {
+                filesInOut.insert( location.fileName() );
+            }
+            const auto reservePart = [&filesInOut]( const SceneGraphNode& child, const NodeSaveLocation& childLocation )
+            {
+                if ( IsModelPart( child ) )
+                {
+                    ReserveFiles( child, childLocation, filesInOut );
+                }
+            };
+            ForEachChild( node, location, reservePart );
+        }
+
+        /// The files of a model part are reserved with its model
         void SeparateFiles( const SceneGraph& sceneGraph,
                             SceneGraphNode& nodeInOut,
                             const NodeSaveLocation& parentLocation,
@@ -238,9 +256,9 @@ namespace Divide
                 location = parentLocation.child( nodeInOut.name().c_str(), false, 0u );
             }
 
-            if ( nodeInOut.serialize() )
+            if ( !IsModelPart( nodeInOut ) )
             {
-                filesInOut.insert( location.fileName() );
+                ReserveFiles( nodeInOut, location, filesInOut );
             }
             const auto separate = [&sceneGraph, &location, &filesInOut]( SceneGraphNode& child,
                                                                          const NodeSaveLocation& childLocation )
@@ -641,7 +659,12 @@ namespace Divide
         const SceneGraphNode& root = *sceneGraph.getRoot();
         SavedFiles files;
         CollectSavedFiles( root, root.saveLocation(), movedInOut, files );
-        SeparateFiles( sceneGraph, movedInOut, movedInOut.parent()->saveLocation(), movedInOut.saveLocation(), files );
+        const NodeSaveLocation location = movedInOut.saveLocation();
+        if ( IsModelPart( movedInOut ) )
+        {
+            ReserveFiles( movedInOut, location, files );
+        }
+        SeparateFiles( sceneGraph, movedInOut, movedInOut.parent()->saveLocation(), location, files );
     }
 
     I64 NodeCreator::currentGUID( I64 nodeGUID ) const noexcept
