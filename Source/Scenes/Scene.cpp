@@ -2785,7 +2785,7 @@ namespace Divide
             bool sunEdited = false;
             if ( const Light* sun = _dayNightData._sunLight; sun != nullptr )
             {
-                const F32 intensity = sun->enabled() ? sun->intensity() : 0.f;
+                const F32 intensity = _lightPool->isLit( *sun ) ? sun->intensity() : 0.f;
                 const FColour3 colour = sun->getDiffuseColour();
                 sunEdited = !COMPARE( intensity, _dayNightData._skyLightSunIntensity ) ||
                             (!updateSun && colour != _dayNightData._skyLightSunColour);
@@ -3333,7 +3333,7 @@ namespace Divide
     F32 Scene::sunIntensity() const noexcept
     {
         const Light* sun = _dayNightData._sunLight;
-        if ( sun == nullptr || !sun->enabled() )
+        if ( sun == nullptr || !_lightPool->isLit( *sun ) )
         {
             return 0.f;
         }
