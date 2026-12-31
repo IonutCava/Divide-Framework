@@ -44,6 +44,14 @@ namespace Divide
         };
 
         constexpr const char* g_zoneWithSummerTime = "EST5EDT";
+
+        [[nodiscard]] SunClock ClockAt( const SimpleDate date, const D64 secondsOfDay )
+        {
+            SunClock clock{};
+            const auto ret = clock.follow( date, secondsOfDay );
+            DIVIDE_UNUSED( ret );
+            return clock;
+        }
     }
 
     TEST_CASE( "Sun date and time come only from scene data", "[sun][determinism]" )
@@ -378,6 +386,117 @@ namespace Divide
         // Paused in between two moves
         REQUIRE_FALSE( clock.advance( TICK_SECONDS ) );
         CHECK_FALSE( clock.advance( 0.0 ) );
+    }
+
+    TEST_CASE( "A sun set to an exact time moves in the steps of the cycle and depends on that time only", "[sun]" )
+    {
+        constexpr SimpleDate DATE{ 21u, 6u };
+        constexpr D64 HALF_STEP_SECONDS = Config::DayNight::SUN_STEP_DEGREES * 240.0 * 0.5;
+
+        SECTION( "Setting it on every tick rarely moves the sun" )
+        {
+            const D64 speed = GENERATE( 1.0, 72.0, -72.0 );
+            CAPTURE( speed );
+            constexpr U32 TICKS = 36'000u;
+            constexpr D64 START = 18.0 * 3600.0;
+
+            SunClock clock;
+            CHECK( clock.follow( DATE, START ) );
+            U32 moves    = 0u;
+            D64 farthest = 0.0;
+            for ( U32 tick = 1u; tick <= TICKS; ++tick )
+            {
+                const D64 seconds = START + tick * speed * TICK_SECONDS;
+                moves += clock.follow( DATE, seconds ) ? 1u : 0u;
+                farthest = std::max( farthest, std::abs( std::remainder( clock.secondsOfDay() - seconds, 86400.0 ) ) );
+            }
+            CHECK( farthest <= HALF_STEP_SECONDS * 1.001 );
+            CHECK( moves > 0u );
+            CHECK( moves <= to_U32( TICKS * std::abs( speed ) * TICK_SECONDS / ( 2.0 * HALF_STEP_SECONDS ) ) + 1u );
+
+            // A clock with another past that jumps to the same time
+            const D64 seconds = START + TICKS * speed * TICK_SECONDS;
+            SunClock other;
+            other.set( SimpleDate{ 3u, 11u }, SimpleTime{ 7u, 11u } );
+            DIVIDE_UNUSED( other.advance( 1234.5 ) );
+            CHECK( other.follow( DATE, seconds ) );
+            CHECK( other.dateTime().tm_mday == clock.dateTime().tm_mday );
+            CHECK( other.secondsOfDay() == clock.secondsOfDay() );
+            CHECK_FALSE( other.follow( DATE, seconds ) );
+        }
+        SECTION( "The time can lie on another day" )
+        {
+            SunClock clock;
+            CHECK( clock.follow( SimpleDate{ 31u, 12u }, 25.0 * 3600.0 ) );
+            CHECK( clock.dateTime().tm_year == Config::DayNight::SUN_YEAR - 1900 );
+            CHECK( clock.dateTime().tm_mon == 0 );
+            CHECK( clock.dateTime().tm_mday == 1 );
+            CHECK( clock.secondsOfDay() == 3600.0 );
+
+            // The same time of the next day is another place of the sun
+            CHECK( clock.follow( SimpleDate{ 31u, 12u }, 49.0 * 3600.0 ) );
+            CHECK( clock.dateTime().tm_mday == 2 );
+
+            CHECK( clock.follow( DATE, -3600.0 ) );
+            CHECK( clock.dateTime().tm_mday == 20 );
+            CHECK( clock.secondsOfDay() == 23.0 * 3600.0 );
+
+            // The year has no leap day in either direction
+            CHECK( clock.follow( SimpleDate{ 1u, 1u }, -364.0 * 86400.0 ) );
+            CHECK( clock.dateTime().tm_mon == 0 );
+            CHECK( clock.dateTime().tm_mday == 2 );
+
+            // A clock that ran for a very long time
+            CHECK( clock.follow( DATE, 86400.0 * 365.0 * 1000.0 + 3600.0 ) );
+            CHECK( clock.dateTime().tm_mday == 21 );
+            CHECK( clock.secondsOfDay() == 3600.0 );
+        }
+        SECTION( "The day/night cycle goes on from it" )
+        {
+            SunClock clock;
+            clock.set( DATE, SimpleTime{ 9u, 0u } );
+            DIVIDE_UNUSED( clock.advance( 1.0 ) );
+            CHECK( clock.follow( DATE, 12.0 * 3600.0 ) );
+            CHECK( clock.advance( 500.0 ) );
+            CHECK( clock.secondsOfDay() == Catch::Approx( 12.0 * 3600.0 + 500.0 ).epsilon( 1e-9 ) );
+        }
+    }
+
+    TEST_CASE( "The time between two suns counts their dates but not a wrap at midnight", "[sun]" )
+    {
+        constexpr SimpleDate DATE{ 21u, 6u };
+        constexpr D64 HOUR = 3600.0;
+        constexpr D64 DAY  = 24.0 * HOUR;
+        const SunClock noon = ClockAt( DATE, 12.0 * HOUR );
+
+        CHECK( noon.secondsSince( noon ) == 0.0 );
+        CHECK( ClockAt( DATE, 13.0 * HOUR ).secondsSince( noon ) == HOUR );
+        CHECK( noon.secondsSince( ClockAt( DATE, 13.0 * HOUR ) ) == -HOUR );
+
+        // The same hour in another season
+        CHECK( ClockAt( DATE, 12.0 * HOUR + 90.0 * DAY ).secondsSince( noon ) == 90.0 * DAY );
+        CHECK( ClockAt( SimpleDate{ 19u, 9u }, 12.0 * HOUR ).secondsSince( noon ) == 90.0 * DAY );
+        CHECK( noon.secondsSince( ClockAt( DATE, 12.0 * HOUR + 90.0 * DAY ) ) == -90.0 * DAY );
+        CHECK( ClockAt( DATE, 12.0 * HOUR + 2.0 * DAY ).secondsSince( noon ) == 2.0 * DAY );
+        CHECK( ClockAt( DATE, 13.0 * HOUR + DAY ).secondsSince( noon ) == DAY + HOUR );
+        CHECK( noon.secondsSince( ClockAt( DATE, 13.0 * HOUR + DAY ) ) == -DAY - HOUR );
+
+        // From a time between two steps to just over a day later
+        for ( const D64 start : { 4.5, 4.7995 } )
+        {
+            SunClock advanced = ClockAt( DATE, 0.0 );
+            REQUIRE( advanced.advance( start ) );
+            const D64 passed = ClockAt( DATE, DAY + 4.8 ).secondsSince( advanced );
+            CHECK_THAT( passed, Catch::Matchers::WithinAbs( DAY + 4.8 - start, 1e-6 ) );
+        }
+
+        // Over midnight, on the same date, on the next one and over the end of the year
+        const SunClock late = ClockAt( DATE, 23.0 * HOUR );
+        CHECK( ClockAt( DATE, HOUR ).secondsSince( late ) == 2.0 * HOUR );
+        CHECK( ClockAt( DATE, 25.0 * HOUR ).secondsSince( late ) == 2.0 * HOUR );
+        CHECK( ClockAt( DATE, HOUR ).secondsSince( ClockAt( DATE, 25.0 * HOUR ) ) == 0.0 );
+        const SunClock newYearsEve = ClockAt( SimpleDate{ 31u, 12u }, 23.0 * HOUR );
+        CHECK( ClockAt( SimpleDate{ 1u, 1u }, HOUR ).secondsSince( newYearsEve ) == 2.0 * HOUR );
     }
 
     TEST_CASE( "The sun follows seconds and their fractions", "[sun]" )
