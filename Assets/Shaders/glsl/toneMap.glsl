@@ -139,9 +139,9 @@ vec3 convertYxy2RGB(vec3 _Yxy) {
     xyz.z = _Yxy.x * (1.0f - _Yxy.y - _Yxy.z) / _Yxy.z;
 
     vec3 rgb;
-    rgb.x = dot(vec3( 3.2404542f, -1.5371385f, -0.4985314f), xyz);
-    rgb.y = dot(vec3(-0.9692660f,  1.8760108f,  0.0415560f), xyz);
-    rgb.z = dot(vec3( 0.0556434f, -0.2040259f,  1.0572252f), xyz);
+    rgb.r = dot(vec3( 3.2404542f, -1.5371385f, -0.4985314f), xyz);
+    rgb.g = dot(vec3(-0.9692660f,  1.8760108f,  0.0415560f), xyz);
+    rgb.b = dot(vec3( 0.0556434f, -0.2040259f,  1.0572252f), xyz);
     return rgb;
 }
 

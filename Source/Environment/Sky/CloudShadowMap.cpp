@@ -9,6 +9,7 @@
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -64,10 +65,12 @@ CloudShadowRows CloudShadowSchedule::next( const CloudShadowKey& key, const U64 
 {
     constexpr U32 STRIP_ROWS = Config::Sky::CLOUD_SHADOW_ROWS_PER_FRAME;
 
-    if ( !_drawn )
+    if ( !_drawn || _key._jumps != key._jumps )
     {
         _drawn = true;
         _key = key;
+        _nextStrip = 0u;
+        _staleStrips = 0u;
         _drawnWith.fill( key );
         return { ._first = 0u, ._count = Config::Sky::CLOUD_SHADOW_RESOLUTION };
     }
@@ -127,7 +130,7 @@ CloudShadowMap::CloudShadowMap( GFXDevice& context )
     const ResourcePtr<ShaderProgram> program = Get( _program );
     if ( program == nullptr || program->getState() != ResourceState::RES_LOADED )
     {
-        Console::errorfn( "The cloud shadow shader failed to load, so the clouds cast no shadows" );
+        Console::errorfn( LOCALE_STR( "ERROR_SKY_CLOUD_SHADOW_SHADER_FAILED" ) );
         if ( program != nullptr )
         {
             DestroyResource( _program );

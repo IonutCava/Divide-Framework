@@ -3,6 +3,8 @@
 #include "Headers/NativeFileDialog.h"
 #include "Headers/PlatformRuntime.h"
 
+#include "Utility/Headers/Localization.h"
+
 #include <SDL3/SDL_dialog.h>
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_properties.h>
@@ -11,8 +13,16 @@ namespace Divide
 {
     struct NativeFileDialog::State
     {
+        struct OwnedFilter
+        {
+            string _name;
+            string _extensions;
+        };
+
+        vector<OwnedFilter> _ownedFilters;
         vector<SDL_DialogFileFilter> _filters;
         ResourcePath _selection;
+        string _error;
         bool _failed = false;
         std::atomic_bool _closed = false;
 
@@ -24,7 +34,8 @@ namespace Divide
             if ( files == nullptr )
             {
                 state._failed = true;
-                Console::errorfn( "The system's file dialog failed: {}", SDL_GetError() );
+                const char* err = SDL_GetError();
+                state._error = err != nullptr ? err : "";
             }
             else if ( *files != nullptr )
             {
@@ -39,9 +50,20 @@ namespace Divide
         DIVIDE_ASSERT( Runtime::isMainThread() && !isOpen() );
 
         _state = std::make_shared<State>();
+        _state->_ownedFilters.reserve( filters.size() );
+        _state->_filters.reserve( filters.size() );
         for ( const FileDialogFilter& filter : filters )
         {
-            _state->_filters.push_back( SDL_DialogFileFilter{ .name = filter._name, .pattern = filter._extensions } );
+            State::OwnedFilter& owned = _state->_ownedFilters.emplace_back( State::OwnedFilter
+            {
+                ._name       = filter._name != nullptr ? filter._name : "",
+                ._extensions = filter._extensions != nullptr ? filter._extensions : ""
+            } );
+            _state->_filters.push_back( SDL_DialogFileFilter
+            {
+                .name    = owned._name.c_str(),
+                .pattern = owned._extensions.c_str()
+            } );
         }
 
         const SDL_PropertiesID properties = SDL_CreateProperties();
@@ -73,6 +95,12 @@ namespace Divide
 
     bool NativeFileDialog::takeFailure()
     {
-        return _state != nullptr && !isOpen() && std::exchange( _state->_failed, false );
+        if ( _state != nullptr && !isOpen() && std::exchange( _state->_failed, false ) )
+        {
+            const string error = std::exchange( _state->_error, {} );
+            Console::errorfn( LOCALE_STR( "ERROR_FILE_DIALOG_SYSTEM_S_FILE_DIALOG_FAILED" ), error );
+            return true;
+        }
+        return false;
     }
 } //namespace Divide

@@ -231,8 +231,8 @@ void buildBlendedSurface( vec2 uv, out vec4 albedoOut, out vec3 normalOut )
     if ( totalWeight > 0.f )
     {
         albedoOut /= totalWeight;
-        _groundVariationShare /= totalWeight;
         normalOut  = 2.f * normalOut / totalWeight - 1.f;
+        _groundVariationShare /= totalWeight;
     }
     else
     {

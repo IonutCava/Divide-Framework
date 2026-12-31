@@ -60,7 +60,7 @@ namespace Decals
         /// xy scale and zw offset of the UV sub-rectangle
         float4 _uvScaleOffset{ 1.f, 1.f, 0.f, 0.f };
         /// rgb linear tint, a opacity
-        float4 _tintOpacity{ 1.f, 1.f, 1.f, 1.f };
+        FColour4 _tintOpacity{ 1.f, 1.f, 1.f, 1.f };
         /// x spawn time (ms, float bits), y lifetime (ms, float bits, 0 = forever),
         /// z definition index (16 bits) | flags << 16 | projects-onto mask << 24, w fade-out duration (ms, float bits)
         uint4 _packed{ 0u, 0u, 0u, 0u };
@@ -119,7 +119,7 @@ namespace Decals
         float3 _axisZ{ 0.f, 0.f, 1.f };
         /// Box size in metres along X, Y and Z
         float3 _size{ 1.f, 1.f, 1.f };
-        float3 _tint{ 1.f, 1.f, 1.f };
+        FColour3 _tint{ 1.f, 1.f, 1.f };
         F32 _opacity{ 1.f };
         F32 _spawnTimeMS{ 0.f };
         /// 0 = forever

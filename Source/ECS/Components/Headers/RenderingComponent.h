@@ -53,6 +53,7 @@ struct NodeMaterialData;
 class Sky;
 class SubMesh;
 class Material;
+class PlanarReflector;
 class GFXDevice;
 struct PlanarTargetDemand;
 class RenderBin;
@@ -153,20 +154,6 @@ using RenderCallback = DELEGATE<bool, RenderCbkParams&, GFX::CommandBuffer&, GFX
 
 using DrawCommandContainer = vector<IndirectIndexedDrawCommand>;
 
-/// Visits the nearest matching node on every branch below the given one. tryVisit returns false for nodes to look below,
-/// such as the transform nodes an imported model has between its root and its submeshes.
-template<typename Node, typename ForEachChild, typename TryVisit>
-void VisitNearestDescendants(const Node& node, const ForEachChild& forEachChild, const TryVisit& tryVisit)
-{
-    forEachChild(node, [&](Node& child)
-    {
-        if (!tryVisit(child))
-        {
-            VisitNearestDescendants(child, forEachChild, tryVisit);
-        }
-    });
-}
-
 BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     friend class Attorney::RenderingCompRenderPass;
     friend class Attorney::RenderingCompGFXDevice;
@@ -212,16 +199,16 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     /// For a new node that is not saved, so no file can give it its own values
                   void copyParentRenderOptions();
 
-                         void             setMinRenderRange(F32 minRange)                        noexcept;
-                         void             setMaxRenderRange(F32 maxRange)                        noexcept;
-                  inline void             setRenderRange(const F32 minRange, const F32 maxRange) noexcept { setMinRenderRange(minRange); setMaxRenderRange(maxRange); }
-    [[nodiscard]] inline float2        renderRange()                                    const noexcept { return _renderRange; }
+                         void             setMinRenderRange(F32 minRange);
+                         void             setMaxRenderRange(F32 maxRange);
+                  inline void             setRenderRange(const F32 minRange, const F32 maxRange) { setMinRenderRange(minRange); setMaxRenderRange(maxRange); }
+    [[nodiscard]] inline float2           renderRange()                                    const noexcept { return _renderRange; }
 
     [[nodiscard]] inline bool lodLocked(const RenderStage stage)   const noexcept { return _lodLockLevels[to_base(stage)].first; }
-                  inline void lockLoD(const U8 level)                             { _lodLockLevels.fill({ true, level }); }
-                  inline void unlockLoD()                                         { _lodLockLevels.fill({ false, U8_ZERO }); }
-                  inline void lockLoD(const RenderStage stage, U8 level) noexcept { _lodLockLevels[to_base(stage)] = { true, level }; }
-                  inline void unlockLoD(const RenderStage stage)         noexcept { _lodLockLevels[to_base(stage)] = { false, U8_ZERO }; }
+                         void lockLoD(U8 level);
+                         void unlockLoD();
+                         void lockLoD(RenderStage stage, U8 level);
+                         void unlockLoD(RenderStage stage);
     [[nodiscard]]          U8 getLoDLevel(RenderStage renderStage) const noexcept;
     [[nodiscard]]          U8 getLoDLevel(const F32 distSQtoCenter, RenderStage renderStage, vec4<U16> lodThresholds);
     /// The LoD level the display stage last drew: the selected level, clamped to the mesh's own levels. With several players, the last view prepared wins.
@@ -248,11 +235,12 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
                          void setLoDIndexOffset(U8 lodIndex, size_t indexOffset, size_t indexCount) noexcept;
 
     void getMaterialData(NodeMaterialData& dataOut) const;
-    [[nodiscard]] float3 getEmissive() const;
-    void setEmissiveOverride(const float3& colour) noexcept;
+    [[nodiscard]] FColour3 getEmissive() const;
+    void setEmissiveOverride(const FColour3& colour) noexcept;
     void rebuildMaterial();
 
                          void             instantiateMaterial(Handle<Material> material);
+                         void             onNodeReplaced();
     [[nodiscard]] inline Handle<Material> getMaterialInstance() const noexcept { return _materialInstance; }
     /// Storage-buffer instances use baseInstance for node identity, not vertex-attribute offsets.
     /// Change this binding only outside render preparation; shaders must use a draw-local instance index.
@@ -263,7 +251,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
 
     [[nodiscard]] inline const NodeDrawCommands& drawCommands() const noexcept { return _drawCommands; }
 
-    /// An empty callback stops the node from drawing that view
+    /// An empty callback stops the node from drawing that view, unless its material makes it a mirror
     void setReflectionCallback(const RenderCallback& cbk);
     void setRefractionCallback(const RenderCallback& cbk);
 
@@ -280,6 +268,8 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     void setDrawStateOverride(RenderStagePass stagePass, bool state);
     void clearDrawStateOverride(RenderStagePass stagePass);
     [[nodiscard]] bool worldAOContributor() const;
+    /// Also true while world AO can still hold the node from before it stopped contributing
+    [[nodiscard]] bool affectsWorldAO() const { return _worldAOParticipant || worldAOContributor(); }
     [[nodiscard]] bool hasTransparency() const;
 
     /// Applies to this node and, with recursive, to every renderable node that is below it now. Call it again once a model has
@@ -358,14 +348,24 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
                                         GFX::CommandBuffer& bufferInOut,
                                         GFX::MemoryBarrierCommand& memCmdInOut);
 
+    /// Mirrors the view about the node's local +Y face. Returns false when the camera is behind it.
+    [[nodiscard]] bool renderPlanarReflection( const RenderCbkParams& params,
+                                               GFX::CommandBuffer& bufferInOut,
+                                               GFX::MemoryBarrierCommand& memCmdInOut );
+
     void updateNearestProbes(const float3& position);
     /// Redraws cached shadows and world ambient occlusion around this node
     void invalidateSceneLighting() const;
+    /// Redraws cached shadows around this node, and world ambient occlusion if that holds the node
+    void invalidateShadows(bool previouslyCastShadows = false) const;
+    void setLoDLock(RenderStage stage, std::pair<bool, U8> lock);
  
     void onParentUsageChanged(NodeUsageContext context) const;
     void OnData(const ECS::CustomEvent& data) override;
 
    private:
+    [[nodiscard]] bool isMirror() const;
+    void updateViewUse();
     void updatePlanarUser(bool reflects, bool refracts);
     void dropPlanarTextures(bool reflection, bool refraction);
 
@@ -375,7 +375,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
 
     Handle<Material> _materialInstance{ INVALID_HANDLE<Material> };
     // Material clones are cached by name and can be shared by several nodes.
-    std::optional<float3> _emissiveOverride;
+    std::optional<FColour3> _emissiveOverride;
     ShaderBuffer* _instanceShaderBuffer{ nullptr };
     RenderingComponent* _preparationOwner{ nullptr };
     ShaderBuffer* _instanceCountSource{ nullptr };
@@ -384,6 +384,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     PlayerIndex _hiddenFromPlayer = ViewAttachment::NO_PLAYER;
     RenderCallback _reflectionCallback{};
     RenderCallback _refractionCallback{};
+    std::unique_ptr<PlanarReflector> _mirrorPass;
 
     IM::LineDescriptor _axisGizmoLinesDescriptor;
     IM::LineDescriptor _skeletonLinesDescriptor;
@@ -409,6 +410,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     float2 _renderRange;
 
     U32 _indirectionBufferEntry{ NodeIndirectionData::INVALID_IDX };
+    DrawnTransformHistory _drawnTransform{};
     std::atomic<U32> _renderMask{ 0u };
     std::atomic<U32> _lodCountedView{ 0u };
     float3 _reflectionProbePosition{ VECTOR3_ZERO };
@@ -419,6 +421,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     bool _selectionGizmoDirty{ true };
     bool _planarReflector{ false };
     bool _planarRefractor{ false };
+    NodeViews _listedViews{ NodeViews::NONE };
     std::atomic<bool> _updateReflection{ false }; ///< Written with _renderPackagesLock held
     std::atomic<bool> _updateRefraction{ false }; ///< Written with _renderPackagesLock held
     U32 _materialUpdateMask{ to_base(MaterialUpdateResult::OK) };
@@ -550,6 +553,12 @@ class RenderingCompRenderPassExecutor
     [[nodiscard]] static bool claimNodePreparation( RenderingComponent* const renderable, const U8 dataType, const U64 epoch ) noexcept
     {
         return renderable->_preparationState.claim( dataType, epoch );
+    }
+
+    /// Only for the worker that claimed the node
+    [[nodiscard]] static DrawnTransformHistory& getDrawnTransform( RenderingComponent* const renderable ) noexcept
+    {
+        return renderable->_drawnTransform;
     }
 
     static void setIndirectionBufferEntry(RenderingComponent* renderable, const U32 indirectionBufferEntry) noexcept

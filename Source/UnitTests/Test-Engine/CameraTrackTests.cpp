@@ -123,6 +123,22 @@ namespace Divide
         const quatf straightUp = CameraOrientation( 30.f, 90.f, 0.f );
         CHECK( SameRotation( CameraOrientation( CameraEuler( straightUp ) ), straightUp ) );
         CHECK( PitchOf( straightUp ) == Catch::Approx( 90.f ).margin( 0.01f ) );
+
+        // Close to straight up or down the pitch isn't rounded to it, and the angles still give the same rotation
+        for ( const F32 pitch : { -89.97f, -89.8f, 89.8f, 89.97f } )
+        {
+            for ( const F32 roll : { -120.f, 0.f, 60.f } )
+            {
+                CAPTURE( pitch, roll );
+                const quatf orientation = CameraOrientation( -170.f, pitch, roll );
+                const quatf rebuilt = CameraOrientation( CameraEuler( orientation ) );
+                CHECK( PitchOf( orientation ) == Catch::Approx( pitch ).margin( 0.005f ) );
+                CHECK( std::abs( orientation.X() - rebuilt.X() ) < 1e-5f );
+                CHECK( std::abs( orientation.Y() - rebuilt.Y() ) < 1e-5f );
+                CHECK( std::abs( orientation.Z() - rebuilt.Z() ) < 1e-5f );
+                CHECK( std::abs( orientation.W() - rebuilt.W() ) < 1e-5f );
+            }
+        }
     }
 
     TEST_CASE( "Look-at keys aim the camera like Camera::lookAt", "[camera][render_smoke]" )
@@ -862,6 +878,8 @@ namespace Divide
 
     TEST_CASE( "Camera animator rejects or clamps invalid timing values", "[camera][render_smoke]" )
     {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         const AnimatorScope scope{};
         Camera* camera = Camera::CreateCamera( "camera-animator-invalid-timing", Camera::Mode::FREE_FLY );
         SCOPE_EXIT { Camera::DestroyCamera( camera ); };

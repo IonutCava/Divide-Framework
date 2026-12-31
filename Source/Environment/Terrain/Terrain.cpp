@@ -2,6 +2,7 @@
 
 #include "Headers/Terrain.h"
 
+#include "Headers/GroundMaterial.h"
 #include "Headers/TerrainChunk.h"
 #include "Headers/TerrainDescriptor.h"
 #include "Headers/TileRing.h"
@@ -24,6 +25,7 @@
 #include "ECS/Components/Headers/BoundsComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
+#include "Physics/Headers/CollisionGeometry.h"
 
 #include "Geometry/Material/Headers/Material.h"
 #include "Geometry/Material/Headers/SurfaceHeight.h"
@@ -32,6 +34,7 @@
 #include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/RenderPackage.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide {
 
@@ -73,6 +76,39 @@ std::string TerrainHeightCacheName( const std::string_view descriptorPath,
                                         altitudeRange.y,
                                         sourceHash, rawHash, flipHeight ).c_str();
     return name;
+}
+
+bool SameTerrainHeightSource( std::string_view cacheName, std::string_view otherCacheName ) noexcept
+{
+    const auto sourceHash = []( std::string_view name )
+    {
+        for ( U8 i = 0u; i < 2u; ++i ) // The content and the flip come after it
+        {
+            name = name.substr( 0u, std::min( name.rfind( '_' ), name.size() ) );
+        }
+        return name.substr( name.rfind( '_' ) + 1u );
+    };
+    return sourceHash( cacheName ) == sourceHash( otherCacheName );
+}
+
+namespace
+{
+    /// One takes about 144 MB for 2048 x 2048 samples
+    void DeleteOldHeightCaches( const std::string_view currentName )
+    {
+        FileList   caches;
+        const bool hasFolders = getAllFilesInDirectory( Paths::g_terrainCacheLocation, caches, "cache" );
+        DIVIDE_UNUSED( hasFolders );
+        for ( const FileEntry& cache : caches )
+        {
+            const string name = cache._name.string();
+            if ( name != currentName && SameTerrainHeightSource( name, currentName ) )
+            {
+                const FileError deleted = deleteFile( Paths::g_terrainCacheLocation, name );
+                DIVIDE_UNUSED( deleted );
+            }
+        }
+    }
 }
 
 TerrainHeightSample TerrainHeightSampleAt( const F32 coordinate, const U32 sampleCount ) noexcept
@@ -221,12 +257,6 @@ namespace
                  : Paths::g_climatesLowResLocation);
     }
 
-    [[nodiscard]] ResourcePath LayerTexture( const U8 textureQuality, const string& materialName, const string& texture )
-    {
-        const bool exists = fileExists( ClimatesLocation( textureQuality ) / materialName / texture );
-        return ResourcePath{ exists ? materialName : "std_default" } / texture;
-    }
-
     vector<U16> CreateTileQuadListIB()
     {
         vector<U16> indices(TessellationParams::QUAD_LIST_INDEX_COUNT, 0u);
@@ -313,7 +343,7 @@ namespace
             placementMaps._forestMask = maps.load( context, terrainLocation, rules._forest._file );
             if ( placementMaps._forestMask == nullptr )
             {
-                Console::errorfn( "Terrain [ {} ] cannot read its forest mask [ {} ]. Its trees grow as if it had no forest.", terrainName, rules._forest._file );
+                Console::errorfn( LOCALE_STR( "ERROR_TERRAIN_CANNOT_READ_FOREST_MASK" ), terrainName, rules._forest._file );
             }
         }
 
@@ -325,7 +355,7 @@ namespace
             std::shared_ptr<ImageTools::ImageData> image = maps.load( context, terrainLocation, exclusion._file );
             if ( image == nullptr )
             {
-                Console::errorfn( "Terrain [ {} ] cannot read its exclusion map [ {} ]. Vegetation grows as if the map excluded nothing.", terrainName, exclusion._file );
+                Console::errorfn( LOCALE_STR( "ERROR_TERRAIN_CANNOT_READ_EXCLUSION_MAP" ), terrainName, exclusion._file );
                 continue;
             }
             exclusionMaps.push_back( PlacementExclusionMap
@@ -350,7 +380,7 @@ namespace
                 std::shared_ptr<ImageTools::ImageData> image = maps.load( context, terrainLocation, rock._file );
                 if ( image == nullptr )
                 {
-                    Console::errorfn( "Terrain [ {} ] cannot read its rock map [ {} ]. Vegetation grows as if the map painted no rock.", terrainName, rock._file );
+                    Console::errorfn( LOCALE_STR( "ERROR_TERRAIN_CANNOT_READ_ROCK_MAP" ), terrainName, rock._file );
                     continue;
                 }
                 placementMaps._rocks.push_back( PlacementRockImage{ ._image = MOV( image ), ._channelMask = rock._channelMask, ._source = to_U8( i ) } );
@@ -438,9 +468,15 @@ Terrain::Terrain( const ResourceDescriptor<Terrain>& descriptor )
     _renderState.addToDrawExclusionMask(RenderStage::SHADOW, RenderPassType::COUNT, static_cast<RenderStagePass::VariantType>(ShadowType::SINGLE));
 }
 
+string Terrain::uniqueName() const
+{
+    const string name = GetVariable( _descriptor, "terrainName" );
+    return _descriptor._revision == 0u ? name : Util::StringFormat( "{}_r{}", name, _descriptor._revision );
+}
+
 bool Terrain::load( PlatformContext& context )
 {
-     const string& name = GetVariable( _descriptor, "terrainName");
+    const string name = uniqueName();
 
     Console::printfn( LOCALE_STR( "TERRAIN_LOAD_START" ), name );
 
@@ -504,7 +540,7 @@ bool Terrain::load( PlatformContext& context )
         for ( U8 k = 0u; k < to_base( TextureUsageType::COUNT ); ++k )
         {
             const char* const extension = k == to_base( TextureUsageType::ALBEDO_ROUGHNESS ) ? "png" : "jpg";
-            textures[k].push_back( LayerTexture( textureQuality, material, Util::StringFormat( "{}.{}", textureNames[k], extension ) ) );
+            textures[k].push_back( GroundImage( ClimatesLocation( textureQuality ), material, textureNames[k], extension ) );
         }
     }
 
@@ -629,7 +665,7 @@ bool Terrain::load( PlatformContext& context )
     const bool useBlend    = heightBlend && useHeight;
     if ( !validHeight )
     {
-        Console::warnfn( "Terrain {} lacks height layers. Disabling parallax and height blending.", name.c_str() );
+        Console::warnfn( LOCALE_STR( "WARN_TERRAIN_LACKS_HEIGHT_LAYERS" ), name.c_str() );
     }
     if ( useHeight )
     {
@@ -673,14 +709,14 @@ bool Terrain::load( PlatformContext& context )
         for (U8 j = 0u; j < 4u; ++j) {
             const float2 factors = entry[j];
             tileFactorStr.append("        ");
-            tileFactorStr.append(Util::StringFormat("vec2({:3.2f}, {:3.2f}),\n", factors.s, factors.t));
+            tileFactorStr.append(Util::StringFormat("vec2({:.6f}, {:.6f}),\n", factors.s, factors.t));
         }
     }
     if ( hasCover )
     {
         for ( U8 j = 0u; j < 4u; ++j )
         {
-            tileFactorStr.append( Util::StringFormat( "        vec2({:3.2f}, {:3.2f}),\n", coverLayer._tileFactors.s, coverLayer._tileFactors.t ) );
+            tileFactorStr.append( Util::StringFormat( "        vec2({:.6f}, {:.6f}),\n", coverLayer._tileFactors.s, coverLayer._tileFactors.t ) );
         }
     }
     tileFactorStr.pop_back();
@@ -936,7 +972,10 @@ bool Terrain::load( PlatformContext& context )
 
     TerrainMapImages maps{};
     const vector<string> channelMaterials = TerrainChannelMaterials( _descriptor );
-    bakeGroundColourMap( context, maps, splatTextures, channelMaterials );
+    if ( _descriptor._hasVegetation )
+    {
+        bakeGroundColourMap( context, maps, splatTextures, channelMaterials );
+    }
     if ( _descriptor._layerLookup )
     {
         _layerNames = channelMaterials;
@@ -961,7 +1000,7 @@ void Terrain::bakeLayerMap( PlatformContext& context, TerrainMapImages& maps, co
         blendImages[i] = maps.load( context, terrainLocation, blendMaps[i] );
         if ( blendImages[i] == nullptr )
         {
-            Console::warnfn( "Terrain [ {} ] does not know its texture layers: cannot read blend map [ {} ]", resourceName().c_str(), blendMaps[i] );
+            Console::warnfn( LOCALE_STR( "WARN_TERRAIN_DOES_NOT_KNOW_ITS_TEXTURE" ), resourceName().c_str(), blendMaps[i] );
             return;
         }
     }
@@ -999,9 +1038,9 @@ void Terrain::bakeGroundColourMap( PlatformContext& context,
                                    const std::span<const string> blendMaps,
                                    const std::span<const string> channelMaterials )
 {
-    const auto fail = [this]( const std::string_view reason, const std::string_view file )
+    const auto fail = [this]( const char* message, const std::string_view file )
     {
-        Console::warnfn( "Terrain [ {} ] has no ground colour map: {} [ {} ]", resourceName().c_str(), reason, file );
+        Console::warnfn( message, resourceName().c_str(), file );
     };
 
     const ResourcePath terrainLocation = Paths::g_heightmapLocation / GetVariable( _descriptor, "descriptor" );
@@ -1012,7 +1051,7 @@ void Terrain::bakeGroundColourMap( PlatformContext& context,
         std::shared_ptr<ImageTools::ImageData> image = maps.load( context, terrainLocation, blendMap );
         if ( image == nullptr )
         {
-            fail( "cannot read blend map", blendMap );
+            fail( LOCALE_STR( "WARN_TERRAIN_GROUND_COLOUR_CANNOT_READ_BLEND_MAP" ), blendMap );
             return;
         }
         blendImages.push_back( MOV( image ) );
@@ -1027,7 +1066,7 @@ void Terrain::bakeGroundColourMap( PlatformContext& context,
     vector<U8> pixels;
     for ( const string& material : materials )
     {
-        const ResourcePath layer = LayerTexture( textureQuality, material, "Albedo_roughness.png" );
+        const ResourcePath layer = GroundImage( ClimatesLocation( textureQuality ), material, "Albedo_roughness", "png" );
         U16 width = 0u;
         U16 height = 0u;
         bool loaded = false;
@@ -1041,7 +1080,7 @@ void Terrain::bakeGroundColourMap( PlatformContext& context,
         }
         if ( !loaded )
         {
-            fail( "cannot read albedo layer", layer.string() );
+            fail( LOCALE_STR( "WARN_TERRAIN_GROUND_COLOUR_CANNOT_READ_ALBEDO_LAYER" ), layer.string() );
             return;
         }
         materialAverages.push_back( TerrainLayerAverage( pixels ) );
@@ -1116,7 +1155,7 @@ void Terrain::bakeGroundColourMap( PlatformContext& context,
          Get( _groundColourMap )->createWithData( std::as_bytes( std::span{ texels } ), vec3<U16>{ mapSize, mapSize, 1u }, {} ) == ImageUsage::UNDEFINED )
     {
         DestroyResource( _groundColourMap );
-        fail( "cannot create the texture", resourceName().c_str() );
+        fail( LOCALE_STR( "WARN_TERRAIN_GROUND_COLOUR_CANNOT_CREATE_TEXTURE" ), resourceName().c_str() );
     }
 }
 
@@ -1195,7 +1234,7 @@ bool Terrain::coverageTint( const TerrainCoverageTint& tint )
     }
 
     // Tells the editor the slot holds the mask, not ambient occlusion
-    material->setTextureLabel( TextureSlot::OCCLUSION, tint._label );
+    material->setTextureLabel( TextureSlot::OCCLUSION, tint._label != nullptr ? tint._label : LOCALE_TEXT( "TERRAIN_COVERAGE_TINT" ) );
     material->addShaderDefine( ShaderType::FRAGMENT, "HAS_COVERAGE_TINT" );
     _coverageTint.set( tint._colour, std::clamp( tint._strength, 0.f, 1.f ) );
     return true;
@@ -1292,12 +1331,12 @@ bool Terrain::loadResources( PlatformContext& context, TerrainMapImages& maps )
         _collisionHeightDataValid = loaded._collisionHeightDataValid;
         if ( loaded._hadTrailingBytes )
         {
-            Console::warnfn( "Terrain [ {} ] RAW [ {} ] has trailing bytes; CPU samples kept, Jolt collider disabled",
+            Console::warnfn( LOCALE_STR( "WARN_TERRAIN_RAW_HAS_TRAILING_BYTES_CPU" ),
                              resourceName().c_str(), terrainRawFile.string().c_str() );
         }
         else if ( loaded._truncated )
         {
-            Console::warnfn( "Terrain [ {} ] RAW [ {} ] is shorter than expected; missing samples zero-filled, Jolt collider disabled",
+            Console::warnfn( LOCALE_STR( "WARN_TERRAIN_RAW_SHORTER_THAN_EXPECTED_MISSING" ),
                              resourceName().c_str(), terrainRawFile.string().c_str() );
         }
         for ( const U8 value : raw )
@@ -1308,7 +1347,7 @@ bool Terrain::loadResources( PlatformContext& context, TerrainMapImages& maps )
     _heightfieldContentHash = rawHash;
     if ( !_collisionHeightDataValid )
     {
-        Console::warnfn( "Terrain [ {} ] has no collider: expected {} bytes in [ {} ]",
+        Console::warnfn( LOCALE_STR( "WARN_TERRAIN_HAS_NO_COLLIDER_EXPECTED_BYTES" ),
                          resourceName().c_str(), rawSize, terrainRawFile.string().c_str() );
     }
 
@@ -1429,16 +1468,23 @@ bool Terrain::loadResources( PlatformContext& context, TerrainMapImages& maps )
             // Always store the footer the reader checks. dumpToFile skips its own append when the
             // payload already ends in BUFFER_FORMAT_VERSION, which would drop the byte the size check requires.
             terrainCache << ByteBuffer::BUFFER_FORMAT_VERSION;
-            if ( !terrainCache.dumpToFile( Paths::g_terrainCacheLocation, heightCacheName ) )
+            if ( terrainCache.dumpToFile( Paths::g_terrainCacheLocation, heightCacheName ) )
             {
-                Console::warnfn( "Terrain [ {} ] could not write its height cache", resourceName().c_str() );
+                DeleteOldHeightCaches( heightCacheName );
+            }
+            else
+            {
+                Console::warnfn( LOCALE_STR( "WARN_TERRAIN_COULD_NOT_WRITE_ITS_HEIGHT" ), resourceName().c_str() );
             }
         }
     }
 
     postBuild(context);
 
-    createVegetation( context, maps );
+    if ( _descriptor._hasVegetation )
+    {
+        createVegetation( context, maps );
+    }
 
     if ( Vegetation* vegetationPtr = Get( _vegetation ) )
     {
@@ -1449,7 +1495,7 @@ bool Terrain::loadResources( PlatformContext& context, TerrainMapImages& maps )
     // Every chunk's trees stand before any chunk's grass is placed: grass rules can answer to the canopy over it
     const auto& chunks = terrainChunks();
     ParallelForDescriptor vegetationJobs{};
-    vegetationJobs._iterCount = to_U32( chunks.size() );
+    vegetationJobs._iterCount = _descriptor._hasVegetation ? to_U32( chunks.size() ) : 0u;
     vegetationJobs._partitionSize = 1u;
     Parallel_For( context.taskPool( TaskPoolType::HIGH_PRIORITY ), vegetationJobs,
                   [&chunks, &context, vegetation = _vegetation]( const U32 start, const U32 end )
@@ -1481,7 +1527,8 @@ bool Terrain::loadResources( PlatformContext& context, TerrainMapImages& maps )
         vegetationPtr->allocateGrassBuffers( context );
     }
 
-    ++_collisionHeightRevision;
+    static std::atomic<U64> s_collisionHeightRevision{ 0u };
+    _collisionHeightRevision = ++s_collisionHeightRevision;
     Console::printfn( LOCALE_STR( "TERRAIN_LOAD_END" ), resourceName() );
     return true;
 }
@@ -1518,6 +1565,9 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
             vegDetails.treeDensities[meshIndex] = GetVariableF( _descriptor, Util::StringFormat( "treeDensity{}", i ) );
             vegDetails.treeDrawDistances[meshIndex] = GetVariableF( _descriptor, Util::StringFormat( "treeDrawDistance{}", i ) );
             vegDetails.treeSways[meshIndex] = GetVariableF( _descriptor, Util::StringFormat( "treeSways{}", i ) ) > 0.5f;
+            vegDetails.trunkDimensions[meshIndex].set(
+                GetVariableF( _descriptor, Util::StringFormat( "trunkRadius{}", i ) ),
+                GetVariableF( _descriptor, Util::StringFormat( "trunkHeight{}", i ) ) );
             vegDetails.treeSurfaces[meshIndex] = _descriptor._treeSurfaces[i - 1u];
             vegDetails.treeRotations[meshIndex].set(
                 GetVariableF( _descriptor, Util::StringFormat( "treeRotationX{}", i ) ),
@@ -1593,7 +1643,7 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
         std::shared_ptr<ImageTools::ImageData> image = maps.load( context, terrainLocation, grassMap._file );
         if ( image == nullptr )
         {
-            Console::errorfn( "Terrain [ {} ] cannot read its grass map [ {} ]. No grass grows from it.", resourceName().c_str(), grassMap._file );
+            Console::errorfn( LOCALE_STR( "ERROR_TERRAIN_CANNOT_READ_GRASS_MAP" ), resourceName().c_str(), grassMap._file );
             continue;
         }
         GrassMapLayer& layer = vegDetails.grassMaps.emplace_back();
@@ -1608,7 +1658,7 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
     }
     if ( vegDetails.treeMap == nullptr && ( !treeMap.empty() || !vegDetails.treeMeshes.empty() ) )
     {
-        Console::errorfn( "Terrain [ {} ] cannot read its tree map [ {} ]. It grows no trees.", resourceName().c_str(), treeMap );
+        Console::errorfn( LOCALE_STR( "ERROR_TERRAIN_CANNOT_READ_TREE_MAP" ), resourceName().c_str(), treeMap );
         vegDetails.treeMeshes.clear();
     }
 
@@ -1630,11 +1680,22 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
     }
 }
 
+CollisionGeometry Terrain::collisionGeometry() const
+{
+    const bool usable = _collisionHeightDataValid && getState() == ResourceState::RES_LOADED;
+    return {
+        ._vertices = usable ? &getVerts() : nullptr,
+        ._revision = _collisionHeightRevision,
+        ._gridSize = getDimensions(),
+        ._shape    = CollisionShape::HEIGHTFIELD,
+    };
+}
+
 void Terrain::clearGeometryRejection(SceneGraphNode& node)
 {
     if (RigidBodyComponent* body = node.get<RigidBodyComponent>())
     {
-        RigidBodyComponent::Attorney::rejectTerrainGeometry(*body, false);
+        RigidBodyComponent::Attorney::rejectGeometry( *body, false );
     }
 }
 
@@ -1713,7 +1774,6 @@ void Terrain::postLoad(SceneGraphNode* sgn)
 
         EditorComponentField toggleBoundsField = {};
         toggleBoundsField._name = "Toggle Quadtree Bounds";
-        toggleBoundsField._range = { toggleBoundsField._name.length() * 10.0f, 20.0f };
         toggleBoundsField._type = EditorComponentFieldType::BUTTON;
         toggleBoundsField._readOnly = false;
         _editorComponent->registerField(MOV(toggleBoundsField));
@@ -1812,6 +1872,18 @@ void Terrain::postLoad(SceneGraphNode* sgn)
         _initialSetupDone = true;
     }
 
+    if ( _descriptor._hasVegetation )
+    {
+        addVegetationNodes( sgn );
+    }
+
+    sgn->get<RenderingComponent>()->lockLoD(0u);
+
+    SceneNode::postLoad(sgn);
+}
+
+void Terrain::addVegetationNodes( SceneGraphNode* sgn )
+{
     ResourceDescriptor<TransformNode> vegTransformDescriptor{ "Vegetation" };
     Handle<TransformNode> vegTransformHandle = CreateResource( vegTransformDescriptor );
 
@@ -1830,21 +1902,24 @@ void Terrain::postLoad(SceneGraphNode* sgn)
     vegetationNodeDescriptor._serialize = false;
     vegetationNodeDescriptor._persistOnReset = true;
     vegetationNodeDescriptor._usageContext = NodeUsageContext::NODE_STATIC;
-    vegetationNodeDescriptor._componentMask = to_base( ComponentType::TRANSFORM ) |
-                                              to_base( ComponentType::BOUNDS ) |
-                                              to_base( ComponentType::RENDERING );
+    constexpr auto CHUNK_COMPONENTS = to_base( ComponentType::TRANSFORM ) |
+                                      to_base( ComponentType::BOUNDS ) |
+                                      to_base( ComponentType::RENDERING );
 
     for ( const TerrainChunk* chunk : _terrainChunks )
     {
+        const VegetationInstance* instance = Attorney::TerrainChunkVegetation::getVegetation( *chunk );
+        vegetationNodeDescriptor._componentMask = CHUNK_COMPONENTS;
+        if ( instance != nullptr && instance->hasTrunkColliders() )
+        {
+            vegetationNodeDescriptor._componentMask |= to_base( ComponentType::RIGID_BODY );
+        }
         vegetationNodeDescriptor._nodeHandle = FromSharedHandle( _vegetation );
         Util::StringFormatTo( vegetationNodeDescriptor._name, "Vegetation_chunk_{}", chunk->id() );
         vegetationNodeDescriptor._dataFlag = chunk->id();
-        vegParent->addChildNode( vegetationNodeDescriptor );
+        SceneGraphNode* chunkNode = vegParent->addChildNode( vegetationNodeDescriptor );
+        chunkNode->get<BoundsComponent>()->collisionsEnabled( false ); // the box covers the whole chunk
     }
-
-    sgn->get<RenderingComponent>()->lockLoD(0u);
-
-    SceneNode::postLoad(sgn);
 }
 
 bool Terrain::postLoad()

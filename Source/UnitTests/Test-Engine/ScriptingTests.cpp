@@ -6,6 +6,7 @@
 #include "Scripting/Headers/SceneScriptBindings.h"
 #include "Scenes/Headers/SceneState.h"
 #include "Platform/File/Headers/FileUpdateMonitor.h"
+#include "Utility/Headers/Localization.h"
 #include "Utility/Headers/XMLNode.h"
 
 namespace Divide
@@ -613,6 +614,132 @@ TEST_CASE( "Script hot reload recovers a script whose first eval failed", "[scri
     CHECK_COMPARE( reported, 2.0 );
 }
 
+TEST_CASE( "Script reports a failed hot reload apart from a successful one", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    const std::filesystem::path directory = MakeFixtureDirectory( "reload-failed" );
+    const std::filesystem::path scriptPath = directory / "failed.luau";
+    SCOPE_EXIT
+    {
+        const FileError removeError = removeDirectory( ResourcePath{ directory } );
+        DIVIDE_UNUSED( removeError );
+    };
+    WriteTextFile( scriptPath, "function value() report(1) end" );
+
+    D64 reported = 0.0;
+    I32 reloads = 0;
+    I32 failures = 0;
+    bool calledFromNotice = false;
+    Script input( scriptPath.string() );
+    REQUIRE( input.registerFunction( "report", [&reported]( const D64 v ) { reported = v; } ) );
+    const Script::NamedFunction value = input.followFunction( "value" );
+    input.onReload( [&reloads]( Script& ) { ++reloads; } );
+    input.onReloadFailed( [&failures, &calledFromNotice, value]( Script& script )
+    {
+        ++failures;
+        calledFromNotice = script.call( value );
+    } );
+    REQUIRE( input.eval() );
+    CHECK_EQUAL( failures, 0 );
+
+    SECTION( "The body fails" )
+    {
+        WriteTextFile( scriptPath, "function value() report(2) end error('broken body')" );
+    }
+    SECTION( "The edit does not compile" )
+    {
+        WriteTextFile( scriptPath, "function value( report(2) end" );
+    }
+    NotifyModified( scriptPath );
+
+    CHECK_EQUAL( failures, 1 );
+    CHECK_EQUAL( reloads, 0 );
+    CHECK_TRUE( calledFromNotice );
+    CHECK_COMPARE( reported, 1.0 );
+
+    WriteTextFile( scriptPath, "function value() report(3) end" );
+    NotifyModified( scriptPath );
+
+    CHECK_EQUAL( failures, 1 );
+    CHECK_EQUAL( reloads, 1 );
+    CHECK_TRUE( input.call( value ) );
+    CHECK_COMPARE( reported, 3.0 );
+}
+
+TEST_CASE( "Script finds a followed function again after each reload", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    const std::filesystem::path directory = MakeFixtureDirectory( "follow" );
+    const std::filesystem::path scriptPath = directory / "follow.luau";
+    SCOPE_EXIT
+    {
+        const FileError removeError = removeDirectory( ResourcePath{ directory } );
+        DIVIDE_UNUSED( removeError );
+    };
+    WriteTextFile( scriptPath, "function value() report(1) end" );
+
+    D64 reported = 0.0;
+    auto input = std::make_unique<Script>( scriptPath.string() );
+    REQUIRE( input->registerFunction( "report", [&reported]( const D64 v ) { reported = v; } ) );
+
+    SECTION( "The function is removed and added again" )
+    {
+        const Script::NamedFunction value = input->followFunction( "value" );
+        CHECK_FALSE( input->call( value ) );
+        CHECK_EQUAL( input->errorCount(), 0u );
+
+        bool readyInCallback = false;
+        input->onReload( [&readyInCallback, value]( Script& script ) { readyInCallback = script.call( value ); } );
+        REQUIRE( input->eval() );
+        CHECK_TRUE( input->call( value ) );
+        CHECK_COMPARE( reported, 1.0 );
+
+        WriteTextFile( scriptPath, "function other() report(2) end" );
+        NotifyModified( scriptPath );
+        CHECK_FALSE( readyInCallback );
+        CHECK_FALSE( input->call( value ) );
+        CHECK_COMPARE( reported, 1.0 );
+        CHECK_EQUAL( input->errorCount(), 1u );
+
+        WriteTextFile( scriptPath, "function value() report(3) end" );
+        NotifyModified( scriptPath );
+        CHECK_TRUE( readyInCallback );
+        CHECK_COMPARE( reported, 3.0 );
+    }
+
+    SECTION( "The owner is destroyed before the script" )
+    {
+        REQUIRE( input->eval() );
+        auto owner = std::make_unique<Script::NamedFunction>( input->followFunction( "value" ) );
+        CHECK_TRUE( input->call( *owner ) );
+        owner.reset();
+
+        WriteTextFile( scriptPath, "function value() report(2) end" );
+        NotifyModified( scriptPath );
+        CHECK_EQUAL( input->generation(), 2u );
+        CHECK_TRUE( input->call( input->followFunction( "value" ) ) );
+        CHECK_COMPARE( reported, 2.0 );
+    }
+
+    SECTION( "The script is destroyed before the owner" )
+    {
+        REQUIRE( input->eval() );
+        const Script::NamedFunction value = input->followFunction( "value" );
+        input.reset();
+
+        Script next( scriptPath.string() );
+        REQUIRE( next.registerFunction( "report", [&reported]( const D64 v ) { reported = v; } ) );
+        REQUIRE( next.eval() );
+        const Script::NamedFunction nextValue = next.followFunction( "value" );
+        CHECK_FALSE( next.call( value ) );
+        CHECK_COMPARE( reported, 0.0 );
+        CHECK_TRUE( next.call( nextValue ) );
+        CHECK_COMPARE( reported, 1.0 );
+    }
+}
+
 TEST_CASE( "Script hot reload only touches the edited file", "[scripting]" )
 {
     const ScriptTestScope scope{};
@@ -734,6 +861,7 @@ TEST_CASE( "Scene script bindings ignore invalid handles without allocating", "[
             setPosition(handle, position + vector.create(1, 2, 3))
             setRotation(handle, 90, 45, 10)
             setScale(handle, vector.create(2, 2, 2))
+            snapTransform(handle)
             setEmissive(handle, vector.create(-1, 2, 3))
             setLightColour(handle, vector.create(1, 0, 0))
             setLightIntensity(handle, 3)
@@ -1362,6 +1490,38 @@ TEST_CASE( "Script hot reload picks up writes made before its directory was watc
 
     CHECK_EQUAL( changedReloads, 1 );
     CHECK_EQUAL( unchangedReloads, 0 );
+}
+
+TEST_CASE( "Scene scripts can read engine and project-override locale strings", "[scripting][localization]" )
+{
+    const ScriptTestScope scope{};
+    const ResourcePath overrideDir{ MakeFixtureDirectory( "locale-override" ) };
+    SCOPE_EXIT
+    {
+        Locale::ClearProjectOverridePath();
+        DIVIDE_UNUSED( removeDirectory( overrideDir ) );
+    };
+
+    const std::string_view projectIni =
+        "[GameScript]\n"
+        "SCRIPT_TEST_KEY = Hello from project\n"
+        "ERROR_UNKNOWN = Overridden by project\n";
+    REQUIRE( writeFile( overrideDir, "enGB.ini", projectIni.data(), projectIni.size(), FileType::TEXT ) == FileError::NONE );
+    REQUIRE( Locale::SetProjectOverridePath( overrideDir ) == ErrorCode::NO_ERR );
+
+    SceneScriptBindings bindings( nullptr );
+    Script input( R"(
+        assert(getLocaleString("SCRIPT_TEST_KEY") == "Hello from project")
+        assert(getLocaleString("ERROR_UNKNOWN") == "Overridden by project")
+        assert(getLocaleString("NON_EXISTENT_SCRIPT_LOCALE_KEY") == nil)
+        assert(getLocaleString("") == nil)
+        assert(getLocaleString(string.rep("A", 4096)) == nil)
+        return 1
+    )" );
+    REQUIRE( bindings.registerWith( input ) );
+    D64 result = 0.0;
+    CHECK_TRUE( input.eval( result ) );
+    CHECK_COMPARE( result, 1.0 );
 }
 
 TEST_CASE( "An empty script VM stays within its memory budget", "[scripting]" )

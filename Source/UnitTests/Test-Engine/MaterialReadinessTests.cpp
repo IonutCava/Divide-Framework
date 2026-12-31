@@ -3,6 +3,7 @@
 #include "UnitTests/unitTestCommon.h"
 #include "Utility/Headers/XMLNode.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
+#include "UnitTests/Test-Platform/TemporaryDirectory.h"
 #include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
 #include "UnitTests/Test-Engine/AllocationTrackerTestAccess.h"
 #include "UnitTests/Test-Engine/ConsoleScope.h"
@@ -2385,6 +2386,46 @@ namespace Divide
         CHECK( needsNewShader() );
     }
 
+    TEST_CASE( "Rough reflections rebuild the shader when toggled and survive XML round trips", "[materials][shader]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "rough-reflections-test" } };
+        auto ret = material.update( 0u );
+        DIVIDE_UNUSED( ret );
+        const auto needsNewShader = [&material]()
+        {
+            return ( material.update( 0u ) & to_base( MaterialUpdateResult::NEW_SHADER ) ) != 0u;
+        };
+
+        material.properties().roughReflections( true );
+        CHECK( needsNewShader() );
+        material.properties().roughReflections( true );
+        CHECK_FALSE( needsNewShader() );
+
+        XML::Document tree;
+        const XML::Node savedMaterial = tree.root().appendChild( "Material" );
+        material.saveToXML( savedMaterial );
+
+        Material loaded{ ResourceDescriptor<Material>{ "rough-reflections-load-test" } };
+        loaded.loadFromXML( savedMaterial );
+        CHECK( loaded.properties().roughReflections() );
+    }
+
+    TEST_CASE( "Rough planar reflections make a dielectric reflective", "[materials]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "rough-dielectric-test" } };
+        material.properties().metallic( 0.f );
+        material.properties().roughness( 1.f );
+        material.properties().reflectorType( ReflectorType::PLANAR );
+        CHECK_FALSE( material.isReflective() );
+
+        material.properties().roughReflections( true );
+        CHECK( material.isReflective() );
+
+        // The setting belongs to planar reflectors
+        material.properties().reflectorType( ReflectorType::CUBE );
+        CHECK_FALSE( material.isReflective() );
+    }
+
     TEST_CASE( "Dielectric specular terms build an extension block, rebuild the shader only when they leave the defaults and survive XML round trips", "[materials][shader]" )
     {
         using MaterialExtensions::DielectricSpecular;
@@ -2569,14 +2610,8 @@ namespace Divide
         // A saved specular map scales the intensity by its mean and is not loaded. This map averages 0.5,
         // so white specular at exponent 100 converts to exponent 0.5 * 108 - 8 = 46.
         // The decode cache lives for the whole process and keys on the path, so the map goes in a fresh directory.
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const ResourcePath mapDirectory{ ( getTemporaryDirectory().fileSystemPath() / ( "divide-legacy-specular-" + std::to_string( suffix ) ) ).string() };
-        REQUIRE( createDirectory( mapDirectory ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( mapDirectory );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-legacy-specular" };
+        const ResourcePath& mapDirectory = temporary._path;
         constexpr std::array<Byte, 8u> halfMeanTexels{ {
             Byte{ 0u },   Byte{ 0u },   Byte{ 0u },   Byte{ 255u },
             Byte{ 255u }, Byte{ 255u }, Byte{ 255u }, Byte{ 255u } } };

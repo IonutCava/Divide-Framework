@@ -46,7 +46,7 @@ bool Configuration::loadSettings( const ResourcePath& sharedDirectory, const Res
 
     if ( !SerializerContext.readOverrides( userDirectory, fileName ) )
     {
-        Console::errorfn( "Cannot recover personal settings. Using shared defaults without saving." );
+        Console::errorfn( LOCALE_STR( "ERROR_CONFIG_CANNOT_RECOVER_PERSONAL_SETTINGS_USING_SHARED" ) );
         return true;
     }
     if ( SerializerContext.rootNode() )
