@@ -6,12 +6,20 @@
 #include "Geometry/Material/Headers/ShaderComputeQueue.h"
 
 namespace Divide {
+namespace
+{
+    /// Hash_combine alone lets a newer generation cancel out against a nearby slot
+    [[nodiscard]] size_t HashProgram( const Handle<ShaderProgram> handle ) noexcept
+    {
+        return to_size( to_U32( handle ) * 0x9E3779B97F4A7C15ull );
+    }
+}
+
 size_t GetHash( const PipelineDescriptor& descriptor )
 {
     size_t hash = GetHash(descriptor._stateBlock);
     Util::Hash_combine( hash, descriptor._multiSampleCount,
-                        descriptor._shaderProgramHandle._generation,
-                        descriptor._shaderProgramHandle._index,
+                        HashProgram( descriptor._shaderProgramHandle ),
                         descriptor._primitiveTopology,
                         descriptor._alphaToCoverage );
 
@@ -90,8 +98,7 @@ namespace
 
         Util::Hash_combine( hash,
                             descriptor._multiSampleCount,
-                            descriptor._shaderProgramHandle._generation,
-                            descriptor._shaderProgramHandle._index,
+                            HashProgram( descriptor._shaderProgramHandle ),
                             descriptor._primitiveTopology,
                             descriptor._alphaToCoverage);
 

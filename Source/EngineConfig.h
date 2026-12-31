@@ -329,6 +329,21 @@ namespace Decals
     static_assert(MAX_DECAL_DEFINITIONS <= 65536u, "Records store the definition index in 16 bits");
 } // namespace Decals
 
+namespace HeatHaze
+{
+    constexpr U32 MAX_VISIBLE_VOLUMES = 16u; ///< per view, the nearest first; each costs a ray test on every pixel
+    constexpr F32 MIN_VISIBLE_SHIFT_PIXELS = 0.25f; ///< volumes that shift the picture by less are not drawn
+    constexpr F32 MIN_SHIFT_DISTANCE = 1.f; ///< metres; closer volumes shift as if this far away. Matches heatHaze.glsl
+    /// Bounds of the authored values: metres, metres per second and a fraction
+    constexpr F32 MIN_SIZE = 0.01f;
+    constexpr F32 MAX_SIZE = 1000.f;
+    constexpr F32 MAX_STRENGTH = 0.5f;
+    constexpr F32 MAX_SPEED = 20.f;
+    constexpr F32 MIN_RIPPLE_SIZE = 0.01f;
+    constexpr F32 MAX_RIPPLE_SIZE = 10.f;
+    constexpr F32 MIN_EDGE_SOFTNESS = 0.05f;
+} // namespace HeatHaze
+
 namespace Navigation
 {
     /// Geometry capture with more vertices than this is spread over the high-priority task pool
@@ -439,6 +454,12 @@ namespace Editor
     constexpr F32 GIZMO_THICKNESS = 2.f; ///< 1 is ImGuizmo's own size
     constexpr F32 GIZMO_MIN_THICKNESS = 1.f;
     constexpr F32 GIZMO_MAX_THICKNESS = 4.f;
+    /// A new node goes to the surface in view if it is within this distance, in metres
+    constexpr F32 NEW_NODE_MAX_DISTANCE = 100.f;
+    /// Distance from the camera, in metres, without such a surface
+    constexpr F32 NEW_NODE_FREE_DISTANCE = 5.f;
+    /// Height above the surface, in metres, for lights and other nodes without a shape
+    constexpr F32 NEW_NODE_RAISED_HEIGHT = 2.f;
 } // namespace Editor
 
 namespace Camera
@@ -479,6 +500,10 @@ namespace EditorPreview
 {
     constexpr F32 ORBIT_DEGREES_PER_PIXEL = 0.25f;
     constexpr F32 ZOOM_STEP_PER_TICK      = 0.9f;
+    constexpr F32 MATERIAL_SHAPE_RADIUS   = 1.1f;
+    constexpr U8  RENDERS_PER_CHANGE      = 3u; ///< A changed material needs a frame to ask for its shader
+    constexpr U8  FRAMES_KEPT_HIDDEN      = 120u; ///< A preview out of sight lets go of its GPU memory after these
+    constexpr F32 MAX_MATERIAL_PIXELS     = 2'000'000.f; ///< Two targets with colour and depth then take about 32 MB
 } // namespace EditorPreview
 
 /// Speeds are in metres per second and distances in metres
@@ -723,6 +748,10 @@ constexpr U8 MAX_CULL_DISTANCES = 1u;
 constexpr U8 MAX_REFLECTIVE_PLANAR_NODES_IN_VIEW = Build::IS_DEBUG_BUILD ? 3u : 5u;
 constexpr U8 MAX_REFLECTIVE_CUBE_NODES_IN_VIEW = Build::IS_DEBUG_BUILD ? 3u : 5u;
 
+constexpr U16 PLANAR_MIRROR_BLUR_KERNEL_SIZE = 1u; ///< Texels. Softens the reflection's aliased edges
+
+constexpr I32 PLANAR_REFLECTION_FILTER_MARGIN = 2; ///< Texels drawn around the face, so that filtering does not reach the clear colour
+
 /// Similar to MAX_REFLECTIVE_*_NODES_IN_VIEW but for custom refraction passes (e.g. Water, special glass, etc). Also a candidate for removal
 constexpr U8 MAX_REFRACTIVE_PLANAR_NODES_IN_VIEW = Build::IS_DEBUG_BUILD ? 2u : 4u;
 constexpr U8 MAX_REFRACTIVE_CUBE_NODES_IN_VIEW = Build::IS_DEBUG_BUILD ? 2u : 4u;
@@ -821,6 +850,10 @@ namespace Lighting {
     constexpr F32 SOFT_SHADOW_MAX_FILTER_TEXELS = 64.f;
     /// Largest directional light source angle, in degrees, that the editor accepts
     constexpr F32 MAX_SHADOW_SOURCE_ANGLE_DEGREES = 10.f;
+    /// A screen-space shadow ray starts in front of its surface if the cosine between the ray and the surface's normal is above
+    /// this. The same limit decides whether a surface is turned towards the sun. More than zero, so that the error in a normal
+    /// rebuilt from depth does not shade grazing surfaces
+    constexpr F32 SCREEN_SPACE_SHADOW_MIN_FACING_COSINE = 0.05f;
 
     /// World AO keeps one top-down depth map per level, each centred on the camera. Finer levels come first
     constexpr U8 WORLD_AO_LEVEL_COUNT = 2u;

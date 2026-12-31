@@ -6,6 +6,7 @@
 
 #include "lightingCalc.frag"
 #include "turboColormap.frag"
+#include "utility.frag"
 
 // Blending and alpha-to-coverage need the real alpha, so tone mapping still applies to those debug colours
 #if defined(OIT_PASS) || defined(TRANSPARENCY_PASS) || defined(ALPHA_TO_COVERAGE)
@@ -67,7 +68,7 @@ bool getDebugColour(in PBRMaterial material, in NodeMaterialData materialData, i
         {
             const float NdotV = max(dot(normalWV, viewVec), 0.f);
             vec3 iblRadiance = vec3(0.f);
-    #if !defined(NO_ENV_MAPPING) && !defined(NO_IBL)
+    #if defined(SKY_LIGHT_SHARE) || (!defined(NO_ENV_MAPPING) && !defined(NO_IBL))
             PBRMaterial materialCopy = material;
             materialCopy._diffuseColour = vec3(1.f - material._metallic);
             iblRadiance = ApplyIBL(materialCopy, viewVec, normalWV, NdotV, VAR._vertexW.xyz, dvd_ProbeIndex(materialData), positionDx, positionDy, gradients);
@@ -155,8 +156,8 @@ bool getDebugColour(in PBRMaterial material, in NodeMaterialData materialData, i
         } break;
         case DEBUG_PARALLAX_HEIGHT: debugColour = vec3( g_visibleRelief.x ); break;
         case DEBUG_PARALLAX_DEPTH: debugColour = vec3( clamp( g_visibleRelief.y, 0.f, 1.f ) ); break;
-        case DEBUG_PARALLAX_SOURCES: debugColour = reliefSources( int( MATERIAL_IDX ) ); break;
-        case DEBUG_PARALLAX_METRICS: debugColour = reliefMetrics(); break;
+        case DEBUG_PARALLAX_SOURCES: debugColour = ToLinearAccurate( reliefSources( int( MATERIAL_IDX ) ) ); break;
+        case DEBUG_PARALLAX_METRICS: debugColour = ToLinearAccurate( reliefMetrics() ); break;
         case DEBUG_PARALLAX_STEPS:
         {
             if ( g_visibleRelief.z > 0.f )
@@ -218,7 +219,11 @@ bool getDebugColour(in PBRMaterial material, in NodeMaterialData materialData, i
         } break;
         case DEBUG_WORLD_AO:
         {
-            debugColour = vec3( getWorldAO(positionDx, positionDy) );
+    #if defined(SKY_LIGHT_SHARE)
+            debugColour = vec3( worldAOSkyVisibility( VAR._vertexW.xyz, WORLD_AO_DEPTH_BIAS ) );
+    #else //SKY_LIGHT_SHARE
+            debugColour = vec3( getWorldAO( positionDx, positionDy ) );
+    #endif //SKY_LIGHT_SHARE
         } break;
         case DEBUG_SHADOW_PENUMBRA:
         {

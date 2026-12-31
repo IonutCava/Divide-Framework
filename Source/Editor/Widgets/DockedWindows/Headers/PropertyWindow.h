@@ -63,6 +63,8 @@ class PropertyWindow final : public DockedWindow, public PlatformContextComponen
         [[nodiscard]] bool printComponent(SceneGraphNode* sgnNode, EditorComponent* comp, F32 xOffset, F32 smallButtonWidth);
 
         [[nodiscard]] bool drawCamera( Camera* cam);
+        [[nodiscard]] bool drawStaticToggle( const SceneGraphNode& sgnNode );
+        [[nodiscard]] bool drawSunToggle( const SceneGraphNode& sgnNode );
 
         [[nodiscard]] const Selections& selections() const;
         [[nodiscard]] SceneGraphNode* node(I64 guid) const;

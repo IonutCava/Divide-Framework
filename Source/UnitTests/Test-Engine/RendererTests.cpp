@@ -51,6 +51,7 @@
 #include "Rendering/Lighting/Headers/VolumetricScattering.h"
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Rendering/RenderPass/Headers/NodeBufferedData.h"
+#include "Rendering/RenderPass/Headers/PlanarReflector.h"
 #include "Rendering/RenderPass/Headers/RenderPassExecutor.h"
 #include "Rendering/RenderPass/Headers/RenderQueue.h"
 #include "Rendering/RenderPass/Headers/RenderBin.h"
@@ -1209,6 +1210,140 @@ namespace Divide
         // Without LoD partitions every level draws the node's own command.
         CHECK( RenderingComponent::DrawnLoDLevel( LoDOffsets{}, 2u ) == 0u );
         CHECK( RenderingComponent::DrawnLoDLevel( {}, 2u ) == 0u );
+    }
+
+    TEST_CASE( "Planar targets keep the render aspect ratio with the configured short side", "[renderer][reflection]" )
+    {
+        CHECK( GFXDevice::PlanarTargetResolution( vec2<U16>( 1920u, 1080u ), 1024u ) == vec2<U16>( 1820u, 1024u ) );
+        CHECK( GFXDevice::PlanarTargetResolution( vec2<U16>( 1080u, 1920u ), 1024u ) == vec2<U16>( 1024u, 1820u ) );
+        // Never sharper than the screen they are sampled from
+        CHECK( GFXDevice::PlanarTargetResolution( vec2<U16>( 1280u, 720u ), 1024u ) == vec2<U16>( 1280u, 720u ) );
+        // A minimised window still gets a valid target
+        CHECK( GFXDevice::PlanarTargetResolution( vec2<U16>( 0u, 0u ), 1024u ) == vec2<U16>( 1u, 1u ) );
+    }
+
+    TEST_CASE( "Planar reflectors mirror the scene about their local +Y face", "[renderer][reflection]" )
+    {
+        // A 4 x 0.5 x 4 slab whose top face is the mirror
+        const BoundingBox slab{ float3( -2.f, -0.25f, -2.f ), float3( 2.f, 0.25f, 2.f ) };
+
+        SECTION( "An upright slab mirrors about its top face" )
+        {
+            const Plane<F32> plane = PlanarReflector::FacePlane( float3( 3.f, 1.f, -4.f ), quatf{}, float3( 1.f ), slab );
+            CHECK( plane._normal.y == Catch::Approx( 1.f ) );
+            CHECK( plane.signedDistanceToPoint( float3( 0.f, 1.25f, 0.f ) ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
+            CHECK( plane.signedDistanceToPoint( float3( 7.f, 3.25f, 9.f ) ) == Catch::Approx( 2.f ) );
+            CHECK( plane.signedDistanceToPoint( float3( 3.f, 1.f, -4.f ) ) < 0.f );
+        }
+        SECTION( "Scale moves the face along the mirror normal" )
+        {
+            const Plane<F32> plane = PlanarReflector::FacePlane( float3( 0.f ), quatf{}, float3( 5.f, 4.f, 5.f ), slab );
+            CHECK( plane.signedDistanceToPoint( float3( 0.f, 1.f, 0.f ) ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
+        }
+        SECTION( "A slab stood up facing +Z mirrors about its front face" )
+        {
+            const quatf standUp( WORLD_X_AXIS, Angle::to_RADIANS( Angle::DEGREES_F{ 90.f } ) );
+            const Plane<F32> plane = PlanarReflector::FacePlane( float3( 0.f, 2.f, -6.f ), standUp, float3( 1.f ), slab );
+            CHECK( plane._normal.z == Catch::Approx( 1.f ) );
+            CHECK( plane._normal.y == Catch::Approx( 0.f ).margin( 1e-5f ) );
+            CHECK( plane.signedDistanceToPoint( float3( 1.f, 3.f, -5.75f ) ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
+            CHECK( plane.signedDistanceToPoint( float3( 0.f, 2.f, 0.f ) ) > 0.f );
+        }
+        SECTION( "The face corners are the top corners of the bounds, on the face plane" )
+        {
+            const quatf standUp( WORLD_X_AXIS, Angle::to_RADIANS( Angle::DEGREES_F{ 90.f } ) );
+            const float3 position( 0.f, 2.f, -6.f );
+            const float3 scale( 2.f, 1.f, 1.f );
+            const Plane<F32> plane = PlanarReflector::FacePlane( position, standUp, scale, slab );
+            const std::array<float3, 4> corners = PlanarReflector::FaceCorners( position, standUp, scale, slab );
+            for ( const float3& corner : corners )
+            {
+                CAPTURE( corner.x, corner.y, corner.z );
+                CHECK( plane.signedDistanceToPoint( corner ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
+                CHECK( std::abs( corner.x ) == Catch::Approx( 4.f ) );
+                CHECK( std::abs( corner.y - 2.f ) == Catch::Approx( 2.f ) );
+            }
+        }
+    }
+
+    TEST_CASE( "Planar reflectors render only the screen rectangle their face covers", "[renderer][reflection]" )
+    {
+        // An orthographic view of x in [-8, 8] and y in [-4, 4] onto a 200 x 100 target: 12.5 texels per unit
+        Camera camera{ "planar-screen-rect-test", Camera::Mode::STATIC };
+        camera.lookAt( float3( 0.f, 0.f, 10.f ), float3( 0.f ), WORLD_Y_AXIS );
+        camera.setProjection( float4( -8.f, 8.f, -4.f, 4.f ), float2( 0.1f, 100.f ) );
+        camera.updateLookAt();
+        const mat4<F32> orthoViewProjection = Camera::FullViewProjection( camera.snapshot() );
+        const vec2<U16> targetSize( 200u, 100u );
+        const auto quad = []( const F32 x0, const F32 x1, const F32 y0, const F32 y1, const F32 z0, const F32 z1 )
+        {
+            return std::array<float3, 4>{ float3( x0, y0, z0 ), float3( x1, y0, z0 ), float3( x1, y1, z1 ), float3( x0, y1, z1 ) };
+        };
+
+        SECTION( "A face in view covers its texels plus the margin" )
+        {
+            CHECK( PlanarReflector::ScreenRect( quad( -4.f, 4.f, 0.f, 2.f, 0.f, 0.f ), orthoViewProjection, targetSize, vec2<I32>( 0, 0 ) ) == Rect<I32>( 50, 50, 100, 25 ) );
+            CHECK( PlanarReflector::ScreenRect( quad( -4.f, 4.f, 0.f, 2.f, 0.f, 0.f ), orthoViewProjection, targetSize, vec2<I32>( 3, 2 ) ) == Rect<I32>( 47, 48, 106, 29 ) );
+            // Partial texels round outwards
+            CHECK( PlanarReflector::ScreenRect( quad( -3.96f, 3.96f, 0.04f, 1.96f, 0.f, 0.f ), orthoViewProjection, targetSize, vec2<I32>( 0, 0 ) ) == Rect<I32>( 50, 50, 100, 25 ) );
+        }
+        SECTION( "The rectangle stays inside the target" )
+        {
+            CHECK( PlanarReflector::ScreenRect( quad( 4.f, 12.f, -2.f, 2.f, 0.f, 0.f ), orthoViewProjection, targetSize, vec2<I32>( 3, 3 ) ) == Rect<I32>( 147, 22, 53, 56 ) );
+            CHECK( PlanarReflector::ScreenRect( quad( -12.f, 12.f, -6.f, 6.f, 0.f, 0.f ), orthoViewProjection, targetSize, vec2<I32>( 8, 8 ) ) == Rect<I32>( 0, 0, 200, 100 ) );
+        }
+        SECTION( "A face off screen covers nothing" )
+        {
+            const Rect<I32> offScreen = PlanarReflector::ScreenRect( quad( 10.f, 12.f, -2.f, 2.f, 0.f, 0.f ), orthoViewProjection, targetSize, vec2<I32>( 3, 3 ) );
+            CHECK( offScreen.z == 0 );
+            CHECK( offScreen.w == 0 );
+        }
+
+        // A perspective view from the origin down -Z
+        camera.lookAt( float3( 0.f ), float3( 0.f, 0.f, -1.f ), WORLD_Y_AXIS );
+        camera.setProjection( 2.f, 60.f, float2( 0.1f, 100.f ) );
+        camera.updateLookAt();
+        const mat4<F32> viewProjection = Camera::FullViewProjection( camera.snapshot() );
+
+        SECTION( "Only the part of a face in front of the eye counts" )
+        {
+            const Rect<I32> behind = PlanarReflector::ScreenRect( quad( -1.f, 1.f, -1.f, -1.f, 2.f, 5.f ), viewProjection, targetSize, vec2<I32>( 0, 0 ) );
+            CHECK( behind.z == 0 );
+            CHECK( behind.w == 0 );
+
+            // A floor running from behind the eye to in front of it reaches down to the bottom edge and across the screen, but stays
+            // below the horizon
+            const Rect<I32> floor = PlanarReflector::ScreenRect( quad( -1.f, 1.f, -1.f, -1.f, 5.f, -5.f ), viewProjection, targetSize, vec2<I32>( 0, 0 ) );
+            CHECK( floor == Rect<I32>( 0, 0, 200, floor.w ) );
+            CHECK( floor.w > 0 );
+            CHECK( floor.w < 50 );
+        }
+        SECTION( "A face thousands of units across that crosses the eye plane still reaches the screen edge" )
+        {
+            // WarScene's water, 4608 units across, seen from just above its surface: it fills the screen below the horizon
+            camera.lookAt( float3( 0.f, 0.25f, 0.f ), float3( 0.f, 0.25f, -1.f ), WORLD_Y_AXIS );
+            camera.updateLookAt();
+            const Rect<I32> water = PlanarReflector::ScreenRect( quad( -2304.f, 2304.f, 0.f, 0.f, 2304.f, -2304.f ),
+                                                                 Camera::FullViewProjection( camera.snapshot() ),
+                                                                 targetSize,
+                                                                 vec2<I32>( 0, 0 ) );
+            CHECK( water == Rect<I32>( 0, 0, 200, 50 ) );
+        }
+        SECTION( "Points on the mirror plane keep their screen position in the reflected view" )
+        {
+            camera.lookAt( float3( 2.f, 3.f, 8.f ), float3( 0.f ), WORLD_Y_AXIS );
+            camera.updateLookAt();
+            Camera reflected{ "planar-screen-rect-reflected", Camera::Mode::STATIC };
+            reflected.fromCamera( camera );
+            reflected.setReflection( Plane<F32>( WORLD_Y_AXIS, 0.f ) );
+            reflected.updateLookAt();
+
+            const float4 point( 1.5f, 0.f, -2.f, 1.f );
+            const float4 viewClip = Camera::FullViewProjection( camera.snapshot() ) * point;
+            const float4 reflectedClip = Camera::FullViewProjection( reflected.snapshot() ) * point;
+            CHECK( reflectedClip.x / reflectedClip.w == Catch::Approx( viewClip.x / viewClip.w ).margin( 1e-4f ) );
+            CHECK( reflectedClip.y / reflectedClip.w == Catch::Approx( viewClip.y / viewClip.w ).margin( 1e-4f ) );
+        }
     }
 
     TEST_CASE( "Render settings reach submeshes below transform-only nodes", "[renderer][scene_graph]" )
@@ -3272,6 +3407,10 @@ namespace Divide
             const Pipeline changed{ bakedStates[i] };
             CHECK( VKPipelineCacheKey::From( changed, rendering ) != baseKey );
         }
+        PipelineDescriptor movedAttribute = descriptor;
+        movedAttribute._vertexFormat._attributes[1] = bakedStates[6]._vertexFormat._attributes[0];
+        CHECK( GetHash( movedAttribute ) != GetHash( bakedStates[6] ) );
+        CHECK( Pipeline{ movedAttribute }.vertexFormatHash() != Pipeline{ bakedStates[6] }.vertexFormatHash() );
         CHECK( descriptor != bakedStates[4] );
         CHECK_FALSE( descriptor == bakedStates[4] );
 
@@ -3413,6 +3552,38 @@ namespace Divide
         const Pipeline positivePipeline{ positiveDescriptor };
         const Pipeline negativePipeline{ negativeDescriptor };
         CHECK( negativePipeline.stateHash() != positivePipeline.stateHash() );
+    }
+
+    TEST_CASE( "Pipelines of different shader programs never share a key", "[render_smoke][pipeline]" )
+    {
+        // A reloaded program often takes a slot near a released one, whose pipelines stay in the cache
+        std::unordered_set<size_t> descriptorKeys;
+        std::unordered_set<size_t> compiledKeys;
+        std::unordered_set<size_t> stateKeys;
+        size_t pipelineCount = 0u;
+
+        PipelineDescriptor descriptor{};
+        descriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
+        for ( const U8 sampleCount : { to_U8( 0u ), to_U8( 4u ) } )
+        {
+            descriptor._multiSampleCount = sampleCount;
+            for ( U32 generation = 0u; generation < 4u; ++generation )
+            {
+                for ( U32 index = 0u; index < 512u; ++index )
+                {
+                    descriptor._shaderProgramHandle = Handle<ShaderProgram>{ ._generation = generation, ._index = index };
+                    const Pipeline pipeline{ descriptor };
+                    descriptorKeys.insert( GetHash( descriptor ) );
+                    compiledKeys.insert( pipeline.compiledPipelineHash() );
+                    stateKeys.insert( pipeline.stateHash() );
+                    ++pipelineCount;
+                }
+            }
+        }
+
+        CHECK( descriptorKeys.size() == pipelineCount );
+        CHECK( compiledKeys.size() == pipelineCount );
+        CHECK( stateKeys.size() == pipelineCount );
     }
 
     TEST_CASE( "Vulkan rebinds retained graphics pipelines when pass compatibility changes", "[render_smoke][pipeline]" )
@@ -4427,6 +4598,67 @@ namespace Divide
         CHECK( std::get<0>( commands.validate() ) == GFX::ErrorType::NONE );
         commands.clear();
         CHECK( commands.commands().empty() );
+    }
+
+    TEST_CASE( "Batching keeps viewport and scissor commands that the previous state does not cover", "[renderer][command_buffer]" )
+    {
+        const Rect<I32> area{ 10, 20, 30, 40 };
+        const auto countOf = []( const GFX::CommandBuffer& buffer, const GFX::CommandType type )
+        {
+            return std::ranges::count_if( buffer.commands(), [type]( const GFX::CommandBase* cmd )
+            {
+                return cmd->type() == type;
+            } );
+        };
+
+        // Batching validates the buffer, and a draw needs a pipeline
+        PipelineDescriptor descriptor{};
+        descriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
+        const Pipeline pipeline{ descriptor };
+        GFX::CommandBuffer commands;
+        const auto draw = [&pipeline, &commands]
+        {
+            commands.add<GFX::BindPipelineCommand>()->_pipeline = &pipeline;
+            commands.add<GFX::DrawCommand>()->_drawCommands.emplace_back()._cmd.indexCount = 3u;
+        };
+
+        SECTION( "Each render pass resets them, so every pass keeps its own" )
+        {
+            for ( U8 pass = 0u; pass < 2u; ++pass )
+            {
+                commands.add<GFX::BeginRenderPassCommand>();
+                commands.add<GFX::SetViewportCommand>()->_viewport = area;
+                commands.add<GFX::SetScissorCommand>()->_rect = area;
+                draw();
+                commands.add<GFX::EndRenderPassCommand>();
+            }
+            commands.batch();
+            CHECK( countOf( commands, GFX::CommandType::SET_VIEWPORT ) == 2 );
+            CHECK( countOf( commands, GFX::CommandType::SET_SCISSOR ) == 2 );
+        }
+        SECTION( "A pushed viewport is not the one set before it" )
+        {
+            commands.add<GFX::BeginRenderPassCommand>();
+            commands.add<GFX::SetViewportCommand>()->_viewport = area;
+            commands.add<GFX::PushViewportCommand>()->_viewport = Rect<I32>{ 0, 0, 5, 5 };
+            commands.add<GFX::SetViewportCommand>()->_viewport = area;
+            draw();
+            commands.add<GFX::PopViewportCommand>();
+            commands.add<GFX::EndRenderPassCommand>();
+            commands.batch();
+            CHECK( countOf( commands, GFX::CommandType::SET_VIEWPORT ) == 2 );
+        }
+        SECTION( "Repeats within one pass are still dropped" )
+        {
+            commands.add<GFX::BeginRenderPassCommand>();
+            commands.add<GFX::SetViewportCommand>()->_viewport = area;
+            draw();
+            commands.add<GFX::SetViewportCommand>()->_viewport = area;
+            draw();
+            commands.add<GFX::EndRenderPassCommand>();
+            commands.batch();
+            CHECK( countOf( commands, GFX::CommandType::SET_VIEWPORT ) == 1 );
+        }
     }
 
     namespace

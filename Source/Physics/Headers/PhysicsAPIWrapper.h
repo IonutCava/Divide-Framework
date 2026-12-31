@@ -54,17 +54,6 @@ enum class PhysicsQueryStatus : U8
     EXECUTED
 };
 
-enum class RigidBodyShape : U8 {
-    SHAPE_SPHERE = 0,
-    SHAPE_PLANE,
-    SHAPE_CAPSULE,
-    SHAPE_BOX,
-    SHAPE_CONVEXMESH,
-    SHAPE_TRIANGLEMESH,
-    SHAPE_HEIGHTFIELD,
-    SHAPE_COUNT
-};
-
 class Scene;
 class PhysicsAsset;
 class PhysicsCharacter;
@@ -106,14 +95,6 @@ enum class PhysicsDragMode : U8
         std::max(std::abs(localHalfExtent.y * worldScale.y), minHalfExtent),
         std::max(std::abs(localHalfExtent.z * worldScale.z), minHalfExtent)
     };
-}
-
-/// Local bounds for a quad collider: the quad's bounds without their +Z depth margin. The margin is in local units,
-/// so on a large quad it would lift the collider's top well above the rendered surface.
-[[nodiscard]] inline BoundingBox QuadColliderBounds(BoundingBox localBounds, const F32 depthMargin) noexcept
-{
-    localBounds._max.z = std::max(localBounds._min.z, localBounds._max.z - depthMargin);
-    return localBounds;
 }
 
 /// Collider shape offset from the body origin: the local bounds centre scaled by the (possibly mirrored) world scale,
@@ -207,7 +188,7 @@ struct PhysicsBodyCounts
     U32 _contactCap = 0u;
     U32 _tempAllocatorMiB = 0u;
     /// Buoyancy volumes that are active and have a valid box
-    U32 _waterVolumes = 0u;
+    U32 _fluidVolumes = 0u;
     /// Character controllers in the world, and how many of them stand on ground or steep ground
     U32 _characters = 0u;
     U32 _groundedCharacters = 0u;

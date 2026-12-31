@@ -22,6 +22,7 @@
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/Video/Headers/IMPrimitive.h"
+#include "Platform/Video/Headers/PlanarTargets.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 
 #include "Scenes/Headers/SceneState.h"
@@ -35,6 +36,7 @@
 #include "Rendering/Lighting/Headers/LightPool.h"
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Rendering/RenderPass/Headers/NodeBufferedData.h"
+#include "Rendering/RenderPass/Headers/PlanarReflector.h"
 #include "Rendering/RenderPass/Headers/RenderPassExecutor.h"
 
 #include "Utility/Headers/Localization.h"
@@ -57,6 +59,16 @@ namespace Divide
         std::atomic<U32> g_displayLoDView{ 0u };
         Mutex g_lodCounterGroupLock;
         std::atomic<U32> g_renderPackageCount{ 0u };
+
+        struct PlanarUsers
+        {
+            Mutex _lock; ///< Scenes register components from worker threads
+            vector<RenderingComponent*> _components;
+            std::atomic<U32> _reflectors{ 0u };
+            std::atomic<U32> _refractors{ 0u };
+        };
+
+        PlanarUsers g_planarUsers;
 
         void SetInstanceBufferDefine( Material& material, const bool enabled )
         {
@@ -198,7 +210,7 @@ namespace Divide
                 }
                 else
                 {
-                    Console::errorfn("Invalid World AO participation value: {}", value);
+                    Console::errorfn(LOCALE_STR( "ERROR_ECS_INVALID_WORLD_AO_PARTICIPATION_VALUE" ), value);
                 }
             };
             worldAOField._displayNameGetter = [](const U32 index, [[maybe_unused]] void* userData) noexcept
@@ -234,8 +246,98 @@ namespace Divide
     {
         g_renderPackageCount.fetch_sub( to_U32( _renderPackages.size() ), std::memory_order_relaxed );
 
+        updatePlanarUser( false, false );
         DestroyResource( _materialInstance );
         RenderPassExecutor::OnRenderingComponentDestruction( this );
+    }
+
+    bool RenderingComponent::isMirror() const
+    {
+        if ( _reflectionCallback || _materialInstance == INVALID_HANDLE<Material> || _parentSGN->isDetached() )
+        {
+            return false;
+        }
+        const Material* material = Get( _materialInstance );
+        return material->isReflective() && material->properties().reflectorType() == ReflectorType::PLANAR;
+    }
+
+    void RenderingComponent::updateViewUse()
+    {
+        const bool mirror = isMirror();
+        updatePlanarUser( _reflectionCallback || mirror, static_cast<bool>( _refractionCallback ) );
+
+        const bool custom     = _reflectionCallback || _refractionCallback;
+        const NodeViews views = custom ? NodeViews::CUSTOM : mirror ? NodeViews::DEFAULT : NodeViews::NONE;
+        if ( views != _listedViews )
+        {
+            _listedViews = views;
+            _parentSGN->sceneGraph()->setNodeDrawsViews( _parentSGN, views );
+        }
+    }
+
+    void RenderingComponent::updatePlanarUser( const bool reflects, const bool refracts )
+    {
+        if ( reflects == _planarReflector && refracts == _planarRefractor )
+        {
+            return;
+        }
+
+        LockGuard<Mutex> w_lock( g_planarUsers._lock );
+        const bool wasUser = _planarReflector || _planarRefractor;
+        const bool isUser  = reflects || refracts;
+        if ( isUser && !wasUser )
+        {
+            g_planarUsers._components.push_back( this );
+        }
+        else if ( !isUser && wasUser )
+        {
+            erase( g_planarUsers._components, this );
+        }
+
+        g_planarUsers._reflectors.fetch_add( to_U32( reflects ) - to_U32( _planarReflector ), std::memory_order_relaxed ); // May wrap to -1
+        g_planarUsers._refractors.fetch_add( to_U32( refracts ) - to_U32( _planarRefractor ), std::memory_order_relaxed );
+        dropPlanarTextures( _planarReflector && !reflects, _planarRefractor && !refracts ); // Another surface may take over the slot
+        _planarReflector = reflects;
+        _planarRefractor = refracts;
+    }
+
+    PlanarTargetDemand RenderingComponent::GetPlanarTargetDemand() noexcept
+    {
+        return
+        {
+            ._reflectors = g_planarUsers._reflectors.load( std::memory_order_relaxed ),
+            ._refractors = g_planarUsers._refractors.load( std::memory_order_relaxed )
+        };
+    }
+
+    void RenderingComponent::DropPlanarTextures()
+    {
+        LockGuard<Mutex> w_lock( g_planarUsers._lock );
+        for ( RenderingComponent* const component : g_planarUsers._components )
+        {
+            component->dropPlanarTextures( true, true );
+        }
+    }
+
+    void RenderingComponent::dropPlanarTextures( const bool reflection, const bool refraction )
+    {
+        LockGuard<SharedMutex> w_lock( _renderPackagesLock );
+        const bool dropReflection = reflection && _reflectionPlanar.first != INVALID_HANDLE<Texture>;
+        const bool dropRefraction = refraction && _refractionPlanar.first != INVALID_HANDLE<Texture>;
+        if ( !dropReflection && !dropRefraction )
+        {
+            return;
+        }
+
+        if ( dropReflection )
+        {
+            _reflectionPlanar = { INVALID_HANDLE<Texture>, {} };
+        }
+        if ( dropRefraction )
+        {
+            _refractionPlanar = { INVALID_HANDLE<Texture>, {} };
+        }
+        clearDrawPackages(); // They copy the bindings. A surface not redrawn this frame shows the default texture until it is
     }
 
     void RenderingComponent::instantiateMaterial( const Handle<Material> material )
@@ -882,7 +984,7 @@ namespace Divide
                 const ShaderProgram* program = Get( pkg.pipelineCmd()._pipeline->descriptor()._shaderProgramHandle );
                 if ( program == nullptr )
                 {
-                    Console::errorfn( "Material binding preparation failed: package shader is unavailable." );
+                    Console::errorfn( LOCALE_STR( "ERROR_ECS_MATERIAL_BINDING_PREPARATION_FAILED_PACKAGE_SHADER" ) );
                     return false;
                 }
                 if ( !material->refreshResourceBindings( renderStagePass, program->descriptor(), pkg.descriptorSetCmd()._resources ) )
@@ -1075,13 +1177,13 @@ namespace Divide
     void RenderingComponent::setReflectionCallback( const RenderCallback& cbk )
     {
         _reflectionCallback = cbk;
-        _parentSGN->sceneGraph()->setNodeDrawsViews( _parentSGN, _reflectionCallback || _refractionCallback );
+        updateViewUse();
     }
 
     void RenderingComponent::setRefractionCallback( const RenderCallback& cbk )
     {
         _refractionCallback = cbk;
-        _parentSGN->sceneGraph()->setNodeDrawsViews( _parentSGN, _reflectionCallback || _refractionCallback );
+        updateViewUse();
     }
 
     bool RenderingComponent::updateReflection( const ReflectorType reflectorType,
@@ -1091,13 +1193,19 @@ namespace Divide
                                                GFX::CommandBuffer& bufferInOut,
                                                GFX::MemoryBarrierCommand& memCmdInOut )
     {
-
-        if ( inBudget && _materialInstance != INVALID_HANDLE<Material> && _reflectionCallback )
+        const bool mirror = reflectorType == ReflectorType::PLANAR && isMirror();
+        RenderTargetID reflectRTID = INVALID_RENDER_TARGET_ID;
+        if ( inBudget )
         {
-            const RenderTargetID reflectRTID( reflectorType == ReflectorType::PLANAR
-                                                             ? RenderTargetNames::REFLECT::PLANAR[reflectionIndex]
-                                                             : RenderTargetNames::REFLECT::CUBE[reflectionIndex] );
+            reflectRTID = reflectorType == ReflectorType::PLANAR
+                              ? RenderTargetNames::REFLECT::PLANAR[reflectionIndex]
+                              : RenderTargetNames::REFLECT::CUBE[reflectionIndex];
+        }
 
+        if ( reflectRTID != INVALID_RENDER_TARGET_ID &&
+             _materialInstance != INVALID_HANDLE<Material> &&
+             (_reflectionCallback || mirror) )
+        {
             const RenderTargetID oitRTID( reflectorType == ReflectorType::PLANAR
                                                              ? RenderTargetNames::REFLECT::PLANAR_OIT[reflectionIndex]
                                                              : INVALID_RENDER_TARGET_ID );
@@ -1118,7 +1226,9 @@ namespace Divide
                 camera
             };
 
-            if ( _reflectionCallback( params, bufferInOut, memCmdInOut ) )
+            const bool rendered = _reflectionCallback ? _reflectionCallback( params, bufferInOut, memCmdInOut )
+                                                      : renderPlanarReflection( params, bufferInOut, memCmdInOut );
+            if ( rendered )
             {
                 RTAttachment* targetAtt = _gfxContext.renderTargetPool().getRenderTarget(reflectRTID)->getAttachment(RTAttachmentType::COLOUR);
 
@@ -1142,10 +1252,57 @@ namespace Divide
             }
         }
 
+        // Another surface may own the target by now, so a mirror falls back to the default texture. Callbacks keep theirs
+        auto& previous = reflectorType == ReflectorType::PLANAR ? _reflectionPlanar : _reflectionCube;
+        if ( !_reflectionCallback && previous.first != INVALID_HANDLE<Texture> )
+        {
+            LockGuard<SharedMutex> w_lock( _renderPackagesLock );
+            previous = { INVALID_HANDLE<Texture>, {} };
+            _materialUpdateMask |= to_base( MaterialUpdateResult::NEW_REFLECTION );
+            _updateReflection = true;
+        }
+
         return false;
     }
 
-    bool RenderingComponent::updateRefraction( const RefractorType refractorType, 
+    bool RenderingComponent::renderPlanarReflection( const RenderCbkParams& params,
+                                                     GFX::CommandBuffer& bufferInOut,
+                                                     GFX::MemoryBarrierCommand& memCmdInOut )
+    {
+        // The pose drawn this frame, as RenderPassExecutor::processVisibleNodeTransform blends it
+        const F32 blend = to_F32( GFXDevice::FrameInterpolationFactor() );
+        const TransformValues pose = _parentSGN->get<TransformComponent>()->getInterpolatedWorldValues( blend );
+        const BoundingBox& localBounds = _parentSGN->getNode().getBounds();
+        const Plane<F32> mirrorPlane = PlanarReflector::FacePlane( pose._translation,
+                                                                   pose._orientation,
+                                                                   pose._scale,
+                                                                   localBounds );
+
+        params._camera->updateLookAt();
+        if ( mirrorPlane.signedDistanceToPoint( params._camera->snapshot()._eye ) <= 0.f )
+        {
+            return false;
+        }
+
+        if ( _mirrorPass == nullptr )
+        {
+            Str<256> cameraName{};
+            Util::StringFormatTo( cameraName, "PlanarReflection_{}", _parentSGN->getGUID() );
+            _mirrorPass = std::make_unique<PlanarReflector>( cameraName );
+        }
+        const PlanarReflector::Settings settings
+        {
+            ._blurKernelSize = Config::PLANAR_MIRROR_BLUR_KERNEL_SIZE,
+            ._gaussianBlur   = false
+        };
+        const std::array<float3, 4> faceCorners = PlanarReflector::FaceCorners( pose._translation,
+                                                                                pose._orientation,
+                                                                                pose._scale,
+                                                                                localBounds );
+        return _mirrorPass->render( params, mirrorPlane, faceCorners, settings, bufferInOut, memCmdInOut );
+    }
+
+    bool RenderingComponent::updateRefraction( const RefractorType refractorType,
                                                const U16 refractionIndex,
                                                const bool inBudget,
                                                Camera* camera,
@@ -1162,6 +1319,11 @@ namespace Divide
             const RenderTargetID oitRTID(refractorType == RefractorType::PLANAR
                                                              ? RenderTargetNames::REFRACT::PLANAR_OIT[refractionIndex]
                                                              : INVALID_RENDER_TARGET_ID);
+
+            if ( refractRTID == INVALID_RENDER_TARGET_ID )
+            {
+                return false;
+            }
 
             RenderCbkParams params
             {

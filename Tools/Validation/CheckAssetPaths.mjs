@@ -58,7 +58,7 @@ function checkLinks(file) {
 const modelExtensions = new Set([...assets].filter(file => file.startsWith("Assets/Models/")).map(file => posix.extname(file)));
 // Only the structural layer is ours to rename. Imported files and their internal references keep their spelling.
 const assetFolders = new Set([
-    "Decals", "GUI", "Icons", "Localisation", "MiscImages", "Models", "Music", "Shaders", "Sounds", "Terrain", "Textures",
+    "Decals", "GUI", "Icons", "Localisation", "MiscImages", "Models", "Music", "NodeTemplates", "Shaders", "Sounds", "Terrain", "Textures",
 ]);
 const shaderRoot = "Assets/Shaders/glsl";
 const shaderAtomDirectories = new Map([
