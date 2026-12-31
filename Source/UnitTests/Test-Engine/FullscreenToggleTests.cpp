@@ -98,14 +98,6 @@ namespace Divide
         REQUIRE( NextFullscreenToggleType( WindowType::FULLSCREEN_WINDOWED ) == WindowType::FULLSCREEN );
         REQUIRE( NextFullscreenToggleType( WindowType::FULLSCREEN ) == WindowType::WINDOW );
         REQUIRE( NextFullscreenToggleType( WindowType::COUNT ) == WindowType::COUNT );
-
-        WindowType type = WindowType::WINDOW;
-        type = NextFullscreenToggleType( type );
-        REQUIRE( type == WindowType::FULLSCREEN_WINDOWED );
-        type = NextFullscreenToggleType( type );
-        REQUIRE( type == WindowType::FULLSCREEN );
-        type = NextFullscreenToggleType( type );
-        REQUIRE( type == WindowType::WINDOW );
     }
 
     TEST_CASE( "Fullscreen toggle visits every WindowType exactly once per cycle", "[window][fullscreen]" )
