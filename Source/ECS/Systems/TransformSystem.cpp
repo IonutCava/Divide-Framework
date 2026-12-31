@@ -154,9 +154,8 @@ namespace Divide {
 
         for ( TransformComponent* comp : _componentCache )
         {
-            comp->_local._previousValues      = comp->_local._values;
-            comp->_world._previousValues      = comp->_world._values;
-            comp->_world._historyNeedsAdvance = false;
+            comp->_local._previousValues = comp->_local._values;
+            SnapWorldTransform( comp->_world );
         }
     }
 
