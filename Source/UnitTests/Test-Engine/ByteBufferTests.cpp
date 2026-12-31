@@ -1,48 +1,17 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "UnitTests/unitTestCommon.h"
+#include "UnitTests/Test-Platform/TemporaryDirectory.h"
 
 #include "Core/Headers/ByteBuffer.h"
 #include "Platform/File/Headers/FileManagement.h"
 
 namespace Divide{
 
-template<typename T>
-bool compareVectors(const vector<T>& a, const vector<T>& b) {
-    if (a.size() == b.size()) {
-        for (size_t i = 0; i < a.size(); ++i) {
-            if (a[i] != b[i]) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    return false;
-}
-
-template<typename T, size_t N>
-bool compareArrays(const std::array<T, N>& a, const std::array<T, N>& b) noexcept {
-    for (size_t i = 0; i < N; ++i) {
-        if (a[i] != b[i]) {
-            return false;
-        }
-    }
-
-    return true;
-}
-
 TEST_CASE( "ByteBuffer file loading handles empty and incomplete versioned files", "[byte_buffer][render_smoke]" )
 {
-    const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-    const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
-                                            ( "divide-byte-buffer-" + std::to_string( suffix ) );
-    REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
-    SCOPE_EXIT
-    {
-        const FileError removeError = removeDirectory( ResourcePath{ directory } );
-        DIVIDE_UNUSED( removeError );
-    };
+    const TemporaryDirectory temporary{ "divide-byte-buffer" };
+    const std::filesystem::path directory = temporary._path.fileSystemPath();
     const ResourcePath path{ directory.string() };
     {
         std::ofstream empty{ directory / "empty.bin", std::ios::binary };
@@ -241,67 +210,6 @@ TEST_CASE( "ByteBuffer reads past the end return empty values and mark the buffe
     CHECK_FALSE( test.readFailed() );
 }
 
-TEST_CASE("ByteBuffer RW Bool", "[byte_buffer]")
-{
-    constexpr bool input = false;
-
-    ByteBuffer test;
-    test << input;
-
-    bool output = true;
-    test >> output;
-    CHECK_EQUAL(output, input);
-}
-
-TEST_CASE( "ByteBuffer RW POD", "[byte_buffer]" )
-{
-    constexpr U8  inputU8 = 2;
-    constexpr U16 inputU16 = 4;
-    constexpr U32 inputU32 = 6;
-    constexpr I8  inputI8 = -2;
-    constexpr I16 inputI16 = 40;
-    constexpr I32 inputI32 = -6;
-    constexpr F32 inputF32 = 3.45632f;
-    constexpr D64 inputD64 = 1.14159;
-
-    ByteBuffer test;
-    test << inputU8;
-    test << inputU16;
-    test << inputU32;
-    test << inputI8;
-    test << inputI16;
-    test << inputI32;
-    test << inputF32;
-    test << inputD64;
-
-    U8  outputU8 = 0;
-    U16 outputU16 = 0;
-    U32 outputU32 = 0;
-    I8  outputI8 = 0;
-    I16 outputI16 = 0;
-    I32 outputI32 = 0;
-    F32 outputF32 = 0.0f;
-    D64 outputD64 = 0.0;
-
-    test >> outputU8;
-    test >> outputU16;
-    test >> outputU32;
-    test >> outputI8;
-    test >> outputI16;
-    test >> outputI32;
-    test >> outputF32;
-    test >> outputD64;
-
-    CHECK_EQUAL(outputU8,  inputU8);
-    CHECK_EQUAL(outputU16, inputU16);
-    CHECK_EQUAL(outputU32, inputU32);
-    CHECK_EQUAL(outputI8,  inputI8);
-    CHECK_EQUAL(outputI16, inputI16);
-    CHECK_EQUAL(outputI32, inputI32);
-    CHECK_TRUE(COMPARE(outputF32, inputF32));
-    CHECK_TRUE(COMPARE(outputD64, inputD64));
-}
-
 TEST_CASE( "ByteBuffer Simple Marker", "[byte_buffer]" )
 {
     constexpr U16 testMarker[3]{ 444u, 555u, 777u };
@@ -418,83 +326,6 @@ TEST_CASE( "ByteBuffer refuses an incomplete block without moving the read head"
     CHECK( buffer.rpos() == 0u );
 }
 
-TEST_CASE( "ByteBuffer RW String", "[byte_buffer]" )
-{
-    const string input = "StringTest Whatever";
-
-    ByteBuffer test;
-    test << input;
-
-    string output = "Output";
-
-    test >> output;
-
-    CHECK_EQUAL(input, output);
-}
-
-
-TEST_CASE( "ByteBuffer RW Vector<Int>", "[byte_buffer]" )
-{
-
-    SECTION("Int")
-    {
-        const vector<I32> input = { -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5 };
-
-        ByteBuffer test;
-        test << input;
-
-        vector<I32> output;
-
-        test >> output;
-
-        CHECK_TRUE(compareVectors(input, output));
-    }
-    SECTION("String")
-    {
-        const vector<string> input = { "-5", "-4", "-3", "-2", "-1", "0", "1", "2", "3", "4", "5" };
-
-        ByteBuffer test;
-        test << input;
-
-        vector<string> output;
-
-        test >> output;
-
-        CHECK_TRUE( compareVectors( input, output ) );
-    }
-}
-
-TEST_CASE( "ByteBuffer RW Array", "[byte_buffer]" )
-{
-    SECTION("Int")
-    {
-        const std::array<I32, 11> input = { -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5 };
-
-        ByteBuffer test;
-        test << input;
-
-        std::array<I32, 11> output{};
-
-        test >> output;
-
-        CHECK_TRUE(compareArrays(input, output));
-    }
-    SECTION("String")
-    {
-        const std::array<string, 11> input = { "-5", "-4", "-3", "-2", "-1", "0", "1", "2", "3", "4", "5" };
-
-        ByteBuffer test;
-        test << input;
-
-        std::array<string, 11> output;
-
-        test >> output;
-
-        CHECK_TRUE(compareArrays(input, output));
-    }
-}
-
-
 TEST_CASE( "ByteBuffer RW Mixed Data", "[byte_buffer]" )
 {
     constexpr bool inputBool = false;
@@ -560,10 +391,10 @@ TEST_CASE( "ByteBuffer RW Mixed Data", "[byte_buffer]" )
     test >> outputD64;
 
     CHECK_EQUAL(inputBool, outputBool);
-    CHECK_TRUE(compareVectors(inputVectorInt, outputVectorInt));
-    CHECK_TRUE(compareVectors(inputVectorStr, outputVectorStr));
-    CHECK_TRUE(compareArrays(inputArrayInt, outputArrayInt));
-    CHECK_TRUE(compareArrays(inputArrayStr, outputArrayStr));
+    CHECK_EQUAL(inputVectorInt, outputVectorInt);
+    CHECK_EQUAL(inputVectorStr, outputVectorStr);
+    CHECK_EQUAL(inputArrayInt, outputArrayInt);
+    CHECK_EQUAL(inputArrayStr, outputArrayStr);
     CHECK_EQUAL(outputU8, inputU8);
     CHECK_EQUAL(outputU16, inputU16);
     CHECK_EQUAL(outputU32, inputU32);
