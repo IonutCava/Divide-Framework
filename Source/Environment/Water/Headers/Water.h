@@ -65,11 +65,6 @@ DEFINE_NODE_TYPE(WaterPlane, SceneNodeType::TYPE_WATER)
 
     Handle<Quad3D> getQuad() const noexcept { return _plane; }
 
-    void updatePlaneEquation(const SceneGraphNode* sgn,
-                             Plane<F32>& plane,
-                             bool reflection,
-                             F32 offset) const;
-
     // width, length, depth
     const vec3<U32>& getDimensions() const noexcept;
 

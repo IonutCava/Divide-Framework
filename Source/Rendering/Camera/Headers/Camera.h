@@ -132,6 +132,8 @@ namespace XML
 
         /// Copies all of the internal data from the specified camera to the current one
         void fromCamera( const Camera& camera );
+        /// Copies the snapshot's eye, orientation and projection. The projection keeps the snapshot's type, perspective or
+        /// orthographic, its crop and a matrix that was set directly.
         void fromSnapshot( const CameraSnapshot& snapshot );
         /// Return true if the cached camera state wasn't up-to-date
         bool updateLookAt();
@@ -188,7 +190,9 @@ namespace XML
         const mat4<F32>& setProjection( Angle::DEGREES_F verticalFoV, float2 zPlanes );
         const mat4<F32>& setProjection( F32 aspectRatio, Angle::DEGREES_F verticalFoV, float2 zPlanes );
         const mat4<F32>& setProjection( const float4& rect, float2 zPlanes );
+        /// Sets the projection matrix directly. It lasts until a new field of view, aspect ratio or depth range rebuilds the projection.
         const mat4<F32>& setProjection( const mat4<F32>& projection, float2 zPlanes, bool isOrtho ) noexcept;
+        void setProjectionCrop( const float2& ndcMin, const float2& ndcMax ) noexcept; ///< In uncropped NDC, until setProjection
 
         /// Offset direction is a (eventually normalized) vector that is scaled by curRadius and applied to the camera's eye position
         void setTarget( TransformComponent* tComp, const float3& offsetDirection = VECTOR3_ZERO ) noexcept;
@@ -254,12 +258,20 @@ namespace XML
         [[nodiscard]] static mat4<F32> FrustumMatrix( F32 left, F32 right, F32 bottom, F32 top, F32 nearVal, F32 farVal ) noexcept;
         /// A reflected view (see setReflection) reverses the winding of every triangle it projects
         [[nodiscard]] static bool IsMirroredView( const mat4<F32>& viewMatrix ) noexcept;
+        [[nodiscard]] static mat4<F32> ProjectionCropMatrix( const float4& ndcRect ) noexcept; ///< 'ndcRect' is min xy, max xy
+        [[nodiscard]] static mat4<F32> FullViewProjection( const CameraSnapshot& snapshot ) noexcept; ///< Ignores the crop
 
     protected:
         bool updateFrustum();
         bool updateViewMatrix() noexcept;
         bool updateProjection() noexcept;
         void update() noexcept;
+        /// Asks for a projection rebuilt from the field of view and aspect ratio, or from the orthographic rectangle.
+        /// That gives up a matrix that was set directly.
+        void requestProjectionRebuild() noexcept;
+        /// 'orthoRect' is the rectangle of an orthographic snapshot, which the snapshot does not hold. Pass nullptr to read it
+        /// back from the snapshot's projection.
+        void applySnapshot( const CameraSnapshot& snapshot, const float4* orthoRect );
 
         [[nodiscard]] bool followsTarget() const noexcept;
 
