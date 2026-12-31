@@ -91,7 +91,7 @@ e.g.: <key actionDown="1,3,4,5" actionUp="2" modifier="LCtrl">KEY</key> =? actio
 <mouseButtons>
 <!-- Allowed mouse button names: LEFT, RIGHT, MIDDLE, Button3, Button4, Button5, Button6, Button7 -->
 <button actionDown="34" actionUp="35">LEFT</button>
-<button actionUp="26" modifier="LCtrl">LEFT</button>
+<button actionUp="26,35" modifier="LCtrl">LEFT</button>
 <button actionDown="25" actionUp="26">RIGHT</button>
 </mouseButtons>
 
