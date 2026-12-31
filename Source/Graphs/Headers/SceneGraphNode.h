@@ -266,7 +266,8 @@ namespace Divide
         /// Swaps the scene node for a loaded one of the same type. Keeps the name, components and children. Main thread only, outside scene updates
         void replaceNode( SceneNodeHandle nodeHandle );
 
-        void invalidateWorldAO() const noexcept;
+        /// Refreshes world AO whatever the node draws, and the cached static shadows if the node is a static caster
+        void invalidateWorldAO( bool previouslyCastShadows = false ) const noexcept;
 
         /// General purpose flag management. Certain flags propagate to children (e.g. selection)!
         void setFlag( Flags flag, bool recursive = true );
