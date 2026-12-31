@@ -4316,11 +4316,18 @@ namespace Divide
         class ClosestCastCollector final : public JPH::ClosestHitCollisionCollector<CollectorType>
         {
         public:
+            using BaseType   = JPH::ClosestHitCollisionCollector<CollectorType>;
             using ResultType = typename CollectorType::ResultType;
 
             explicit ClosestCastCollector( const PhysicsCast& query ) noexcept
                 : _query( query )
             {
+            }
+
+            void OnBody( const JPH::Body& body ) override
+            {
+                const SceneGraphNode* node = NodeFromUserData( body.GetUserData() );
+                _bodyNodeGUID              = node != nullptr ? node->getGUID() : -1;
             }
 
             void AddHit( const ResultType& result ) override
@@ -4329,8 +4336,17 @@ namespace Divide
                 {
                     return;
                 }
-                JPH::ClosestHitCollisionCollector<CollectorType>::AddHit( result );
+                if ( this->HadHit() && result.GetEarlyOutFraction() >= this->mHit.GetEarlyOutFraction() )
+                {
+                    return;
+                }
+                BaseType::AddHit( result );
+                _hitShape    = *this->GetContext();
+                _hitNodeGUID = _bodyNodeGUID;
             }
+
+            [[nodiscard]] const JPH::TransformedShape& hitShape() const noexcept { return _hitShape; }
+            [[nodiscard]] I64 hitNodeGUID() const noexcept { return _hitNodeGUID; }
 
         private:
             [[nodiscard]] bool isAroundOrigin() const
@@ -4340,7 +4356,10 @@ namespace Divide
                 return collector.HadHit();
             }
 
-            const PhysicsCast& _query;
+            JPH::TransformedShape _hitShape;
+            const PhysicsCast&    _query;
+            I64                   _bodyNodeGUID = -1;
+            I64                   _hitNodeGUID  = -1;
         };
     }
 
@@ -4366,11 +4385,8 @@ namespace Divide
         const JPH::NarrowPhaseQuery& world     = _physicsSystem->GetNarrowPhaseQuery();
         const CastBodyFilter         bodyFilter( query );
 
-        PhysicsCastHit     hit{};
-        JPH::RayCastResult rayHit;
-        JPH::BodyID        bodyID;
-        const bool         isRay = query._radius == 0.f;
-        if ( isRay )
+        PhysicsCastHit hit{};
+        if ( query._radius == 0.f )
         {
             ClosestCastCollector<JPH::CastRayCollector> collector( query );
             world.CastRay( JPH::RRayCast( castStart, castPath ), //inRay
@@ -4384,10 +4400,17 @@ namespace Divide
                 return result;
             }
 
-            rayHit        = collector.mHit;
-            bodyID        = rayHit.mBodyID;
-            hit._distance = start + rayHit.mFraction * length;
+            const JPH::RayCastResult& contact = collector.mHit;
+            hit._nodeGUID = collector.hitNodeGUID();
+            hit._distance = start + contact.mFraction * length;
             hit._position = origin + direction * hit._distance;
+            if ( contact.mFraction > 0.f )
+            {
+                const JPH::TransformedShape& shape = collector.hitShape();
+                const JPH::RVec3 position = toJoltVec3( hit._position );
+                const JPH::Vec3 normal    = shape.GetWorldSpaceSurfaceNormal( contact.mSubShapeID2, position );
+                hit._normal               = fromJoltVec3( JPH::RVec3( normal ) );
+            }
         }
         else
         {
@@ -4397,6 +4420,7 @@ namespace Divide
             // As for rays, a start inside a convex shape is a hit in every direction
             JPH::ShapeCastSettings settings;
             settings.mBackFaceModeConvex = JPH::EBackFaceMode::CollideWithBackFaces;
+            settings.mReturnDeepestPoint = true;
             ClosestCastCollector<JPH::CastShapeCollector> collector( query );
             world.CastShape( cast,         //inShapeCast
                              settings,     //inShapeCastSettings
@@ -4411,26 +4435,13 @@ namespace Divide
             }
 
             const JPH::ShapeCastResult& contact = collector.mHit;
-            bodyID        = contact.mBodyID2;
+            hit._nodeGUID = collector.hitNodeGUID();
             hit._distance = start + contact.mFraction * length;
             hit._position = fromJoltVec3( castStart + contact.mContactPointOn2 );
             hit._normal   = fromJoltVec3( JPH::RVec3( -contact.mPenetrationAxis.NormalizedOr( JPH::Vec3::sZero() ) ) );
         }
 
-        const JPH::BodyLockRead lock( _physicsSystem->GetBodyLockInterface(), bodyID );
-        const SceneGraphNode* node = lock.Succeeded() ? NodeFromUserData( lock.GetBody().GetUserData() ) : nullptr;
-        if ( node == nullptr )
-        {
-            return result;
-        }
-
-        if ( isRay && rayHit.mFraction > 0.f )
-        {
-            const JPH::Vec3 normal = lock.GetBody().GetWorldSpaceSurfaceNormal( rayHit.mSubShapeID2, toJoltVec3( hit._position ) );
-            hit._normal            = fromJoltVec3( JPH::RVec3( normal ) );
-        }
-        hit._nodeGUID = node->getGUID();
-        result._hit   = hit;
+        result._hit = hit;
         return result;
     }
 

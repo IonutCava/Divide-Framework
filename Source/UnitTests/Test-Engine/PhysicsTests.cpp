@@ -411,10 +411,14 @@ namespace Divide
         class CastTarget
         {
         public:
-            CastTarget( PhysicsJolt& jolt, const float3& position, const PhysicsGroup group )
+            CastTarget( PhysicsJolt& jolt,
+                        const float3& position,
+                        const PhysicsGroup group,
+                        const Angle::DEGREES_F yaw = Angle::DEGREES_F{ 0.f } )
                 : _box( jolt.context() )
             {
                 _box.node().get<TransformComponent>()->setPosition( position );
+                _box.node().get<TransformComponent>()->setRotationY( yaw );
                 _box.body().physicsCollisionGroup( group );
                 _asset.reset( jolt.createRigidActor( &_box.node(), _box.body() ) );
                 REQUIRE( _asset != nullptr );
@@ -532,6 +536,28 @@ namespace Divide
                 CHECK( outside._distance == 3.f );
             }
             CHECK( RequireCastHit( jolt, CastAlongX( { 3.f, 0.f, 0.f }, { 0.f, 20.f }, 0.f ) )._normal == float3{} );
+        }
+
+        SECTION( "A sphere that starts inside a box touches its closest face" )
+        {
+            const PhysicsCast query       = CastAlongX( { 3.f, 0.f, 0.f }, { 0.25f, 20.f }, 0.25f );
+            const PhysicsCastHit embedded = RequireCastHit( jolt, query );
+            CHECK( embedded._nodeGUID == first.guid() );
+            CHECK( embedded._position.x == Catch::Approx( 3.5f ).margin( 0.01f ) );
+            CHECK( embedded._position.y == Catch::Approx( 0.f ).margin( 0.02f ) );
+            CHECK( embedded._position.z == Catch::Approx( 0.f ).margin( 0.02f ) );
+            CHECK( embedded._normal.x == Catch::Approx( 1.f ).margin( 0.01f ) );
+        }
+
+        SECTION( "A ray's normal comes from the pose of the nearest body" )
+        {
+            const CastTarget behind( jolt, { 6.f, 0.f, 5.f }, PhysicsGroup::GROUP_STATIC );
+            const CastTarget turned( jolt, { 3.f, 0.f, 5.f }, PhysicsGroup::GROUP_STATIC, Angle::DEGREES_F{ 30.f } );
+            const PhysicsCastHit face = RequireCastHit( jolt, CastAlongX( { 0.f, 0.f, 5.f }, { 0.f, 20.f }, 0.f ) );
+            CHECK( face._nodeGUID == turned.guid() );
+            CHECK( face._position.x == Catch::Approx( 2.4226f ).margin( 0.01f ) );
+            CHECK( face._normal.x == Catch::Approx( -0.866f ).margin( 0.01f ) );
+            CHECK( std::abs( face._normal.z ) == Catch::Approx( 0.5f ).margin( 0.01f ) );
         }
 
         SECTION( "A sphere touches what a ray passes beside" )

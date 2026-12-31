@@ -87,7 +87,7 @@ struct PhysicsCast
 struct PhysicsCastHit
 {
     I64    _nodeGUID = -1;
-    float3 _position{};     ///< World-space contact point
+    float3 _position{};     ///< World-space contact point; the start of the range for a ray that starts in the body
     float3 _normal{};       ///< Outward surface normal; zero for a ray, approximate for a sphere, when the range starts in the body
     F32    _distance = 0.f; ///< Travel of the ray or the sphere's centre from the ray's origin
 };
