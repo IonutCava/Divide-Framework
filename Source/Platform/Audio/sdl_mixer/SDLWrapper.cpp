@@ -3,12 +3,12 @@
 #include "Headers/SDLWrapper.h"
 
 #include "Core/Headers/PlatformContext.h"
-#include "Utility/Headers/Localization.h"
-#include "Platform/Audio/Headers/SFXDevice.h"
-#include "Platform/Audio/Headers/OfflineAudio.h"
-#include "Core/Resources/Headers/ResourceCache.h"
 #include "Core/Headers/RenderSmokeTest.h"
+#include "Core/Resources/Headers/ResourceCache.h"
+#include "Platform/Audio/Headers/OfflineAudio.h"
+#include "Platform/Audio/Headers/SFXDevice.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide {
 
@@ -215,7 +215,7 @@ void SDL_API::advanceOfflineMix(const U64 durationUS)
     // MIX_Generate fills the whole buffer and returns how much of it any track mixed into, so only < 0 is a failure
     if (MIX_Generate(_soundMixer, _offlineSamples.data() + offset, bytes) < 0)
     {
-        Console::errorfn(LOCALE_STR( "ERROR_SFX_SDL_OFFLINE_MIX_FAILED" ), SDL_GetError());
+        RenderSmokeTest::Fail( "audio_capture", SDL_GetError(), RenderSmokeTest::CAPTURE_FAILURE_EXIT );
     }
     // This tick shows in the frame that presents next
     _offlineTickPresents.push_back(RenderSmokeTest::PresentCount() + 1u);
@@ -233,8 +233,8 @@ void SDL_API::writeOfflineMix()
     const std::string wav = OfflineAudio::EncodeWav(_offlineSamples, channels, frequencyHz);
     if (wav.empty())
     {
-        Console::errorfn(LOCALE_STR( "ERROR_SFX_SDL_OFFLINE_MIX_TOO_LONG" ));
-        return;
+        RenderSmokeTest::Fail( "audio_capture", "The offline mix is too long for a WAV file",
+                               RenderSmokeTest::CAPTURE_FAILURE_EXIT );
     }
 
     string ticks = "# tick present\n";
@@ -248,8 +248,7 @@ void SDL_API::writeOfflineMix()
     if (writeFile(directory, "audio.wav", wav.data(), wav.size(), FileType::BINARY) != FileError::NONE ||
         writeFile(directory, "audio-ticks.txt", ticks.data(), ticks.size(), FileType::TEXT) != FileError::NONE)
     {
-        Console::errorfn(LOCALE_STR( "ERROR_SFX_SDL_OFFLINE_MIX_WRITE" ), output);
-        return;
+        RenderSmokeTest::Fail( "audio_capture", "Unable to save the offline mix", RenderSmokeTest::CAPTURE_FAILURE_EXIT );
     }
     Console::printfn(LOCALE_STR( "LOG_SFX_SDL_OFFLINE_MIX_WRITTEN" ), _offlineTickPresents.size(), output);
 }
