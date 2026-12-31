@@ -1247,7 +1247,6 @@ void Terrain::postLoad(SceneGraphNode* sgn)
 
         EditorComponentField toggleBoundsField = {};
         toggleBoundsField._name = "Toggle Quadtree Bounds";
-        toggleBoundsField._range = { toggleBoundsField._name.length() * 10.0f, 20.0f };
         toggleBoundsField._type = EditorComponentFieldType::BUTTON;
         toggleBoundsField._readOnly = false;
         _editorComponent->registerField(MOV(toggleBoundsField));
