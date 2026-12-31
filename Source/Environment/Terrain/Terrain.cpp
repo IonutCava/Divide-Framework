@@ -2,6 +2,7 @@
 
 #include "Headers/Terrain.h"
 
+#include "Headers/GroundMaterial.h"
 #include "Headers/TerrainChunk.h"
 #include "Headers/TerrainDescriptor.h"
 #include "Headers/TileRing.h"
@@ -255,12 +256,6 @@ namespace
                  : Paths::g_climatesLowResLocation);
     }
 
-    [[nodiscard]] ResourcePath LayerTexture( const U8 textureQuality, const string& materialName, const string& texture )
-    {
-        const bool exists = fileExists( ClimatesLocation( textureQuality ) / materialName / texture );
-        return ResourcePath{ exists ? materialName : "std_default" } / texture;
-    }
-
     vector<U16> CreateTileQuadListIB()
     {
         vector<U16> indices(TessellationParams::QUAD_LIST_INDEX_COUNT, 0u);
@@ -398,7 +393,7 @@ bool Terrain::load( PlatformContext& context )
         for ( U8 k = 0u; k < to_base( TextureUsageType::COUNT ); ++k )
         {
             const char* const extension = k == to_base( TextureUsageType::ALBEDO_ROUGHNESS ) ? "png" : "jpg";
-            textures[k].push_back( LayerTexture( textureQuality, material, Util::StringFormat( "{}.{}", textureNames[k], extension ) ) );
+            textures[k].push_back( GroundImage( ClimatesLocation( textureQuality ), material, textureNames[k], extension ) );
         }
     }
 
