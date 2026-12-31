@@ -28,6 +28,7 @@
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Managers/Headers/ProjectManager.h"
 #include "Managers/Headers/RenderPassManager.h"
+#include "Networking/Headers/Client.h"
 #include "Platform/Video/Headers/PlanarTargets.h"
 #include "Platform/Video/Headers/RenderPackage.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
@@ -1203,6 +1204,7 @@ namespace Divide
                 context.terminate();
             };
             context.config().rendering.decals.enabled = false;
+            context.networking()._client = std::make_unique<Networking::Client>();
 
             TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
             REQUIRE( loader.init( 1u ) );
