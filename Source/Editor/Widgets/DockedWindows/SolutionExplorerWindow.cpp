@@ -28,6 +28,7 @@
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "ECS/Components/Headers/SpotLightComponent.h"
 #include "ECS/Components/Headers/PointLightComponent.h"
+#include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "ECS/Components/Headers/EnvironmentProbeComponent.h"
 #include "ECS/Components/Headers/ScriptComponent.h"
@@ -236,7 +237,11 @@ namespace Divide {
         {
             if (s_onlyVisibleNodes && !Attorney::EditorSolutionExplorerWindow::isNodeInView(_parent, *sgn))
             {
-                if (!sgn->hasFlag(SceneGraphNode::Flags::IS_CONTAINER) || !nodeHasChildrenInView(sgn))
+                const RenderingComponent* rendering = sgn->get<RenderingComponent>();
+                const bool isSwitchedOff =
+                    rendering != nullptr && !rendering->renderOptionEnabled(RenderingComponent::RenderOptions::IS_VISIBLE);
+                const bool canHaveChildrenInView = isSwitchedOff || sgn->hasFlag(SceneGraphNode::Flags::IS_CONTAINER);
+                if (!canHaveChildrenInView || !nodeHasChildrenInView(sgn))
                 {
                     return false;
                 }

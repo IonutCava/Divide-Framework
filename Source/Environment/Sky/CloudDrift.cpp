@@ -57,4 +57,40 @@ namespace Divide
         const F32 step = drift._coveragePerSecond * deltaSeconds;
         return increasing ? std::min( coverage + step, drift._maxCoverage ) : std::max( coverage - step, drift._minCoverage );
     }
+
+    F32 CloudCoverageAt( const CloudDrift& drift, const D64 seconds, bool& increasingOut ) noexcept
+    {
+        const D64 range = to_D64( drift._maxCoverage ) - to_D64( drift._minCoverage );
+        if ( range <= 0.0 )
+        {
+            increasingOut = true;
+            return drift._minCoverage;
+        }
+
+        const D64 travelled = std::fmod( std::abs( seconds ) * to_D64( drift._coveragePerSecond ), 2.0 * range );
+        increasingOut = ( travelled < range ) == ( seconds >= 0.0 );
+        return to_F32( to_D64( drift._minCoverage ) + std::min( travelled, 2.0 * range - travelled ) );
+    }
+
+    float3 CloudClock::update( const D64 seconds, const float3& velocity ) noexcept
+    {
+        if ( _velocity != velocity )
+        {
+            _startOffset  = offsetAt( _seconds );
+            _startSeconds = _seconds;
+            _velocity     = velocity;
+        }
+        _seconds = seconds;
+        return offsetAt( seconds );
+    }
+
+    float3 CloudClock::offsetAt( const D64 seconds ) const noexcept
+    {
+        const D64 elapsed = seconds - _startSeconds;
+        const auto moved = [elapsed]( const F32 start, const F32 speed ) noexcept
+        {
+            return to_F32( std::fmod( to_D64( start ) + to_D64( speed ) * elapsed, to_D64( Config::Sky::CLOUD_PATTERN_PERIOD_METRES ) ) );
+        };
+        return { moved( _startOffset.x, _velocity.x ), moved( _startOffset.y, _velocity.y ), moved( _startOffset.z, _velocity.z ) };
+    }
 } // namespace Divide
