@@ -93,17 +93,34 @@ namespace Divide
             }
         }
 
-        [[nodiscard]] bool IsFileTaken( const vector<SavedPart>& savedNodes,
-                                        const string& fileName,
-                                        const SceneGraphNode* owner )
+        /// Includes nodes that gameplay removed and Stop brings back.
+        /// "Save Changes" also writes a node whose parent isn't saved
+        void CollectSavableNodes( const SceneGraphNode& node, vector<const SceneGraphNode*>& nodesOut )
         {
-            // File names ignore case on some systems. Those of generated nodes are always unique
-            return std::ranges::any_of( savedNodes, [&fileName, owner]( const SavedPart& saved )
+            const SceneGraphNode::ChildContainer& children = node.getChildren();
+            SharedLock<SharedMutex> r_lock( children._lock );
+            for ( size_t i = 0u; i < children._data.size(); ++i )
             {
-                return saved._node != owner &&
-                       !saved._node->generated() &&
-                       Util::CompareIgnoreCase( saved._node->saveFileName(), fileName );
-            } );
+                const SceneGraphNode* child = children.authoredAt( i );
+                if ( child->simulationSpawned() )
+                {
+                    continue;
+                }
+                if ( child->serialize() )
+                {
+                    nodesOut.push_back( child );
+                }
+                CollectSavableNodes( *child, nodesOut );
+            }
+        }
+
+        [[nodiscard]] bool IsAtOrBelow( const SceneGraphNode* node, const SceneGraphNode& top ) noexcept
+        {
+            while ( node != nullptr && node != &top )
+            {
+                node = node->parent();
+            }
+            return node != nullptr;
         }
 
         /// Where node, which is moved or a node below it, is saved once newParent holds moved
@@ -484,55 +501,66 @@ namespace Divide
 
     bool NodeCreator::IsNameTaken( const SceneGraph& sceneGraph, const SceneGraphNode& parent, const std::string_view name )
     {
-        const auto hasName = [name]( const SceneGraphNode* node )
+        const string fileName = parent.saveLocation().child( name, false, 0u ).fileName();
+        // File names ignore case on some systems. Those of generated nodes are always unique
+        const auto isTakenBy = [name, &fileName]( const SceneGraphNode* node )
         {
-            return Util::CompareIgnoreCase( node->name().c_str(), name );
+            return Util::CompareIgnoreCase( node->name().c_str(), name ) ||
+                   ( !node->generated() && Util::CompareIgnoreCase( node->saveFileName(), fileName ) );
         };
 
         for ( U16 i = 0u; i < to_base( SceneNodeType::COUNT ); ++i )
         {
-            if ( std::ranges::any_of( sceneGraph.getNodesByType( static_cast<SceneNodeType>( i ) ), hasName ) )
+            if ( std::ranges::any_of( sceneGraph.getNodesByType( static_cast<SceneNodeType>( i ) ), isTakenBy ) )
             {
                 return true;
             }
         }
-
-        vector<SavedPart> savedNodes;
-        CollectSavedParts( *sceneGraph.getRoot(), 0u, savedNodes );
-        return IsFileTaken( savedNodes, parent.saveLocation().child( name, false, 0u ).fileName(), nullptr );
+        return false;
     }
 
     bool NodeCreator::MoveTakesSavedFile( const SceneGraph& sceneGraph,
                                           const SceneGraphNode& node,
                                           const SceneGraphNode& newParent )
     {
-        if ( !node.serialize() || node.simulationSpawned() || !newParent.savedWithScene() )
+        struct SavedFile
         {
-            return false;
-        }
+            string _name;
+            bool   _changes = false;
+        };
 
-        vector<SavedPart> savedNodes;
-        CollectSavedParts( *sceneGraph.getRoot(), 0u, savedNodes );
-        if ( IsFileTaken( savedNodes, LocationAfterMove( node, node, newParent ).fileName(), &node ) )
-        {
-            return true;
-        }
+        vector<const SceneGraphNode*> nodes;
+        CollectSavableNodes( *sceneGraph.getRoot(), nodes );
 
-        // Nodes below it only get another file if a parent of theirs was, or becomes, generated or not saved
-        const bool wasSaved = node.savedWithScene();
-        vector<SavedPart> parts;
-        CollectSavedParts( node, 0u, parts );
-        return std::ranges::any_of( parts, [&savedNodes, &node, &newParent, wasSaved]( const SavedPart& part )
+        vector<SavedFile> files;
+        files.reserve( nodes.size() );
+        for ( const SceneGraphNode* saved : nodes )
         {
-            const NodeSaveLocation location = LocationAfterMove( *part._node, node, newParent );
-            if ( location._generatedPath )
+            const bool moves = IsAtOrBelow( saved, node );
+            const NodeSaveLocation location = moves ? LocationAfterMove( *saved, node, newParent )
+                                                    : saved->saveLocation();
+            // The files of generated nodes, and of those below them, are always unique
+            if ( !location._generatedPath )
             {
-                return false;
+                string name = location.fileName();
+                const bool changes = moves && saved->saveFileName() != name;
+                files.push_back( { ._name = MOV( name ), ._changes = changes } );
             }
-            const string fileName = location.fileName();
-            const bool keepsFile = wasSaved && part._node->saveFileName() == fileName;
-            return !keepsFile && IsFileTaken( savedNodes, fileName, part._node );
-        } );
+        }
+
+        for ( const SavedFile& changed : files )
+        {
+            const auto isTaken = [&changed]( const SavedFile& other )
+            {
+                // File names ignore case on some systems
+                return &other != &changed && Util::CompareIgnoreCase( other._name, changed._name );
+            };
+            if ( changed._changes && std::ranges::any_of( files, isTaken ) )
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     I64 NodeCreator::currentGUID( I64 nodeGUID ) const noexcept

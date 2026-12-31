@@ -1451,6 +1451,11 @@ namespace Divide
                 CHECK_FALSE( NodeCreator::MoveTakesSavedFile( graph, *moved, root ) );
                 CHECK_FALSE( NodeCreator::MoveTakesSavedFile( graph, *unsaved, *parent ) );
                 CHECK_FALSE( NodeCreator::MoveTakesSavedFile( graph, *moved, *unsaved ) );
+
+                addNode( *otherParent, "D" );
+                const SceneGraphNode* movedBelow = addNode( root, "B_D" );
+                SceneGraphNode* unsavedParent = addNode( root, "a", NodeUsageContext::NODE_STATIC, false );
+                CHECK( NodeCreator::MoveTakesSavedFile( graph, *movedBelow, *unsavedParent ) );
             }
 
             SECTION( "Nodes that are generated or not saved don't block a move" )
@@ -1459,15 +1464,33 @@ namespace Divide
                 SceneGraphNode* otherParent = addNode( root, "A_B" );
                 addNode( *otherParent, "C", NodeUsageContext::NODE_STATIC, false );
                 addNode( *otherParent, "D", NodeUsageContext::NODE_STATIC, true, true );
-                SceneGraphNode* unsaved = addNode( root, "A_E", NodeUsageContext::NODE_STATIC, false );
-                addNode( *unsaved, "F" );
                 const SceneGraphNode* movedC = addNode( root, "B_C" );
                 const SceneGraphNode* movedD = addNode( root, "B_D" );
-                const SceneGraphNode* movedF = addNode( root, "E_F" );
 
                 CHECK_FALSE( NodeCreator::MoveTakesSavedFile( graph, *movedC, *parent ) );
                 CHECK_FALSE( NodeCreator::MoveTakesSavedFile( graph, *movedD, *parent ) );
-                CHECK_FALSE( NodeCreator::MoveTakesSavedFile( graph, *movedF, *parent ) );
+            }
+
+            SECTION( "A saved node below one that isn't saved keeps its file" )
+            {
+                const SceneGraphNode* parent = addNode( root, "A" );
+                SceneGraphNode* unsaved = addNode( root, "A_E", NodeUsageContext::NODE_STATIC, false );
+                addNode( *unsaved, "F" );
+                const SceneGraphNode* moved = addNode( root, "E_F" );
+                CHECK( NodeCreator::MoveTakesSavedFile( graph, *moved, *parent ) );
+            }
+
+            SECTION( "Nodes below the moved one can clash with each other" )
+            {
+                SceneGraphNode* robot = addNode( root, "Robot" );
+                SceneGraphNode* arm = addNode( *robot, "Arm", NodeUsageContext::NODE_STATIC, true, true );
+                SceneGraphNode* top = addNode( *arm, "Top" );
+                SceneGraphNode* hand = addNode( *top, "A" );
+                addNode( *hand, "B_C" );
+                SceneGraphNode* finger = addNode( *hand, "A_B" );
+                addNode( *finger, "C" );
+                CHECK( NodeCreator::MoveTakesSavedFile( graph, *top, root ) );
+                CHECK_FALSE( NodeCreator::MoveTakesSavedFile( graph, *top, *arm ) );
             }
 
             SECTION( "Nodes below the moved one only count if their files change" )
