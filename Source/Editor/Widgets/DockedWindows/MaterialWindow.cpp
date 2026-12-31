@@ -84,7 +84,7 @@ namespace Divide
             _ID( "EDITOR_MAT_SET_DROP_CLEAR_TEXELS" ), _ID( "EDITOR_MAT_SET_CUT_OUT" ), _ID( "EDITOR_MAT_SET_CUTOUT_EDGE" ),
             _ID( "EDITOR_MAT_SET_IGNORE_ALBEDO_ALPHA" ), _ID( "EDITOR_MAT_SET_ALBEDO_ALPHA_OPACITY" ), _ID( "EDITOR_MAT_SET_DOUBLE_SIDED" ),
             _ID( "EDITOR_MAT_SET_RECEIVES_SHADOWS" ), _ID( "EDITOR_MAT_SET_DECAL_LAYERS" ), _ID( "EDITOR_MAT_SET_STEADY_HIGHLIGHTS" ),
-            _ID( "EDITOR_MAT_SET_REFLECTION" ), _ID( "EDITOR_MAT_SET_REFRACTION" )
+            _ID( "EDITOR_MAT_SET_REFLECTION" ), _ID( "EDITOR_MAT_SET_ROUGH_REFLECTIONS" ), _ID( "EDITOR_MAT_SET_REFRACTION" )
         };
         static_assert( std::size( SETTING_KEYS ) == to_base( MaterialSetting::COUNT ) );
 
@@ -1607,6 +1607,9 @@ namespace Divide
         propertyField( { ._settings = MaterialSettingBit( REFLECTOR_TYPE ) },
                        []( auto& p, const auto... value ) { return p.reflectorType( value... ); },
                        []( ReflectorType& value ) { return EnumCombo( value, TypeUtil::ReflectorTypeToString ); } );
+        propertyField( { ._settings = MaterialSettingBit( ROUGH_REFLECTIONS ), ._tooltip = LOCALE_TEXT( "EDITOR_MAT_TIP_ROUGH_REFLECTIONS" ) },
+                       []( auto& p, const auto... value ) { return p.roughReflections( value... ); },
+                       Toggle );
         propertyField( { ._settings = MaterialSettingBit( REFRACTOR_TYPE ) },
                        []( auto& p, const auto... value ) { return p.refractorType( value... ); },
                        []( RefractorType& value ) { return EnumCombo( value, TypeUtil::RefractorTypeToString ); } );

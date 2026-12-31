@@ -10,6 +10,7 @@
 #include "Platform/Video/RenderBackend/Vulkan/Headers/VKWrapper.h"
 #include "Platform/Video/RenderBackend/Vulkan/Buffers/Headers/vkBufferImpl.h" //For staging buffers
 
+#include <glm/gtc/color_space.hpp>
 #include <glm/gtc/packing.hpp>
 
 namespace Divide
@@ -1074,6 +1075,37 @@ namespace Divide
         return plan;
     }
 
+    /*static*/ VkClearColorValue vkTexture::MakeClearColour( const TextureDescriptor& descriptor, const UColour4& colour ) noexcept
+    {
+        if ( HasIntegerTexels( descriptor ) )
+        {
+            switch ( descriptor._dataType )
+            {
+                case GFXDataFormat::SIGNED_BYTE:
+                {
+                    // Vulkan leaves values outside the format's range undefined
+                    const UColour4 clamped{ std::min<U8>( colour.r, I8_MAX ),
+                                            std::min<U8>( colour.g, I8_MAX ),
+                                            std::min<U8>( colour.b, I8_MAX ),
+                                            std::min<U8>( colour.a, I8_MAX ) };
+                    return { .int32 = { clamped.r, clamped.g, clamped.b, clamped.a } };
+                }
+                case GFXDataFormat::SIGNED_SHORT:
+                case GFXDataFormat::SIGNED_INT: return { .int32 = { colour.r, colour.g, colour.b, colour.a } };
+                default:                        return { .uint32 = { colour.r, colour.g, colour.b, colour.a } };
+            }
+        }
+
+        // Util::ToFloatColour divides by 256. Dividing by 255, like OpenGL, stores the same byte again.
+        glm::vec4 value = glm::vec4{ colour.r, colour.g, colour.b, colour.a } / 255.f;
+        if ( descriptor._packing == GFXImagePacking::NORMALIZED_SRGB )
+        {
+            // Vulkan encodes clear colours for sRGB images. OpenGL stores them as they are.
+            value = glm::convertSRGBToLinear( value );
+        }
+        return { .float32 = { value.r, value.g, value.b, value.a } };
+    }
+
     void vkTexture::submitTextureData(ImageUsage& crtUsageInOut)
     {
         const ImageUsage targetUsage = InitialUsage( descriptor() );
@@ -1197,10 +1229,7 @@ namespace Divide
         }
         else
         {
-            const VkClearColorValue clearValue =
-            {
-                .uint32 = {clearColour.r,clearColour.g,clearColour.b,clearColour.a}
-            };
+            const VkClearColorValue clearValue = MakeClearColour( _descriptor, clearColour );
 
             VK_PROFILE( vkCmdClearColorImage, cmdBuffer, _image->_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clearValue, 1u, &clearRange );
         }

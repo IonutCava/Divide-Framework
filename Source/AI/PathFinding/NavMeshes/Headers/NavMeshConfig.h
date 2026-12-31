@@ -100,6 +100,11 @@ class NavigationMeshConfig {
         eval();
     }
 
+    void setAgentWadingDepth( const F32 agentWadingDepth ) noexcept
+    {
+        this->_agentWadingDepth = agentWadingDepth;
+    }
+
     void setAgentMaxSlope(const F32 agentMaxSlope) noexcept {
         if (std::isfinite(agentMaxSlope) && agentMaxSlope >= 0.f && agentMaxSlope < 90.f)
         {
@@ -210,6 +215,7 @@ class NavigationMeshConfig {
     [[nodiscard]] F32 getAgentHeight()          const noexcept { return _agentHeight; }
     [[nodiscard]] F32 getAgentMaxClimb()        const noexcept { return _agentMaxClimb; }
     [[nodiscard]] F32 getAgentRadius()          const noexcept { return _agentRadius; }
+    [[nodiscard]] F32 getAgentWadingDepth()     const noexcept { return _agentWadingDepth; }
     [[nodiscard]] I32 getEdgeMaxLen()           const noexcept { return _edgeMaxLen; }
     [[nodiscard]] F32 getEdgeMaxError()         const noexcept { return _edgeMaxError; }
     [[nodiscard]] I32 getRegionMinSize()        const noexcept { return _regionMinSize; }
@@ -329,6 +335,8 @@ class NavigationMeshConfig {
       *
       **/
     F32 _agentRadius = 0.5f;
+
+    F32 _agentWadingDepth = _agentHeight * Config::Navigation::WADING_DEPTH_FRACTION; ///< metres; deeper water blocks
 
     /**
       * The maximum allowed length for contour edges along the border of the mesh.

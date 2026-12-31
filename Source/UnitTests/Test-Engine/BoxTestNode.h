@@ -15,11 +15,12 @@
 
 namespace Divide
 {
-    /// A unit box node with a rigid body component, outside any scene graph
+    /// A node with a rigid body component, outside any scene graph. Its shape is a unit box by default.
     class BoxTestNode
     {
     public:
-        explicit BoxTestNode( PlatformContext& context )
+        explicit BoxTestNode( PlatformContext& context, const CollisionGeometry& geometry = UnitBox() )
+            : _sceneNode( geometry )
         {
             SceneGraphNodeDescriptor descriptor{};
             descriptor._name                = "BoxTestNode";
@@ -45,19 +46,28 @@ namespace Divide
         [[nodiscard]] RigidBodyComponent& body() const { return *_node->get<RigidBodyComponent>(); }
 
     private:
+        [[nodiscard]] static CollisionGeometry UnitBox()
+        {
+            return { ._bounds = BoundingBox{ float3{ -0.5f }, float3{ 0.5f } }, ._shape = CollisionShape::BOX };
+        }
+
         class BoxSceneNode final : public SceneNode
         {
         public:
-            BoxSceneNode()
+            explicit BoxSceneNode( const CollisionGeometry& geometry )
                 : SceneNode( ResourceDescriptorBase{ "BoxTestSceneNode" }, SceneNodeType::TYPE_TRANSFORM, 0u )
+                , _geometry( geometry )
             {
-                setBounds( BoundingBox{ float3{ -0.5f }, float3{ 0.5f } } );
+                setBounds( geometry._bounds );
             }
 
             [[nodiscard]] CollisionGeometry collisionGeometry() const override
             {
-                return { ._bounds = getBounds(), ._shape = CollisionShape::BOX };
+                return _geometry;
             }
+
+        private:
+            CollisionGeometry _geometry;
         };
 
         BoxSceneNode _sceneNode;
