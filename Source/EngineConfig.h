@@ -755,6 +755,18 @@ constexpr U16 PLANAR_MIRROR_BLUR_KERNEL_SIZE = 1u; ///< Texels. Softens the refl
 
 constexpr I32 PLANAR_REFLECTION_FILTER_MARGIN = 2; ///< Texels drawn around the face, so that filtering does not reach the clear colour
 
+namespace PlanarFilter { ///< See PlanarReflectionFilter and iblComposition.cmn
+    constexpr U8 LEVEL_COUNT = 6u;                 ///< Blurred levels after the sharp one, each half the size of the one before
+    constexpr U32 SAMPLE_COUNT = 32u;              ///< Image reads per texel of each blurred level
+    constexpr U32 GROUP_SIZE = 8u;                 ///< Local size on both axes
+    constexpr F32 MIN_ROUGHNESS = 0.05f;           ///< Surfaces up to this roughness read the sharp level
+    constexpr F32 MAX_ROUGHNESS = 0.8f;            ///< Of the last level. Rougher surfaces show the probes alone
+    constexpr F32 FADE_START = 0.5f;               ///< The reflection starts to give way to the probes here
+    constexpr F32 SHIFT_SCALE = 0.085f;            ///< Screen fraction by which a unit of normal tilt shifts the lookup
+    constexpr F32 MAX_SHIFT = SHIFT_SCALE / 8.f;   ///< Screen fraction that the shift approaches
+    constexpr F32 ORTHO_TAN_HALF_FOV = 0.4f;       ///< Stands in for the missing field of view of an orthographic view
+} // namespace PlanarFilter
+
 /// Similar to MAX_REFLECTIVE_*_NODES_IN_VIEW but for custom refraction passes (e.g. Water, special glass, etc). Also a candidate for removal
 constexpr U8 MAX_REFRACTIVE_PLANAR_NODES_IN_VIEW = Build::IS_DEBUG_BUILD ? 2u : 4u;
 constexpr U8 MAX_REFRACTIVE_CUBE_NODES_IN_VIEW = Build::IS_DEBUG_BUILD ? 2u : 4u;
