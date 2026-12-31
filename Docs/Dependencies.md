@@ -292,6 +292,7 @@ by [Poly Haven](https://polyhaven.com/license) and [ambientCG](https://docs.ambi
 
 Changes from the scans: colours are toned and desaturated, broad light and dark patches are evened out, part of
 the ambient occlusion is multiplied into the colour, and roughness is remapped and stored in its alpha channel.
+Terrains scale each layer to its average colour in [ground_colours.xml](../Assets/Terrain/ground_colours.xml).
 Heights are rescaled around a shared middle, with rock slightly lower, ready for the height blending planned in
 [decision 0009](Decisions/0009-parallax-occlusion-mapping.md). The normals of `std_cliffs_grey` are strengthened.
 The 512 and 1024 pixel sets come from the 1K scans and the 4096 pixel set from the 4K scans. All three

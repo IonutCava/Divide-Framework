@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<!--
+The average colour each ground material has on every terrain, in linear light (0 to 1), whatever the average of its albedo map.
+Terrains scale the map's colours to it. A material that is not listed keeps the colours of its map.
+-->
+<groundColours>
+    <material name="std_grass_steep" r="0.105" g="0.085" b="0.036"/>
+    <material name="std_grass" r="0.105" g="0.095" b="0.036"/>
+    <material name="std_grass_lush" r="0.09" g="0.105" b="0.034"/>
+    <material name="std_cliffs" r="0.225" g="0.215" b="0.195"/>
+    <material name="std_cliffs_steep" r="0.25" g="0.24" b="0.22"/>
+    <material name="std_cliffs_grey" r="0.19" g="0.195" b="0.2"/>
+    <material name="std_pebbles" r="0.245" g="0.23" b="0.195"/>
+    <material name="std_sand_yellow" r="0.385" g="0.33" b="0.21"/>
+    <material name="std_mud" r="0.17" g="0.13" b="0.09"/>
+    <material name="std_forest_floor" r="0.136" g="0.084" b="0.047"/>
+</groundColours>

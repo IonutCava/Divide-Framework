@@ -424,6 +424,7 @@ namespace Terrain
     constexpr U16 TEXTURE_TILE_REPEATS = 512u;
     /// Smallest patch of a terrain's ground variation, in metres
     constexpr F32 GROUND_VARIATION_MIN_PATCH_SIZE = 1.f;
+    constexpr F32 MAX_GROUND_COLOUR_SCALE = 8.f; ///< Most a colour channel of a ground material is scaled. More would show the steps of 8-bit colours
     /// Upward part of the ground's normal below which it is too steep for loose cover to lie on (35 degrees)
     constexpr F32 GROUND_DECAL_MIN_NORMAL_Y = 0.82f;
 } // namespace Terrain

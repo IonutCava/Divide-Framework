@@ -6,6 +6,7 @@
 #include "Environment/Vegetation/Headers/VegetationPlacement.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Scenes/Headers/SceneWind.h"
+#include "UnitTests/Test-Engine/ConsoleScope.h"
 #include "UnitTests/Test-Engine/XMLTestHelpers.h"
 #include "../../../Assets/Shaders/glsl/common/renderClock.cmn"
 #include "../../../Assets/Shaders/glsl/common/vegetationWind.cmn"
@@ -2793,6 +2794,53 @@ namespace Divide
         CHECK( settings._layerDryness[0].z == Catch::Approx( 1.f ) );
     }
 
+    TEST_CASE( "Ground colours are read per material and unusable ones are left out", "[terrain][serialization]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const ConsoleScope console{};
+
+        XML::Document document;
+        const auto add = [&document]( const char* name, const char* r, const char* g, const char* b )
+        {
+            const XML::Node material = document.root().appendChild( "material" );
+            CHECK( material.setAttribute( "name", name ) );
+            CHECK( material.setAttribute( "r", r ) );
+            CHECK( material.setAttribute( "g", g ) );
+            CHECK( material.setAttribute( "b", b ) );
+        };
+        add( "grass", "0.1", "0.2", "0" );
+        add( "", "0.1", "0.2", "0.3" );
+        add( "bright", "0.1", "1.5", "0.3" );
+        add( "negative", "0.1", "0.2", "-0.1" );
+        add( "text", "0.1", "green", "0.3" );
+        add( "nothing", "0.1", "nan", "0.3" );
+        add( "snow", "1", "1", "1" );
+
+        const vector<GroundMaterialColour> colours = ReadGroundMaterialColours( document.root(), "test" );
+        REQUIRE( colours.size() == 2u );
+        CHECK( colours[0]._material == "grass" );
+        CHECK( colours[0]._average == FColour3{ 0.1f, 0.2f, 0.f } );
+        CHECK( colours[1]._material == "snow" );
+    }
+
+    TEST_CASE( "Every listed ground colour belongs to a ground material", "[terrain]" )
+    {
+        platformInitRunListener::PlatformInit();
+        XML::Document document;
+        REQUIRE( XML::readXML( Paths::g_heightmapLocation / "ground_colours.xml", document ) );
+        const XML::Node list = document.root().child( "groundColours" );
+        REQUIRE( list.valid() );
+        const vector<GroundMaterialColour> colours = ReadGroundMaterialColours( list, "ground_colours.xml" );
+        REQUIRE_FALSE( colours.empty() );
+        const auto entries = list.children( "material" );
+        CHECK( to_size( std::ranges::distance( entries.begin(), entries.end() ) ) == colours.size() );
+        for ( const GroundMaterialColour& colour : colours )
+        {
+            CAPTURE( colour._material );
+            CHECK( fileExists( Paths::g_climatesLowResLocation / colour._material / "Albedo_roughness.png" ) );
+        }
+    }
+
     TEST_CASE( "A terrain takes no more blend maps than its layer data holds", "[terrain][serialization]" )
     {
         const auto countOf = []( const U32 listed )
@@ -2828,16 +2876,30 @@ namespace Divide
 
     TEST_CASE( "Ground colour texels weight each splat layer by its blend map channel", "[terrain]" )
     {
-        SECTION( "A layer average is the mean of the stored values, roughness included" )
+        SECTION( "A layer average is the mean of the decoded colours and of the roughness as it is" )
         {
             const std::array<U8, 8> texels{ 255u, 0u, 51u, 255u,
                                             0u,   0u, 51u, 0u };
             const FColour4 average = TerrainLayerAverage( texels );
             CHECK( average.r == Catch::Approx( 0.5f ) );
             CHECK( average.g == Catch::Approx( 0.f ) );
-            CHECK( average.b == Catch::Approx( 0.2f ) );
+            CHECK( average.b == Catch::Approx( Util::SRGBToLinear( 0.2f ) ) );
             CHECK( average.a == Catch::Approx( 0.5f ) );
             CHECK( TerrainLayerAverage( {} ) == FColour4{ 0.f, 0.f, 0.f, 0.f } );
+        }
+
+        SECTION( "A scale takes a layer to the colour wanted from it, within a limit" )
+        {
+            const FColour3 average{ 0.2f, 0.4f, 0.01f };
+            const FColour3 scaled = average * GroundColourScale( average, FColour3{ 0.3f, 0.1f, 0.02f } );
+            CHECK( scaled.r == Catch::Approx( 0.3f ) );
+            CHECK( scaled.g == Catch::Approx( 0.1f ) );
+            CHECK( scaled.b == Catch::Approx( 0.02f ) );
+
+            const FColour3 dark = GroundColourScale( FColour3{ 0.f, 0.001f, 0.f }, FColour3{ 0.5f, 0.5f, 0.f } );
+            CHECK( dark.r == Catch::Approx( Config::Terrain::MAX_GROUND_COLOUR_SCALE ) );
+            CHECK( dark.g == Catch::Approx( Config::Terrain::MAX_GROUND_COLOUR_SCALE ) );
+            CHECK( std::isfinite( dark.b ) );
         }
 
         // Two blend maps: layers 0 to 3 belong to the first and 4 to 7 to the second
@@ -2856,7 +2918,7 @@ namespace Divide
         {
             weights[0].g = 30.f;
             weights[1].a = 90.f;
-            CHECK( TerrainGroundColourTexel( weights, layers ) == UColour4{ 64u, 191u, 0u, 128u } );
+            CHECK( TerrainGroundColourTexel( weights, layers ) == UColour4{ 137u, 225u, 0u, 128u } ); // 0.25 and 0.75 as sRGB
         }
 
         SECTION( "No weight at all, or a layer without an average, counts as black" )

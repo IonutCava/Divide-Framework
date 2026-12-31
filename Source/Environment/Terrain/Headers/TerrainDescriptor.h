@@ -115,6 +115,13 @@ struct GroundVariationSettings
     [[nodiscard]] float4 shaderValue() const noexcept { return float4{ 1.f / _patchSize, _dryness, _brightness, 0.f }; }
 };
 
+/// The average colour a ground material has on every terrain, whatever the average of its albedo map
+struct GroundMaterialColour
+{
+    string _material;
+    FColour3 _average{ 1.f, 1.f, 1.f }; ///< Linear, in [0, 1]
+};
+
 struct TerrainLayerRelief
 {
     F32 _depth{ Config::Terrain::DEFAULT_RELIEF_DEPTH }; // Share of the base detail tile
@@ -151,6 +158,7 @@ struct PropertyDescriptor<Terrain>
     GrassMaps            _grassMaps{};
     LayerReliefs         _layerReliefs{};
     GrassClutter         _grassClutter{};
+    vector<GroundMaterialColour> _materialColours{};
     /// The descriptor's `<placement>` element, or rules that are off without one
     VegetationPlacementRules _vegetationPlacement{};
     GroundDecalRules     _groundDecals{};
@@ -220,6 +228,9 @@ void WarnIfGrassBillboardLiesFlat( const XML::Node& billboardNode, std::string_v
 [[nodiscard]] GroundVariationSettings ReadGroundVariation( const XML::Node& descTree, std::string_view source );
 /// The number of blend maps an `<AlphaData>` element lists. More than MAX_TERRAIN_BLEND_MAPS is logged against source and cut.
 [[nodiscard]] U8 ReadBlendMapCount( const XML::Node& alphaData, std::string_view source );
+/// Reads the `<material>` elements of a `<groundColours>` element. Logs those without a name or a usable colour against source
+/// and leaves them out.
+[[nodiscard]] vector<GroundMaterialColour> ReadGroundMaterialColours( const XML::Node& groundColours, std::string_view source );
 /// Logs once for a surface map that only some billboards or cards name
 [[nodiscard]] GrassBillboardLists BuildGrassBillboardLists( const TerrainDescriptor& descriptor );
 /// The number, counted from zero, of each `<treeMeshN>` that names a mesh

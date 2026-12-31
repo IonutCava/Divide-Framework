@@ -425,6 +425,15 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
         return false;
     }
 
+    constexpr const char* GROUND_COLOURS_FILE = "ground_colours.xml";
+    if ( fileExists( Paths::g_heightmapLocation / GROUND_COLOURS_FILE ) )
+    {
+        XML::Document colourDocument;
+        const bool coloursRead = XML::readXML( Paths::g_heightmapLocation / GROUND_COLOURS_FILE, colourDocument );
+        DIVIDE_UNUSED( coloursRead );
+        descriptor._materialColours = ReadGroundMaterialColours( colourDocument.root().child( "groundColours" ), GROUND_COLOURS_FILE );
+    }
+
     {
         XML::Document alphaDocument;
         const bool alphaRead = XML::readXML( Paths::g_heightmapLocation / terrainDescriptorPath / alphaMapDescriptor, alphaDocument );
@@ -509,6 +518,27 @@ GroundVariationSettings ReadGroundVariation( const XML::Node& descTree, const st
         }
     }
     return settings;
+}
+
+vector<GroundMaterialColour> ReadGroundMaterialColours( const XML::Node& groundColours, const std::string_view source )
+{
+    const auto usable = []( const F32 channel ) { return channel >= 0.f && channel <= 1.f; };
+
+    vector<GroundMaterialColour> colours;
+    for ( const XML::Node material : groundColours.children( "material" ) )
+    {
+        GroundMaterialColour colour{ ._material = string{ material.attribute( "name" ).value_or( "" ) } };
+        colour._average.r = material.attribute( "r", -1.f );
+        colour._average.g = material.attribute( "g", -1.f );
+        colour._average.b = material.attribute( "b", -1.f );
+        if ( colour._material.empty() || !usable( colour._average.r ) || !usable( colour._average.g ) || !usable( colour._average.b ) )
+        {
+            Console::warnfn( "{} gives the ground material [ {} ] no usable colour. It needs a name and r, g and b from 0 to 1.", source, colour._material );
+            continue;
+        }
+        colours.push_back( MOV( colour ) );
+    }
+    return colours;
 }
 
 bool ParseGrassMaps( const XML::Node& vegetationNode, TerrainDescriptor::GrassMaps& mapsOut, const std::string_view terrainDescriptorName )
