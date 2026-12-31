@@ -201,6 +201,7 @@ namespace Divide
         class EditorKernel;
         class EditorTestAccess;
         class EditorNodeCreator;
+        class EditorTerrainEditor;
     }
 
     namespace GFX
@@ -240,6 +241,8 @@ namespace Divide
     FWD_DECLARE_MANAGED_CLASS( EditorOptionsWindow );
     FWD_DECLARE_MANAGED_CLASS( NodeCreator );
     FWD_DECLARE_MANAGED_CLASS( AddNodeMenu );
+    FWD_DECLARE_MANAGED_CLASS( TerrainEditor );
+    FWD_DECLARE_MANAGED_CLASS( TerrainWidget );
 
     struct Selections;
     struct SizeChangeParams;
@@ -305,6 +308,7 @@ namespace Divide
         friend class Attorney::EditorKernel;
         friend class Attorney::EditorTestAccess;
         friend class Attorney::EditorNodeCreator;
+        friend class Attorney::EditorTerrainEditor;
 
         public:
         static std::array<const char*, 3> g_supportedExportPlatforms;
@@ -583,6 +587,8 @@ namespace Divide
         EditorOptionsWindow_uptr _optionsWindow;
         UndoManager_uptr         _undoManager;
         NodeCreator_uptr         _nodeCreator;
+        TerrainEditor_uptr       _terrainEditor;
+        TerrainWidget_uptr       _terrainWidget;
         AddNodeMenu_uptr         _addNodeMenu;
         Gizmo_uptr               _gizmo ;
         EditorCameraControl      _cameraControl;
@@ -1096,6 +1102,11 @@ namespace Divide
                 return *editor._addNodeMenu;
             }
 
+            [[nodiscard]] static TerrainWidget& terrainWidget( Editor& editor ) noexcept
+            {
+                return *editor._terrainWidget;
+            }
+
             [[nodiscard]] static ImGuiContext& getImGuiContext( Editor& editor, const Editor::ImGuiContextType type ) noexcept
             {
                 return *editor._imguiContexts[to_base( type )];
@@ -1176,6 +1187,21 @@ namespace Divide
             }
 
             friend class Divide::NodeCreator;
+        };
+
+        class EditorTerrainEditor
+        {
+            [[nodiscard]] static Scene* activeScene( const Editor& editor ) noexcept
+            {
+                return editor.activeSceneOrNull();
+            }
+
+            static void registerUnsavedSceneChanges( Editor& editor ) noexcept
+            {
+                editor.unsavedSceneChanges( true );
+            }
+
+            friend class Divide::TerrainEditor;
         };
 
         class EditorRenderPassExecutor
