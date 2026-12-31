@@ -92,6 +92,7 @@ namespace Divide
     TEST_CASE("Typed dropdown fields preserve automatic and explicit values through XML and undo", "[editor][serialization][worldAO]")
     {
         platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         Application app;
         PlatformContext context{app};
         EditorComponent component{context, ComponentType::RENDERING, "RENDERING"};

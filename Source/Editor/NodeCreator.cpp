@@ -7,10 +7,11 @@
 
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/PlatformContext.h"
-#include "Core/Resources/Headers/ResourceCache.h"
+#include "Core/Resources/Headers/ResourcePreload.h"
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
+#include "Environment/Terrain/Headers/Terrain.h"
 #include "Geometry/Shapes/Headers/Mesh.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Graphs/Headers/SceneGraph.h"
@@ -105,7 +106,7 @@ namespace Divide
 
         XML::Document _state; ///< A node file: the template, or what Undo took out of the scene
         vector<Part> _parts; ///< Models only, filled by Undo
-        string _modelPath;
+        string _source; ///< Model path or terrain folder
         Str<64> _name;
         I64 _parentGUID = -1;
         I64 _nodeGUID = -1;
@@ -152,6 +153,7 @@ namespace Divide
         return NodeAddContext
         {
             ._skies = sceneGraph.getNodesByType( SceneNodeType::TYPE_SKY ).size(),
+            ._terrains = sceneGraph.getNodesByType( SceneNodeType::TYPE_TERRAIN ).size(),
             ._infinitePlanes = sceneGraph.getNodesByType( SceneNodeType::TYPE_INFINITEPLANE ).size(),
             ._waterBodies = sceneGraph.getNodesByType( SceneNodeType::TYPE_WATER ).size(),
             ._parentType = parent.getNode().type(),
@@ -171,7 +173,7 @@ namespace Divide
         const ResourcePath templatePath = Paths::g_nodeTemplatesLocation / (string{ info._templateName } + ".xml");
         if ( !XML::readXML( templatePath, added->_state ) )
         {
-            showMessage( Util::StringFormat( "ERROR: Couldn't read [ {} ]", templatePath.string() ), true );
+            showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_ERR_READ_TEMPLATE" ), templatePath.string() ), true );
             return nullptr;
         }
         return added;
@@ -179,7 +181,7 @@ namespace Divide
 
     void NodeCreator::add( const NodeKind kind, const I64 parentGUID )
     {
-        DIVIDE_ASSERT( kind != NodeKind::MODEL, "NodeCreator::add: models need a file, use addModel" );
+        DIVIDE_ASSERT( kind != NodeKind::MODEL && kind != NodeKind::TERRAIN, "NodeCreator::add: this kind needs files, use its own function" );
         const std::shared_ptr<AddedNode> added = createFromTemplate( kind, parentGUID );
         if ( added != nullptr )
         {
@@ -192,18 +194,38 @@ namespace Divide
         const std::shared_ptr<AddedNode> added = createFromTemplate( NodeKind::MODEL, parentGUID );
         if ( added != nullptr )
         {
-            added->_modelPath = modelPath;
+            added->_source = modelPath;
             added->_state.root().ensureChild( "model" ).setText( modelPath );
             queueAdd( added );
-            showMessage( Util::StringFormat( "Loading [ {} ] ...", modelPath ), false );
+            showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_LOADING" ), modelPath ), false );
+        }
+    }
+
+    void NodeCreator::addTerrain( const std::string_view folder, const std::string_view name, const I64 parentGUID )
+    {
+        const Scene*                     scene = Attorney::EditorNodeCreator::activeScene( _parent );
+        const std::shared_ptr<AddedNode> added = scene != nullptr ? createFromTemplate( NodeKind::TERRAIN, parentGUID ) : nullptr;
+        if ( added != nullptr )
+        {
+            const SceneGraph&     sceneGraph = *scene->sceneGraph();
+            const SceneGraphNode* parent     = sceneGraph.findNodeByGUID( parentGUID );
+            added->_source = folder;
+            added->_name = UniqueNodeName( name, [&sceneGraph, parent]( const std::string_view taken )
+            {
+                return IsNameTaken( sceneGraph, parent != nullptr ? *parent : *sceneGraph.getRoot(), taken );
+            } );
+            added->_state.root().ensureChild( "descriptor" ).setText( folder );
+            queueAdd( added );
+            showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_LOADING" ), folder ), false );
         }
     }
 
     void NodeCreator::queueAdd( const std::shared_ptr<AddedNode>& added )
     {
-        using ModelState = RequestQueue::ModelState;
+        using AssetState = RequestQueue::AssetState;
+        const bool needsAsset = added->_kind == NodeKind::MODEL || added->_kind == NodeKind::TERRAIN;
         _requests.push( { ._node        = added,
-                          ._modelState  = added->_kind == NodeKind::MODEL ? ModelState::NOT_REQUESTED : ModelState::READY,
+                          ._assetState  = needsAsset ? AssetState::NOT_REQUESTED : AssetState::READY,
                           ._fromHistory = added->_wasAdded } );
     }
 
@@ -221,28 +243,40 @@ namespace Divide
                               scene->getState() == ResourceState::RES_LOADED &&
                               _parent.simulationState() != SimulationState::PLAYING;
 
-        const auto load = [this]( const std::shared_ptr<AddedNode>& added )
+        const auto load = [this]( const std::shared_ptr<AddedNode>& added ) -> NodeAsset
         {
-            return ContentExplorerWindow::LoadModel( added->_modelPath, _modelLoadTasks );
-        };
-        const auto inspect = [this]( const Handle<Mesh> model )
-        {
-            const ResourceState state = ResourceCache::Inspect( model )._state;
-            if ( state == ResourceState::RES_LOADED )
+            if ( added->_kind == NodeKind::MODEL )
             {
-                return RequestQueue::ModelState::READY;
+                return { ._model = ContentExplorerWindow::LoadModel( added->_source, _loadTasks ) };
             }
-            // A failed model stays in use until its load callback has run
-            const bool loading = IsLoading( state ) || _modelLoadTasks.load( std::memory_order_acquire ) != 0u;
-            return loading ? RequestQueue::ModelState::LOADING : RequestQueue::ModelState::FAILED;
+            // The scene loads the terrain under the name of its node
+            auto descriptor = TerrainResourceDescriptor( added->_state.root(), added->_name.c_str(), 0u );
+            if ( !descriptor )
+            {
+                return {};
+            }
+            descriptor->waitForReady( false );
+            return { ._terrain = CreateResource( *descriptor, _loadTasks ) };
+        };
+        const auto inspect = [this]( const NodeAsset& asset )
+        {
+            const bool isModel = asset._model != INVALID_HANDLE<Mesh>;
+            switch ( isModel ? GetPreloadState( asset._model, _loadTasks ) : GetPreloadState( asset._terrain, _loadTasks ) )
+            {
+                case PreloadState::LOADING: return RequestQueue::AssetState::LOADING;
+                case PreloadState::READY:   return RequestQueue::AssetState::READY;
+                case PreloadState::FAILED:  break;
+            }
+            return RequestQueue::AssetState::FAILED;
         };
         const auto apply = [this, scene]( const RequestQueue::Request& request )
         {
             applyRequest( *scene, request );
         };
-        const auto release = []( Handle<Mesh>& model )
+        const auto release = []( NodeAsset& asset )
         {
-            DestroyResource( model );
+            DestroyResource( asset._model );
+            DestroyResource( asset._terrain );
         };
         _requests.process( canApply, load, inspect, apply, release );
     }
@@ -255,15 +289,15 @@ namespace Divide
             removeNode( scene, added );
             return;
         }
-        if ( request._modelState == RequestQueue::ModelState::FAILED )
+        if ( request._assetState == RequestQueue::AssetState::FAILED )
         {
-            showMessage( Util::StringFormat( "ERROR: Couldn't load [ {} ]", added._modelPath ), true );
+            showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_ERR_LOAD" ), added._source ), true );
             return;
         }
 
         if ( added._kind == NodeKind::MODEL && !added._wasAdded )
         {
-            added._state.root().ensureChild( "static" ).setValue( Get( request._model )->animationCount() == 0u );
+            added._state.root().ensureChild( "static" ).setValue( Get( request._asset._model )->animationCount() == 0u );
         }
         addNode( scene, request._node );
     }
@@ -275,7 +309,7 @@ namespace Divide
         {
             if ( sceneGraph.findNodeByGUID( added->_nodeGUID ) == nullptr )
             {
-                showMessage( Util::StringFormat( "[ {} ] was deleted, so it can't be added again", added->_name ), true );
+                showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_DELETED_CANNOT_READD" ), added->_name ), true );
             }
             return;
         }
@@ -284,7 +318,7 @@ namespace Divide
         SceneGraphNode* parent = sceneGraph.findNodeByGUID( currentGUID( added->_parentGUID ) );
         if ( parent == nullptr )
         {
-            showMessage( "ERROR: The node to add to is no longer in the scene", true );
+            showMessage( LOCALE_TEXT( "EDITOR_ADD_NODE_PARENT_GONE" ), true );
             return;
         }
         if ( const char* reason = NodeKindBlockedReason( added->_kind, addContext( *parent ) ) )
@@ -297,8 +331,11 @@ namespace Divide
         const bool place = !added->_wasAdded && parent->parent() == nullptr;
         const float3 position = place ? viewedPoint( scene ) : VECTOR3_ZERO;
 
-        const string modelName = added->_kind == NodeKind::MODEL ? string{ ResourcePath{ added->_modelPath }.fileSystemPath().stem().string().c_str() } : string{};
-        const string baseName = added->_wasAdded ? string{ added->_name.c_str() } : modelName.empty() ? string{ info._nodeName } : modelName;
+        string baseName = added->_name.empty() ? info._nodeName : added->_name.c_str();
+        if ( added->_name.empty() && added->_kind == NodeKind::MODEL )
+        {
+            baseName = ResourcePath{ added->_source }.fileSystemPath().stem().string();
+        }
         added->_name = UniqueNodeName( baseName, [&sceneGraph, parent]( const std::string_view name )
         {
             return IsNameTaken( sceneGraph, *parent, name );
@@ -315,7 +352,7 @@ namespace Divide
                                                      XMLChildLoadPath( ADDED_NODE_LOAD_PATH, _addedCount++ ) );
         if ( node == nullptr )
         {
-            showMessage( Util::StringFormat( "ERROR: Couldn't add [ {} ]", added->_name ), true );
+            showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_ERR_ADD" ), added->_name ), true );
             return;
         }
         if ( added->_wasAdded )
@@ -357,7 +394,7 @@ namespace Divide
             }
             else
             {
-                Console::warnfn( LOCALE_STR( "WARN_SCENE_REDONE_MODEL_CHANGED" ), added->_modelPath );
+                Console::warnfn( LOCALE_STR( "WARN_SCENE_REDONE_MODEL_CHANGED" ), added->_source );
             }
         }
 
@@ -373,7 +410,7 @@ namespace Divide
         selectNode( *node );
         Attorney::EditorNodeCreator::onNodeTransformEdited( _parent, *node );
         Attorney::EditorNodeCreator::registerUnsavedSceneChanges( _parent );
-        showMessage( Util::StringFormat( "Added [ {} ] to [ {} ]", added->_name, parent->name() ), false );
+        showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_ADDED" ), added->_name, parent->name() ), false );
     }
 
     void NodeCreator::removeNode( Scene& scene, AddedNode& added )
@@ -382,12 +419,12 @@ namespace Divide
         SceneGraphNode* node = added._inScene ? sceneGraph.findNodeByGUID( added._nodeGUID ) : nullptr;
         if ( node == nullptr )
         {
-            showMessage( Util::StringFormat( "[ {} ] is no longer in the scene", added._name ), true );
+            showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_GONE" ), added._name ), true );
             return;
         }
         if ( HasAddedChildren( *node ) )
         {
-            showMessage( Util::StringFormat( "[ {} ] stays: other nodes were added to it", added._name ), true );
+            showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_HAS_CHILDREN" ), added._name ), true );
             return;
         }
 
@@ -453,7 +490,7 @@ namespace Divide
     void NodeCreator::registerUndo( const Scene& scene, const std::shared_ptr<AddedNode>& added )
     {
         UndoEntry<bool> undo = {};
-        undo._name = Util::StringFormat( "Add {}", added->_name );
+        undo._name = Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_UNDO_ADD" ), added->_name );
         undo._ownerGUID = scene.getGUID();
         undo._oldVal = false;
         undo._newVal = true;
@@ -472,7 +509,7 @@ namespace Divide
         {
             const Scene* activeScene = Attorney::EditorNodeCreator::activeScene( _parent );
             const SceneGraphNode* node = activeScene != nullptr ? activeScene->sceneGraph()->findNodeByGUID( added->_nodeGUID ) : nullptr;
-            return node != nullptr && HasAddedChildren( *node ) ? Util::StringFormat( "Can't undo adding [ {} ] while it contains other nodes", node->name() ) : string{};
+            return node != nullptr && HasAddedChildren( *node ) ? Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_UNDO_BLOCKED_CHILDREN" ), node->name() ) : string{};
         };
         _parent.registerUndoEntry( undo );
     }

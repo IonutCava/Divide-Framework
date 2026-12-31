@@ -38,13 +38,13 @@
 #include "cloudShadow.frag"
 #include "iblComposition.cmn"
 
-#if !defined(NODE_PREVIEW_STUDIO)
 //Global sky light layer index: SKY_LIGHT_LAYER_IDX
 // eg: vec4 skyIrradiance = texture(texEnvIrradiance, vec4(coords, SKY_LIGHT_LAYER_IDX));
 DESCRIPTOR_SET_RESOURCE(PER_FRAME, ENV_PREFILTERED) uniform samplerCubeArray texEnvPrefiltered;
 DESCRIPTOR_SET_RESOURCE(PER_FRAME, ENV_IRRADIANCE) uniform samplerCubeArray texEnvIrradiance;
 DESCRIPTOR_SET_RESOURCE(PER_FRAME, BRDF_LUT) uniform sampler2D texBRDFLut;
 
+#if !defined(NODE_PREVIEW_STUDIO)
 DESCRIPTOR_SET_RESOURCE(PER_PASS, SSR_SAMPLE) uniform sampler2D texSSR;
 
 struct ProbeData
@@ -124,6 +124,25 @@ vec3 GetCubeReflectionDirection(in vec3 viewDirectionWV, in vec3 normalWV, in ve
 }
 #endif
 
+#if defined(NODE_PREVIEW_STUDIO)
+#define IsLitByScene() (dvd_previewLight.w > 0.f)
+#define SkyLookup(DIRECTION) vec4(DIRECTION, float(SKY_LIGHT_LAYER_IDX))
+#define SCENE_LIGHT_WHITE 1.5f // Brightness of a white card that faces the sun, before the tone curve
+
+// The preview has no automatic exposure, so it measures the light on that card
+float getSceneLightExposure()
+{
+    const vec3 toSun = vec3( -dvd_sunDirection.x, abs( dvd_sunDirection.y ), -dvd_sunDirection.z );
+    const vec3 light = textureLod( texEnvIrradiance, SkyLookup( toSun ), 0.f ).rgb + dvd_previewLight.rgb * INV_M_PI;
+    return SCENE_LIGHT_WHITE / max( dot( light, vec3( 0.2126f, 0.7152f, 0.0722f ) ), M_EPSILON );
+}
+
+vec3 getSceneIrradiance( in vec3 normalW, in IBLGradients gradients )
+{
+    return textureGrad( texEnvIrradiance, SkyLookup( normalW ), gradients._normalDx, gradients._normalDy ).rgb;
+}
+#endif
+
 // SSR rays belong to the opaque depth/normal surface, not overlapping transparent or alpha-tested fragments.
 #if defined(NO_SSR) || defined(NO_IBL) || defined(OIT_PASS) || defined(TRANSPARENCY_PASS) || defined(ALPHA_TEST_PASS)
 
@@ -142,6 +161,43 @@ vec3 ApplySSR(in float roughness, in vec3 reflectedRadiance)
 }
 
 #endif  //NO_SSR || NO_IBL
+
+// Only the main view reads a planar reflection, which was rendered for its camera.
+#if defined(USE_PLANAR_REFLECTOR) && defined(MAIN_DISPLAY_PASS) && !defined(SKIP_REFLECT_REFRACT) && !defined(NO_IBL)
+
+#if defined(USE_ROUGH_PLANAR_REFLECTION)
+vec3 SamplePlanarReflection(in float roughness, in vec3 normalWV, in vec3 faceNormalWV)
+{
+    const vec2 shift = getPlanarReflectionShift(normalWV.xy - faceNormalWV.xy);
+    return textureLod(texReflect, dvd_screenPositionNormalised + shift, getPlanarReflectionLevel(roughness)).rgb;
+}
+#define getReflectorWeight getRoughPlanarReflectionWeight
+#else //USE_ROUGH_PLANAR_REFLECTION
+#define SamplePlanarReflection(Mr,N,Nf) SampleScreenTexture(texReflect).rgb
+#define getReflectorWeight getPlanarReflectionWeight
+#endif //USE_ROUGH_PLANAR_REFLECTION
+
+// The pass mirrored this view about the node's local +Y face, so a point there is reflected at its own screen position.
+vec3 ApplyPlanarReflection(in float roughness, in vec3 normalWV, in vec3 reflectedRadiance)
+{
+    if (textureSize(texReflect, 0).x <= 1) // The default texture: no reflection this frame
+    {
+        return reflectedRadiance;
+    }
+
+    const vec4 rotation = dvd_Transforms[TRANSFORM_IDX]._transform._rotation;
+    const vec3 mirrorNormalW = QuaternionRotate(rotation, vec3(0.f, 1.f, 0.f));
+    const vec3 faceNormalWV = normalize(VAR._normalWV);
+    const vec3 faceNormalW = normalize(mat3(dvd_InverseViewMatrix) * faceNormalWV);
+    const float weight = getReflectorWeight(dot(faceNormalW, mirrorNormalW), roughness);
+    return weight > 0.f ? mix(reflectedRadiance, SamplePlanarReflection(roughness, normalWV, faceNormalWV), weight) : reflectedRadiance;
+}
+
+#else //USE_PLANAR_REFLECTOR && MAIN_DISPLAY_PASS
+
+#define ApplyPlanarReflection(Mr,N,R) (R)
+
+#endif //USE_PLANAR_REFLECTOR && MAIN_DISPLAY_PASS
 
 // Alpha-tested grass/canopies are absent from the depth pre-pass that feeds SSAO, so sampling
 // the buffer would darken them with occlusion from terrain and other surfaces behind them.
@@ -258,10 +314,26 @@ vec3 ApplyIBL( in PBRMaterial material,
 {
     const float occlusion           = getIndirectOcclusion( material );
     const vec3  normalW             = normalize( mat3( dvd_InverseViewMatrix ) * normalWV );
+    const vec3  fresnel             = computeFresnelSchlickRoughness( NdotV, material._F0, material._F90, material._roughness );
+    if ( IsLitByScene() )
+    {
+        const float mip         = material._roughness * REFLECTION_PROBE_MIP_COUNT;
+        const vec3  reflectionW = normalize( mat3( dvd_InverseViewMatrix ) * reflect( -viewDirectionWV, normalWV ) );
+        const vec3  reflected   = textureLod( texEnvPrefiltered, SkyLookup( reflectionW ), mip ).rgb;
+        const vec2  envBRDF     = textureGrad( texBRDFLut, vec2( NdotV, material._roughness ), gradients._brdfDx, gradients._brdfDy ).rg;
+        return combineIBL( material._diffuseColour,                                                   //diffuseColour
+                           material._F0,                                                              //F0
+                           material._F90,                                                             //F90
+                           fresnel,                                                                   //fresnel
+                           envBRDF,                                                                   //envBRDF
+                           getSceneIrradiance( normalW, gradients ),                                  //irradiance
+                           reflected * getSpecularOcclusion( NdotV, occlusion, material._roughness ), //reflectedRadiance
+                           occlusion );                                                               //occlusion
+    }
+
     const vec3  reflectionDirection = normalize( mat3( dvd_InverseViewMatrix ) * GetSpecularDominantDir( normalWV, reflect( -viewDirectionWV, normalWV ), material._roughness ) );
     const vec3  irradiance          = mix( vec3( 0.12f, 0.13f, 0.15f ), vec3( 0.42f, 0.46f, 0.52f ), Saturate( normalW.y * 0.5f + 0.5f ) );
     const vec3  reflectedRadiance   = studioEnvironment( reflectionDirection, material._roughness );
-    const vec3  fresnel             = computeFresnelSchlickRoughness( NdotV, material._F0, material._F90, material._roughness );
     const vec3  diffuse             = material._diffuseColour * irradiance;
     const vec3  specular            = reflectedRadiance * fresnel;
     return ( diffuse + specular ) * occlusion;
@@ -301,6 +373,7 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
     const float occlusion = getIndirectOcclusion(material);
     // A screen-space hit already traced visibility, so occlusion only applies to the probe radiance it replaces.
     reflectedRadiance = ApplySSR(material._roughness, reflectedRadiance * getSpecularOcclusion(viewNdotV, occlusion, material._roughness));
+    reflectedRadiance = ApplyPlanarReflection(material._roughness, normalWV, reflectedRadiance);
 
     const vec2 envBRDF = textureGrad(texBRDFLut, vec2(viewNdotV, material._roughness), gradients._brdfDx, gradients._brdfDy).rg;
 
@@ -316,6 +389,11 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
 {
 #if defined(NODE_PREVIEW_STUDIO)
     const vec3 normalW             = normalize( mat3( dvd_InverseViewMatrix ) * normalWV );
+    if ( IsLitByScene() )
+    {
+        return getSceneIrradiance( normalW, gradients ) * material._diffuseColour * getIndirectOcclusion( material );
+    }
+
     const vec3 reflectionDirection = normalize( mat3( dvd_InverseViewMatrix ) * reflect( -viewDirectionWV, normalWV ) );
     const vec3 irradiance          = mix( vec3( 0.12f, 0.13f, 0.15f ), vec3( 0.42f, 0.46f, 0.52f ), Saturate( normalW.y * 0.5f + 0.5f ) );
     const vec3 specular            = studioEnvironment( reflectionDirection, material._roughness ) * material._F0;
