@@ -359,7 +359,7 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] bool tryReparentAuthoredTransform( const SceneGraphNode& node,
                                                          const SceneGraphNode& newParent,
                                                          AuthoredTransform&    authoredOut ) const;
-        void onNodeReparented( const SceneGraphNode& node, const AuthoredTransform& authored );
+        void onNodeReparented( SceneGraphNode& node, const AuthoredTransform& authored );
         /// The node's default local values, or its pending local values when no baseline holds them
         [[nodiscard]] TransformValues simulationDefaultTransform( const SceneGraphNode& node ) const;
         [[nodiscard]] AuthoredTransform authoredTransform( const SceneGraphNode& node ) const;

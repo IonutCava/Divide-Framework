@@ -686,6 +686,20 @@ TEST_CASE( "File path keys treat letter case like the file system", "[file_manag
     CHECK( ( filePathKey( "Group_Child.xml" ) == filePathKey( "group_child.XML" ) ) == fileExists( temporary._path / "group_child.XML" ) );
 }
 
+TEST_CASE( "File names that differ only in letter case count as equal", "[file_management]" )
+{
+    const auto isSame = []( const char* lhs, const char* rhs )
+    {
+        constexpr FileNameLess less{};
+        return !less( lhs, rhs ) && !less( rhs, lhs );
+    };
+
+    CHECK( isSame( "Group_Child", "group_CHILD" ) );
+    CHECK( isSame( "\xC3\x89tage", "\xC3\xA9tage" ) ); // E with an acute accent
+    CHECK_FALSE( isSame( "Group_Child", "Group_Child2" ) );
+    CHECK_FALSE( isSame( "\xC3\x89tage", "Etage" ) );
+}
+
 TEST_CASE( "Lexically Normal Path Compare", "[file_management]" )
 {
     const ResourcePath path1_in{"foo/./bar/.."};

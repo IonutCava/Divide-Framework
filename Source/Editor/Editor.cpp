@@ -4140,9 +4140,19 @@ namespace Divide
         _undoManager->removeEntriesForOwner( ownerGUID );
     }
 
-    void Editor::onNodeReparented( const SceneGraphNode& node )
+    void Editor::onNodeReparented( SceneGraphNode& node )
     {
         unsavedSceneChanges( true );
+
+        const Str<64> oldName = node.name();
+        NodeCreator::SeparateSavedFiles( *node.sceneGraph(), node );
+        if ( node.name() != oldName )
+        {
+            showStatusMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_SE_REPARENT_RENAMED" ), oldName, node.name() ),
+                               Time::SecondsToMilliseconds<F32>( 5.f ),
+                               false );
+        }
+
         if ( const TransformComponent* transform = node.get<TransformComponent>() )
         {
             _undoManager->removeEntriesForOwner( transform->editorComponent().getGUID() );

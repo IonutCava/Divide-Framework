@@ -369,7 +369,7 @@ namespace Divide
         /// Call it after the saved state of a newly opened scene was applied
         void onSceneStateRestored( const Scene& scene );
         void onUnloadActiveScene();
-        void onNodeReparented( const SceneGraphNode& node );
+        void onNodeReparented( SceneGraphNode& node );
         void onNodeSpatialChange( const SceneGraphNode& node);
 
         [[nodiscard]] bool Undo();

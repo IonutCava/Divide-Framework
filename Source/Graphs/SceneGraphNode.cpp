@@ -773,6 +773,12 @@ U32 SceneGraphNode::generatedOccurrence() const
     return matches;
 }
 
+void SceneGraphNode::rename( const Str<64>& name )
+{
+    _name = name;
+    _nameHash = _ID( _name );
+}
+
 NodeSaveLocation SceneGraphNode::saveLocation() const
 {
     if ( parent() == nullptr )

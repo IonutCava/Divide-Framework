@@ -1083,18 +1083,7 @@ namespace Divide {
                 {
                     canReparent = ancestor != childNode;
                 }
-                if ( canReparent &&
-                     NodeCreator::MoveTakesSavedFile( *childNode->sceneGraph(), *childNode, *tempParent ) )
-                {
-                    Attorney::EditorGeneralWidget::showStatusMessage(
-                        _parent,
-                        Util::StringFormat( LOCALE_TEXT( "EDITOR_SE_REPARENT_FILE_TAKEN" ),
-                                            childNode->name(),
-                                            tempParent->name() ),
-                        Time::SecondsToMilliseconds<F32>( 5.f ),
-                        true );
-                }
-                else if ( canReparent )
+                if ( canReparent )
                 {
                     childNode->setParent( tempParent, true, true );
                 }

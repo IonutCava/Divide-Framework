@@ -23,6 +23,8 @@
 #include "Utility/Headers/Localization.h"
 #include "Utility/Headers/XMLParser.h"
 
+#include <set>
+
 namespace Divide
 {
     namespace
@@ -92,56 +94,87 @@ namespace Divide
                 }
             }
         }
+    }
 
-        /// Includes nodes that gameplay removed and Stop brings back. "Save Changes" also writes a node
-        /// that gameplay added or whose parent isn't saved
-        void CollectSavableNodes( const SceneGraphNode& node, vector<const SceneGraphNode*>& nodesOut )
+    namespace
+    {
+        using SavedFiles = std::set<string, FileNameLess>;
+
+        /// Includes nodes that gameplay removed and Stop brings back
+        template<typename Body>
+        void ForEachChild( const SceneGraphNode& parent, const NodeSaveLocation& location, Body&& body )
         {
-            const SceneGraphNode::ChildContainer& children = node.getChildren();
+            hashMap<U64, U32> generatedOccurrences;
+            const SceneGraphNode::ChildContainer& children = parent.getChildren();
             SharedLock<SharedMutex> r_lock( children._lock );
             for ( size_t i = 0u; i < children._data.size(); ++i )
             {
-                const SceneGraphNode* child = children.authoredAt( i );
-                if ( child->serialize() )
-                {
-                    nodesOut.push_back( child );
-                }
-                CollectSavableNodes( *child, nodesOut );
+                SceneGraphNode& child = *children.authoredAt( i );
+                const U32 occurrence = child.generated() ? generatedOccurrences[child.nameHash()]++ : 0u;
+                body( child, location.child( child.name().c_str(), child.generated(), occurrence ) );
             }
         }
 
-        [[nodiscard]] bool IsAtOrBelow( const SceneGraphNode* node, const SceneGraphNode& top ) noexcept
+        void CollectSavedFiles( const SceneGraphNode& parent,
+                                const NodeSaveLocation& location,
+                                const SceneGraphNode& skipped,
+                                SavedFiles& filesOut )
         {
-            while ( node != nullptr && node != &top )
+            const auto collect = [&skipped, &filesOut]( const SceneGraphNode& child,
+                                                        const NodeSaveLocation& childLocation )
             {
-                node = node->parent();
-            }
-            return node != nullptr;
+                if ( &child == &skipped )
+                {
+                    return;
+                }
+                if ( child.serialize() )
+                {
+                    filesOut.insert( childLocation.fileName() );
+                }
+                CollectSavedFiles( child, childLocation, skipped, filesOut );
+            };
+            ForEachChild( parent, location, collect );
         }
 
-        /// Where node, which is moved or a node below it, is saved once newParent holds moved
-        [[nodiscard]] NodeSaveLocation LocationAfterMove( const SceneGraphNode& node,
-                                                          const SceneGraphNode& moved,
-                                                          const SceneGraphNode& newParent )
+        void SeparateFiles( SceneGraphNode& nodeInOut,
+                            const NodeSaveLocation& parentLocation,
+                            NodeSaveLocation location,
+                            SavedFiles& filesInOut )
         {
-            if ( &node != &moved )
+            const auto isTaken = [&nodeInOut, &filesInOut]( const NodeSaveLocation& candidate )
             {
-                const NodeSaveLocation parent = LocationAfterMove( *node.parent(), moved, newParent );
-                return parent.child( node.name().c_str(), node.generated(), node.generatedOccurrence() );
+                bool taken = nodeInOut.serialize() && filesInOut.contains( candidate.fileName() );
+                const auto check = [&taken, &filesInOut]( const SceneGraphNode& child,
+                                                          const NodeSaveLocation& childLocation )
+                {
+                    taken = taken || ( child.serialize() && filesInOut.contains( childLocation.fileName() ) );
+                };
+                ForEachChild( nodeInOut, candidate, check );
+                return taken;
+            };
+
+            // Loading finds the nodes of a model by their names
+            const bool keepsName = nodeInOut.generated() || nodeInOut.getNode().type() == SceneNodeType::TYPE_SUBMESH;
+            if ( !keepsName && isTaken( location ) )
+            {
+                const auto isNameTaken = [&isTaken, &parentLocation]( const std::string_view name )
+                {
+                    return isTaken( parentLocation.child( name, false, 0u ) );
+                };
+                nodeInOut.rename( UniqueNodeName( nodeInOut.name().c_str(), isNameTaken ) );
+                location = parentLocation.child( nodeInOut.name().c_str(), false, 0u );
             }
 
-            U32 occurrence = 0u; // It becomes the last child
-            const SceneGraphNode::ChildContainer& children = newParent.getChildren();
-            SharedLock<SharedMutex> r_lock( children._lock );
-            for ( U32 i = 0u; i < children._count; ++i )
+            if ( nodeInOut.serialize() )
             {
-                const SceneGraphNode* sibling = children._data[i];
-                if ( sibling != &moved && sibling->generated() && sibling->nameHash() == moved.nameHash() )
-                {
-                    ++occurrence;
-                }
+                filesInOut.insert( location.fileName() );
             }
-            return newParent.saveLocation().child( moved.name().c_str(), moved.generated(), occurrence );
+            const auto separate = [&location, &filesInOut]( SceneGraphNode& child,
+                                                            const NodeSaveLocation& childLocation )
+            {
+                SeparateFiles( child, location, childLocation, filesInOut );
+            };
+            ForEachChild( nodeInOut, location, separate );
         }
     }
 
@@ -530,44 +563,12 @@ namespace Divide
         return false;
     }
 
-    bool NodeCreator::MoveTakesSavedFile( const SceneGraph& sceneGraph,
-                                          const SceneGraphNode& node,
-                                          const SceneGraphNode& newParent )
+    void NodeCreator::SeparateSavedFiles( const SceneGraph& sceneGraph, SceneGraphNode& movedInOut )
     {
-        struct SavedFile
-        {
-            string _name;
-            bool   _changes = false;
-        };
-
-        vector<const SceneGraphNode*> nodes;
-        CollectSavableNodes( *sceneGraph.getRoot(), nodes );
-
-        vector<SavedFile> files;
-        files.reserve( nodes.size() );
-        for ( const SceneGraphNode* saved : nodes )
-        {
-            const bool moves = IsAtOrBelow( saved, node );
-            const NodeSaveLocation location = moves ? LocationAfterMove( *saved, node, newParent )
-                                                    : saved->saveLocation();
-            string name = location.fileName();
-            const bool changes = moves && saved->saveFileName() != name;
-            files.push_back( { ._name = MOV( name ), ._changes = changes } );
-        }
-
-        for ( const SavedFile& changed : files )
-        {
-            const auto isTaken = [&changed]( const SavedFile& other )
-            {
-                // File names ignore case on some systems
-                return &other != &changed && Util::CompareIgnoreCase( other._name, changed._name );
-            };
-            if ( changed._changes && std::ranges::any_of( files, isTaken ) )
-            {
-                return true;
-            }
-        }
-        return false;
+        const SceneGraphNode& root = *sceneGraph.getRoot();
+        SavedFiles files;
+        CollectSavedFiles( root, root.saveLocation(), movedInOut, files );
+        SeparateFiles( movedInOut, movedInOut.parent()->saveLocation(), movedInOut.saveLocation(), files );
     }
 
     I64 NodeCreator::currentGUID( I64 nodeGUID ) const noexcept
