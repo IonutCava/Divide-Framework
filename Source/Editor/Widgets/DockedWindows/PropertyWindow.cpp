@@ -117,6 +117,30 @@ namespace Divide
             }
         }
 
+        [[nodiscard]] F32 ButtonWidth( const char* label )
+        {
+            return ImGui::CalcTextSize( label, nullptr, true ).x + ImGui::GetStyle().FramePadding.x * 2.f;
+        }
+
+        /// Continues the line. share is the part of the free width that stays empty before the item: 0.5 centres it, 1 puts it at the right border
+        void AlignNextItem( const F32 itemWidth, const F32 share )
+        {
+            ImGui::SameLine();
+            const F32 freeWidth = ImGui::GetContentRegionAvail().x - itemWidth;
+            ImGui::SetCursorPosX( ImGui::GetCursorPosX() + freeWidth * share );
+        }
+
+        [[nodiscard]] F32 LockWidth()
+        {
+            return ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize( ICON_FK_LOCK ).x;
+        }
+
+        [[nodiscard]] bool LockCheckbox( bool& locked )
+        {
+            AlignNextItem( LockWidth(), 1.f );
+            return ImGui::Checkbox( ICON_FK_LOCK, &locked );
+        }
+
         struct ScaleUndoState
         {
             float3 _scale;
@@ -636,7 +660,7 @@ namespace Divide
         }
     }
 
-    bool PropertyWindow::printComponent( SceneGraphNode* sgnNode, EditorComponent* comp, const F32 xOffset, const F32 smallButtonWidth )
+    bool PropertyWindow::printComponent( SceneGraphNode* sgnNode, EditorComponent* comp )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
 
@@ -700,24 +724,24 @@ namespace Divide
                 }
 
                 ImGui::NewLine();
+                ImGui::PushID( to_I32( fieldHash ) );
                 if ( !isLockedField && comp->componentType() != ComponentType::COUNT && !IsRequiredComponentType( sgnNode, comp->componentType() ) )
                 {
-                    ImGui::SameLine( xOffset );
-                    if ( ImGui::Button( ImGui::LocalisedIconLabel( ICON_FK_MINUS, LOCALE_TEXT( "EDITOR_PROP_REMOVE_BTN" ) ).c_str(), ImVec2( smallButtonWidth, 20 ) ) )
+                    const Str<256> removeLabel = ImGui::LocalisedIconLabel( ICON_FK_MINUS, LOCALE_TEXT( "EDITOR_PROP_REMOVE_BTN" ), "Remove" );
+                    AlignNextItem( ButtonWidth( removeLabel.c_str() ), 0.5f );
+                    if ( ImGui::Button( removeLabel.c_str() ) )
                     {
                         Attorney::EditorGeneralWidget::inspectMemory( _context.editor(), std::make_pair( nullptr, 0 ) );
 
                         if ( Attorney::EditorGeneralWidget::removeComponent( _context.editor(), sgnNode, comp->componentType() ) )
                         {
-                            sceneChanged = true;
+                            ImGui::PopID();
                             return true;
                         }
                     }
                 }
-                ImGui::SameLine( ImGui::GetWindowSize().x - 80.f );
                 bool fieldLocked = _lockedComponent._editorComp != nullptr && _lockedComponent._editorComp->getGUID() == comp->getGUID();
-                ImGui::PushID( to_I32( fieldHash ) );
-                if ( ImGui::Checkbox( ICON_FK_LOCK"  ", &fieldLocked ) )
+                if ( LockCheckbox( fieldLocked ) )
                 {
                     if ( !fieldLocked )
                     {
@@ -1029,18 +1053,14 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Divide::Profiler::Category::GUI );
 
-        constexpr F32 buttonWidth = 105.0f;
-        constexpr F32 smallButtonWidth = 90.0f;
-
         skipAutoTooltip( false );
 
         bool sceneChanged = false;
-        const F32 xOffset = std::max( (ImGui::GetWindowSize().x - smallButtonWidth) * 0.5f, 0.f );
         I64 lockedGUID = -1;
         if ( _lockedComponent._editorComp != nullptr )
         {
             lockedGUID = _lockedComponent._editorComp->getGUID();
-            sceneChanged = printComponent( _lockedComponent._parentSGN, _lockedComponent._editorComp, xOffset, smallButtonWidth );
+            sceneChanged = printComponent( _lockedComponent._parentSGN, _lockedComponent._editorComp );
         }
 
         const Selections crtSelections = selections();
@@ -1062,7 +1082,12 @@ namespace Divide
                     ImGui::PushID( sgnNode->name().c_str() );
 
                     bool enabled = sgnNode->hasFlag( SceneGraphNode::Flags::ACTIVE );
-                    if ( ImGui::Checkbox( Util::StringFormat( "{} {}", getIconForNode( sgnNode ), sgnNode->name().c_str() ).c_str(), &enabled ) )
+                    // A long name ends at the lock
+                    const F32 nameWidth = ImGui::GetContentRegionAvail().x - LockWidth() - ImGui::GetStyle().ItemSpacing.x;
+                    ImGui::PushClipRect( ImVec2( -FLT_MAX, -FLT_MAX ), ImVec2( ImGui::GetCursorScreenPos().x + nameWidth, FLT_MAX ), true );
+                    const bool enabledChanged = ImGui::Checkbox( Util::StringFormat( "{} {}", getIconForNode( sgnNode ), sgnNode->name().c_str() ).c_str(), &enabled );
+                    ImGui::PopClipRect();
+                    if ( enabledChanged )
                     {
                         if ( enabled )
                         {
@@ -1080,9 +1105,8 @@ namespace Divide
                         skipAutoTooltip( true );
                     }
 
-                    ImGui::SameLine( ImGui::GetWindowSize().x - 80.f );
                     bool selectionLocked = sgnNode->hasFlag( SceneGraphNode::Flags::SELECTION_LOCKED );
-                    if ( ImGui::Checkbox( ICON_FK_LOCK"  ", &selectionLocked ) )
+                    if ( LockCheckbox( selectionLocked ) )
                     {
                         if ( selectionLocked )
                         {
@@ -1113,7 +1137,7 @@ namespace Divide
                     }
 
                     EditorComponent* nodeComp = sgnNode->node()->editorComponent();
-                    if ( nodeComp != nullptr && lockedGUID != nodeComp->getGUID() && printComponent( sgnNode, nodeComp, xOffset, smallButtonWidth))
+                    if ( nodeComp != nullptr && lockedGUID != nodeComp->getGUID() && printComponent( sgnNode, nodeComp ) )
                     {
                         sceneChanged = true;
                     }
@@ -1121,7 +1145,7 @@ namespace Divide
                     for ( SGNComponent* nodeComponent : Attorney::SceneGraphNodeEditor::components( sgnNode ) )
                     {
                         EditorComponent& comp = nodeComponent->editorComponent();
-                        if ( lockedGUID != comp.getGUID() && printComponent( sgnNode, &comp, xOffset, smallButtonWidth ) )
+                        if ( lockedGUID != comp.getGUID() && printComponent( sgnNode, &comp ) )
                         {
                             sceneChanged = true;
                         }
@@ -1129,8 +1153,9 @@ namespace Divide
                     ImGui::Separator();
                     ImGui::NewLine();
                     ImGui::NewLine();
-                    ImGui::SameLine( ImGui::GetWindowSize().x * 0.5f - (buttonWidth * 0.5f) );
-                    if ( ImGui::Button( ImGui::LocalisedIconLabel( ICON_FK_FLOPPY_O, LOCALE_TEXT( "EDITOR_PROP_SAVE_NODE" ) ).c_str(), ImVec2( buttonWidth, 25 ) ) )
+                    const Str<256> saveLabel = ImGui::LocalisedIconLabel( ICON_FK_FLOPPY_O, LOCALE_TEXT( "EDITOR_PROP_SAVE_NODE" ), "SaveNode" );
+                    AlignNextItem( ButtonWidth( saveLabel.c_str() ), 0.5f );
+                    if ( ImGui::Button( saveLabel.c_str() ) )
                     {
                         Attorney::EditorPropertyWindow::saveNode( _parent, sgnNode );
                     }
@@ -1165,11 +1190,11 @@ namespace Divide
                 return missing;
             };
 
-            const Str<256> addLabel = ImGui::LocalisedIconLabel( ICON_FK_PLUS, LOCALE_TEXT( "EDITOR_PROP_ADD_COMPONENT" ) );
+            const Str<256> addLabel = ImGui::LocalisedIconLabel( ICON_FK_PLUS, LOCALE_TEXT( "EDITOR_PROP_ADD_COMPONENT" ), "AddComponent" );
             ImGui::NewLine();
             ImGui::Separator();
             ImGui::NewLine();
-            ImGui::SameLine( ImGui::GetWindowSize().x - ImGui::CalcTextSize( addLabel.c_str() ).x - ImGui::GetStyle().FramePadding.x * 2.f - 20.f );
+            AlignNextItem( ButtonWidth( addLabel.c_str() ), 1.f );
             if ( ImGui::Button( addLabel.c_str() ) )
             {
                 ImGui::OpenPopup( "COMP_SELECTION_GROUP" );
@@ -1247,14 +1272,7 @@ namespace Divide
                 {
                     ImGui::BeginDisabled();
                 }
-                if ( field._range.y - field._range.x > 1.0f )
-                {
-                    ret = ImGui::Button( field._name.c_str(), ImVec2( field._range.x, field._range.y ) );
-                }
-                else
-                {
-                    ret = ImGui::Button( field._name.c_str() );
-                }
+                ret = ImGui::Button( field._name.c_str() );
                 if ( field._readOnly )
                 {
                     ImGui::EndDisabled();
@@ -1758,7 +1776,7 @@ namespace Divide
         ImGui::EndDisabled();
 
         ImGui::BeginDisabled( transformReadOnly || rotationReadOnly || scaleReadOnly );
-        if ( ImGui::Button( ImGui::LocalisedIconLabel( ICON_FK_UNDO, LOCALE_TEXT( "EDITOR_PROP_RESET_BTN" ) ).c_str(), ImVec2( 90.f, 20 ) ) )
+        if ( ImGui::Button( ImGui::LocalisedIconLabel( ICON_FK_UNDO, LOCALE_TEXT( "EDITOR_PROP_RESET_BTN" ), "Reset" ).c_str() ) )
         {
             transform->reset();
             const AuthoredTransform authoredAfter = commitEdit( to_base( TransformType::ALL ) );
