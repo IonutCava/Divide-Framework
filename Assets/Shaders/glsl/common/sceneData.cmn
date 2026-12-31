@@ -22,21 +22,29 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, SCENE_DATA, std140) uniform dvd_SceneD
     vec4 dvd_sunColour;
     // x,y,z - direction, w - speed
     vec4 dvd_windDetails;
-    // x - elapsed game time (ms), y - elapsed app time (ms), z - material debug flag, w - sun intensity
+    // x - elapsed game time (ms), y - elapsed app time (ms), z - material debug flag, w - unused
     vec4 dvd_appData;
     FogDetails dvd_fogDetails;
     WaterBodyData dvd_waterEntities[GLOBAL_WATER_BODIES_COUNT];
-    vec4 _padding[16];
+    // x,y - how far the wind has carried the clouds (metres), z - height of the clouds' underside, w - strength (0 = off)
+    vec4 dvd_cloudShadow;
+    // Material preview: rgb - light of the sun, w - 1: lit by the scene, 0: by the studio
+    vec4 dvd_previewLight;
+    // x - intensity of the sun's light, 0 once it has set, y,z,w - unused
+    vec4 dvd_sunDetails;
+    vec4 _padding[13];
 };
 
 #define GetSunFWDDirection() normalize(dvd_sunDirection.xyz)
 #define dvd_GameTimeMS int(dvd_appData.x)
 #define dvd_GlobalTimeMS int(dvd_appData.y)
 #define dvd_MaterialDebugFlag int(dvd_appData.z)
-// 0 once the sun has set
-#define dvd_sunIntensity dvd_appData.w
+#define dvd_sunIntensity dvd_sunDetails.x
 // -1 to 1. -1 = night, 1 = noon
 #define dvd_sunAltitude dvd_sunDirection.w
 #define dvd_sunAzimuth dvd_sunColour.w
+#define dvd_cloudShadowOffset dvd_cloudShadow.xy
+#define dvd_cloudShadowHeight dvd_cloudShadow.z
+#define dvd_cloudShadowStrength dvd_cloudShadow.w
 
 #endif //_SCENE_DATA_INPUT_CMN_

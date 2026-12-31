@@ -58,12 +58,15 @@ namespace Divide
 
         Util::Hash_combine( hash,
                             descriptor._active,
+                            descriptor._layerLookup,
                             descriptor._textureLayers,
                             descriptor._altitudeRange.x,
                             descriptor._altitudeRange.y,
                             descriptor._dimensions.x,
                             descriptor._dimensions.y,
-                            descriptor._startWidth
+                            descriptor._startWidth,
+                            descriptor._revision,
+                            descriptor._hasVegetation
                            );
 
         for ( U8 i = 0; i < descriptor._ringCount; ++i )

@@ -293,6 +293,7 @@ namespace Angle {
     using RADIANS_D = RADIANS<D64>;
     using DEGREES_D = DEGREES<D64>;
 
+    /// The aspect ratio (width / height) scales the tangent of half the angle, not the angle
     template <typename T> [[nodiscard]] constexpr DEGREES<T> to_VerticalFoV(DEGREES<T> horizontalFoV, D64 aspectRatio) noexcept;
     template <typename T> [[nodiscard]] constexpr DEGREES<T> to_HorizontalFoV(DEGREES<T> verticalFoV, D64 aspectRatio) noexcept;
 
@@ -417,6 +418,14 @@ void Normalize(vec3<Angle::RADIANS_F>& inputRotation,
 [[nodiscard]] FColour3 ToFloatColour(const UColour3& byteColour) noexcept;
 [[nodiscard]] FColour4 ToFloatColour( const uint4& colour ) noexcept;
 [[nodiscard]] FColour3 ToFloatColour( const uint3& colour ) noexcept;
+
+/// One colour channel, from 0 to 1, or a whole colour. Alpha is linear and stays as it is.
+[[nodiscard]] F32 SRGBToLinear( F32 value ) noexcept;
+[[nodiscard]] FColour3 SRGBToLinear( const FColour3& colour ) noexcept;
+[[nodiscard]] FColour4 SRGBToLinear( const FColour4& colour ) noexcept;
+[[nodiscard]] F32 LinearToSRGB( F32 value ) noexcept;
+[[nodiscard]] FColour3 LinearToSRGB( const FColour3& colour ) noexcept;
+[[nodiscard]] FColour4 LinearToSRGB( const FColour4& colour ) noexcept;
 
 void ToByteColour(const FColour4& floatColour, UColour4& colourOut) noexcept;
 void ToByteColour(const FColour3& floatColour, UColour3& colourOut) noexcept;

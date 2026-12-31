@@ -83,16 +83,21 @@ bool DecomposeMatrix(const mat4<F32>& transform,
     Row[2] = glm::detail::scale(Row[2], static_cast<T>(1));
     isUniformScaleOut = IsUniform(scaleOut, EPSILON_F32);
 
-    rotationOut.y = asin(-Row[0][2]);
-    if (!IS_ZERO(cos(rotationOut.y)))
+    const T cosYaw = std::hypot(Row[0][0], Row[0][1]);
+    const T roll = std::atan2(Row[0][1], Row[0][0]);
+    rotationOut.y = std::atan2(-Row[0][2], cosYaw);
+    rotationOut.z = roll;
+
+    if (cosYaw > static_cast<T>(1e-3))
     {
-        rotationOut.x = atan2(Row[1][2], Row[2][2]);
-        rotationOut.z = atan2(Row[0][1], Row[0][0]);
+        rotationOut.x = std::atan2(Row[1][2], Row[2][2]);
     }
     else
     {
-        rotationOut.x = atan2(-Row[2][0], Row[1][1]);
-        rotationOut.z = 0;
+        // Near a quarter turn of yaw the terms above vanish, so read the pitch from what is left after undoing the roll
+        const T sinRoll = std::sin(roll);
+        const T cosRoll = std::cos(roll);
+        rotationOut.x = std::atan2(sinRoll * Row[2][0] - cosRoll * Row[2][1], cosRoll * Row[1][1] - sinRoll * Row[1][0]);
     }
 
     return true;
@@ -276,6 +281,38 @@ bool IntersectCircles(const Circle& cA, const Circle& cB, float2* pointsOut) noe
     pointsOut[1].y = y2 - ry;
 
     return true;
+}
+
+F32 SRGBToLinear( const F32 value ) noexcept
+{
+    // sRGB decoding, IEC 61966-2-1
+    return value <= 0.04045f ? value / 12.92f : std::pow( ( value + 0.055f ) / 1.055f, 2.4f );
+}
+
+FColour3 SRGBToLinear( const FColour3& colour ) noexcept
+{
+    return FColour3{ SRGBToLinear( colour.r ), SRGBToLinear( colour.g ), SRGBToLinear( colour.b ) };
+}
+
+FColour4 SRGBToLinear( const FColour4& colour ) noexcept
+{
+    return FColour4{ SRGBToLinear( colour.rgb ), colour.a };
+}
+
+F32 LinearToSRGB( const F32 value ) noexcept
+{
+    // sRGB encoding, IEC 61966-2-1
+    return value <= 0.0031308f ? value * 12.92f : 1.055f * std::pow( value, 1.f / 2.4f ) - 0.055f;
+}
+
+FColour3 LinearToSRGB( const FColour3& colour ) noexcept
+{
+    return FColour3{ LinearToSRGB( colour.r ), LinearToSRGB( colour.g ), LinearToSRGB( colour.b ) };
+}
+
+FColour4 LinearToSRGB( const FColour4& colour ) noexcept
+{
+    return FColour4{ LinearToSRGB( colour.rgb ), colour.a };
 }
 
 void ToByteColour(const FColour4& floatColour, UColour4& colourOut) noexcept

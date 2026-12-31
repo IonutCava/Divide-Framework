@@ -50,14 +50,6 @@ T TER_COORD(T x, T y, T width) noexcept {
     return x + width * y;
 }
 
-enum class TerrainTextureChannel : U8 {
-    TEXTURE_RED_CHANNEL = 0,
-    TEXTURE_GREEN_CHANNEL = 1,
-    TEXTURE_BLUE_CHANNEL = 2,
-    TEXTURE_ALPHA_CHANNEL = 3,
-    COUNT
-};
-
 class Vegetation;
 class VertexBuffer;
 class TerrainChunk;
@@ -78,6 +70,7 @@ struct TessellationParams
 
     PROPERTY_RW(float2, WorldScale);
     PROPERTY_RW(float2, SnapGridSize);
+    PROPERTY_R( F32, fineRingRadius, 0.f );
     PROPERTY_RW(U32, tessellatedTriangleWidth, 32u);
 
     static constexpr U8 VTX_PER_TILE_EDGE = 9; // overlap => -2
@@ -87,7 +80,7 @@ struct TessellationParams
     void fromDescriptor(const TerrainDescriptor& descriptor) noexcept;
 };
 
-/// Display and shadow passes tessellate the terrain from the player's eye, so shadow casters match the visible surface.
+/// Display and shadow passes tessellate the terrain from the displayed camera's eye, so shadow casters match the visible surface.
 /// Other stages tessellate from their own camera.
 [[nodiscard]] constexpr bool TerrainTessFromPlayerEye( const RenderStage stage ) noexcept
 {
@@ -100,9 +93,32 @@ struct TessellationParams
                                                   std::string_view heightfieldFile,
                                                   vec2<U16> dimensions,
                                                   float2 altitudeRange, U64 rawHash, bool flipHeight );
+/// True for the cache names of one terrain folder, whatever its heights and altitude range
+[[nodiscard]] bool SameTerrainHeightSource( std::string_view cacheName, std::string_view otherCacheName ) noexcept;
+
+/// Where a coordinate in [0, 1] across the terrain falls between two neighbouring height samples of one axis
+struct TerrainHeightSample
+{
+    /// The first of the two samples
+    U32 _first = 0u;
+    /// The second sample's share of the height, in [0, 1]
+    F32 _blend = 0.f;
+};
+/// The samples the drawn surface blends at a coordinate. The shaders read the heights as a texture, whose samples lie at
+/// the centres of its texels, so sample i lies at (i + 0.5) / sampleCount. Past the outer centres this holds the edge's
+/// height, while the drawn surface falls towards the sampler's border, the lowest altitude.
+[[nodiscard]] TerrainHeightSample TerrainHeightSampleAt( F32 coordinate, U32 sampleCount ) noexcept;
 
 /// Source RAW sample for decoded-grid vertex (width, height). Reads the true edge; flipHeight maps rows without clamping.
 [[nodiscard]] U32 TerrainDecodedRawSampleIndex( U32 width, U32 height, U32 terrainWidth, U32 terrainHeight, bool flipHeight ) noexcept;
+
+/// Rows and columns this close to the edge of the decoded grid take their normal and tangent from the nearest computed one
+constexpr U32 TERRAIN_NORMAL_SAMPLE_REACH = 2u;
+
+/// Computes the normal and tangent of every vertex in the decoded-grid rows [firstRow, lastRow) from the vertices
+/// TERRAIN_NORMAL_SAMPLE_REACH away. Rows and columns within that reach of the edge keep their values. Any row range
+/// is valid, so a parallel loop can hand each partition its own rows.
+void TerrainComputeNormalRows( std::span<VertexBuffer::Vertex> vertices, U32 terrainWidth, U32 terrainHeight, U32 firstRow, U32 lastRow ) noexcept;
 
 /// Bytes read from a heightfield RAW and whether the file matched the expected size exactly.
 /// Oversized files keep the leading expectedBytes and short files are zero-filled to expectedBytes for CPU consumers;
@@ -131,6 +147,25 @@ struct TerrainCollisionRawUpdate
 /// Grids above Config::Terrain::PARALLEL_TRIANGLE_VERTEX_THRESHOLD are generated in row partitions on 'pool' when it has at least
 /// two running workers; the output is identical to the serial path. The calling thread must not hold locks that task work needs.
 [[nodiscard]] vector<uint3> GenerateTerrainTriangles( U16 width, U16 height, TaskPool* pool );
+
+[[nodiscard]] U8 TerrainDominantLayer( std::span<const FColour4> blendWeights, std::span<const string> channelMaterials ) noexcept;
+
+[[nodiscard]] float2 TerrainMapCoordinates( float2 position, float2 centre, const vec2<U16>& size ) noexcept; // X and Z to 0..1
+
+class TerrainLayerMap
+{
+  public:
+    static constexpr U8 NO_LAYER = U8_MAX;
+
+    TerrainLayerMap() = default;
+    TerrainLayerMap( vector<U8>&& layers, U16 size ) noexcept;
+
+    [[nodiscard]] U8 at( F32 u, F32 v ) const noexcept;
+
+  private:
+    vector<U8> _layers;
+    U16 _size = 0u;
+};
 
 DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
 {
@@ -176,10 +211,7 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
     void toggleBoundingBoxes();
 
     [[nodiscard]] const vector<VertexBuffer::Vertex>& getVerts() const noexcept;
-    [[nodiscard]] bool hasCollisionHeightData() const noexcept { return _collisionHeightDataValid; }
-    /// Advances whenever loadResources finishes. Physics checks it to recook on an in-place height reload, which
-    /// nothing triggers yet: loadResources only runs from load(), before any terrain body exists.
-    [[nodiscard]] U64 collisionHeightRevision() const noexcept { return _collisionHeightRevision; }
+    [[nodiscard]] CollisionGeometry collisionGeometry() const override;
     [[nodiscard]] Vert      getVert(F32 x_clampf, F32 z_clampf, bool smooth) const;
     [[nodiscard]] Vert      getVertFromGlobal(F32 x, F32 z, bool smooth) const;
     [[nodiscard]] vec2<U16> getDimensions() const noexcept;
@@ -191,6 +223,9 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
 
     [[nodiscard]] const vector<TerrainChunk*>& terrainChunks() const noexcept { return _terrainChunks; }
     [[nodiscard]] const TerrainDescriptor& descriptor() const noexcept { return _descriptor; }
+
+    [[nodiscard]] U8 dominantLayer( F32 x, F32 z ) const noexcept; // index into layerNames(), needs layerLookup
+    [[nodiscard]] std::span<const string> layerNames() const noexcept { return _layerNames; }
 
     void saveToXML(const XML::Node& pt) const override;
     void loadFromXML(const XML::Node& pt)  override;
@@ -217,6 +252,8 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
      void onEditorChange(std::string_view field);
 
      void createVegetation( PlatformContext& context );
+     void bakeLayerMap( PlatformContext& context, std::span<const string> blendMaps );
+     void addVegetationNodes( SceneGraphNode* sgn );
 
      void clearGeometryRejection(SceneGraphNode& node);
      void clearLoadedGeometryRejection();
@@ -231,6 +268,7 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
 
    public:
     bool _collisionHeightDataValid = false;
+    /// Differs between any two loads, so physics cooks the shape again when a node gets another terrain
     U64 _collisionHeightRevision = 0u;
     /// Content hash of the heightfield bytes loaded into `_physicsVerts` (placement caches bind to this snapshot)
     U64 _heightfieldContentHash = 0u;
@@ -260,6 +298,8 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
     Handle<Vegetation> _vegetation = INVALID_HANDLE<Vegetation>;
     /// Vegetation settings from the node XML, applied when the vegetation is created. See VegetationSavedSettings().
     XML::Document _savedVegetationSettings;
+    vector<string> _layerNames;
+    TerrainLayerMap _layerMap;
 };
 
 inline size_t GetHash( Terrain* terrain ) noexcept

@@ -5,6 +5,7 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Geometry/Animations/Headers/AnimationUtils.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
+#include "Geometry/Animations/Headers/Skeleton.h"
 #include "Geometry/Material/Headers/LegacyMaterialConversion.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Platform/File/Headers/FileManagement.h"
@@ -126,7 +127,7 @@ bool NormalizeScene( const aiScene& scene, const float3& rotationDegrees, const 
 {
     if ( !std::isfinite( scale ) || scale <= 0.f )
     {
-        Console::errorfn( "Mesh import normalization requires a finite positive scale." );
+        Console::errorfn( LOCALE_STR( "ERROR_IMPORTER_MESH_IMPORT_NORMALIZATION_REQUIRES_FINITE_POSITIV" ) );
         return false;
     }
     for ( U8 axis = 0u; axis < 3u; ++axis )
@@ -134,7 +135,7 @@ bool NormalizeScene( const aiScene& scene, const float3& rotationDegrees, const 
         if ( !std::isfinite( rotationDegrees[axis] ) ||
              std::abs( std::remainder( rotationDegrees[axis], 90.f ) ) > 0.0001f )
         {
-            Console::errorfn( "Mesh import axis corrections must be finite multiples of 90 degrees." );
+            Console::errorfn( LOCALE_STR( "ERROR_IMPORTER_MESH_IMPORT_AXIS_CORRECTIONS_MUST_BE" ) );
             return false;
         }
     }
@@ -323,6 +324,31 @@ detail::BoneBindingStatus detail::RegisterBoneBinding( Bone& bone, const mat4<F3
     constexpr F32 offsetTolerance = 0.0001f;
     return bone._offsetMatrix.compare( offset, offsetTolerance ) ? BoneBindingStatus::REUSED
                                                                  : BoneBindingStatus::CONFLICT;
+}
+
+bool detail::BindPoseNeedsMatrixSkinning( const Bone& bone, const mat4<F32>& parentTransform ) noexcept
+{
+    constexpr F32 scaleTolerance = 1e-3f;
+
+    const mat4<F32> modelTransform = bone._localTransform * parentTransform;
+    if ( bone._boneID != Bone::INVALID_BONE_IDX )
+    {
+        Animation::JointTransform skin;
+        if ( !Animation::DecomposeJointMatrix( bone._offsetMatrix * modelTransform, skin ) || !skin._scale.compare( VECTOR3_UNIT, scaleTolerance ) )
+        {
+            return true;
+        }
+    }
+
+    for ( const Bone_uptr& child : bone.children() )
+    {
+        if ( BindPoseNeedsMatrixSkinning( *child, modelTransform ) )
+        {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 /// Serves Assimp a frozen byte snapshot so the recorded content hash matches the imported geometry
@@ -827,6 +853,8 @@ bool Load(PlatformContext& context, Import::ImportData& target)
                 }
             }
         }
+
+        target._useDualQuatAnimation = !detail::BindPoseNeedsMatrixSkinning( *target._skeleton );
 
         for (U32 i = 0u; i < aiScenePointer->mNumAnimations; ++i)
         {
@@ -1394,7 +1422,7 @@ void OptimiseSubMeshGeometry( vector<U32>& indices, vector<Import::SubMeshData::
             { &first.position.x,  3u * sizeof( F32 ), kVertexStride },
             { &first.normal.x,    3u * sizeof( F32 ), kVertexStride },
             { &first.tangent.x,   4u * sizeof( F32 ), kVertexStride },
-            { &first.colour.x,    4u * sizeof( F32 ), kVertexStride },
+            { &first.colour.r,    4u * sizeof( F32 ), kVertexStride },
             { &first.texcoord.x,  3u * sizeof( F32 ), kVertexStride },
             { &first.texcoord1.x, 2u * sizeof( F32 ), kVertexStride },
             { &first.weights.x,   4u * sizeof( F32 ), kVertexStride },

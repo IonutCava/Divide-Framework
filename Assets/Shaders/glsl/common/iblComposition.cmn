@@ -15,12 +15,97 @@ float getSpecularOcclusion(in float NdotV, in float occlusion, in float roughnes
     return Saturate(pow(NdotV + occlusion, exp2(-16.f * alpha - 1.f)) - 1.f + occlusion);
 }
 
+// Screen-space hits and planar reflections cannot widen into a GGX lobe, so they fade out as the surface gets rough.
+float getTracedReflectionFade(in float roughness)
+{
+    return 1.f - smoothstep(0.3f, 0.6f, roughness);
+}
+
 // How much of the reflected radiance a screen-space hit replaces.
-// Screen mips cannot widen into a GGX lobe, so the hit fades out as the surface gets rough.
 // The SSR pass skips its ray march wherever this is zero for a full-confidence hit.
 float getSSRWeight(in float hitConfidence, in float roughness)
 {
-    return Saturate(hitConfidence) * (1.f - smoothstep(0.3f, 0.6f, roughness));
+    return Saturate(hitConfidence) * getTracedReflectionFade(roughness);
+}
+
+float getPlanarFacing(in float faceAlignment)
+{
+    return smoothstep(0.9f, 0.99f, faceAlignment);
+}
+
+// How much of the reflected radiance a planar reflection replaces. faceAlignment = dot(face normal, mirror normal).
+float getPlanarReflectionWeight(in float faceAlignment, in float roughness)
+{
+    return getPlanarFacing(faceAlignment) * getTracedReflectionFade(roughness);
+}
+
+// Its image is filtered up to PLANAR_FILTER_MAX_ROUGHNESS, so the probes take over late.
+float getRoughPlanarReflectionWeight(in float faceAlignment, in float roughness)
+{
+    return getPlanarFacing(faceAlignment) * (1.f - smoothstep(PLANAR_FILTER_FADE_START, PLANAR_FILTER_MAX_ROUGHNESS, roughness));
+}
+
+// The level of PlanarReflectionFilter's image. The square root keeps the blur of each level in step with the size of its texels.
+float getPlanarReflectionLevel(in float roughness)
+{
+    const float range = PLANAR_FILTER_MAX_ROUGHNESS - PLANAR_FILTER_MIN_ROUGHNESS;
+    return PLANAR_FILTER_LEVEL_COUNT * sqrt(Saturate((roughness - PLANAR_FILTER_MIN_ROUGHNESS) / range));
+}
+
+float getPlanarReflectionLevelRoughness(in float level)
+{
+    const float position = level / PLANAR_FILTER_LEVEL_COUNT;
+    return PLANAR_FILTER_MIN_ROUGHNESS + (PLANAR_FILTER_MAX_ROUGHNESS - PLANAR_FILTER_MIN_ROUGHNESS) * position * position;
+}
+
+// Near objects blur less: a lobe that starts at the mirror looks as wide as the share of the view ray beyond the mirror, and its
+// width grows with the roughness squared. Returns 1 / the scale of the roughness, so that near objects dominate averages.
+// imageDistance = along the same view ray, to where the object appears behind the mirror.
+float getPlanarContactSharpness(in float surfaceDistance, in float imageDistance)
+{
+    const float share = Saturate(1.f - surfaceDistance / imageDistance);
+    return min(1.f / sqrt(max(share, 0.000001f)), PLANAR_FILTER_MAX_SHARPNESS);
+}
+
+float getPlanarContactRoughness(in float roughness, in float sharpness)
+{
+    return roughness / max(sharpness, 1.f);
+}
+
+// Fraction of the screen, below PLANAR_REFLECTION_MAX_SHIFT. tilt = the shading minus the face normal, in view space.
+vec2 getPlanarReflectionShift(in vec2 tilt)
+{
+    return tilt * (PLANAR_REFLECTION_SHIFT_SCALE / (1.f + length(tilt) * PLANAR_REFLECTION_SHIFT_SCALE / PLANAR_REFLECTION_MAX_SHIFT));
+}
+
+// The change in view distance across one depth texel along one axis. Neighbours both nearer or both further mark a thin
+// feature, not a slope. The smaller side counts, so a silhouette on the other does not.
+float getSSRAxisStep(in float before, in float centre, in float after)
+{
+    return (before - centre) * (after - centre) < 0.f ? min(abs(before - centre), abs(after - centre)) : 0.f;
+}
+
+float getSSRSurfaceStep(in float centre, in vec4 neighbours) // -x, +x, -y, +y
+{
+    return getSSRAxisStep(neighbours.x, centre, neighbours.y) + getSSRAxisStep(neighbours.z, centre, neighbours.w);
+}
+
+// A real hit ends behind the surface by at most the ray's depth change across its refined bracket plus the surface's
+// change within a texel, because the depth buffer turns a steep surface into a staircase. Confidence falls to 0 over
+// the same distance again, and by maxThickness at the latest.
+float getSSRHitConfidence(in float behind,
+                          in float bracketDepth,
+                          in float surfaceStep,
+                          in float minSurfaceTerm,
+                          in float maxThickness)
+{
+    if (maxThickness <= 0.f)
+    {
+        return 0.f; // smoothstep needs two different edges
+    }
+
+    const float tolerance = min(0.5f * maxThickness, bracketDepth + max(minSurfaceTerm, surfaceStep));
+    return 1.f - smoothstep(tolerance, 2.f * tolerance, behind);
 }
 
 // On a plane the mean view distance of opposite neighbours is at least the centre distance.

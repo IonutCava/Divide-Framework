@@ -150,6 +150,12 @@ namespace Divide
             }
 
             SceneGraphNode::ChildContainer& children = currentNode->getChildren();
+            if ( children._count.load( std::memory_order_relaxed ) == 0u )
+            {
+                // Most visible nodes end here, so don't make them pay for the lock and the loop below
+                return;
+            }
+
             SharedLock<SharedMutex> r_lock(children._lock);
 
             Parallel_For
@@ -179,16 +185,19 @@ namespace Divide
         nodesOut.reset();
         nodesOut.reserveForAppend( nodes.size() );
 
+        using Culler = Attorney::SceneGraphNodeRenderPassCuller;
+        const bool clip = (cullFlags & to_base( CullOptions::CULL_AGAINST_CLIPPING_PLANES )) != 0u;
+        const U32 filterMask = FilterMask( context );
         for ( SceneGraphNode* node : nodes )
         {
             F32 distanceSqToCamera = 0.f;
-            if ( Attorney::SceneGraphNodeRenderPassCuller::frustumCullNode( node, params, cullFlags, distanceSqToCamera ) != FrustumCollision::FRUSTUM_OUT )
+            if ( Culler::frustumCullNode( node, params, cullFlags, distanceSqToCamera ) != FrustumCollision::FRUSTUM_OUT &&
+                 Culler::stateCullNode( node, params, cullFlags, filterMask, distanceSqToCamera ) != FrustumCollision::FRUSTUM_OUT &&
+                 (!clip || Culler::clippingCullNode( node, params ) != FrustumCollision::FRUSTUM_OUT) )
             {
                 nodesOut.append( { node, distanceSqToCamera } );
             }
         }
-
-        PostCullNodes( params, cullFlags, FilterMask( context ), nodesOut );
     }
 
     void RenderPassCuller::ToVisibleNodes(const Camera* camera, const vector<SceneGraphNode*>& nodes, VisibleNodeList<>& nodesOut )

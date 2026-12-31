@@ -222,7 +222,10 @@ namespace Divide
         }
 
         [[nodiscard]] ImageReadbackData readData(U16 mipLevel, const PixelAlignment& pixelPackAlignment) const noexcept override;
-        [[nodiscard]] ImageReadbackData readData( VkCommandBuffer cmdBuffer, U16 mipLevel, const PixelAlignment& pixelPackAlignment) const noexcept;
+        /// Records a copy of one mip level into a host-visible buffer and describes it in layoutOut. Pass both to ResolveReadback
+        /// once the command buffer has completed on the GPU.
+        [[nodiscard]] VMABuffer_uptr recordReadback( VkCommandBuffer cmdBuffer, U16 mipLevel, ImageReadbackData& layoutOut ) const;
+        static void ResolveReadback( const VMABuffer& staging, ImageReadbackData& dataInOut );
         [[nodiscard]] ImageReadbackData readDataForSmoke() const noexcept;
         /// Reads the colour image into dataInOut, creating readback's objects on first use and reusing them while the size is unchanged
         void readDataForSmoke( VKSmokeReadback& readback, ImageReadbackData& dataInOut ) const noexcept;
@@ -235,6 +238,8 @@ namespace Divide
                                                                              VkImageAspectFlags aspect ) noexcept;
         [[nodiscard]] static ImageUsage InitialUsage( const TextureDescriptor& descriptor ) noexcept;
         [[nodiscard]] static InitialClearPlan MakeInitialClearPlan( const TextureDescriptor& descriptor, bool reverseDepth = Config::Depth::REVERSE_Z ) noexcept;
+        /// Integer textures get the 0-255 values, every other colour format gets 0-1. sRGB textures store the given bytes.
+        [[nodiscard]] static VkClearColorValue MakeClearColour( const TextureDescriptor& descriptor, const UColour4& colour ) noexcept;
 
         static void Copy( VkCommandBuffer cmdBuffer, const vkTexture* source, const U8 sourceSamples, const vkTexture* destination, const U8 destinationSamples, CopyTexParams params );
 
@@ -257,6 +262,13 @@ namespace Divide
         /// Staging offset alignment for vkCmdCopyBufferToImage: a multiple of both the texel size and 4 bytes.
         [[nodiscard]] static size_t StagingOffsetAlignment( size_t bytesPerTexel ) noexcept;
 
+        [[nodiscard]] bool usesDepthSliceBarriers() const noexcept;
+
+        [[nodiscard]] static constexpr U32 MipDimension( const U32 baseDimension, const U32 mipLevel ) noexcept
+        {
+            return std::max( 1u, baseDimension >> mipLevel );
+        }
+
         /// Narrows `layers` to the one mip level a barrier transitions. With maintenance9 the layers of a 3D image
         /// created 2D-array compatible are its depth slices (`barriersNameDepthSlices`), and a mip level has fewer of
         /// them than the base level. Those barriers name the level's own slice count instead of
@@ -272,9 +284,60 @@ namespace Divide
             if ( barriersNameDepthSlices )
             {
                 layers.baseArrayLayer = 0u;
-                layers.layerCount     = std::max( 1u, baseDepth >> mipLevel );
+                layers.layerCount     = MipDimension( baseDepth, mipLevel );
             }
             return layers;
+        }
+
+        /// Copy and blit regions of a 3D image name its one array layer; their Z coordinates select slices.
+        [[nodiscard]] static constexpr VkImageSubresourceLayers TransferSubresource( const VkImageSubresourceRange range,
+                                                                                     const bool is3D ) noexcept
+        {
+            return { range.aspectMask, range.baseMipLevel, is3D ? 0u : range.baseArrayLayer, is3D ? 1u : range.layerCount };
+        }
+
+        /// Without maintenance9, 3D barriers use VK_REMAINING_ARRAY_LAYERS: the validation layer warns about a count of 1
+        [[nodiscard]] static constexpr VkImageSubresourceRange CopyBarrierRange( const VkImageSubresourceLayers subresource,
+                                                                                 const bool is3D,
+                                                                                 const bool barriersNameDepthSlices,
+                                                                                 const U32 firstSlice,
+                                                                                 const U32 sliceCount ) noexcept
+        {
+            VkImageSubresourceRange range
+            {
+                .aspectMask     = subresource.aspectMask,
+                .baseMipLevel   = subresource.mipLevel,
+                .levelCount     = 1u,
+                .baseArrayLayer = subresource.baseArrayLayer,
+                .layerCount     = subresource.layerCount
+            };
+            if ( barriersNameDepthSlices )
+            {
+                range.baseArrayLayer = firstSlice;
+                range.layerCount     = sliceCount;
+            }
+            else if ( is3D )
+            {
+                range.baseArrayLayer = 0u;
+                range.layerCount     = VK_REMAINING_ARRAY_LAYERS;
+            }
+            return range;
+        }
+
+        /// Clears always write the full depth of each 3D mip, so the barrier covers every slice
+        [[nodiscard]] static constexpr VkImageSubresourceRange ClearBarrierRange( VkImageSubresourceRange clearRange,
+                                                                                  const bool is3D,
+                                                                                  const bool barriersNameDepthSlices,
+                                                                                  const U32 baseDepth ) noexcept
+        {
+            if ( is3D )
+            {
+                clearRange.baseArrayLayer = 0u;
+                clearRange.layerCount     = VK_REMAINING_ARRAY_LAYERS;
+            }
+            return clearRange.levelCount == 1u
+                ? MipBarrierRange( clearRange, clearRange.baseMipLevel, barriersNameDepthSlices, baseDepth )
+                : clearRange;
         }
 
         struct NamedVKImage
