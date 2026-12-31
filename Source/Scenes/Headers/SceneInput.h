@@ -76,7 +76,7 @@ namespace Divide
         vector<Entry> _entries;
 
         /// Runs the first entry whose modifiers are held and that has actions. True if one ran.
-        /// With bindings, the remaining actions are skipped once one of them moves the device to another player.
+        /// With bindings, the remaining actions are skipped once one of them takes the device from its player.
         bool run( const InputParams& params,
                   U16 modifierMask,
                   bool onPress,

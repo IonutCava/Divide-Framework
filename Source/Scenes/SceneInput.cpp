@@ -129,12 +129,17 @@ namespace Divide
                                       const bool onPress,
                                       const Input::DeviceBindings* bindings ) const
     {
-        const auto currentPlayer = [bindings, &params]()
-        {
-            return bindings != nullptr ? bindings->playerForDevice( params._deviceType, params._deviceIndex )
+        const PlayerIndex player = bindings != nullptr
+                                       ? bindings->playerForDevice( params._deviceType, params._deviceIndex )
                                        : Input::DeviceBindings::NO_PLAYER;
+        const bool wasLive = bindings != nullptr && bindings->isPlayerLive( player );
+        const auto playerChanged = [bindings, &params, player, wasLive]()
+        {
+            // With no live player every device resolves to player 0, also after player 0 left
+            return bindings != nullptr &&
+                   (bindings->playerForDevice( params._deviceType, params._deviceIndex ) != player ||
+                    (wasLive && !bindings->isPlayerLive( player )));
         };
-        const PlayerIndex player = currentPlayer();
 
         for ( const Entry& entry : _entries )
         {
@@ -150,7 +155,7 @@ namespace Divide
                 for ( const auto& action : actions )
                 {
                     action( params );
-                    if ( currentPlayer() != player )
+                    if ( playerChanged() )
                     {
                         break;
                     }
@@ -192,10 +197,8 @@ namespace Divide
 
     void SceneInput::onPlayerRemove( const U8 index )
     {
-        const PlayerIndex previousMousePlayer = mousePlayer();
         _deviceBindings.removePlayer( index );
         releaseHeldMovement();
-        endMouseGestures( previousMousePlayer );
     }
 
     PlayerIndex SceneInput::getPlayerIndexForDevice( const Input::InputDeviceType deviceType, const U32 deviceIndex ) const

@@ -182,4 +182,28 @@ namespace Divide
         CHECK( binding.run( params, 0u, true, &bindings ) );
         CHECK( moves == 1u );
     }
+
+    TEST_CASE( "An input event stops once one of its actions removes the last player", "[input]" )
+    {
+        const PressReleaseActions::Action action = GENERATE( PressReleaseActions::Action::PRESS,
+                                                             PressReleaseActions::Action::RELEASE );
+
+        DeviceBindings bindings;
+        bindings.addPlayer( 0u );
+
+        U32 laterActions = 0u;
+        PressReleaseActionCbks binding{};
+        auto& actions = binding._entries.emplace_back()._actions[to_base( action )];
+        actions.push_back( [&bindings]( InputParams ) { bindings.removePlayer( 0u ); } );
+        actions.push_back( [&laterActions]( InputParams ) { ++laterActions; } );
+
+        const InputParams params{ InputDeviceType::KEYBOARD, 0u, 0 };
+        const bool onPress = action == PressReleaseActions::Action::PRESS;
+        CHECK( binding.run( params, 0u, onPress, &bindings ) );
+        CHECK( laterActions == 0u );
+
+        // Without any player, as in a scene that has none yet, every action runs
+        CHECK( binding.run( params, 0u, onPress, &bindings ) );
+        CHECK( laterActions == 1u );
+    }
 }

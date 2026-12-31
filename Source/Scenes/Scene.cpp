@@ -2237,9 +2237,8 @@ namespace Divide
 
         const PlayerIndex idx = player->index();
 
-        lockCameraToPlayerMouse( idx, false, CameraUnlockCursor::LEAVE_IN_PLACE );
         _physicsPlayTools->player( idx ).enable( false );
-        _physicsPlayTools->endPlayer( idx );
+        endMouseGestures( idx );
 
         input()->onPlayerRemove( idx );
 
@@ -3256,7 +3255,9 @@ namespace Divide
     {
         lockCameraToPlayerMouse( idx, false, CameraUnlockCursor::LEAVE_IN_PLACE );
         endDragSelection( idx, false );
+        _physicsPlayTools->player( idx ).releaseGrab();
         _physicsPlayTools->endPlayer( idx );
+        clearHoverTarget( idx );
     }
 
     void Scene::pickDragRectangle( const PlayerIndex idx, DragSelectData& data )
