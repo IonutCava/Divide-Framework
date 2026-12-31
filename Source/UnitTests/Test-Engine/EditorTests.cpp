@@ -921,23 +921,23 @@ namespace Divide
     TEST_CASE( "A model that is still loading is never added after a scene change", "[editor][resource]" )
     {
         using Queue = NodeRequestQueue<string>;
-        using ModelState = Queue::ModelState;
-        static constexpr Handle<Mesh> PENDING_MODEL{ ._generation = 1u, ._index = 7u };
+        using AssetState = Queue::AssetState;
+        static constexpr NodeAsset PENDING_MODEL{ ._model = { ._generation = 1u, ._index = 7u } };
 
         Queue queue;
-        ModelState state = ModelState::LOADING;
+        AssetState state = AssetState::LOADING;
         U32 loads = 0u, releases = 0u;
-        vector<ModelState> applied;
+        vector<AssetState> applied;
         const auto process = [&queue, &state, &loads, &releases, &applied]( const bool canApply = true )
         {
             queue.process( canApply,
                            [&loads]( const string& ) { ++loads; return PENDING_MODEL; },
-                           [&state]( const Handle<Mesh> model ) { CHECK( model == PENDING_MODEL ); return state; },
-                           [&releases, &applied]( const Queue::Request& request ) { CHECK( releases == 0u ); applied.push_back( request._modelState ); },
-                           [&releases]( Handle<Mesh>& model ) { CHECK( model == PENDING_MODEL ); ++releases; } );
+                           [&state]( const NodeAsset& model ) { CHECK( model == PENDING_MODEL ); return state; },
+                           [&releases, &applied]( const Queue::Request& request ) { CHECK( releases == 0u ); applied.push_back( request._assetState ); },
+                           [&releases]( NodeAsset& model ) { CHECK( model == PENDING_MODEL ); ++releases; } );
         };
 
-        queue.push( { ._node = "large.gltf", ._modelState = ModelState::NOT_REQUESTED } );
+        queue.push( { ._node = "large.gltf", ._assetState = AssetState::NOT_REQUESTED } );
 
         SECTION( "The scene changes before the load starts" )
         {
@@ -957,7 +957,7 @@ namespace Divide
             CHECK( releases == 0u );
             CHECK_FALSE( queue.empty() );
 
-            state = GENERATE( ModelState::READY, ModelState::FAILED );
+            state = GENERATE( AssetState::READY, AssetState::FAILED );
             // Also while the simulation plays or no scene is open
             process( false );
             CHECK( loads == 1u );
@@ -973,13 +973,13 @@ namespace Divide
             CHECK( loads == 1u );
             CHECK( applied.empty() );
 
-            state = GENERATE( ModelState::READY, ModelState::FAILED );
+            state = GENERATE( AssetState::READY, AssetState::FAILED );
             process( false );
             CHECK( applied.empty() );
             CHECK( releases == 0u );
 
             process();
-            CHECK( applied == vector<ModelState>{ state } );
+            CHECK( applied == vector<AssetState>{ state } );
             CHECK( releases == 1u );
             CHECK( queue.empty() );
         }
@@ -988,20 +988,20 @@ namespace Divide
     TEST_CASE( "Undo and Redo of added nodes run in order", "[editor][undo]" )
     {
         using Queue = NodeRequestQueue<string>;
-        using ModelState = Queue::ModelState;
-        static constexpr Handle<Mesh> MODEL{ ._generation = 1u, ._index = 7u };
+        using AssetState = Queue::AssetState;
+        static constexpr NodeAsset MODEL{ ._model = { ._generation = 1u, ._index = 7u } };
 
         Queue queue;
-        ModelState modelState = ModelState::LOADING;
+        AssetState modelState = AssetState::LOADING;
         vector<string> applied;
         const auto process = [&queue, &modelState, &applied]()
         {
             applied.clear();
             queue.process( true,
                            []( const string& ) { return MODEL; },
-                           [&modelState]( const Handle<Mesh> ) { return modelState; },
+                           [&modelState]( const NodeAsset& ) { return modelState; },
                            [&applied]( const Queue::Request& request ) { applied.push_back( request._node ); },
-                           []( Handle<Mesh>& ) {} );
+                           []( NodeAsset& ) {} );
         };
 
         // A removed node only leaves the scene when the frame ends
@@ -1014,11 +1014,11 @@ namespace Divide
         CHECK( applied == vector<string>{ "undo parent" } );
 
         // A child can't come back before its parent has loaded
-        queue.push( { ._node = "redo parent", ._modelState = ModelState::NOT_REQUESTED, ._fromHistory = true } );
+        queue.push( { ._node = "redo parent", ._assetState = AssetState::NOT_REQUESTED, ._fromHistory = true } );
         queue.push( { ._node = "redo child", ._fromHistory = true } );
         process();
         CHECK( applied.empty() );
-        modelState = ModelState::READY;
+        modelState = AssetState::READY;
         process();
         CHECK( applied == vector<string>{ "redo parent", "redo child" } );
         CHECK( queue.empty() );
