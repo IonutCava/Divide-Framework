@@ -1108,19 +1108,8 @@ void SceneGraphNode::processEvents()
                 }
                 if (static_cast<Flags>(evt._flag) == Flags::SELECTED)
                 {
-                    RenderingComponent* rComp = get<RenderingComponent>();
-                    if (rComp != nullptr)
-                    {
-                        bool state = false;
-                        SelectionComponent* sComp = get<SelectionComponent>();
-                        if ( sComp == nullptr || sComp->selectionWidgetEnabled())
-                        {
-                            state = evt._dataPair._first == 1u;
-                        }
-
-                        // A recursive selection sends every node below this one its own event
-                        rComp->toggleRenderOption(RenderingComponent::RenderOptions::RENDER_SELECTION, state, false);
-                    }
+                    // A recursive selection sends every node below this one its own event
+                    SelectionComponent::RefreshSelectionWidget( *this );
                 }
             } break;
             case ECS::CustomEvent::Type::NewShaderReady:
