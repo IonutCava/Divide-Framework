@@ -756,7 +756,7 @@ namespace Divide
             const U8 activeAxis = ActiveAxis(settings, snapTool);
             const ImGuiInputTextFlags flags = Util::GetDefaultFlagsForSettings(transformLocked, false, false);
             const F32 fieldWidth = ImGui::GetFontSize() * 5.f;
-            const F32 pairWidth = Util::GetLineHeight() + 3.f + style.ItemSpacing.x + fieldWidth;
+            const F32 pairWidth = Util::ResetButtonSize().x + style.ItemSpacing.x + fieldWidth;
             const F32 rowRight = ImGui::GetCurrentWindow()->ContentRegionRect.Max.x - ToolbarInset();
             ImGui::PushItemWidth(fieldWidth);
             // The snap fields' reset buttons share the axis buttons' X/Y/Z labels
