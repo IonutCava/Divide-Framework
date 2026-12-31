@@ -764,6 +764,7 @@ namespace PlanarFilter { ///< See PlanarReflectionFilter and iblComposition.cmn
     constexpr F32 MIN_ROUGHNESS = 0.05f;           ///< Surfaces up to this roughness read the sharp level
     constexpr F32 MAX_ROUGHNESS = 0.8f;            ///< Of the last level. Rougher surfaces show the probes alone
     constexpr F32 FADE_START = 0.5f;               ///< The reflection starts to give way to the probes here
+    constexpr F32 MAX_CONTACT_SHARPNESS = 10.f;    ///< Divides the roughness where an object touches the surface
     constexpr F32 SHIFT_SCALE = 0.085f;            ///< Screen fraction by which a unit of normal tilt shifts the lookup
     constexpr F32 MAX_SHIFT = SHIFT_SCALE / 8.f;   ///< Screen fraction that the shift approaches
     constexpr F32 ORTHO_TAN_HALF_FOV = 0.4f;       ///< Stands in for the missing field of view of an orthographic view
