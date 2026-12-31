@@ -72,7 +72,9 @@ namespace Divide
             return false;
         }
 
-        constexpr AI::AIEntity::PresetAgentRadius REQUEST_RADIUS = AI::AIEntity::PresetAgentRadius::AGENT_RADIUS_SMALL;
+        using AgentRadius = AI::AIEntity::PresetAgentRadius;
+        constexpr AgentRadius REQUEST_RADIUS = AgentRadius::AGENT_RADIUS_SMALL;
+        constexpr AgentRadius OTHER_RADIUS   = AgentRadius::AGENT_RADIUS_LARGE;
 
         /// A slab that stands in for a terrain. The test decides when it has loaded
         class RequestGround final : public SceneNode
@@ -147,9 +149,9 @@ namespace Divide
                 context().taskPool( TaskPoolType::HIGH_PRIORITY ).waitForAllTasks( true );
             }
 
-            [[nodiscard]] AI::NavMeshStatus status() const
+            [[nodiscard]] AI::NavMeshStatus status( const AgentRadius radius = REQUEST_RADIUS ) const
             {
-                return aiManager()->navMeshStatus( REQUEST_RADIUS );
+                return aiManager()->navMeshStatus( radius );
             }
         };
 
@@ -390,6 +392,74 @@ namespace Divide
             scene.finishBuild();
             CHECK( scene.status() == AI::NavMeshStatus::READY );
             CHECK( manager.getNavMesh( REQUEST_RADIUS ) != mesh );
+        } );
+    }
+
+    TEST_CASE( "Repeated navigation mesh requests do not delay each other", "[ai][navmesh]" )
+    {
+        RequestGround ground;
+        ground.finishLoading();
+        WithRequestScene( [&ground]( RequestScene& scene )
+        {
+            AI::AIManager& manager = *scene.aiManager();
+            scene.addGround( ground );
+            scene.finishLoading();
+
+            SECTION( "Both radii are requested before every update" )
+            {
+                for ( U32 i = 0u; i < 2u; ++i )
+                {
+                    CHECK( manager.requestNavMesh( REQUEST_RADIUS ) );
+                    CHECK( manager.requestNavMesh( OTHER_RADIUS ) );
+                    scene.tick( 1u );
+                }
+                CHECK( scene.status( REQUEST_RADIUS ) == AI::NavMeshStatus::BUILDING );
+                CHECK( scene.status( OTHER_RADIUS ) == AI::NavMeshStatus::BUILDING );
+            }
+            SECTION( "The second radius is requested later" )
+            {
+                CHECK( manager.requestNavMesh( REQUEST_RADIUS ) );
+                scene.tick( 1u );
+                CHECK( manager.requestNavMesh( OTHER_RADIUS ) );
+                scene.tick( 1u );
+                CHECK( scene.status( REQUEST_RADIUS ) == AI::NavMeshStatus::BUILDING );
+                CHECK( scene.status( OTHER_RADIUS ) == AI::NavMeshStatus::WAITING );
+                scene.tick( 1u );
+                CHECK( scene.status( OTHER_RADIUS ) == AI::NavMeshStatus::BUILDING );
+            }
+
+            scene.finishBuild();
+            CHECK( scene.status( REQUEST_RADIUS ) == AI::NavMeshStatus::READY );
+            CHECK( scene.status( OTHER_RADIUS ) == AI::NavMeshStatus::READY );
+        } );
+    }
+
+    TEST_CASE( "A navigation mesh edit is refused while a requested mesh replaces the current one", "[ai][navmesh]" )
+    {
+        RequestGround ground;
+        ground.finishLoading();
+        WithRequestScene( [&ground]( RequestScene& scene )
+        {
+            AI::AIManager& manager = *scene.aiManager();
+            scene.addGround( ground );
+            scene.finishLoading();
+            REQUIRE( manager.requestNavMesh( REQUEST_RADIUS ) );
+            scene.tick( 2u );
+            scene.finishBuild();
+            REQUIRE( scene.status() == AI::NavMeshStatus::READY );
+
+            SceneGraphNode* root = scene.sceneGraph()->getRoot();
+            const BoundingBox changedBounds{ float3{ -1.f, -1.f, -1.f }, float3{ 1.f, 1.f, 1.f } };
+            REQUIRE( manager.requestNavMesh( REQUEST_RADIUS ) );
+            scene.tick( 2u );
+            REQUIRE( scene.status() == AI::NavMeshStatus::BUILDING );
+            CHECK_FALSE( manager.requestNavMeshRegionRebuild( REQUEST_RADIUS, root, changedBounds ) );
+
+            scene.finishBuild();
+            REQUIRE( scene.status() == AI::NavMeshStatus::READY );
+            CHECK( manager.requestNavMeshRegionRebuild( REQUEST_RADIUS, root, changedBounds ) );
+            scene.finishBuild();
+            CHECK( scene.status() == AI::NavMeshStatus::READY );
         } );
     }
 

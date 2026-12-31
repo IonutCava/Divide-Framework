@@ -119,8 +119,9 @@ class AIManager final : public SceneComponent
     bool destroyNavMesh( AIEntity::PresetAgentRadius radius );
     /// Builds a mesh of the whole scene in the background as soon as the scene, its terrain and its bounds are ready.
     /// An existing mesh stays in use until the new one replaces it. A failed build is logged and not repeated.
-    /// destroyNavMesh, replaceNavMesh and destroy cancel the request.
+    /// destroyNavMesh, replaceNavMesh and destroy cancel the request. Repeating a waiting request changes nothing.
     /// Returns false, and changes nothing, while a mesh for this radius is being built or edited.
+    /// radius only selects which mesh to build: the agent size comes from the navigation configuration file.
     bool requestNavMesh( AIEntity::PresetAgentRadius radius );
     [[nodiscard]] NavMeshStatus navMeshStatus( AIEntity::PresetAgentRadius radius ) const;
 
@@ -152,8 +153,8 @@ class AIManager final : public SceneComponent
     /// Requests for the same radius and root that are still queued are merged. The callback runs on the main thread
     /// with the success flag, and is dropped if the manager or mesh is destroyed first.
     /// Returns false when nothing was queued: an invalid request (null root, invalid bounds), no ready mesh for the
-    /// radius, a full build in progress, a mesh being destroyed or a failed geometry capture. The mesh is then
-    /// untouched and the edit is not applied: the caller retries it or requests a full rebuild.
+    /// radius, a full build or replacement in progress, a mesh being destroyed or a failed geometry capture. The mesh
+    /// is then untouched and the edit is not applied: the caller retries it or requests a full rebuild.
     /// After an earlier edit failed, the next request rebuilds the whole captured root instead of changedBounds, so it
     /// also repairs the earlier region. Success always means the requested edit is in the published mesh.
     /// If a failed tile commit leaves the mesh incomplete and the immediate full rebuild also fails, crowds stay
@@ -205,6 +206,7 @@ class AIManager final : public SceneComponent
 
     void flushDeferredNavMeshWork();
     [[nodiscard]] bool isSceneReady() const;
+    [[nodiscard]] bool isReplacingNavMesh( AIEntity::PresetAgentRadius radius ) const;
     [[nodiscard]] bool isBuildingNavMesh( AIEntity::PresetAgentRadius radius ) const;
     void startRequestedNavMeshes();
     void startNextRegionRebuild();
@@ -245,11 +247,12 @@ class AIManager final : public SceneComponent
     void clearNavMeshRequest( const AIEntity::PresetAgentRadius radius ) noexcept
     {
         _requestedNavMeshes = to_U8( _requestedNavMeshes & ~to_U32( RadiusBit( radius ) ) );
+        _settledNavMeshes   = to_U8( _settledNavMeshes & ~to_U32( RadiusBit( radius ) ) );
         _failedNavMeshes    = to_U8( _failedNavMeshes & ~to_U32( RadiusBit( radius ) ) );
     }
-    U8 _requestedNavMeshes = 0u;    ///< One bit per agent radius. Guarded by _navMeshMutex
-    U8 _failedNavMeshes    = 0u;    ///< One bit per agent radius. Guarded by _navMeshMutex
-    bool _wasSceneReady    = false; ///< At the previous check. Guarded by _navMeshMutex
+    U8 _requestedNavMeshes = 0u; ///< One bit per agent radius. Guarded by _navMeshMutex
+    U8 _settledNavMeshes   = 0u; ///< Requests that found the scene ready at the last check. Guarded by _navMeshMutex
+    U8 _failedNavMeshes    = 0u; ///< One bit per agent radius. Guarded by _navMeshMutex
     std::atomic_bool _rebuildCancel = false;
     std::atomic_bool _rebuildSucceeded = false;
     NavMeshMap _navMeshes;
