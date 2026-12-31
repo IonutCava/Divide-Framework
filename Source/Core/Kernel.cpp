@@ -948,9 +948,9 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
     const SplitScreenLayout layout = SplitScreenLayoutFromSetting( _platformContext.config().runtime.splitScreenLayout );
     if ( _prevViewport != mainViewport || _prevPlayerCount != viewCount || _prevSplitScreenLayout != to_base( layout ) )
     {
-        for ( U8 i = _prevPlayerCount; i < viewCount; ++i )
+        for ( U8 i = 0u; i < viewCount; ++i )
         {
-            _renderPassManager->onViewReturned( i );
+            _renderPassManager->onViewChanged( i );
         }
         ComputePlayerViewports( mainViewport, viewCount, layout, _targetViewports );
         _prevSplitScreenLayout = to_base( layout );

@@ -2206,7 +2206,8 @@ namespace Divide
     {
         const U16 w = resolution.width;
         const U16 h = resolution.height;
-        if ( w < 1 || h < 1 || _viewResolution == resolution )
+        // Some targets have half the view's size
+        if ( w < 2 || h < 2 || _viewResolution == resolution )
         {
             return;
         }
