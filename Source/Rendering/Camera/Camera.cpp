@@ -420,6 +420,10 @@ namespace Divide
             // Nothing here can rebuild this matrix, and it already includes the snapshot's crop
             setProjection( snapshot._projectionMatrix, snapshot._zPlanes, snapshot._isOrthoCamera );
             _data._projectionCrop = snapshot._projectionCrop;
+            if ( snapshot._isOrthoCamera )
+            {
+                _orthoRect = orthoRect != nullptr ? *orthoRect : OrthoRectOf( snapshot );
+            }
         }
         else
         {

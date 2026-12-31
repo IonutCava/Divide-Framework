@@ -342,6 +342,30 @@ namespace Divide
             checkSameMatrix( copy.snapshot()._projectionMatrix, sheared );
         }
 
+        SECTION( "The rectangle of a directly set and cropped orthographic matrix is copied uncropped" )
+        {
+            const auto checkRect = [&orthoRect]( const Camera& camera )
+            {
+                CHECK( camera.orthoRect().compare( orthoRect, 0.0001f ) );
+            };
+
+            Camera source{ "camera-copy-cropped-ortho-source", Camera::Mode::STATIC };
+            source.setProjection( Camera::Ortho( -2.f, 6.f, -1.f, 3.f, zPlanes.min, zPlanes.max ), zPlanes, true );
+            source.setProjectionCrop( float2{ -1.f, -1.f }, float2{ 0.f, 0.f } );
+            checkRect( source );
+
+            Camera copy{ "camera-copy-cropped-ortho-target", Camera::Mode::STATIC };
+            copy.fromCamera( source );
+            checkRect( copy );
+            copy.fromSnapshot( source.snapshot() );
+            checkRect( copy );
+
+            // A rebuild applies the crop once
+            copy.setZPlanes( float2{ 2.f, 10.f } );
+            REQUIRE( copy.updateLookAt() );
+            checkProjected( copy.snapshot()._projectionMatrix, float3{ 2.f, 1.f, -8.f }, float2{ 1.f, 1.f }, 1.f );
+        }
+
         SECTION( "A crop on a directly set matrix copies once" )
         {
             Camera source{ "camera-copy-cropped-matrix-source", Camera::Mode::STATIC };
