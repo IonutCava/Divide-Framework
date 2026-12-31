@@ -424,10 +424,8 @@ vec3 nightColour(in vec3 rayDirection, in float lerpValue)
     return U2Tone( lerpValue > 0.f && dvd_MoonScale > 0.f ? drawMoon( ret, rayDirection ) : ret );
 }
 
-vec3 dayColour( in vec3 rayDirection, in float lerpValue, out vec3 clearSky )
+vec3 addDayPicture( in vec3 colour, in vec3 rayDirection, in float lerpValue )
 {
-    const vec3 colour = atmosphere( rayDirection, sunDirection, clearSky );
-
     const float pictureWeight = SKY_DAY_PICTURE_WEIGHT( lerpValue );
     if ( dvd_UseDaySkybox && pictureWeight > 0.f )
     {
@@ -439,6 +437,11 @@ vec3 dayColour( in vec3 rayDirection, in float lerpValue, out vec3 clearSky )
     }
 
     return colour;
+}
+
+vec3 dayColour( in vec3 rayDirection, in float lerpValue, out vec3 clearSky )
+{
+    return addDayPicture( atmosphere( rayDirection, sunDirection, clearSky ), rayDirection, lerpValue );
 }
 
 // clearDay is the day sky's light without the sun's disk and the day picture
@@ -521,13 +524,11 @@ vec3 groundColour( in float lerpValue )
         const float radius    = sqrt( radiusSq );
         const float angle     = float( i ) * 2.39996323f;
         const vec3  direction = vec3( radius * cos( angle ), sqrt( 1.f - radiusSq ), radius * sin( angle ) );
-        // The sun's disc is the directional light's share. The moon and the stars are too small to sample.
-        if ( dot( direction, sunDirection ) < 0.995f )
-        {
-            vec3 clearDay;
-            const vec3 day = dayColour( direction, lerpValue, clearDay );
-            sky += mix( day, lerpValue > 0.f ? clearNightColour( direction ) : vec3( 0.f ), lerpValue );
-        }
+        // Without the sun's disk, which is the directional light's share. Moon and stars are too small to sample.
+        vec3 clearDay;
+        atmosphere( direction, sunDirection, clearDay );
+        const vec3 night = lerpValue > 0.f ? clearNightColour( direction ) : vec3( 0.f );
+        sky += mix( addDayPicture( clearDay, direction, lerpValue ), night, lerpValue );
     }
 
     const vec3 sun = dvd_sunColour.rgb * dvd_sunIntensity;
