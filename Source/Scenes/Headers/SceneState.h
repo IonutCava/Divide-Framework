@@ -35,6 +35,7 @@
 
 #include "Scenes/Headers/SceneComponent.h"
 #include "Physics/Headers/PhysicsSceneSettings.h"
+#include "Platform/Video/Headers/RenderAPIEnums.h"
 #include "Rendering/PostFX/Headers/ToneMapSettings.h"
 #include "Rendering/PostFX/Headers/ScreenSpaceShadowSettings.h"
 #include "Rendering/PostFX/Headers/ViewEffects.h"
