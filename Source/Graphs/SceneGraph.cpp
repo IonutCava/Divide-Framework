@@ -1280,6 +1280,12 @@ namespace Divide
 
     SceneGraphNode* SceneGraph::findNodeByGUID( const I64 guid ) const
     {
+        SceneGraphNode* node = findAuthoredNode( guid );
+        return node != nullptr && !node->simulationRemoved() ? node : nullptr;
+    }
+
+    SceneGraphNode* SceneGraph::findAuthoredNode( const I64 guid ) const
+    {
         if ( _root != nullptr && _root->getGUID() == guid )
         {
             return _root;
@@ -1287,14 +1293,7 @@ namespace Divide
 
         SharedLock<SharedMutex> r_lock( _nodesByTypeLock );
         const auto it = _nodesByGUID.find( guid );
-        return it != _nodesByGUID.end() && !it->second->simulationRemoved() ? it->second : nullptr;
-    }
-
-    bool SceneGraph::isSimulationRemoved( const I64 guid ) const
-    {
-        SharedLock<SharedMutex> r_lock( _nodesByTypeLock );
-        const auto it = _nodesByGUID.find( guid );
-        return it != _nodesByGUID.end() && it->second->simulationRemoved();
+        return it != _nodesByGUID.end() ? it->second : nullptr;
     }
 
     SceneGraphNode* SceneGraph::findNode( const I64 guid ) const

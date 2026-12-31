@@ -110,8 +110,8 @@ class SceneGraph final : NonCopyable,
     SceneGraphNode* findNode(I64 guid) const;
     /// Constant-time lookup of a live node; returns nullptr once the node is destroyed
     [[nodiscard]] SceneGraphNode* findNodeByGUID(I64 guid) const;
-    /// Gameplay removed the node, and Stop brings it back
-    [[nodiscard]] bool isSimulationRemoved(I64 guid) const;
+    /// Also finds a node that gameplay removed: Stop brings it back
+    [[nodiscard]] SceneGraphNode* findAuthoredNode(I64 guid) const;
 
     /// Update all nodes. Called from "updateSceneState" from class Scene
     void sceneUpdate(U64 deltaTimeUS, SceneState& sceneState);

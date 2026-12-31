@@ -742,15 +742,14 @@ namespace Divide
         const SceneGraph& sceneGraph = *scene->sceneGraph();
         for ( const NodeGroup::Entry& entry : group._entries )
         {
-            const I64             guid = currentGUID( entry._nodeGUID );
-            const SceneGraphNode* node = entry._inScene ? sceneGraph.findNodeByGUID( guid ) : nullptr;
+            const SceneGraphNode* node = entry._inScene ? sceneGraph.findAuthoredNode( currentGUID( entry._nodeGUID ) ) : nullptr;
             if ( node == nullptr )
             {
-                if ( entry._inScene && sceneGraph.isSimulationRemoved( guid ) )
-                {
-                    return Util::StringFormat( LOCALE_TEXT( "EDITOR_REMOVE_NODE_SIM_REMOVED" ), entry._name );
-                }
                 continue;
+            }
+            if ( node->simulationRemoved() )
+            {
+                return Util::StringFormat( LOCALE_TEXT( "EDITOR_REMOVE_NODE_SIM_REMOVED" ), node->name() );
             }
             if ( !node->savedWithScene() )
             {
