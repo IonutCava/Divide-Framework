@@ -1777,6 +1777,15 @@ namespace Divide
                 SceneAccess::UpdateDayNight( scene );
             };
 
+            // The first update of a scene is a reset too
+            const CloudDrift& drift = dayNight._cloudDrift;
+            const F32 atStart       = drift._minCoverage;
+            REQUIRE( scene.getCurrentAtmosphere()._cloudCoverage != Catch::Approx( atStart ) );
+            scene.setTimeOfDay( SimpleTime{ 9u, 0u } );
+            scene.setCloudClock( 0.0 );
+            SceneAccess::UpdateDayNight( scene );
+            CHECK( scene.getCurrentAtmosphere()._cloudCoverage == Catch::Approx( atStart ) );
+
             updateTo( 10.0 * HOUR );
             const float3 atTen = sky.getSunPosition();
             CHECK( scene.getTimeOfDay()._hour == 10u );
@@ -1810,14 +1819,40 @@ namespace Divide
             updateTo( 5.0 * HOUR );
             CHECK( dayNight._sunClock.secondsOfDay() == 5.0 * HOUR );
 
-            const F32 atStart = dayNight._cloudDrift._minCoverage;
-            scene.setCloudClock( 0.0 );
+            // Ten days after midsummer the noon sun has hardly moved, so only the time that passed asks for new captures
+            updateTo( 12.0 * HOUR );
+            updateTo( 12.0 * HOUR );
+            SceneEnvironmentProbePool::SkyLightNeedsRefresh( false );
+            U32 jumps = sky.cloudJumps();
+            updateTo( 12.0 * HOUR );
+            CHECK_FALSE( SceneEnvironmentProbePool::SkyLightNeedsRefresh() );
+            CHECK( sky.cloudJumps() == jumps );
+            updateTo( ( 10.0 * 24.0 + 12.0 ) * HOUR );
+            CHECK( SceneEnvironmentProbePool::SkyLightNeedsRefresh() );
+            CHECK( sky.cloudJumps() == jumps + 1u );
+
+            // The same hour of another date, which is a reset
+            scene.setTimeOfDay( SimpleTime{ 12u, 0u } );
             SceneAccess::UpdateDayNight( scene );
-            CHECK( scene.getCurrentAtmosphere()._cloudCoverage == Catch::Approx( atStart ) );
+            jumps = sky.cloudJumps();
+            scene.setSunDate( SimpleDate{ 21u, 9u } );
+            updateTo( 12.0 * HOUR );
+            CHECK( sky.cloudJumps() == jumps + 1u );
+
             scene.setCloudClock( 20.0 );
             SceneAccess::UpdateDayNight( scene );
-            const F32 later = atStart + 20.f * dayNight._cloudDrift._coveragePerSecond;
+            const F32 later = atStart + 20.f * drift._coveragePerSecond;
             CHECK( scene.getCurrentAtmosphere()._cloudCoverage == Catch::Approx( later ) );
+            CHECK( dayNight._increaseWeatherScale );
+
+            // Let go on the way down, the cover keeps falling
+            const F32 secondsToTurn = ( drift._maxCoverage - drift._minCoverage ) / drift._coveragePerSecond;
+            scene.setCloudClock( to_D64( secondsToTurn ) + 10.0 );
+            SceneAccess::UpdateDayNight( scene );
+            scene.setCloudClock( std::nullopt );
+            SceneAccess::UpdateDayNight( scene );
+            CHECK( scene.getCurrentAtmosphere()._cloudCoverage < drift._maxCoverage );
+            CHECK_FALSE( dayNight._increaseWeatherScale );
         } );
     }
 

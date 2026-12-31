@@ -44,6 +44,14 @@ namespace Divide
         };
 
         constexpr const char* g_zoneWithSummerTime = "EST5EDT";
+
+        [[nodiscard]] SunClock ClockAt( const SimpleDate date, const D64 secondsOfDay )
+        {
+            SunClock clock{};
+            const auto ret = clock.follow( date, secondsOfDay );
+            DIVIDE_UNUSED( ret );
+            return clock;
+        }
     }
 
     TEST_CASE( "Sun date and time come only from scene data", "[sun][determinism]" )
@@ -447,6 +455,32 @@ namespace Divide
             CHECK( clock.advance( 500.0 ) );
             CHECK( clock.secondsOfDay() == Catch::Approx( 12.0 * 3600.0 + 500.0 ).epsilon( 1e-9 ) );
         }
+    }
+
+    TEST_CASE( "The time between two suns counts their dates but not a wrap at midnight", "[sun]" )
+    {
+        constexpr SimpleDate DATE{ 21u, 6u };
+        constexpr D64 HOUR = 3600.0;
+        constexpr D64 DAY  = 24.0 * HOUR;
+        const SunClock noon = ClockAt( DATE, 12.0 * HOUR );
+
+        CHECK( noon.secondsSince( noon ) == 0.0 );
+        CHECK( ClockAt( DATE, 13.0 * HOUR ).secondsSince( noon ) == HOUR );
+        CHECK( noon.secondsSince( ClockAt( DATE, 13.0 * HOUR ) ) == -HOUR );
+
+        // The same hour in another season
+        CHECK( ClockAt( DATE, 12.0 * HOUR + 90.0 * DAY ).secondsSince( noon ) == 90.0 * DAY );
+        CHECK( ClockAt( SimpleDate{ 19u, 9u }, 12.0 * HOUR ).secondsSince( noon ) == 90.0 * DAY );
+        CHECK( noon.secondsSince( ClockAt( DATE, 12.0 * HOUR + 90.0 * DAY ) ) == -90.0 * DAY );
+        CHECK( ClockAt( DATE, 12.0 * HOUR + 2.0 * DAY ).secondsSince( noon ) == 2.0 * DAY );
+
+        // Over midnight, on the same date, on the next one and over the end of the year
+        const SunClock late = ClockAt( DATE, 23.0 * HOUR );
+        CHECK( ClockAt( DATE, HOUR ).secondsSince( late ) == 2.0 * HOUR );
+        CHECK( ClockAt( DATE, 25.0 * HOUR ).secondsSince( late ) == 2.0 * HOUR );
+        CHECK( ClockAt( DATE, HOUR ).secondsSince( ClockAt( DATE, 25.0 * HOUR ) ) == 0.0 );
+        const SunClock newYearsEve = ClockAt( SimpleDate{ 31u, 12u }, 23.0 * HOUR );
+        CHECK( ClockAt( SimpleDate{ 1u, 1u }, HOUR ).secondsSince( newYearsEve ) == 2.0 * HOUR );
     }
 
     TEST_CASE( "The sun follows seconds and their fractions", "[sun]" )

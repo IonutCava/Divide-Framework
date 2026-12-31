@@ -31,8 +31,8 @@ namespace Divide
     /// range moves back into it instead of jumping.
     [[nodiscard]] F32 DriftCloudCoverage( F32 coverage, const CloudDrift& drift, bool& increasing, F32 deltaSeconds ) noexcept;
 
-    /// The coverage of a drift that leaves its lower bound at 0 seconds
-    [[nodiscard]] F32 CloudCoverageAt( const CloudDrift& drift, D64 seconds ) noexcept;
+    /// The coverage of a drift that leaves its lower bound at 0 seconds, and which way DriftCloudCoverage carries it on
+    [[nodiscard]] F32 CloudCoverageAt( const CloudDrift& drift, D64 seconds, bool& increasingOut ) noexcept;
 
     /// Where the clouds are at a given time. This depends only on the time while their velocity stays the same. If it changes,
     /// they go on from where they last were.

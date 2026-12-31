@@ -114,6 +114,7 @@ DEFINE_NODE_TYPE( Sky, SceneNodeType::TYPE_SKY )
     PROPERTY_R(SamplerDescriptor, skyboxSampler);
     PROPERTY_R(float2, cloudOffset, VECTOR2_ZERO);
     PROPERTY_R(F32, cloudShapeOffset, 0.f);
+    PROPERTY_R(U32, cloudJumps, 0u); ///< See CloudShadowKey
 
     void setAtmosphere(const Atmosphere& atmosphere);
     void setCloudClock(std::optional<D64> seconds) noexcept; ///< See Scene::setCloudClock
@@ -186,7 +187,6 @@ protected:
     std::optional<D64> _cloudSeconds{}; ///< Unset while the clouds follow the scene's own time
     Handle<Sphere3D> _sky{ INVALID_HANDLE<Sphere3D> };
     U32  _diameter{1u};
-    U32  _cloudJumps{0u};
     bool _atmosphereChanged{true};
 };
 

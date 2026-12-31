@@ -2696,6 +2696,7 @@ namespace Divide
         {
             bool updateSun = false, updateProbes = false;
 
+            const SunClock previousClock = _dayNightData._sunClock;
             if ( _dayNightData._resetTime )
             {
                 updateProbes = true;
@@ -2710,46 +2711,44 @@ namespace Divide
             const std::optional<D64> exactSeconds = std::exchange( _dayNightData._exactSecondsOfDay, std::nullopt );
             if ( exactSeconds.has_value() )
             {
-                const D64 previousSeconds = _dayNightData._sunClock.secondsOfDay();
-                if ( _dayNightData._sunClock.follow( _dayNightData._date, *exactSeconds ) )
-                {
-                    updateSun = true;
+                updateSun = _dayNightData._sunClock.follow( _dayNightData._date, *exactSeconds ) || updateSun;
 
-                    // The shorter way around the day
-                    const F32 passedSeconds = to_F32( std::remainder( _dayNightData._sunClock.secondsOfDay() - previousSeconds,
-                                                                      Config::DayNight::SECONDS_PER_DAY ) );
-                    _dayNightData._timeAccumulatorHour += passedSeconds;
-                    if ( std::abs( passedSeconds ) > Config::DayNight::CLOCK_JUMP_SECONDS )
-                    {
-                        _dayNightData._skyInstance->redrawCloudShadows();
-                    }
+                const F32 passedSeconds = to_F32( _dayNightData._sunClock.secondsSince( previousClock ) );
+                _dayNightData._timeAccumulatorHour += passedSeconds;
+                if ( std::abs( passedSeconds ) > Config::DayNight::CLOCK_JUMP_SECONDS )
+                {
+                    _dayNightData._skyInstance->redrawCloudShadows();
                 }
             }
             _dayNightData._skyInstance->setCloudClock( _dayNightData._cloudSeconds );
 
-            if ( !updateProbes )
+            const bool wasReset = updateProbes;
+            const F32 deltaSeconds = Time::MicrosecondsToSeconds<F32>( gameDeltaTimeUS );
+            if ( !wasReset )
             {
                 const F32 speedFactor = dayNightCycleEnabled() && !exactSeconds.has_value() ? _dayNightData._speedFactor : 0.f;
-                const F32 deltaSeconds = Time::MicrosecondsToSeconds<F32>( gameDeltaTimeUS );
                 const F32 addTime = speedFactor * deltaSeconds;
                 // Negative factors are supported (see setDayNightCycleTimeFactor).
                 _dayNightData._timeAccumulatorHour += addTime;
                 updateSun = _dayNightData._sunClock.advance( addTime ) || updateSun;
+            }
 
-                // Real-time cloud drift, independent of the day/night speed factor
-                if ( _dayNightData._cloudDrift._coveragePerSecond > 0.f )
+            // Real-time cloud drift, independent of the day/night speed factor
+            const bool cloudsDriven = _dayNightData._cloudSeconds.has_value();
+            if ( _dayNightData._cloudDrift._coveragePerSecond > 0.f && ( cloudsDriven || !wasReset ) )
+            {
+                Atmosphere atmosphere = _dayNightData._skyInstance->atmosphere();
+                if ( cloudsDriven )
                 {
-                    Atmosphere atmosphere = _dayNightData._skyInstance->atmosphere();
-                    if ( _dayNightData._cloudSeconds.has_value() )
-                    {
-                        atmosphere._cloudCoverage = CloudCoverageAt( _dayNightData._cloudDrift, *_dayNightData._cloudSeconds );
-                    }
-                    else
-                    {
-                        atmosphere._cloudCoverage = DriftCloudCoverage( atmosphere._cloudCoverage, _dayNightData._cloudDrift, _dayNightData._increaseWeatherScale, deltaSeconds );
-                    }
-                    _dayNightData._skyInstance->setAtmosphere( atmosphere );
+                    atmosphere._cloudCoverage = CloudCoverageAt( _dayNightData._cloudDrift,
+                                                                 *_dayNightData._cloudSeconds,
+                                                                 _dayNightData._increaseWeatherScale );
                 }
+                else
+                {
+                    atmosphere._cloudCoverage = DriftCloudCoverage( atmosphere._cloudCoverage, _dayNightData._cloudDrift, _dayNightData._increaseWeatherScale, deltaSeconds );
+                }
+                _dayNightData._skyInstance->setAtmosphere( atmosphere );
             }
 
             if ( updateSun )

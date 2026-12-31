@@ -58,15 +58,17 @@ namespace Divide
         return increasing ? std::min( coverage + step, drift._maxCoverage ) : std::max( coverage - step, drift._minCoverage );
     }
 
-    F32 CloudCoverageAt( const CloudDrift& drift, const D64 seconds ) noexcept
+    F32 CloudCoverageAt( const CloudDrift& drift, const D64 seconds, bool& increasingOut ) noexcept
     {
         const D64 range = to_D64( drift._maxCoverage ) - to_D64( drift._minCoverage );
         if ( range <= 0.0 )
         {
+            increasingOut = true;
             return drift._minCoverage;
         }
 
         const D64 travelled = std::fmod( std::abs( seconds ) * to_D64( drift._coveragePerSecond ), 2.0 * range );
+        increasingOut = ( travelled < range ) == ( seconds >= 0.0 );
         return to_F32( to_D64( drift._minCoverage ) + std::min( travelled, 2.0 * range - travelled ) );
     }
 

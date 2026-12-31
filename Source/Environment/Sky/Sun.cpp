@@ -11,6 +11,7 @@ namespace Divide {
 namespace {
     /// The sun goes around the sky once a day, and never faster
     constexpr D64 SUN_STEP_SECONDS = to_D64(Config::DayNight::SUN_STEP_DEGREES) / 360.0 * 86400.0;
+    constexpr D64 DAYS_PER_YEAR = 365.0; // The calendar has only Config::DayNight::SUN_YEAR
 
     // Sun computation coefficients
     const Angle::RADIANS_D Eccentricity_A = 0.016709;
@@ -186,7 +187,6 @@ bool SunClock::advance( const D64 seconds ) noexcept
 bool SunClock::follow( const SimpleDate date, const D64 secondsOfDay ) noexcept
 {
     using Config::DayNight::SECONDS_PER_DAY;
-    constexpr D64 DAYS_PER_YEAR = 365.0; // The calendar has only Config::DayNight::SUN_YEAR
     constexpr D64 STEPS_PER_DAY = to_D64( to_U32( 360.f / Config::DayNight::SUN_STEP_DEGREES + 0.5f ) );
 
     const D64 steps        = std::round( secondsOfDay / SECONDS_PER_DAY * STEPS_PER_DAY );
@@ -208,6 +208,18 @@ bool SunClock::follow( const SimpleDate date, const D64 secondsOfDay ) noexcept
 D64 SunClock::secondsOfDay() const noexcept
 {
     return _dateTime.tm_hour * 3600.0 + _dateTime.tm_min * 60.0 + _dateTime.tm_sec + _secondFraction;
+}
+
+D64 SunClock::secondsSince( const SunClock& other ) const noexcept
+{
+    using Config::DayNight::SECONDS_PER_DAY;
+
+    const D64 days      = to_D64( _dateTime.tm_yday - other._dateTime.tm_yday );
+    const D64 apart     = days * SECONDS_PER_DAY + secondsOfDay() - other.secondsOfDay();
+    const D64 passed    = std::remainder( apart, DAYS_PER_YEAR * SECONDS_PER_DAY );
+    const D64 withinDay = std::remainder( passed, SECONDS_PER_DAY );
+    const D64 wholeDays = std::round( std::abs( passed - withinDay ) / SECONDS_PER_DAY );
+    return wholeDays > 1.0 ? passed : withinDay;
 }
 
 SunInfo SunPosition::CalculateSunPosition(const struct tm &dateTime, const Angle::DEGREES_F latitude, const Angle::DEGREES_F longitude, const D64 secondsAfter)

@@ -659,15 +659,25 @@ namespace Divide
         drift._coveragePerSecond = 0.1f;
         drift._minCoverage = 0.2f;
         drift._maxCoverage = 0.4f;
-        CHECK( CloudCoverageAt( drift, 0.0 ) == Catch::Approx( 0.2f ) );
-        CHECK( CloudCoverageAt( drift, 1.0 ) == Catch::Approx( 0.3f ) );
-        CHECK( CloudCoverageAt( drift, 2.0 ) == Catch::Approx( 0.4f ) );
-        CHECK( CloudCoverageAt( drift, 3.0 ) == Catch::Approx( 0.3f ) );
-        CHECK( CloudCoverageAt( drift, 401.0 ) == Catch::Approx( 0.3f ) );
-        CHECK( CloudCoverageAt( drift, -1.0 ) == Catch::Approx( 0.3f ) );
+        bool increasing = false;
+        CHECK( CloudCoverageAt( drift, 0.0, increasing ) == Catch::Approx( 0.2f ) );
+        CHECK( CloudCoverageAt( drift, 1.0, increasing ) == Catch::Approx( 0.3f ) );
+        CHECK( CloudCoverageAt( drift, 2.0, increasing ) == Catch::Approx( 0.4f ) );
+        CHECK( CloudCoverageAt( drift, 3.0, increasing ) == Catch::Approx( 0.3f ) );
+        CHECK( CloudCoverageAt( drift, 401.0, increasing ) == Catch::Approx( 0.3f ) );
+        CHECK( CloudCoverageAt( drift, -1.0, increasing ) == Catch::Approx( 0.3f ) );
+
+        // The step by step drift goes on the same way
+        for ( const D64 seconds : { 0.5, 1.5, 2.5, 3.5, 401.0, -0.5, -2.5 } )
+        {
+            CAPTURE( seconds );
+            const F32 expected = CloudCoverageAt( drift, seconds + 0.25, increasing );
+            const F32 released = CloudCoverageAt( drift, seconds, increasing );
+            CHECK( DriftCloudCoverage( released, drift, increasing, 0.25f ) == Catch::Approx( expected ) );
+        }
 
         drift._maxCoverage = drift._minCoverage;
-        CHECK( CloudCoverageAt( drift, 5.0 ) == drift._minCoverage );
+        CHECK( CloudCoverageAt( drift, 5.0, increasing ) == drift._minCoverage );
     }
 
     TEST_CASE( "A cloud clock moves a sky's clouds and lets go of them where they are", "[sky]" )
