@@ -319,7 +319,10 @@ namespace Divide
             }
             case CameraLensField::FAR_PLANE:
             {
-                const F32 minFarPlane = zPlanes.min + MinClipRange( zPlanes.min );
+                // Leaves room for the lowest near plane of a perspective view
+                const F32 nearPlane   = snapshot._isOrthoCamera ? zPlanes.min
+                                                                : std::max( zPlanes.min, Camera::s_minNearZ );
+                const F32 minFarPlane = nearPlane + MinClipRange( nearPlane );
                 return { minFarPlane, std::max( minFarPlane, MAX_FAR_PLANE ) };
             }
             default: break;
@@ -352,7 +355,7 @@ namespace Divide
     void RestoreCameraLens( Camera& camera, const CameraLensField field, const F32 value )
     {
         const CameraSnapshot& snapshot = camera.snapshot();
-        const float2 zPlanes = snapshot._zPlanes;
+        const float2          zPlanes  = snapshot._zPlanes;
 
         const bool needsPositive  = !snapshot._isOrthoCamera;
         const bool isBadNearPlane = value >= zPlanes.max || ( needsPositive && value <= 0.f );

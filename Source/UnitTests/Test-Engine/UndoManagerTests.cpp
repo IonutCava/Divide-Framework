@@ -544,7 +544,7 @@ namespace Divide
         BindCameraLensField<CameraLensField::NEAR_PLANE>( field, target );
         const auto setter = field._undoDataSetterFactory( &ORIGINAL_NEAR_PLANE, &TYPED_NEAR_PLANE );
 
-        field._dataSetter( &TYPED_NEAR_PLANE, nullptr );
+        field.set( TYPED_NEAR_PLANE );
         CHECK( camera->snapshot()._zPlanes.min == Camera::s_minNearZ );
         CHECK( shown == Camera::s_minNearZ );
         setter( &ORIGINAL_NEAR_PLANE );

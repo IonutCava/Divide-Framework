@@ -441,6 +441,16 @@ namespace Divide
             CheckProjection( camera );
         }
 
+        SECTION( "The far plane of a perspective camera leaves room for the lowest near plane" )
+        {
+            camera.setProjection( float2{ 0.01f, 80.f } );
+            SetCameraLens( camera, CameraLensField::FAR_PLANE, 0.f );
+            CHECK( snapshot._zPlanes.min == 0.01f );
+            SetCameraLens( camera, CameraLensField::NEAR_PLANE, 0.f );
+            CHECK( snapshot._zPlanes.min == Camera::s_minNearZ );
+            CheckProjection( camera );
+        }
+
         SECTION( "The far plane of a shadow camera changes without its near plane" )
         {
             constexpr F32 SHADOW_NEAR_PLANE = 0.0001f;

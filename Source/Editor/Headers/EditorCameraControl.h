@@ -72,8 +72,7 @@ namespace Divide
         ASPECT_RATIO = 0,
         VERTICAL_FOV, ///< In degrees
         NEAR_PLANE,
-        FAR_PLANE,
-        COUNT
+        FAR_PLANE
     };
 
     /// Lowest and highest value that gives this camera a usable projection

@@ -40,13 +40,14 @@ namespace Divide
     void BindCameraLensField( EditorComponentField& field, const CameraEditTarget& target )
     {
         field._undoOwnerGUID = target._guid;
+        field._userData      = field._data;
 
-        field._dataSetter = [target, shown = static_cast<F32*>( field._data )]( const void* data, void* )
+        field._dataSetter = [target]( const void* data, void* shown )
         {
             if ( Camera* camera = target.find() )
             {
                 SetCameraLens( *camera, Lens, *static_cast<const F32*>( data ) );
-                *shown = CameraLens( *camera, Lens );
+                *static_cast<F32*>( shown ) = CameraLens( *camera, Lens );
             }
         };
 

@@ -432,63 +432,68 @@ namespace Divide
             }
             const Camera* defaultCamera = Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT );
             {
-                F32 aspect = cam->snapshot()._aspectRatio;
+                F32                  aspect   = cam->snapshot()._aspectRatio;
                 EditorComponentField camField = {};
-                camField._range = CameraLensRange( CameraLensField::ASPECT_RATIO, cam->snapshot(), aspect );
+
+                camField._range      = CameraLensRange( CameraLensField::ASPECT_RATIO, cam->snapshot(), aspect );
                 camField._resetValue = defaultCamera->snapshot()._aspectRatio;
-                camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_ASPECT" );
-                camField._basicType = PushConstantType::FLOAT;
-                camField._type = EditorComponentFieldType::PUSH_TYPE;
-                camField._readOnly = false;
-                camField._data = &aspect;
+                camField._name       = LOCALE_TEXT( "EDITOR_PROP_CAM_ASPECT" );
+                camField._basicType  = PushConstantType::FLOAT;
+                camField._type       = EditorComponentFieldType::PUSH_TYPE;
+                camField._readOnly   = false;
+                camField._data       = &aspect;
                 BindCameraLensField<CameraLensField::ASPECT_RATIO>( camField, target );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
             {
-                F32 verticalFoV = cam->snapshot()._fov;
-                EditorComponentField camField = {};
-                camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_FOV_VERTICAL" );
-                camField._range = CameraLensRange( CameraLensField::VERTICAL_FOV, cam->snapshot(), verticalFoV );
+                F32                  verticalFoV = cam->snapshot()._fov;
+                EditorComponentField camField    = {};
+
+                camField._name       = LOCALE_TEXT( "EDITOR_PROP_CAM_FOV_VERTICAL" );
+                camField._range      = CameraLensRange( CameraLensField::VERTICAL_FOV, cam->snapshot(), verticalFoV );
                 camField._resetValue = Config::EditorCamera::VERTICAL_FOV_DEGREES;
-                camField._basicType = PushConstantType::FLOAT;
-                camField._type = EditorComponentFieldType::PUSH_TYPE;
-                camField._readOnly = false;
-                camField._data = &verticalFoV;
+                camField._basicType  = PushConstantType::FLOAT;
+                camField._type       = EditorComponentFieldType::PUSH_TYPE;
+                camField._readOnly   = false;
+                camField._data       = &verticalFoV;
                 BindCameraLensField<CameraLensField::VERTICAL_FOV>( camField, target );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
             {
-                const float2 defaultZPlanes = defaultCamera->snapshot()._zPlanes;
-                float2 zPlanes = cam->snapshot()._zPlanes;
-                EditorComponentField camField = {};
-                camField._basicType = PushConstantType::FLOAT;
-                camField._type = EditorComponentFieldType::PUSH_TYPE;
-                camField._readOnly = false;
+                const float2         defaultZPlanes = defaultCamera->snapshot()._zPlanes;
+                float2               zPlanes        = cam->snapshot()._zPlanes;
+                EditorComponentField camField       = {};
 
-                camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_NEAR_PLANE" );
-                camField._data = &zPlanes.min;
-                camField._range = CameraLensRange( CameraLensField::NEAR_PLANE, cam->snapshot(), zPlanes.min );
+                camField._basicType = PushConstantType::FLOAT;
+                camField._type      = EditorComponentFieldType::PUSH_TYPE;
+                camField._readOnly  = false;
+
+                camField._name       = LOCALE_TEXT( "EDITOR_PROP_CAM_NEAR_PLANE" );
+                camField._data       = &zPlanes.min;
+                camField._range      = CameraLensRange( CameraLensField::NEAR_PLANE, cam->snapshot(), zPlanes.min );
                 camField._resetValue = defaultZPlanes.min;
                 BindCameraLensField<CameraLensField::NEAR_PLANE>( camField, target );
                 sceneChanged = processField( camField ) || sceneChanged;
 
-                camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_FAR_PLANE" );
-                camField._data = &zPlanes.max;
-                camField._range = CameraLensRange( CameraLensField::FAR_PLANE, cam->snapshot(), zPlanes.max );
+                camField._name       = LOCALE_TEXT( "EDITOR_PROP_CAM_FAR_PLANE" );
+                camField._data       = &zPlanes.max;
+                camField._range      = CameraLensRange( CameraLensField::FAR_PLANE, cam->snapshot(), zPlanes.max );
                 camField._resetValue = defaultZPlanes.max;
                 BindCameraLensField<CameraLensField::FAR_PLANE>( camField, target );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
             if ( cam->snapshot()._isOrthoCamera )
             {
-                float4 orthoRect = cam->orthoRect();
-                EditorComponentField camField = {};
-                camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_ORTHO" );
-                camField._basicType = PushConstantType::VEC4;
-                camField._type = EditorComponentFieldType::PUSH_TYPE;
-                camField._readOnly = false;
-                camField._data = orthoRect._v;
+                float4               orthoRect = cam->orthoRect();
+                EditorComponentField camField  = {};
+
+                camField._name          = LOCALE_TEXT( "EDITOR_PROP_CAM_ORTHO" );
+                camField._basicType     = PushConstantType::VEC4;
+                camField._type          = EditorComponentFieldType::PUSH_TYPE;
+                camField._readOnly      = false;
+                camField._data          = orthoRect._v;
                 camField._undoOwnerGUID = target._guid;
+
                 camField._dataSetter = target.setter<float4>( []( Camera& live, const float4& value )
                 {
                     SetCameraOrthoRect( live, value );
