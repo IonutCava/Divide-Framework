@@ -4332,6 +4332,13 @@ namespace Divide
 
             void AddHit( const ResultType& result ) override
             {
+                if constexpr ( requires { result.mIsBackFaceHit; } )
+                {
+                    if ( result.mIsBackFaceHit && result.mFraction > 0.f )
+                    {
+                        return;
+                    }
+                }
                 if ( _query._skipAroundOrigin && result.mFraction == 0.f && isAroundOrigin() )
                 {
                     return;
@@ -4417,9 +4424,10 @@ namespace Divide
             JPH::SphereShape sphere( query._radius );
             sphere.SetEmbedded();
             const JPH::RShapeCast cast( &sphere, JPH::Vec3::sReplicate( 1.f ), JPH::RMat44::sTranslation( castStart ), castPath );
-            // As for rays, a start inside a convex shape is a hit in every direction
+            // A start in contact is a hit in every direction
             JPH::ShapeCastSettings settings;
-            settings.mBackFaceModeConvex = JPH::EBackFaceMode::CollideWithBackFaces;
+            settings.SetBackFaceMode( JPH::EBackFaceMode::CollideWithBackFaces );
+            settings.mActiveEdgeMode     = JPH::EActiveEdgeMode::CollideWithAll;
             settings.mReturnDeepestPoint = true;
             ClosestCastCollector<JPH::CastShapeCollector> collector( query );
             world.CastShape( cast,         //inShapeCast

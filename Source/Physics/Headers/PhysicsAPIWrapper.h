@@ -247,6 +247,7 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
     /// World position of the slot's grab point. False when the slot has no drag, including after its body left the world.
     [[nodiscard]] virtual bool dragGrabPoint(U8 slot, float3& pointOut) const;
     /// Nearest body with a scene node. An empty range, a zero direction or a negative radius hits nothing.
+    /// Triangle meshes and terrain are hollow: a sphere hits back faces only at the start of the range, a ray never.
     [[nodiscard]] virtual PhysicsCastResult castClosest( const PhysicsCast& query ) const;
 
     void noteSyncMatched() noexcept { ++_perfSyncMatched; }

@@ -431,6 +431,50 @@ namespace Divide
             std::unique_ptr<PhysicsAsset> _asset;
         };
 
+        /// A closed triangle mesh of a 2 m cube around the world origin with a scene node and a body in the world
+        class CastMeshTarget
+        {
+        public:
+            explicit CastMeshTarget( PhysicsJolt& jolt )
+                : _mesh( jolt.context(), CollisionGeometry{ ._bounds     = BoundingBox{ float3{ -1.f }, float3{ 1.f } },
+                                                            ._vertices   = &_vertices,
+                                                            ._indices    = &_indices,
+                                                            ._indexCount = _indices.size(),
+                                                            ._shape      = CollisionShape::MESH } )
+            {
+                _mesh.body().physicsCollisionGroup( PhysicsGroup::GROUP_STATIC );
+                _mesh.body().staticSubmeshCollider( StaticSubmeshCollider::TRIANGLE_MESH );
+                const ResourcePath cacheLocation    = Paths::g_collisionMeshCacheLocation;
+                Paths::g_collisionMeshCacheLocation = ResourcePath{};
+                _asset.reset( jolt.createRigidActor( &_mesh.node(), _mesh.body() ) );
+                Paths::g_collisionMeshCacheLocation = cacheLocation;
+                REQUIRE( _asset != nullptr );
+            }
+
+            [[nodiscard]] I64 guid() const { return _mesh.node().getGUID(); }
+
+        private:
+            const vector<VertexBuffer::Vertex> _vertices
+            {
+                { ._position = { -1.f, -1.f, -1.f } },
+                { ._position = {  1.f, -1.f, -1.f } },
+                { ._position = {  1.f, -1.f,  1.f } },
+                { ._position = { -1.f, -1.f,  1.f } },
+                { ._position = { -1.f,  1.f, -1.f } },
+                { ._position = {  1.f,  1.f, -1.f } },
+                { ._position = {  1.f,  1.f,  1.f } },
+                { ._position = { -1.f,  1.f,  1.f } }
+            };
+            const vector<U32> _indices
+            {
+                4u, 6u, 5u, 4u, 7u, 6u, 0u, 1u, 2u, 0u, 2u, 3u,
+                0u, 5u, 1u, 0u, 4u, 5u, 3u, 2u, 6u, 3u, 6u, 7u,
+                0u, 3u, 7u, 0u, 7u, 4u, 1u, 5u, 6u, 1u, 6u, 2u
+            };
+            BoxTestNode _mesh;
+            std::unique_ptr<PhysicsAsset> _asset;
+        };
+
         [[nodiscard]] PhysicsCast CastAlongX( const float3& origin, const float2 range, const F32 radius )
         {
             PhysicsCast query{};
@@ -579,6 +623,35 @@ namespace Divide
             query._ray._direction = float4{ 0.f, 0.f, 0.f, 0.f };
             CHECK_FALSE( jolt.castClosest( query )._hit.has_value() );
         }
+    }
+
+    TEST_CASE( "A sphere cast hits a mesh it leaves only where it starts in contact", "[physics][jolt][raycast]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application app;
+        PlatformContext context{ app };
+        PhysicsJolt jolt{ context };
+        REQUIRE( jolt.initPhysicsAPI( 1.f ) == ErrorCode::NO_ERR );
+        SCOPE_EXIT { CHECK( jolt.closePhysicsAPI() ); };
+
+        const CastMeshTarget mesh( jolt );
+
+        const PhysicsCast    leaving  = CastAlongX( { 1.25f, 0.3f, -0.3f }, { 0.f, 20.f }, 0.5f );
+        const PhysicsCastHit touching = RequireCastHit( jolt, leaving );
+        CHECK( touching._nodeGUID == mesh.guid() );
+        CHECK( touching._distance == 0.f );
+        CHECK( touching._position.x == Catch::Approx( 1.f ).margin( 0.01f ) );
+        CHECK( touching._position.y == Catch::Approx( 0.3f ).margin( 0.01f ) );
+        CHECK( touching._normal.x == Catch::Approx( 1.f ).margin( 0.01f ) );
+
+        CHECK_FALSE( jolt.castClosest( CastAlongX( { 0.f, 0.3f, -0.3f }, { 0.f, 20.f }, 0.25f ) )._hit.has_value() );
+        CHECK_FALSE( jolt.castClosest( CastAlongX( { 1.75f, 0.3f, -0.3f }, { 0.f, 20.f }, 0.5f ) )._hit.has_value() );
+
+        const PhysicsCast    towards  = CastAlongX( { -5.f, 0.3f, -0.3f }, { 0.f, 20.f }, 0.5f );
+        const PhysicsCastHit entering = RequireCastHit( jolt, towards );
+        CHECK( entering._distance == Catch::Approx( 3.5f ).margin( 0.01f ) );
+        CHECK( entering._normal.x == Catch::Approx( -1.f ).margin( 0.01f ) );
     }
 
     TEST_CASE( "A paused game tick simulates no time", "[physics]" )
