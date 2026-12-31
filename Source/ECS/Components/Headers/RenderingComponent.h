@@ -235,11 +235,12 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
                          void setLoDIndexOffset(U8 lodIndex, size_t indexOffset, size_t indexCount) noexcept;
 
     void getMaterialData(NodeMaterialData& dataOut) const;
-    [[nodiscard]] float3 getEmissive() const;
-    void setEmissiveOverride(const float3& colour) noexcept;
+    [[nodiscard]] FColour3 getEmissive() const;
+    void setEmissiveOverride(const FColour3& colour) noexcept;
     void rebuildMaterial();
 
                          void             instantiateMaterial(Handle<Material> material);
+                         void             onNodeReplaced();
     [[nodiscard]] inline Handle<Material> getMaterialInstance() const noexcept { return _materialInstance; }
     /// Storage-buffer instances use baseInstance for node identity, not vertex-attribute offsets.
     /// Change this binding only outside render preparation; shaders must use a draw-local instance index.
@@ -369,7 +370,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
 
     Handle<Material> _materialInstance{ INVALID_HANDLE<Material> };
     // Material clones are cached by name and can be shared by several nodes.
-    std::optional<float3> _emissiveOverride;
+    std::optional<FColour3> _emissiveOverride;
     ShaderBuffer* _instanceShaderBuffer{ nullptr };
     RenderingComponent* _preparationOwner{ nullptr };
     ShaderBuffer* _instanceCountSource{ nullptr };

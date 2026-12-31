@@ -86,7 +86,7 @@ namespace Divide {
         }
         if ( _textEditorDialog.takeFailure() )
         {
-            Attorney::EditorGeneralWidget::showStatusMessage( _context.editor(), LOCALE_TEXT( "EDITOR_OPTIONS_STATUS_FILE_DIALOG_FAILED" ), Time::SecondsToMilliseconds<F32>( 5.0f ), true );
+            Attorney::EditorGeneralWidget::showStatusMessage( _context.editor(), LOCALE_TEXT( "EDITOR_COMMON_FILE_DIALOG_FAILED" ), Time::SecondsToMilliseconds<F32>( 5.0f ), true );
         }
 
         constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking;
@@ -226,7 +226,7 @@ namespace Divide {
 
         SettingLabel( LOCALE_TEXT( "EDITOR_OPTIONS_TEXT_EDITOR" ) );
         const ImGuiStyle& style = ImGui::GetStyle();
-        const char* browseLabel = LOCALE_TEXT( "EDITOR_OPTIONS_BROWSE" );
+        const char* browseLabel = LOCALE_TEXT( "EDITOR_COMMON_BROWSE" );
         const F32 browseWidth = ImGui::CalcTextSize( browseLabel ).x + style.FramePadding.x * 2.f;
         ImGui::SetNextItemWidth( -(browseWidth + ImGui::GetFrameHeight() + style.ItemSpacing.x * 2.f) );
 

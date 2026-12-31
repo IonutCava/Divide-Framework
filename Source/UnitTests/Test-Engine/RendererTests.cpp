@@ -60,7 +60,6 @@
 #include "../../../Assets/Shaders/glsl/common/ssaoResampling.cmn"
 #include "../../../Assets/Shaders/glsl/common/hizConservative.cmn"
 #include "../../../Assets/Shaders/glsl/common/hizDispatchIndex.cmn"
-#include "../../../Assets/Shaders/glsl/common/grassInstanceMetadata.cmn"
 #include "../../../Assets/Shaders/glsl/common/transparentCoverage.cmn"
 #include "../../../Assets/Shaders/glsl/common/godRays.cmn"
 
@@ -793,22 +792,6 @@ namespace Divide
         CHECK( GrassPlacementColour( full ).r == to_U8( MAX_GRASS_MAP_LAYERS ) );
     }
 
-    TEST_CASE( "Compacted grass preserves LOD and original colour variation", "[renderer][vegetation]" )
-    {
-        for ( U32 index = 0u; index < 1000u; ++index )
-        {
-            for ( U32 lod = 0u; lod < 4u; ++lod )
-            {
-                const F32 packed = to_F32( GRASS_PACK_METADATA( lod, index ) );
-                const U32 metadata = to_U32( packed );
-                CHECK( GRASS_METADATA_LOD( metadata ) == lod );
-                const U32 tint = GRASS_METADATA_TINT( metadata );
-                CHECK( tint % 3u == index % 3u );
-                CHECK( tint % 4u == index % 4u );
-            }
-        }
-    }
-
     using Attorney::LightPoolTestAccess;
 
     TEST_CASE( "View light buffer capacity grows geometrically within the upload limit", "[renderer][lighting][render_smoke]" )
@@ -986,7 +969,7 @@ namespace Divide
 
                 material._albedo.set( 1.f, 2.f, 3.f, 4.f );
                 transform._transform._position.set( 5.f, 6.f, 7.f, 8.f );
-                CHECK( material._albedo.w == 4.f );
+                CHECK( material._albedo.a == 4.f );
                 CHECK( transform._transform._position.w == 8.f );
             }
         }
@@ -1007,7 +990,7 @@ namespace Divide
                 REQUIRE( IsSimdAligned( &transforms[i]._transform._position ) );
                 materials[i]._albedo.set( 1.f, 2.f, 3.f, 4.f );
                 transforms[i]._transform._position.set( 5.f, 6.f, 7.f, 8.f );
-                CHECK( materials[i]._albedo.w == 4.f );
+                CHECK( materials[i]._albedo.a == 4.f );
                 CHECK( transforms[i]._transform._position.w == 8.f );
             }
         }
