@@ -21,7 +21,11 @@ namespace Divide {
 
         for (AnimationComponent* comp : _componentCache)
         {
-            if ( !comp->_characterSettingsApplied )
+            if ( _simulating && !comp->_simulationStart )
+            {
+                comp->capturePlayback();
+            }
+            else if ( !comp->_characterSettingsApplied )
             {
                 comp->applyCharacterRootSettings();
             }
@@ -128,21 +132,11 @@ namespace Divide {
 
     void AnimationSystem::onSimulationBegin() noexcept
     {
+        _simulating = true;
         refreshComponentCache();
         for ( AnimationComponent* comp : _componentCache )
         {
-            if ( !comp->_characterSettingsApplied )
-            {
-                comp->applyCharacterRootSettings();
-            }
-            comp->_simulationStart =
-            {
-                ._clip    = comp->animationIndex(),
-                ._speed   = comp->animationSpeed(),
-                ._offset  = comp->timeOffset(),
-                ._playing = comp->_playAnimations,
-                ._reverse = comp->playInReverse()
-            };
+            comp->capturePlayback();
         }
     }
 
@@ -150,6 +144,7 @@ namespace Divide {
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
+        _simulating = false;
         refreshComponentCache();
         for ( AnimationComponent* comp : _componentCache )
         {
@@ -158,16 +153,19 @@ namespace Divide {
                 continue;
             }
 
-            const auto& start = comp->_simulationStart;
-            comp->playAnimations( start._playing );
-            comp->setPlaybackDirection( start._reverse );
-            comp->animationSpeed( start._speed );
-            comp->timeOffset( start._offset );
-
-            const U32 startIndex = start._clip == U32_MAX ? 0u : start._clip;
-            if ( comp->animationIndex() != U32_MAX && comp->animationIndex() != startIndex )
+            if ( comp->_simulationStart )
             {
-                comp->playAnimation( startIndex );
+                const auto& start = *comp->_simulationStart;
+                comp->playAnimations( start._playing );
+                comp->setPlaybackDirection( start._reverse );
+                comp->animationSpeed( start._speed );
+                comp->timeOffset( start._offset );
+                const U32 startIndex = start._clip == U32_MAX ? 0u : start._clip;
+                if ( comp->animationIndex() != U32_MAX && comp->animationIndex() != startIndex )
+                {
+                    comp->playAnimation( startIndex );
+                }
+                comp->_simulationStart.reset();
             }
 
             // Every sibling is switched back by this loop, so a pending change must not fan out again
@@ -178,7 +176,7 @@ namespace Divide {
             if ( comp->takeAnimationChange() )
             {
                 SceneGraphNode* node = comp->parentSGN();
-                if ( node != nullptr && node->getNode().type() == SceneNodeType::TYPE_SUBMESH )
+                if ( comp->_animationIndex != U32_MAX && node != nullptr && node->getNode().type() == SceneNodeType::TYPE_SUBMESH )
                 {
                     Attorney::SubMeshMeshSceneGraphNode::onAnimationChange( node->getNode<SubMesh>(),
                                                                             node,

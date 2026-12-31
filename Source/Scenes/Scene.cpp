@@ -476,8 +476,11 @@ namespace Divide
 
         const D64 startMS = Time::App::ElapsedMilliseconds();
 
-        // Before the hook, which may start its own fade
-        _context.gfx().getRenderer().postFX().clearSceneFade( getGUID() );
+        // A scene can run before graphics initialisation. Once initialised, clear the fade before the hook starts its own.
+        if ( _context.gfx().renderAPI() != RenderAPI::COUNT )
+        {
+            _context.gfx().getRenderer().postFX().clearSceneFade( getGUID() );
+        }
         for ( U8 i = 0u; i < Config::MAX_LOCAL_PLAYER_COUNT; ++i )
         {
             state()->playerState( i ).viewEffects( {} );

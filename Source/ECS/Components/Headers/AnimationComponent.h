@@ -213,7 +213,25 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
         bool _reverse = false;
     };
 
-    PlaybackState _simulationStart{};
+    enum class PlaybackScope : U8
+    {
+        ROOT_OR_PART,
+        CHARACTER,
+        CLIP_SELECTION
+    };
+
+    template<typename T, typename Setter>
+    void bindPlaybackField( EditorComponentField& fieldInOut,
+                            T AnimationComponent::* member,
+                            T PlaybackState::* savedMember,
+                            const Setter& set,
+                            PlaybackScope scope = PlaybackScope::ROOT_OR_PART );
+
+    void capturePlayback();
+    void preparePlaybackWrite();
+    [[nodiscard]] bool editingDefaults() const noexcept;
+
+    std::optional<PlaybackState> _simulationStart;
 
     bool _sampledReverse           = false;
     bool _playAnimations           = true;
