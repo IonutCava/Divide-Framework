@@ -142,6 +142,21 @@ jobs:
           test-preset: ${{ matrix.test-preset }}
           run-tests: ${{ matrix.run-tests || 'true' }}
 
+      - name: Keep the sanitizer crash dump
+        if: ${{ failure() && hashFiles('ci-source/Output/asan-crash.dmp') != '' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: asan-crash-${{ github.run_attempt }}
+          path: |
+            ci-source/Output/asan-crash.dmp
+            ci-source/Output/Build/windows-msvc-editor-asan-ubsan/bin/Debug/Divide-Test-*.exe
+            ci-source/Output/Build/windows-msvc-editor-asan-ubsan/bin/Debug/Divide-Test-*.pdb
+            ci-source/Output/Build/windows-msvc-editor-asan-ubsan/bin/Debug/Jolt.dll
+            ci-source/Output/Build/windows-msvc-editor-asan-ubsan/vcpkg_installed/*/bin/Jolt.pdb
+          if-no-files-found: ignore
+          retention-days: 5
+
       - name: Configure instrumented validation
         if: ${{ matrix.kind == 'validate' }}
         shell: pwsh
