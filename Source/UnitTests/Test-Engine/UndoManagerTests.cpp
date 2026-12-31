@@ -527,20 +527,21 @@ namespace Divide
         CHECK( camera->minRadius() == 3.f );
     }
 
-    TEST_CASE("Undo restores a camera plane outside the limits of its field", "[editor][undo][camera]")
+    TEST_CASE( "Undo restores a camera plane outside the limits of its field", "[editor][undo][camera]" )
     {
-        constexpr const char* name = "property-window-camera-lens";
-        constexpr F32 ORIGINAL_NEAR_PLANE = 0.01f;
-        constexpr F32 TYPED_NEAR_PLANE    = 0.05f;
+        constexpr const char* CAMERA_NAME         = "property-window-camera-lens";
+        constexpr F32         ORIGINAL_NEAR_PLANE = 0.01f;
+        constexpr F32         TYPED_NEAR_PLANE    = 0.05f;
 
-        Camera* camera = Camera::CreateCamera( name, Camera::Mode::FREE_FLY );
+        Camera* camera = Camera::CreateCamera( CAMERA_NAME, Camera::Mode::FREE_FLY );
         SCOPE_EXIT { Camera::DestroyCamera( camera ); };
-        camera->setProjection( float4{ -5.f, 5.f, -5.f, 5.f }, float2{ ORIGINAL_NEAR_PLANE, 80.f } );
+        camera->setProjection( 1.f, Angle::DEGREES_F{ 60.f }, float2{ ORIGINAL_NEAR_PLANE, 80.f } );
 
         F32 shown = ORIGINAL_NEAR_PLANE;
         EditorComponentField field{};
         field._data = &shown;
-        BindCameraLensField<CameraLensField::NEAR_PLANE>( field, CameraEditTarget{ _ID( name ), camera->getGUID() } );
+        const CameraEditTarget target{ _ID( CAMERA_NAME ), camera->getGUID() };
+        BindCameraLensField<CameraLensField::NEAR_PLANE>( field, target );
         const auto setter = field._undoDataSetterFactory( &ORIGINAL_NEAR_PLANE, &TYPED_NEAR_PLANE );
 
         field._dataSetter( &TYPED_NEAR_PLANE, nullptr );

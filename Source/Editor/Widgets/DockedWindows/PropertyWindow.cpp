@@ -217,10 +217,10 @@ namespace Divide
 
         /// Includes the current value, or a click on the field would change a camera outside of the limits
         [[nodiscard]] float2 CameraLensRange( const CameraLensField field,
-                                              const float2 zPlanes,
+                                              const CameraSnapshot& snapshot,
                                               const F32 value ) noexcept
         {
-            const float2 limits = CameraLensLimits( field, zPlanes );
+            const float2 limits = CameraLensLimits( field, snapshot );
             return { std::min( limits.min, value ), std::max( limits.max, value ) };
         }
 
@@ -434,7 +434,7 @@ namespace Divide
             {
                 F32 aspect = cam->snapshot()._aspectRatio;
                 EditorComponentField camField = {};
-                camField._range = CameraLensRange( CameraLensField::ASPECT_RATIO, cam->snapshot()._zPlanes, aspect );
+                camField._range = CameraLensRange( CameraLensField::ASPECT_RATIO, cam->snapshot(), aspect );
                 camField._resetValue = defaultCamera->snapshot()._aspectRatio;
                 camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_ASPECT" );
                 camField._basicType = PushConstantType::FLOAT;
@@ -445,11 +445,10 @@ namespace Divide
                 sceneChanged = processField( camField ) || sceneChanged;
             }
             {
-                const float2 zPlanes = cam->snapshot()._zPlanes;
                 F32 verticalFoV = cam->snapshot()._fov;
                 EditorComponentField camField = {};
                 camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_FOV_VERTICAL" );
-                camField._range = CameraLensRange( CameraLensField::VERTICAL_FOV, zPlanes, verticalFoV );
+                camField._range = CameraLensRange( CameraLensField::VERTICAL_FOV, cam->snapshot(), verticalFoV );
                 camField._resetValue = Config::EditorCamera::VERTICAL_FOV_DEGREES;
                 camField._basicType = PushConstantType::FLOAT;
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
@@ -468,14 +467,14 @@ namespace Divide
 
                 camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_NEAR_PLANE" );
                 camField._data = &zPlanes.min;
-                camField._range = CameraLensRange( CameraLensField::NEAR_PLANE, zPlanes, zPlanes.min );
+                camField._range = CameraLensRange( CameraLensField::NEAR_PLANE, cam->snapshot(), zPlanes.min );
                 camField._resetValue = defaultZPlanes.min;
                 BindCameraLensField<CameraLensField::NEAR_PLANE>( camField, target );
                 sceneChanged = processField( camField ) || sceneChanged;
 
                 camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_FAR_PLANE" );
                 camField._data = &zPlanes.max;
-                camField._range = CameraLensRange( CameraLensField::FAR_PLANE, zPlanes, zPlanes.max );
+                camField._range = CameraLensRange( CameraLensField::FAR_PLANE, cam->snapshot(), zPlanes.max );
                 camField._resetValue = defaultZPlanes.max;
                 BindCameraLensField<CameraLensField::FAR_PLANE>( camField, target );
                 sceneChanged = processField( camField ) || sceneChanged;

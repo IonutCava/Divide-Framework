@@ -17,6 +17,7 @@
 namespace Divide
 {
     class Camera;
+    struct CameraSnapshot;
 
     /// Moves the editor's own camera from mouse and keyboard input
     class EditorCameraControl
@@ -75,8 +76,8 @@ namespace Divide
         COUNT
     };
 
-    /// Lowest and highest value that gives a camera with these clip planes a usable projection
-    [[nodiscard]] float2 CameraLensLimits( CameraLensField field, float2 zPlanes ) noexcept;
+    /// Lowest and highest value that gives this camera a usable projection
+    [[nodiscard]] float2 CameraLensLimits( CameraLensField field, const CameraSnapshot& snapshot ) noexcept;
     [[nodiscard]] F32 CameraLens( const Camera& camera, CameraLensField field ) noexcept;
     /// Clamps the value to the limits
     void SetCameraLens( Camera& camera, CameraLensField field, F32 value );

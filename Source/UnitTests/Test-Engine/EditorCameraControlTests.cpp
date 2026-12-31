@@ -46,7 +46,11 @@ namespace Divide
 
         void CheckProjection( Camera& camera )
         {
-            const auto isFinite = []( const F32 value ) { return std::isfinite( value ); };
+            const auto isFinite = []( const F32 value )
+            {
+                return std::isfinite( value );
+            };
+
             const mat4<F32> projection = camera.projectionMatrix();
             CHECK( std::ranges::all_of( projection.mat, isFinite ) );
             CHECK( std::ranges::all_of( camera.snapshot()._invProjectionMatrix.mat, isFinite ) );
@@ -410,6 +414,17 @@ namespace Divide
             CheckProjection( camera );
         }
 
+        SECTION( "The near plane of an orthographic camera can move behind it" )
+        {
+            camera.setProjection( float4{ -5.f, 5.f, -5.f, 5.f }, float2{ -1.f, 1.f } );
+            for ( const F32 nearPlane : { 0.f, -0.5f } )
+            {
+                SetCameraLens( camera, CameraLensField::NEAR_PLANE, nearPlane );
+                CHECK( snapshot._zPlanes.min == nearPlane );
+                CheckProjection( camera );
+            }
+        }
+
         SECTION( "Far plane" )
         {
             const F32 nearPlane = GENERATE( 0.1f, 50.f, 5.0e8f );
@@ -486,9 +501,9 @@ namespace Divide
             CHECK( camera.orthoRect() == rect );
             CheckProjection( camera );
 
-            const float4 wider{ -8.f, 5.f, -4.f, 4.f };
-            SetCameraOrthoRect( camera, wider );
-            CHECK( camera.orthoRect() == wider );
+            const float4 narrow{ -0.0001f, 0.0001f, -4.f, 4.f };
+            SetCameraOrthoRect( camera, narrow );
+            CHECK( camera.orthoRect() == narrow );
             CheckProjection( camera );
         }
     }

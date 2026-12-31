@@ -40,6 +40,7 @@ namespace Divide
     void BindCameraLensField( EditorComponentField& field, const CameraEditTarget& target )
     {
         field._undoOwnerGUID = target._guid;
+
         field._dataSetter = [target, shown = static_cast<F32*>( field._data )]( const void* data, void* )
         {
             if ( Camera* camera = target.find() )
@@ -48,6 +49,7 @@ namespace Divide
                 *shown = CameraLens( *camera, Lens );
             }
         };
+
         field._undoDataSetterFactory = [target]( const void* oldValue, [[maybe_unused]] const void* newValue )
         {
             return [target, original = *static_cast<const F32*>( oldValue )]( const void* data )
