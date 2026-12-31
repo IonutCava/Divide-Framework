@@ -39,6 +39,13 @@ namespace Divide
             COUNT
         };
 
+        enum class Lighting : U8
+        {
+            STUDIO = 0u,
+            SCENE,
+            COUNT
+        };
+
         explicit MaterialPreview( Editor& editor );
         ~MaterialPreview();
 
@@ -67,6 +74,7 @@ namespace Divide
         void showOwnMesh( const SceneGraphNode& owner );
         /// Copies how the object is turned, scaled and animated now
         void followOwner( const SceneGraphNode& owner );
+        void followSceneLight();
         void destroyNode();
         /// Null if its shader failed to load
         [[nodiscard]] const Pipeline* checkerPipeline();
@@ -80,6 +88,8 @@ namespace Divide
         std::unique_ptr<const MaterialAppearance> _look;
         SceneNodeHandle _heldMesh{}; ///< The submesh on show needs its mesh, even if the object is gone
         BoundingBox _meshBounds{};
+        float4 _sceneLight{ VECTOR4_ZERO }; ///< See SceneShaderData::previewLight
+        float3 _sunDirection{ VECTOR3_ZERO };
         I64 _ownerGUID{ -1 }; ///< The object that the material is on
         I64 _shownOwnerGUID{ -1 };
         std::array<RenderTargetHandle, 2u> _targets{};
@@ -87,10 +97,12 @@ namespace Divide
         Handle<ShaderProgram> _checkerShader{ INVALID_HANDLE<ShaderProgram> };
         F32 _radius{ Config::EditorPreview::MATERIAL_SHAPE_RADIUS };
         F32 _checkerCell{ 1.f };
+        U32 _skyLightRevision{ 0u };
         vec2<U16> _size{};
         Shape _shape{ Shape::SPHERE };
         Shape _nodeShape{ Shape::COUNT };
         Background _background{ Background::GREY };
+        Lighting _lighting{ Lighting::STUDIO };
         U8 _rendersLeft{ 0u };
         U8 _framesHidden{ 0u };
         bool _drawn{ false };
