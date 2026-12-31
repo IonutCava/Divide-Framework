@@ -198,7 +198,7 @@ vec3 atmosphere( in vec3 eye_dir, in vec3 sunDir, out vec3 clearSky )
     sundisk *= mix( 1.f, smoothstep( -0.001f, 0.001f, eye_dir.y ), SKY_SUNSET_WEIGHT( sunDirection.y ) );
     // The day and night cycle keeps the light white by day, turns it orange as the sun sets and then gives it the
     // moon's colour. SKY_CLOUD_AFTERGLOW_TINT reddens the last sunlight already, so that light stays white.
-    const vec3 diskColour = mix( dvd_sunColour.xyz, vec3( 1.f ), SKY_SUNSET_WEIGHT( sunDirection.y ) );
+    const vec3 diskColour = mix( dvd_sunColour.rgb, vec3( 1.f ), SKY_SUNSET_WEIGHT( sunDirection.y ) );
     vec3 L0 = (sun_energy * 1900.f * extinction) * sundisk * diskColour;
 
     const vec3 curve    = vec3( SKY_LIGHT_POWER( sunDirection.y ) );
@@ -480,10 +480,10 @@ vec3 computeClouds(in vec3 rayDirection, in float lerpValue)
         // It takes the colour of the sunlight in the cloud, as long as there is some
         const vec3  sunlit     = volume.rgb * (clearLight / max( cloudLight, 0.00001f ));
         const vec3  fillColour = mix( clearSky, sunlit, SKY_CLOUD_WARMTH( cloudLight, clearLight, sunDirection.y ) );
-        vec4 col = vec4( background * (1.f - volume.a) + volume.xyz + fillColour * skyFill, 1.f );
+        vec4 col = vec4( background * (1.f - volume.a) + volume.rgb + fillColour * skyFill, 1.f );
 
         // Blend distant clouds into the sky
-        return mix( col.xyz, clamp( background, vec3( 0.0 ), vec3( 1.0 ) ), smoothstep( 1.f - CLOUD_HORIZON_FADE_HEIGHT, 1.f, 1.f - rayDirection.y ) );
+        return mix( col.rgb, clamp( background, vec3( 0.0 ), vec3( 1.0 ) ), smoothstep( 1.f - CLOUD_HORIZON_FADE_HEIGHT, 1.f, 1.f - rayDirection.y ) );
     }
 
 #endif //NO_ATMOSPHERE
