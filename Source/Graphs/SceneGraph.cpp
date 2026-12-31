@@ -534,16 +534,11 @@ namespace Divide
     void SceneGraph::unregisterCollisionSubtree( const SceneGraphNode& node )
     {
         _collisionBroadphase.unregister( node.getGUID() );
-
-        const auto& children = node.getChildren();
-        SharedLock<SharedMutex> r_lock( children._lock );
-        for ( U32 i = 0u; i < children._count; ++i )
+        node.visitDescendants( [this]( const SceneGraphNode& child )
         {
-            if ( const SceneGraphNode* child = children._data[i] )
-            {
-                unregisterCollisionSubtree( *child );
-            }
-        }
+            _collisionBroadphase.unregister( child.getGUID() );
+            return SceneGraphNode::VisitResult::CONTINUE;
+        } );
     }
 
     void SceneGraph::updateCollisionListener( const I64 guid, const bool hasListener )

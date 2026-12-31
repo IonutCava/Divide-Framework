@@ -4,6 +4,7 @@
 #ifndef DVD_TEST_KERNEL_TEST_ACCESS_H_
 #define DVD_TEST_KERNEL_TEST_ACCESS_H_
 
+#include "AI/PathFinding/Headers/DivideRecast.h"
 #include "Core/Headers/Kernel.h"
 #include "Managers/Headers/ProjectManager.h"
 #include "Managers/Headers/RenderPassManager.h"
@@ -50,6 +51,12 @@ namespace Divide::Attorney
         static void SetProject( ProjectManager& managerInOut, Project_uptr project )
         {
             managerInOut._activeProject = MOV( project );
+        }
+
+        /// Navigation meshes need it. ProjectManager::init() creates it, but starts more than a test needs
+        static void CreateRecast( ProjectManager& managerInOut )
+        {
+            managerInOut._recast = std::make_unique<AI::Navigation::DivideRecast>();
         }
 
         /// Replaces switching to the scene, which would also load it

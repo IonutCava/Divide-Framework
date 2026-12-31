@@ -24,31 +24,17 @@ namespace
 
 void RenderingComponent::ForEachChildRenderable(const SceneGraphNode& node, const DELEGATE<void, RenderingComponent&>& callback)
 {
-    VisitNearestDescendants
-    (
-        node,
-        [](const SceneGraphNode& parent, const auto& visitChild)
+    node.visitDescendants( [&callback]( const SceneGraphNode& child )
+    {
+        RenderingComponent* const renderable = child.get<RenderingComponent>();
+        if ( renderable == nullptr )
         {
-            const SceneGraphNode::ChildContainer& children = parent.getChildren();
-            SharedLock<SharedMutex> r_lock(children._lock);
-            const U32 childCount = children._count;
-            for (U32 i = 0u; i < childCount; ++i)
-            {
-                visitChild(*children._data[i]);
-            }
-        },
-        [&callback](SceneGraphNode& child)
-        {
-            RenderingComponent* const renderable = child.get<RenderingComponent>();
-            if (renderable == nullptr)
-            {
-                return false;
-            }
-
-            callback(*renderable);
-            return true;
+            return SceneGraphNode::VisitResult::CONTINUE;
         }
-    );
+
+        callback( *renderable );
+        return SceneGraphNode::VisitResult::SKIP_CHILDREN;
+    } );
 }
 
 bool RenderingComponent::drawState(const RenderStagePass stagePass, const bool defaultState) const

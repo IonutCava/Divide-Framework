@@ -13,6 +13,7 @@
 #include "ECS/Components/Headers/HeatHazeComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/SpotLightComponent.h"
+#include "ECS/Systems/Headers/ECSManager.h"
 #include "Dynamics/Entities/Units/Headers/Player.h"
 #include "Editor/Headers/Editor.h"
 #include "Environment/Sky/Headers/Sky.h"
@@ -110,6 +111,21 @@ namespace Divide
         {
             return BoundingBox{ float3{ extent * -0.5f }, float3{ extent * 0.5f } };
         }
+
+        /// Keeps the transforms of a node from draw to draw, as the renderer does
+        struct DrawnNode
+        {
+            NodeTransformData     _data{};
+            DrawnTransformHistory _history{};
+
+            void draw( const TransformComponent& transform, const F32 factor )
+            {
+                const U32 snapCount            = transform.world()._snapCount;
+                const TransformData lastDrawn  = _data._transform;
+                _data._transform._position.xyz = transform.getInterpolatedWorldValues( factor )._translation;
+                _data._prevTransform           = _history.advance( lastDrawn, _data._transform, snapCount );
+            }
+        };
 
         /// Position of a child at each level, from the root down
         using NodePath = std::initializer_list<size_t>;
@@ -745,6 +761,160 @@ namespace Divide
         } );
     }
 
+    TEST_CASE( "A snapped node and its children take the new pose while others blend", "[transform][scene_graph]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            TaskPool& updatePool = context.taskPool( TaskPoolType::HIGH_PRIORITY );
+            REQUIRE( updatePool.init( 1u ) );
+            SCOPE_EXIT
+            {
+                updatePool.shutdown();
+            };
+
+            Scene scene{ context, project, SceneEntry{ ._name = "TransformSnapTest" } };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+            Attorney::ProjectManagerTestAccess::SetActiveScene( project.parent(), scene );
+
+            const auto addNode = []( SceneGraphNode& parent, const char* name ) -> SceneGraphNode&
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = name;
+                descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM );
+                descriptor._usageContext  = NodeUsageContext::NODE_DYNAMIC;
+                return *parent.addChildNode( descriptor );
+            };
+            SceneGraphNode&     parentNode = addNode( *graph.getRoot(), "SnapParent" );
+            TransformComponent& parent     = *parentNode.get<TransformComponent>();
+            TransformComponent& child      = *addNode( parentNode, "SnapChild" ).get<TransformComponent>();
+            TransformComponent& other      = *addNode( *graph.getRoot(), "SnapOther" ).get<TransformComponent>();
+            child.setPosition( 2.f, 0.f, 0.f );
+
+            const auto update = [&graph, &scene]()
+            {
+                graph.GetECSEngine().OnFrameStart();
+                graph.sceneUpdate( Time::MillisecondsToMicroseconds( 16u ), *scene.state() );
+            };
+            const auto drawnX = []( const TransformComponent& transform, const F32 factor )
+            {
+                return transform.getInterpolatedWorldValues( factor )._translation.x;
+            };
+            update();
+            update();
+            const U32 parentSnaps = parent.world()._snapCount;
+            const U32 childSnaps  = child.world()._snapCount;
+            const U32 otherSnaps  = other.world()._snapCount;
+
+            SECTION( "The snap covers the node and its children until the next update" )
+            {
+                parent.setPosition( 10.f, 0.f, 0.f );
+                parent.snap();
+                other.setPosition( 10.f, 0.f, 0.f );
+                update();
+                CHECK( drawnX( parent, 0.f ) == Catch::Approx( 10.f ) );
+                CHECK( drawnX( child, 0.f ) == Catch::Approx( 12.f ) );
+                CHECK( drawnX( other, 0.5f ) == Catch::Approx( 5.f ) );
+                CHECK( parent.world()._snapCount != parentSnaps );
+                CHECK( child.world()._snapCount != childSnaps );
+                CHECK( other.world()._snapCount == otherSnaps );
+
+                parent.setPosition( 20.f, 0.f, 0.f );
+                update();
+                CHECK( drawnX( parent, 0.5f ) == Catch::Approx( 15.f ) );
+                CHECK( drawnX( child, 0.5f ) == Catch::Approx( 17.f ) );
+            }
+
+            SECTION( "A snapped child leaves its parent blending" )
+            {
+                parent.setPosition( 10.f, 0.f, 0.f );
+                child.setPosition( 5.f, 0.f, 0.f );
+                child.snap();
+                update();
+                CHECK( drawnX( parent, 0.5f ) == Catch::Approx( 5.f ) );
+                CHECK( drawnX( child, 0.f ) == Catch::Approx( 15.f ) );
+            }
+
+            SECTION( "A snap after the update takes effect in the next one" )
+            {
+                parent.setPosition( 10.f, 0.f, 0.f );
+                update();
+                parent.snap();
+                CHECK( drawnX( parent, 0.5f ) == Catch::Approx( 5.f ) );
+                parent.setPosition( 20.f, 0.f, 0.f );
+                update();
+                CHECK( drawnX( parent, 0.f ) == Catch::Approx( 20.f ) );
+            }
+
+            SECTION( "A reset or a snap of the whole scene counts as a jump" )
+            {
+                other.reset();
+                other.setPosition( 10.f, 0.f, 0.f );
+                update();
+                CHECK( drawnX( other, 0.f ) == Catch::Approx( 10.f ) );
+                CHECK( other.world()._snapCount != otherSnaps );
+
+                parent.setPosition( 10.f, 0.f, 0.f );
+                graph.GetECSManager().resolveTransformsNow();
+                CHECK( drawnX( child, 0.f ) == Catch::Approx( 12.f ) );
+                CHECK( child.world()._snapCount != childSnaps );
+            }
+
+            SECTION( "The first draw after a snap has no motion, however many updates came in between" )
+            {
+                DrawnNode drawn;
+                parent.setPosition( 10.f, 0.f, 0.f );
+                update();
+                drawn.draw( parent, 0.5f );
+                CHECK( drawn._data._transform._position.x == Catch::Approx( 5.f ) );
+                CHECK( drawn._data._prevTransform._position.x == Catch::Approx( 5.f ) );
+                drawn.draw( parent, 1.f );
+                CHECK( drawn._data._prevTransform._position.x == Catch::Approx( 5.f ) );
+
+                parent.setPosition( 100.f, 0.f, 0.f );
+                parent.snap();
+                update();
+                parent.setPosition( 102.f, 0.f, 0.f );
+                update();
+                parent.setPosition( 104.f, 0.f, 0.f );
+                update();
+                drawn.draw( parent, 0.5f );
+                CHECK( drawn._data._transform._position.x == Catch::Approx( 103.f ) );
+                CHECK( drawn._data._prevTransform._position.x == Catch::Approx( 103.f ) );
+
+                drawn.draw( parent, 1.f );
+                CHECK( drawn._data._transform._position.x == Catch::Approx( 104.f ) );
+                CHECK( drawn._data._prevTransform._position.x == Catch::Approx( 103.f ) );
+            }
+
+            SECTION( "Scripts snap nodes" )
+            {
+                SceneScriptBindings bindings( &graph );
+                Script script( R"(
+                    local parent = findNode("SnapParent")
+                    setPosition(parent, vector.create(10, 0, 0))
+                    snapTransform(parent)
+                    function move()
+                        setPosition(parent, vector.create(20, 0, 0))
+                        snapTransform(parent)
+                    end
+                )" );
+                REQUIRE( bindings.registerWith( script ) );
+                REQUIRE( bindings.evaluateBody( script ) );
+                update();
+                CHECK( drawnX( child, 0.f ) == Catch::Approx( 12.f ) );
+                REQUIRE( script.call( script.findFunction( "move" ) ) );
+                update();
+                CHECK( drawnX( child, 0.f ) == Catch::Approx( 22.f ) );
+            }
+        } );
+    }
+
     TEST_CASE( "A locked node stays marked as selected when its parent or its child is cleared", "[scene][selection]" )
     {
         WithProject( []( PlatformContext& context, Project& project )
@@ -900,6 +1070,42 @@ namespace Divide
                 REQUIRE( spawned->simulationSpawned() );
                 CHECK_FALSE( spawned->get<RenderingComponent>()->renderOptionEnabled( option ) );
             }
+        } );
+    }
+
+    TEST_CASE( "A visit below a node takes parents first and can skip a branch or stop", "[scene_graph]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            using VisitResult = SceneGraphNode::VisitResult;
+
+            const TestNode arm{ "Arm", 0, false, { { "Hand", 0, false, { { "Finger" } } }, { "Sleeve" } } };
+            const TestNode body{ "Body", 0, false, { arm, { "Leg" } } };
+            TestScene scene{ context, project, { "ROOT", 0, false, { body, { "Crate" } } } };
+
+            std::string visited;
+            const auto visit = [&visited]( const SceneGraphNode& top, std::string_view name, const VisitResult atName )
+            {
+                visited.clear();
+                return top.visitDescendants( [&visited, name, atName]( const SceneGraphNode& node )
+                {
+                    visited.append( node.name().c_str() ).append( " " );
+                    return name == node.name().c_str() ? atName : VisitResult::CONTINUE;
+                } );
+            };
+            const SceneGraphNode& bodyNode = scene.node( { 0u } );
+
+            CHECK( visit( bodyNode, "", VisitResult::CONTINUE ) );
+            CHECK( visited == "Arm Hand Finger Sleeve Leg " );
+
+            CHECK( visit( bodyNode, "Hand", VisitResult::SKIP_CHILDREN ) );
+            CHECK( visited == "Arm Hand Sleeve Leg " );
+
+            CHECK_FALSE( visit( bodyNode, "Finger", VisitResult::STOP ) );
+            CHECK( visited == "Arm Hand Finger " );
+
+            CHECK( visit( scene.node( { 1u } ), "", VisitResult::STOP ) );
+            CHECK( visited.empty() );
         } );
     }
 

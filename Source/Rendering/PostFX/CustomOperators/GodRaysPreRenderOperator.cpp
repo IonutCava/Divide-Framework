@@ -69,7 +69,7 @@ GodRaysPreRenderOperator::GodRaysPreRenderOperator( GFXDevice& context, PreRende
         fragModule._moduleType = ShaderType::FRAGMENT;
         fragModule._sourceFile = "godRays.glsl";
         fragModule._variant = "Occlusion";
-        fragModule._defines.emplace_back( "dvd_lightColour PushData0[0].xyzw" );
+        fragModule._defines.emplace_back( "dvd_lightColour PushData0[0].rgba" );
         fragModule._defines.emplace_back( "dvd_lightScreenPos PushData0[1].xy" );
         fragModule._defines.emplace_back( "dvd_aspectRatio PushData0[1].z" );
         fragModule._defines.emplace_back( "dvd_haloRadius PushData0[1].w" );
@@ -243,7 +243,7 @@ bool GodRaysPreRenderOperator::execute( [[maybe_unused]] const PlayerIndex idx,
 
     struct Contributor
     {
-        float3 colour{};
+        FColour3 colour{};
         float2 uv{};
     };
 
@@ -271,7 +271,7 @@ bool GodRaysPreRenderOperator::execute( [[maybe_unused]] const PlayerIndex idx,
         const FColour3 diffuse = dirLight->getDiffuseColour();
         contributors.push_back( Contributor
         {
-            .colour = float3( diffuse.r * intensity, diffuse.g * intensity, diffuse.b * intensity ),
+            .colour = diffuse * intensity,
             .uv = uv
         });
     });
