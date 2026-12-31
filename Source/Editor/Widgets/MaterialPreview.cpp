@@ -23,6 +23,7 @@
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Rendering/Camera/Headers/CameraTrack.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
 #include "Scenes/Headers/Scene.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
@@ -361,7 +362,7 @@ namespace Divide
 
     void MaterialPreview::resetCamera()
     {
-        _camera->setRotation( 30.f, -20.f );
+        _camera->setOrientation( CameraOrientation( 30.f, 20.f, 0.f ) );
         _frameShape = true;
         redraw();
     }
