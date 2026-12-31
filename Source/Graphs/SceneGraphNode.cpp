@@ -111,6 +111,11 @@ void SceneGraphNode::RemoveSGNComponentInternal(SGNComponent* comp)
         return;
     }
 
+    if (comp->type() == ComponentType::ANIMATION || comp->type() == ComponentType::RENDERING)
+    {
+        invalidateWorldAO();
+    }
+
     dvd_erase_if(Hacks._components, [comp](const SGNComponent* it) noexcept { return it == comp; });
 
     _componentMask &= ~to_U32(comp->type());
@@ -156,14 +161,17 @@ void SceneGraphNode::RemoveSGNComponentInternal(SGNComponent* comp)
             _sceneGraph->parentScene().onSunRemoved(*this);
         }
     }
-    if (comp->type() == ComponentType::ANIMATION || comp->type() == ComponentType::RENDERING)
-    {
-        invalidateWorldAO();
-    }
 }
 
 void SceneGraphNode::RemoveComponents(const U32 componentMask)
 {
+    constexpr U32 DRAWN_COMPONENTS = to_base(ComponentType::RENDERING) | to_base(ComponentType::ANIMATION);
+    const BoundsComponent* bounds = get<BoundsComponent>();
+    if (_sceneGraph != nullptr && bounds != nullptr && (componentMask & DRAWN_COMPONENTS) != 0u)
+    {
+        _sceneGraph->invalidateShadowBounds(*this, bounds->getBoundingSphere(), usageContext() == NodeUsageContext::NODE_STATIC);
+    }
+
     for (auto i = 1u; i < to_base(ComponentType::COUNT) + 1; ++i)
     {
         const U32 componentBit = 1 << i;
@@ -262,12 +270,34 @@ SceneGraphNode::~SceneGraphNode()
     RemoveAllComponents();
 }
 
-void SceneGraphNode::invalidateWorldAO() const noexcept
+void SceneGraphNode::invalidateWorldAO( const bool previouslyCastShadows ) const noexcept
 {
     if (_sceneGraph != nullptr && !isDetached())
     {
         _sceneGraph->invalidateWorldAO();
+        _sceneGraph->invalidateStaticShadows( *this, false, previouslyCastShadows );
     }
+}
+
+void SceneGraphNode::replaceNode( SceneNodeHandle nodeHandle )
+{
+    DIVIDE_ASSERT( nodeHandle._type == _descriptor._nodeHandle._type );
+    DIVIDE_ASSERT( nodeHandle._nodePtr != nullptr && nodeHandle._nodePtr->getState() == ResourceState::RES_LOADED );
+
+    std::swap( _descriptor._nodeHandle, nodeHandle );
+    _node = _descriptor._nodeHandle._nodePtr;
+
+    if ( BoundsComponent* bounds = get<BoundsComponent>() )
+    {
+        bounds->onNodeReplaced();
+    }
+    if ( RenderingComponent* rendering = get<RenderingComponent>() )
+    {
+        rendering->onNodeReplaced();
+    }
+    invalidateWorldAO();
+    PostLoad( _node, this );
+    nodeHandle._deleter();
 }
 
 void SceneGraphNode::changeUsageContext(const NodeUsageContext& newContext)

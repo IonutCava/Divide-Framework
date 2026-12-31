@@ -506,9 +506,9 @@ bool Sky::load( PlatformContext& context )
         shaderDescriptor._globalDefines.emplace_back( "MIE_COEFF vec3(21.0f)" );
 
         shaderDescriptor._globalDefines.emplace_back( "SKIP_REFLECT_REFRACT", true);
-        shaderDescriptor._globalDefines.emplace_back( "dvd_NightSkyColour PushData0[0].xyz" );
+        shaderDescriptor._globalDefines.emplace_back( "dvd_NightSkyColour PushData0[0].rgb" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_RaySteps PushData0[0].w" );
-        shaderDescriptor._globalDefines.emplace_back( "dvd_MoonColour PushData0[1].xyz" );
+        shaderDescriptor._globalDefines.emplace_back( "dvd_MoonColour PushData0[1].rgb" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_MoonScale PushData0[1].w" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_UseDaySkybox ((int(PushData0[2].x) & 1) != 0)" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_UseNightSkybox ((int(PushData0[2].x) & 2) != 0)" );
@@ -523,11 +523,11 @@ bool Sky::load( PlatformContext& context )
         shaderDescriptor._globalDefines.emplace_back( "dvd_Exposure PushData1[0].y" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_MieEccentricity PushData1[0].z" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_Turbidity PushData1[0].w" );
-        shaderDescriptor._globalDefines.emplace_back( "dvd_RayleighColour PushData1[1].xyz" );
+        shaderDescriptor._globalDefines.emplace_back( "dvd_RayleighColour PushData1[1].rgb" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_Rayleigh PushData1[1].w" );
-        shaderDescriptor._globalDefines.emplace_back( "dvd_MieColour PushData1[2].xyz" );
+        shaderDescriptor._globalDefines.emplace_back( "dvd_MieColour PushData1[2].rgb" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_Mie PushData1[2].w" );
-        shaderDescriptor._globalDefines.emplace_back( "dvd_GroundColour PushData1[3].xyz" );
+        shaderDescriptor._globalDefines.emplace_back( "dvd_GroundColour PushData1[3].rgb" );
 
         return shaderDescriptor;
     });

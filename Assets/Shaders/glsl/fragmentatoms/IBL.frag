@@ -165,8 +165,23 @@ vec3 ApplySSR(in float roughness, in vec3 reflectedRadiance)
 // Only the main view reads a planar reflection, which was rendered for its camera.
 #if defined(USE_PLANAR_REFLECTOR) && defined(MAIN_DISPLAY_PASS) && !defined(SKIP_REFLECT_REFRACT) && !defined(NO_IBL)
 
+#if defined(USE_ROUGH_PLANAR_REFLECTION)
+vec3 SamplePlanarReflection(in float roughness, in vec3 normalWV, in vec3 faceNormalWV)
+{
+    const vec2 shift = getPlanarReflectionShift(normalWV.xy - faceNormalWV.xy);
+    const vec2 uv = dvd_screenPositionNormalised + shift;
+    const float sharpness = textureLod(texReflect, uv, getPlanarReflectionLevel(roughness)).a; // Of the objects inside the lobe
+    const float contactRoughness = getPlanarContactRoughness(roughness, sharpness);
+    return textureLod(texReflect, uv, getPlanarReflectionLevel(contactRoughness)).rgb;
+}
+#define getReflectorWeight getRoughPlanarReflectionWeight
+#else //USE_ROUGH_PLANAR_REFLECTION
+#define SamplePlanarReflection(Mr,N,Nf) SampleScreenTexture(texReflect).rgb
+#define getReflectorWeight getPlanarReflectionWeight
+#endif //USE_ROUGH_PLANAR_REFLECTION
+
 // The pass mirrored this view about the node's local +Y face, so a point there is reflected at its own screen position.
-vec3 ApplyPlanarReflection(in float roughness, in vec3 reflectedRadiance)
+vec3 ApplyPlanarReflection(in float roughness, in vec3 normalWV, in vec3 reflectedRadiance)
 {
     if (textureSize(texReflect, 0).x <= 1) // The default texture: no reflection this frame
     {
@@ -175,14 +190,15 @@ vec3 ApplyPlanarReflection(in float roughness, in vec3 reflectedRadiance)
 
     const vec4 rotation = dvd_Transforms[TRANSFORM_IDX]._transform._rotation;
     const vec3 mirrorNormalW = QuaternionRotate(rotation, vec3(0.f, 1.f, 0.f));
-    const vec3 faceNormalW = normalize(mat3(dvd_InverseViewMatrix) * VAR._normalWV);
-    const float weight = getPlanarReflectionWeight(dot(faceNormalW, mirrorNormalW), roughness);
-    return weight > 0.f ? mix(reflectedRadiance, SampleScreenTexture(texReflect).rgb, weight) : reflectedRadiance;
+    const vec3 faceNormalWV = normalize(VAR._normalWV);
+    const vec3 faceNormalW = normalize(mat3(dvd_InverseViewMatrix) * faceNormalWV);
+    const float weight = getReflectorWeight(dot(faceNormalW, mirrorNormalW), roughness);
+    return weight > 0.f ? mix(reflectedRadiance, SamplePlanarReflection(roughness, normalWV, faceNormalWV), weight) : reflectedRadiance;
 }
 
 #else //USE_PLANAR_REFLECTOR && MAIN_DISPLAY_PASS
 
-#define ApplyPlanarReflection(Mr,R) (R)
+#define ApplyPlanarReflection(Mr,N,R) (R)
 
 #endif //USE_PLANAR_REFLECTOR && MAIN_DISPLAY_PASS
 
@@ -360,7 +376,7 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
     const float occlusion = getIndirectOcclusion(material);
     // A screen-space hit already traced visibility, so occlusion only applies to the probe radiance it replaces.
     reflectedRadiance = ApplySSR(material._roughness, reflectedRadiance * getSpecularOcclusion(viewNdotV, occlusion, material._roughness));
-    reflectedRadiance = ApplyPlanarReflection(material._roughness, reflectedRadiance);
+    reflectedRadiance = ApplyPlanarReflection(material._roughness, normalWV, reflectedRadiance);
 
     const vec2 envBRDF = textureGrad(texBRDFLut, vec2(viewNdotV, material._roughness), gradients._brdfDx, gradients._brdfDy).rg;
 

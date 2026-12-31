@@ -35,7 +35,9 @@
 #include "Core/Memory/Headers/AllocationTracker.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
+#include "Rendering/Headers/Renderer.h"
 #include "Rendering/RenderPass/Headers/NodeBufferedData.h"
+#include "Rendering/RenderPass/Headers/PlanarReflectionFilter.h"
 #include "Rendering/RenderPass/Headers/PlanarReflector.h"
 #include "Rendering/RenderPass/Headers/RenderPassExecutor.h"
 
@@ -418,14 +420,73 @@ namespace Divide
         }
     }
 
-    void RenderingComponent::setMinRenderRange( const F32 minRange ) noexcept
+    void RenderingComponent::onNodeReplaced()
     {
-        _renderRange.min = std::max( minRange, 0.f );
+        instantiateMaterial( _parentSGN->getNode().getMaterialTemplate() );
+        onRenderOptionChanged( RenderOptions::RECEIVE_SHADOWS, renderOptionEnabled( RenderOptions::RECEIVE_SHADOWS ) );
+        _drawCommands.reset();
+        clearDrawPackages();
     }
 
-    void RenderingComponent::setMaxRenderRange( const F32 maxRange ) noexcept
+    void RenderingComponent::setMinRenderRange( const F32 minRange )
     {
-        _renderRange.max = std::min( maxRange, 1.0f * g_renderRangeLimit );
+        const F32 newMin = std::max( minRange, 0.f );
+        if ( _renderRange.min != newMin )
+        {
+            _renderRange.min = newMin;
+            invalidateShadows();
+        }
+    }
+
+    void RenderingComponent::setMaxRenderRange( const F32 maxRange )
+    {
+        const F32 newMax = std::min( maxRange, 1.0f * g_renderRangeLimit );
+        if ( _renderRange.max != newMax )
+        {
+            _renderRange.max = newMax;
+            invalidateShadows();
+        }
+    }
+
+    void RenderingComponent::lockLoD( const U8 level )
+    {
+        for ( U8 s = 0u; s < to_U8( RenderStage::COUNT ); ++s )
+        {
+            lockLoD( static_cast<RenderStage>( s ), level );
+        }
+    }
+
+    void RenderingComponent::unlockLoD()
+    {
+        for ( U8 s = 0u; s < to_U8( RenderStage::COUNT ); ++s )
+        {
+            unlockLoD( static_cast<RenderStage>( s ) );
+        }
+    }
+
+    void RenderingComponent::lockLoD( const RenderStage stage, const U8 level )
+    {
+        setLoDLock( stage, { true, level } );
+    }
+
+    void RenderingComponent::unlockLoD( const RenderStage stage )
+    {
+        setLoDLock( stage, { false, U8_ZERO } );
+    }
+
+    void RenderingComponent::setLoDLock( const RenderStage stage, const std::pair<bool, U8> lock )
+    {
+        std::pair<bool, U8>& current = _lodLockLevels[to_base( stage )];
+        if ( current == lock )
+        {
+            return;
+        }
+
+        current = lock;
+        if ( stage == RenderStage::SHADOW )
+        {
+            invalidateShadows();
+        }
     }
 
     void RenderingComponent::clearDrawPackages( const RenderStage stage, const RenderPassType pass )
@@ -536,7 +597,7 @@ namespace Divide
         return !_drawCommands.commands().empty();
     }
 
-    float3 RenderingComponent::getEmissive() const
+    FColour3 RenderingComponent::getEmissive() const
     {
         if ( _emissiveOverride )
         {
@@ -545,7 +606,7 @@ namespace Divide
         return _materialInstance != INVALID_HANDLE<Material> ? Get( _materialInstance )->properties().emissive() : VECTOR3_ZERO;
     }
 
-    void RenderingComponent::setEmissiveOverride( const float3& colour ) noexcept
+    void RenderingComponent::setEmissiveOverride( const FColour3& colour ) noexcept
     {
         _emissiveOverride = colour;
     }
@@ -1230,7 +1291,13 @@ namespace Divide
                                                       : renderPlanarReflection( params, bufferInOut, memCmdInOut );
             if ( rendered )
             {
-                RTAttachment* targetAtt = _gfxContext.renderTargetPool().getRenderTarget(reflectRTID)->getAttachment(RTAttachmentType::COLOUR);
+                const RTAttachment* targetAtt = _gfxContext.renderTargetPool().getRenderTarget(reflectRTID)->getAttachment(RTAttachmentType::COLOUR);
+                if ( !_reflectionCallback && Get( _materialInstance )->properties().roughReflections() )
+                {
+                    // Null for a few frames: the sharp image stands in
+                    const RTAttachment* filteredAtt = _gfxContext.getRenderer().planarReflectionFilter().filteredAttachment( reflectionIndex );
+                    targetAtt = filteredAtt != nullptr ? filteredAtt : targetAtt;
+                }
 
                 LockGuard<SharedMutex> w_lock( _renderPackagesLock );
                 if (reflectorType == ReflectorType::PLANAR)
@@ -1290,10 +1357,14 @@ namespace Divide
             Util::StringFormatTo( cameraName, "PlanarReflection_{}", _parentSGN->getGUID() );
             _mirrorPass = std::make_unique<PlanarReflector>( cameraName );
         }
+
+        const bool roughReflections = Get( _materialInstance )->properties().roughReflections();
         const PlanarReflector::Settings settings
         {
-            ._blurKernelSize = Config::PLANAR_MIRROR_BLUR_KERNEL_SIZE,
-            ._gaussianBlur   = false
+            ._sampleMargin    = roughReflections ? Config::PlanarFilter::MAX_SHIFT : 0.f,
+            ._blurKernelSize  = Config::PLANAR_MIRROR_BLUR_KERNEL_SIZE,
+            ._gaussianBlur    = false,
+            ._filterRoughness = roughReflections
         };
         const std::array<float3, 4> faceCorners = PlanarReflector::FaceCorners( pose._translation,
                                                                                 pose._orientation,

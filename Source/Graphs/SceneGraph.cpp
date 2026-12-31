@@ -186,12 +186,24 @@ namespace Divide
         _staticGeometryRevision.fetch_add( 1u, std::memory_order_relaxed );
     }
 
-    void SceneGraph::invalidateWorldAO( const SceneGraphNode& node ) noexcept
+    void SceneGraph::invalidateWorldAO( const SceneGraphNode& node, const bool previouslyStatic,
+                                        const bool previouslyCastShadows ) noexcept
     {
         const RenderingComponent* rendering = node.get<RenderingComponent>();
-        if (rendering != nullptr && rendering->worldAOContributor())
+        if (rendering != nullptr && rendering->affectsWorldAO())
         {
             invalidateWorldAO();
+        }
+        invalidateStaticShadows( node, previouslyStatic, previouslyCastShadows );
+    }
+
+    void SceneGraph::invalidateStaticShadows( const SceneGraphNode& node, const bool previouslyStatic,
+                                              const bool previouslyCastShadows ) noexcept
+    {
+        const bool isStatic = previouslyStatic || node.usageContext() == NodeUsageContext::NODE_STATIC;
+        if ( isStatic && IsShadowCaster( node, previouslyCastShadows ) )
+        {
+            _staticShadowRevision.fetch_add( 1u, std::memory_order_relaxed );
         }
     }
 
@@ -218,7 +230,7 @@ namespace Divide
         {
             return;
         }
-        invalidateWorldAO(node);
+        invalidateWorldAO( node, previousStatic, previouslyCastShadows );
         const BoundsComponent* bounds = node.get<BoundsComponent>();
         if ( bounds != nullptr && IsShadowCaster(node, previouslyCastShadows) )
         {
@@ -522,16 +534,11 @@ namespace Divide
     void SceneGraph::unregisterCollisionSubtree( const SceneGraphNode& node )
     {
         _collisionBroadphase.unregister( node.getGUID() );
-
-        const auto& children = node.getChildren();
-        SharedLock<SharedMutex> r_lock( children._lock );
-        for ( U32 i = 0u; i < children._count; ++i )
+        node.visitDescendants( [this]( const SceneGraphNode& child )
         {
-            if ( const SceneGraphNode* child = children._data[i] )
-            {
-                unregisterCollisionSubtree( *child );
-            }
-        }
+            _collisionBroadphase.unregister( child.getGUID() );
+            return SceneGraphNode::VisitResult::CONTINUE;
+        } );
     }
 
     void SceneGraph::updateCollisionListener( const I64 guid, const bool hasListener )
@@ -652,7 +659,7 @@ namespace Divide
         updateCollisionRegistration( *newNode );
         if ( reparented )
         {
-            invalidateWorldAO();
+            newNode->invalidateWorldAO();
             invalidateStaticGeometryBounds();
         }
         else
@@ -894,7 +901,7 @@ namespace Divide
             Attorney::SceneGraph::onNodeAdd( &parentScene(), &node, false );
         }
         invalidateStructure();
-        invalidateWorldAO();
+        node.invalidateWorldAO();
         invalidateStaticGeometryBounds();
         _nodeListChanged = true;
 

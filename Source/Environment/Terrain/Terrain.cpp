@@ -2,6 +2,7 @@
 
 #include "Headers/Terrain.h"
 
+#include "Headers/GroundMaterial.h"
 #include "Headers/TerrainChunk.h"
 #include "Headers/TerrainDescriptor.h"
 #include "Headers/TileRing.h"
@@ -74,6 +75,39 @@ std::string TerrainHeightCacheName( const std::string_view descriptorPath,
                                         altitudeRange.y,
                                         sourceHash, rawHash, flipHeight ).c_str();
     return name;
+}
+
+bool SameTerrainHeightSource( std::string_view cacheName, std::string_view otherCacheName ) noexcept
+{
+    const auto sourceHash = []( std::string_view name )
+    {
+        for ( U8 i = 0u; i < 2u; ++i ) // The content and the flip come after it
+        {
+            name = name.substr( 0u, std::min( name.rfind( '_' ), name.size() ) );
+        }
+        return name.substr( name.rfind( '_' ) + 1u );
+    };
+    return sourceHash( cacheName ) == sourceHash( otherCacheName );
+}
+
+namespace
+{
+    /// One takes about 144 MB for 2048 x 2048 samples
+    void DeleteOldHeightCaches( const std::string_view currentName )
+    {
+        FileList   caches;
+        const bool hasFolders = getAllFilesInDirectory( Paths::g_terrainCacheLocation, caches, "cache" );
+        DIVIDE_UNUSED( hasFolders );
+        for ( const FileEntry& cache : caches )
+        {
+            const string name = cache._name.string();
+            if ( name != currentName && SameTerrainHeightSource( name, currentName ) )
+            {
+                const FileError deleted = deleteFile( Paths::g_terrainCacheLocation, name );
+                DIVIDE_UNUSED( deleted );
+            }
+        }
+    }
 }
 
 TerrainHeightSample TerrainHeightSampleAt( const F32 coordinate, const U32 sampleCount ) noexcept
@@ -222,12 +256,6 @@ namespace
                  : Paths::g_climatesLowResLocation);
     }
 
-    [[nodiscard]] ResourcePath LayerTexture( const U8 textureQuality, const string& materialName, const string& texture )
-    {
-        const bool exists = fileExists( ClimatesLocation( textureQuality ) / materialName / texture );
-        return ResourcePath{ exists ? materialName : "std_default" } / texture;
-    }
-
     vector<U16> CreateTileQuadListIB()
     {
         vector<U16> indices(TessellationParams::QUAD_LIST_INDEX_COUNT, 0u);
@@ -274,7 +302,15 @@ namespace
 
 void TessellationParams::fromDescriptor(const TerrainDescriptor& descriptor) noexcept
 {
-    WorldScale(descriptor._dimensions * 0.5f / to_F32(PATCHES_PER_TILE_EDGE));
+    WorldScale( descriptor._dimensions * 0.5f / to_F32( PATCHES_PER_TILE_EDGE ) );
+
+    // Ring zero starts at index one. Tile widths double up to the outermost ring.
+    const F32 outerTile = std::ldexp( descriptor._startWidth, to_I32( descriptor._ringCount ) - 2 );
+    SnapGridSize( WorldScale() * outerTile / PATCHES_PER_TILE_EDGE );
+
+    // Floor snapping can move the eye almost one grid interval towards either positive edge.
+    const float2 halfExtent = WorldScale() * ( 0.5f * descriptor._startWidth * descriptor._ringTileCount[1] );
+    _fineRingRadius = std::max( 0.f, ( halfExtent - SnapGridSize() ).minComponent() );
 }
 
 Terrain::Terrain( const ResourceDescriptor<Terrain>& descriptor )
@@ -289,7 +325,11 @@ Terrain::Terrain( const ResourceDescriptor<Terrain>& descriptor )
 
 bool Terrain::load( PlatformContext& context )
 {
-     const string& name = GetVariable( _descriptor, "terrainName");
+    string name = GetVariable( _descriptor, "terrainName" );
+    if ( _descriptor._revision > 0u )
+    {
+        name += Util::StringFormat( "_r{}", _descriptor._revision );
+    }
 
     Console::printfn( LOCALE_STR( "TERRAIN_LOAD_START" ), name );
 
@@ -353,7 +393,7 @@ bool Terrain::load( PlatformContext& context )
         for ( U8 k = 0u; k < to_base( TextureUsageType::COUNT ); ++k )
         {
             const char* const extension = k == to_base( TextureUsageType::ALBEDO_ROUGHNESS ) ? "png" : "jpg";
-            textures[k].push_back( LayerTexture( textureQuality, material, Util::StringFormat( "{}.{}", textureNames[k], extension ) ) );
+            textures[k].push_back( GroundImage( ClimatesLocation( textureQuality ), material, textureNames[k], extension ) );
         }
     }
 
@@ -475,13 +515,35 @@ bool Terrain::load( PlatformContext& context )
 
     terrainMaterial->properties().shadingMode(ShadingMode::PBR_MR);
 
-    const Terrain::ParallaxMode pMode = static_cast<Terrain::ParallaxMode>(CLAMPED(to_I32(to_U8(context.config().terrain.parallaxMode)), 0, 2));
-    if (pMode == Terrain::ParallaxMode::NORMAL) {
-        terrainMaterial->properties().bumpMethod(BumpMethod::PARALLAX);
-    } else if (pMode == Terrain::ParallaxMode::OCCLUSION) {
-        terrainMaterial->properties().bumpMethod(BumpMethod::PARALLAX_OCCLUSION);
-    } else {
-        terrainMaterial->properties().bumpMethod(BumpMethod::NONE);
+    const Configuration::Terrain terrainConfig = context.config().terrain;
+    const U8   mode        = std::min( terrainConfig.parallaxMode, to_U8( ParallaxMode::OCCLUSION ) );
+    const auto pMode       = static_cast<ParallaxMode>( mode );
+    const bool heightBlend = terrainConfig.heightBlend && GetVariableF( _descriptor, "heightBlend" ) > 0.f;
+    const bool validHeight = extraMapCount > 0u;
+    const bool useHeight   = validHeight && tessParams().fineRingRadius() > 0.f;
+    const bool useParallax = pMode == ParallaxMode::OCCLUSION && useHeight;
+    const bool useBlend    = heightBlend && useHeight;
+    if ( ( heightBlend || pMode == ParallaxMode::OCCLUSION ) && !validHeight )
+    {
+        Console::warnfn( LOCALE_STR( "WARN_TERRAIN_LACKS_HEIGHT_LAYERS" ), name.c_str() );
+    }
+    if ( useBlend || useParallax )
+    {
+        const auto radius = Util::StringFormat( "TERRAIN_FINE_RADIUS {:.9e}", tessParams().fineRingRadius() );
+        terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, radius );
+    }
+    if ( useBlend )
+    {
+        terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, "TERRAIN_HEIGHT_BLEND" );
+    }
+    if ( useParallax )
+    {
+        terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, "TERRAIN_POM" );
+        terrainMaterial->properties().bumpMethod( BumpMethod::PARALLAX_OCCLUSION );
+    }
+    else
+    {
+        terrainMaterial->properties().bumpMethod( pMode == ParallaxMode::NORMAL ? BumpMethod::PARALLAX : BumpMethod::NONE );
     }
 
     terrainMaterial->properties().baseColour(FColour4(DefaultColours::WHITE.rgb * 0.5f, 1.0f));
@@ -497,7 +559,7 @@ bool Terrain::load( PlatformContext& context )
         for (U8 j = 0u; j < 4u; ++j) {
             const float2 factors = entry[j];
             tileFactorStr.append("        ");
-            tileFactorStr.append(Util::StringFormat("vec2({:3.2f}, {:3.2f}),\n", factors.s, factors.t));
+            tileFactorStr.append(Util::StringFormat("vec2({:.6f}, {:.6f}),\n", factors.s, factors.t));
         }
     }
     tileFactorStr.pop_back();
@@ -537,14 +599,17 @@ bool Terrain::load( PlatformContext& context )
          !terrainMaterial->setTexture( TextureSlot::NORMALMAP, textureNormalMaps, albedoSampler, TextureOperation::NONE ) ||
          !terrainMaterial->setTexture( TextureSlot::HEIGHTMAP, heightMapTexture, heightMapSampler, TextureOperation::NONE, true ) ||
          !terrainMaterial->setTexture( TextureSlot::SPECULAR, textureWaterCaustics, albedoSampler, TextureOperation::NONE, true ) ||
-         !terrainMaterial->setTexture( TextureSlot::METALNESS, textureExtraMaps, albedoSampler, TextureOperation::NONE ) ||
+         !terrainMaterial->setTexture( TextureSlot::METALNESS,
+                                       textureExtraMaps,
+                                       albedoSampler,
+                                       TextureOperation::NONE,
+                                       useParallax || useBlend ) ||
          !terrainMaterial->setTexture( TextureSlot::EMISSIVE, GetResourceRef( Texture::DefaultTexture2DArray() ), albedoSampler, TextureOperation::NONE ) )
     {
         DestroyResource( terrainMaterialHandle );
         return false;
     }
 
-    const Configuration::Terrain terrainConfig = context.config().terrain;
     const float2 WorldScale = tessParams().WorldScale();
 
     terrainMaterial->addShaderDefine("ENABLE_TBN");
@@ -972,7 +1037,11 @@ bool Terrain::loadResources( PlatformContext& context )
             // Always store the footer the reader checks. dumpToFile skips its own append when the
             // payload already ends in BUFFER_FORMAT_VERSION, which would drop the byte the size check requires.
             terrainCache << ByteBuffer::BUFFER_FORMAT_VERSION;
-            if ( !terrainCache.dumpToFile( Paths::g_terrainCacheLocation, heightCacheName ) )
+            if ( terrainCache.dumpToFile( Paths::g_terrainCacheLocation, heightCacheName ) )
+            {
+                DeleteOldHeightCaches( heightCacheName );
+            }
+            else
             {
                 Console::warnfn( LOCALE_STR( "WARN_TERRAIN_COULD_NOT_WRITE_ITS_HEIGHT" ), resourceName().c_str() );
             }
@@ -981,11 +1050,14 @@ bool Terrain::loadResources( PlatformContext& context )
 
     postBuild(context);
 
-    createVegetation(context );
+    if ( _descriptor._hasVegetation )
+    {
+        createVegetation( context );
+    }
 
     const auto& chunks = terrainChunks();
     ParallelForDescriptor vegetationJobs{};
-    vegetationJobs._iterCount = to_U32( chunks.size() );
+    vegetationJobs._iterCount = _descriptor._hasVegetation ? to_U32( chunks.size() ) : 0u;
     vegetationJobs._partitionSize = 1u;
     Parallel_For( context.taskPool( TaskPoolType::HIGH_PRIORITY ), vegetationJobs,
                   [&chunks, &context, vegetation = _vegetation]( const U32 start, const U32 end )
@@ -996,7 +1068,8 @@ bool Terrain::loadResources( PlatformContext& context )
         }
     } );
 
-    ++_collisionHeightRevision;
+    static std::atomic<U64> s_collisionHeightRevision{ 0u };
+    _collisionHeightRevision = ++s_collisionHeightRevision;
     Console::printfn( LOCALE_STR( "TERRAIN_LOAD_END" ), resourceName() );
     return true;
 }
@@ -1040,29 +1113,10 @@ void Terrain::createVegetation( PlatformContext& context )
     vegDetails.grassCameraPush._springFrequency = GetVariableF( _descriptor, "grassCameraPushSpringFrequency" );
     vegDetails.grassCameraPush._springDamping = GetVariableF( _descriptor, "grassCameraPushSpringDamping" );
 
-    string currentImage = GetVariable( _descriptor, "grassBillboard1" );
-    if ( !currentImage.empty() )
-    {
-        vegDetails.billboardTextureArray += currentImage;
-    }
-
-    currentImage = GetVariable( _descriptor, "grassBillboard2" );
-    if ( !currentImage.empty() )
-    {
-        vegDetails.billboardTextureArray += "," + currentImage;
-    }
-
-    currentImage = GetVariable( _descriptor, "grassBillboard3" );
-    if ( !currentImage.empty() )
-    {
-        vegDetails.billboardTextureArray += "," + currentImage;
-    }
-
-    currentImage = GetVariable( _descriptor, "grassBillboard4" );
-    if ( !currentImage.empty() )
-    {
-        vegDetails.billboardTextureArray += "," + currentImage;
-    }
+    GrassBillboardLists billboards = BuildGrassBillboardLists( _descriptor );
+    vegDetails.billboardTextureArray = MOV( billboards._albedo );
+    vegDetails.billboardNormalArray = MOV( billboards._normals );
+    vegDetails.billboardORMArray = MOV( billboards._orm );
 
     vegDetails.name = resourceName() + "_vegetation";
 
@@ -1292,6 +1346,18 @@ void Terrain::postLoad(SceneGraphNode* sgn)
         _initialSetupDone = true;
     }
 
+    if ( _descriptor._hasVegetation )
+    {
+        addVegetationNodes( sgn );
+    }
+
+    sgn->get<RenderingComponent>()->lockLoD(0u);
+
+    SceneNode::postLoad(sgn);
+}
+
+void Terrain::addVegetationNodes( SceneGraphNode* sgn )
+{
     ResourceDescriptor<TransformNode> vegTransformDescriptor{ "Vegetation" };
     Handle<TransformNode> vegTransformHandle = CreateResource( vegTransformDescriptor );
 
@@ -1328,10 +1394,6 @@ void Terrain::postLoad(SceneGraphNode* sgn)
         SceneGraphNode* chunkNode = vegParent->addChildNode( vegetationNodeDescriptor );
         chunkNode->get<BoundsComponent>()->collisionsEnabled( false ); // the box covers the whole chunk
     }
-
-    sgn->get<RenderingComponent>()->lockLoD(0u);
-
-    SceneNode::postLoad(sgn);
 }
 
 bool Terrain::postLoad()
@@ -1431,14 +1493,6 @@ void Terrain::postBuild( PlatformContext& context )
             tileWidth *= 2.0f;
         }
 
-        // This is a whole fraction of the max tessellation, i.e., 64/N.  The intent is that 
-        // the height field scrolls through the terrain mesh in multiples of the polygon spacing.
-        // So polygon vertices mostly stay fixed relative to the displacement map and this reduces
-        // scintillation.  Without snapping, it scintillates badly.  Additionally, we make the
-        // snap size equal to one patch width, purely to stop the patches dancing around like crazy.
-        // The non-debug rendering works fine either way, but crazy flickering of the debug patches 
-        // makes understanding much harder.
-        _tessParams.SnapGridSize(tessParams().WorldScale() * _tileRings[ringCount - 1].tileSize() / TessellationParams::PATCHES_PER_TILE_EDGE);
         vector<U16> indices = CreateTileQuadListIB();
 
         // Create a single buffer to hold the data for all of our tile rings

@@ -4,6 +4,7 @@
 #include "Headers/Editor.h"
 
 #include "Headers/NodeCreator.h"
+#include "Headers/TerrainEditor.h"
 #include "Headers/Utils.h"
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/Application.h"
@@ -28,6 +29,7 @@
 #include "Editor/Widgets/Headers/ImGuiExtensions.h"
 #include "Editor/Widgets/Headers/MenuBar.h"
 #include "Editor/Widgets/Headers/StatusBar.h"
+#include "Editor/Widgets/Headers/TerrainWidget.h"
 #include "GUI/Headers/GUI.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Rendering/Camera/Headers/Camera.h"
@@ -308,7 +310,9 @@ namespace Divide
         _statusBar = std::make_unique<StatusBar>( context );
         _optionsWindow = std::make_unique<EditorOptionsWindow>( context );
         _nodeCreator = std::make_unique<NodeCreator>( *this );
-        _addNodeMenu = std::make_unique<AddNodeMenu>( *_nodeCreator );
+        _terrainEditor = std::make_unique<TerrainEditor>( *this, *_nodeCreator );
+        _terrainWidget = std::make_unique<TerrainWidget>( _context, *_terrainEditor, *_nodeCreator );
+        _addNodeMenu   = std::make_unique<AddNodeMenu>( *_nodeCreator, *_terrainWidget );
 
         _undoManager         = std::make_unique<UndoManager>( 25 );
         g_windowManager      = &context.app().windowManager();
@@ -1038,7 +1042,13 @@ namespace Divide
         processInput(false);
         releaseIsolatedMouseButtons();
         onUnloadActiveScene();
-        for ( _nodeCreator->processRequests(); _nodeCreator->busy(); _nodeCreator->processRequests() )
+        const auto releaseAssets = [this]()
+        {
+            _nodeCreator->processRequests();
+            _terrainEditor->process();
+            return !_nodeCreator->busy() && !_terrainEditor->loading();
+        };
+        while ( !releaseAssets() )
         {
             PlatformContextIdleCall();
             std::this_thread::yield();
@@ -1497,6 +1507,11 @@ namespace Divide
     {
         const ScopedImGuiContext ctx( _imguiContexts[to_base( ImGuiContextType::Editor )] );
         return ImGui::GetTopMostPopupModal() != nullptr;
+    }
+
+    bool Editor::needsSelection() const noexcept
+    {
+        return _terrainWidget->needsSelection();
     }
 
     SceneGraphNode* Editor::findSceneNode( const I64 guid ) const
@@ -1977,6 +1992,7 @@ namespace Divide
         }
 
         _addNodeMenu->drawModelPicker();
+        _terrainWidget->drawDialog();
 
         if (readOnly)
         {
@@ -2173,7 +2189,11 @@ namespace Divide
 
     bool Editor::frameEnded( [[maybe_unused]] const FrameEvent& evt ) noexcept
     {
-        _nodeCreator->processRequests();
+        if ( !_terrainEditor->writing() )
+        {
+            _nodeCreator->processRequests();
+        }
+        _terrainEditor->process();
 
         // Hiding the editor can leave a cancelled load to drain after its callback returns.
         if ( auto* explorer = static_cast<ContentExplorerWindow*>( _dockedWindows[to_base( WindowType::ContentExplorer )].get() ) )
@@ -2787,6 +2807,11 @@ namespace Divide
             return false;
         }
 
+        if ( const char* reason = _terrainEditor->undoBlockedReason(); reason != nullptr )
+        {
+            showStatusMessage( reason, Time::SecondsToMilliseconds<F32>( 2.0f ), true );
+            return false;
+        }
         if ( const string reason = _undoManager->undoBlockedReason(); !reason.empty() )
         {
             showStatusMessage( reason, Time::SecondsToMilliseconds<F32>( 3.0f ), true );
@@ -2816,6 +2841,11 @@ namespace Divide
             return false;
         }
 
+        if ( const char* reason = _terrainEditor->undoBlockedReason(); reason != nullptr )
+        {
+            showStatusMessage( reason, Time::SecondsToMilliseconds<F32>( 2.0f ), true );
+            return false;
+        }
         if ( _undoManager->Redo() )
         {
             if ( _undoManager->lastActionEditsScene() )
@@ -3740,6 +3770,7 @@ namespace Divide
     void Editor::onUnloadActiveScene()
     {
         _nodeCreator->cancel();
+        _terrainEditor->cancel();
         clearNodePreview();
         if ( MaterialWindow* materials = materialWindow() )
         {
@@ -3776,6 +3807,7 @@ namespace Divide
         if ( sceneChanged )
         {
             _nodeCreator->cancel();
+            _terrainEditor->cancel();
             unsavedSceneChanges( false );
         }
         _activeSceneUndoGUID = newScene == nullptr ? I64{ -1 } : newScene->getGUID();
