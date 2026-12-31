@@ -26,6 +26,7 @@
 
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/Headers/Renderer.h"
+#include "Rendering/RenderPass/Headers/PlanarReflectionFilter.h"
 #include "Rendering/Lighting/Headers/ClusteredLighting.h"
 #include "Rendering/PostFX/Headers/PostFX.h"
 
@@ -119,7 +120,7 @@ namespace Divide
         };
 
         /// Every fixed compute workgroup shape the engine dispatches. Literal shapes mirror the layout declared in the named shader/source.
-        constexpr std::array<RequiredComputeWorkgroup, 12> REQUIRED_COMPUTE_WORKGROUPS
+        constexpr std::array<RequiredComputeWorkgroup, 13> REQUIRED_COMPUTE_WORKGROUPS
         { {
             { "lightCull.glsl", Config::Lighting::ClusteredForward::CLUSTERS_X_THREADS, Config::Lighting::ClusteredForward::CLUSTERS_Y_THREADS, Config::Lighting::ClusteredForward::CLUSTERS_Z_THREADS },
             { "HiZConstruct.glsl", DEPTH_REDUCE_LOCAL_SIZE, DEPTH_REDUCE_LOCAL_SIZE, 1u },
@@ -133,6 +134,7 @@ namespace Divide
             { "irradianceCalc.glsl (prefilter)", 8u, 8u, 1u },
             { "waterFoamEdge.glsl", Config::Water::FOAM_EDGE_GROUP_SIZE, Config::Water::FOAM_EDGE_GROUP_SIZE, 1u },
             { "cloudShadow.glsl", Config::Sky::CLOUD_SHADOW_GROUP_SIZE, Config::Sky::CLOUD_SHADOW_GROUP_SIZE, 1u },
+            { "planarReflectionFilter.glsl", Config::PlanarFilter::GROUP_SIZE, Config::PlanarFilter::GROUP_SIZE, 1u },
         } };
 
         FORCE_INLINE U32 getGroupCount( const U32 threadCount, U32 const localSize )
@@ -2073,8 +2075,13 @@ namespace Divide
         DIVIDE_ASSERT( Runtime::isMainThread() );
 
         const vec2<U16> renderResolution = _rtPool->getRenderTarget( RenderTargetNames::SCREEN )->getResolution();
-        return _planarTargets->update( demand,
-                                       PlanarTargetResolution( renderResolution, context().config().rendering.reflectionPlaneResolution ) );
+        const bool texturesReplaced = _planarTargets->update( demand,
+                                                              PlanarTargetResolution( renderResolution, context().config().rendering.reflectionPlaneResolution ) );
+        if ( texturesReplaced )
+        {
+            _renderer->planarReflectionFilter().releaseTargets();
+        }
+        return texturesReplaced;
     }
 
     void GFXDevice::setScreenMSAASampleCount( const U8 sampleCount )
