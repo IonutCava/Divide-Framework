@@ -31,8 +31,8 @@ private:
     // The VM holds callbacks into the bindings until it is destroyed.
     SceneScriptBindings _bindings;
     Script _script;
-    Script::FunctionHandle _update{};
-    bool                   _evaluated{ false };
+    Script::NamedFunction _update{};
+    bool                  _evaluated{ false };
 };
 }
 

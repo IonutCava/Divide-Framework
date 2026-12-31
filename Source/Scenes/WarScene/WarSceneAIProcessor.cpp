@@ -815,7 +815,9 @@ void WarSceneAIProcessor::scoreEnemyFlag()
 
     SceneGraphNode* flag = _globalWorkingMemory._flags[enemyTeamID].value();
     flag->setParent(_parentManager.parentScene().sceneGraph()->getRoot());
-    flag->get<TransformComponent>()->popTransforms();
+    TransformComponent* tComp = flag->get<TransformComponent>();
+    tComp->popTransforms();
+    tComp->snap();
     s_flagMovedThisTick[enemyTeamID] = true;
 
     for (const AITeam::TeamMap::value_type& member : currentTeam->getTeamMembers()) {
@@ -840,7 +842,9 @@ void WarSceneAIProcessor::returnOwnFlag()
 
     SceneGraphNode* flag = _globalWorkingMemory._flags[teamID].value();
     flag->setParent(_parentManager.parentScene().sceneGraph()->getRoot());
-    flag->get<TransformComponent>()->popTransforms();
+    TransformComponent* tComp = flag->get<TransformComponent>();
+    tComp->popTransforms();
+    tComp->snap();
     _globalWorkingMemory._flagsAtBase[teamID].value(true);
     s_flagMovedThisTick[teamID] = true;
 
