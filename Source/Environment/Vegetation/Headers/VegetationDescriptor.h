@@ -35,6 +35,7 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Environment/Terrain/Headers/TerrainDescriptor.h"
 #include "VegetationPlacementRules.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -384,6 +385,7 @@ struct PropertyDescriptor<Vegetation>
     string billboardNormalArray = ""; ///< Per-layer tangent-space normal maps for the billboard cards, or empty
     string billboardORMArray = ""; ///< Per-layer occlusion (R), roughness (G) and metalness (B) maps, or empty
     std::array<float3, MAX_VEGETATION_TREE_MESHES> treeRotations;
+    std::array<float2, MAX_VEGETATION_TREE_MESHES> trunkDimensions{}; // radius and height at scale 1, zero for no collision
     std::array<F32, MAX_VEGETATION_TREE_MESHES> treeScales = create_array<MAX_VEGETATION_TREE_MESHES>( 1.f );
     std::array<F32, MAX_VEGETATION_TREE_MESHES> treeDensities = create_array<MAX_VEGETATION_TREE_MESHES>( 1.f );
     std::array<F32, MAX_VEGETATION_TREE_MESHES> treeDrawDistances{}; ///< Metres from the viewer past which a mesh is not drawn. Zero draws it as far as the scene draws trees.
@@ -401,6 +403,11 @@ struct PropertyDescriptor<Vegetation>
     Terrain* parentTerrain = nullptr;
     U32 chunkSize = 0u;
     U32 placementSeed = 0u; ///< Picks the layout of grass and trees. The same seed lays a terrain out the same way on every run.
+
+    [[nodiscard]] bool hasTrunkCollision() const noexcept
+    {
+        return std::ranges::any_of( trunkDimensions, []( const float2 dimensions ) { return dimensions.x > 0.f; } );
+    }
 };
 
 using VegetationDescriptor = PropertyDescriptor<Vegetation>;

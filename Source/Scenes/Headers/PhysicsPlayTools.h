@@ -100,7 +100,7 @@ namespace Divide
         /// controller's gravity for this tick (gravity * gravity scale * tick), which the drag compensates.
         [[nodiscard]] static float3 CharacterDragVelocity(const float3& velocity, const float3& error, const float3& gravityStep,
                                                           PhysicsDragMode mode, F32 deltaTimeSec) noexcept;
-        [[nodiscard]] static const char* ModeName(PhysicsDragMode mode) noexcept;
+        [[nodiscard]] static const char* ModeName(PhysicsDragMode mode);
 
         explicit PhysicsPlayTools(Scene& parentScene) noexcept;
 
@@ -159,8 +159,6 @@ namespace Divide
         void refreshHud();
 
         Scene& _parentScene;
-        vector<SGNRayResult> _hits;
-        PhysicsRayQueryScratch _rayScratch;
         std::array<PlayerState, Config::MAX_LOCAL_PLAYER_COUNT> _players{};
         std::array<SpawnedNode, Config::Physics::PLAY_TOOL_MAX_SPAWNED_NODES> _spawned{};
         struct HudKey

@@ -10,6 +10,7 @@
 
 #include "Editor/Headers/Editor.h"
 #include "Editor/Headers/Utils.h"
+#include "Editor/Widgets/Headers/ImGuiExtensions.h"
 #include "Managers/Headers/ProjectManager.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Rendering/Headers/Renderer.h"
@@ -46,7 +47,7 @@ namespace
         }
         if (ImGui::IsItemHovered())
         {
-            ImGui::SetTooltip("%s", Util::StringFormat("Preview texture : {}", Get(tex)->assetName()).c_str());
+            ImGui::SetTooltip("%s", Util::StringFormat(LOCALE_TEXT("EDITOR_POSTFX_PREVIEW_TEXTURE_TIP"), Get(tex)->assetName()).c_str());
         }
         if (readOnly)
         {
@@ -101,9 +102,9 @@ namespace
     {
         const SceneScreenSpaceShadowSettings previous = settings;
         const auto& global = config.rendering.postFX.screenSpaceShadows;
-        ImGui::TextWrapped( "Unchecked fields inherit global settings. Use Save Scene to keep changes." );
+        ImGui::TextWrapped( "%s", LOCALE_TEXT( "EDITOR_POSTFX_INHERIT_HINT" ) );
 
-        BeginSceneOverride( "Strength", settings._strength, global.strength );
+        BeginSceneOverride( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_SS_SHADOWS_STRENGTH" ), "Strength" ).c_str(), settings._strength, global.strength );
         F32 strength = settings._strength.value_or( global.strength );
         if ( ClampedSlider( "##sceneStrength", strength, 0.f, 1.f ) )
         {
@@ -111,7 +112,7 @@ namespace
         }
         ImGui::EndDisabled();
 
-        BeginSceneOverride( "Reach (m)", settings._reach, global.reach );
+        BeginSceneOverride( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_SS_SHADOWS_REACH" ), "Reach (m)" ).c_str(), settings._reach, global.reach );
         F32 reach = settings._reach.value_or( global.reach );
         if ( ClampedSlider( "##sceneReach", reach, 0.01f, 5.f ) )
         {
@@ -126,9 +127,9 @@ namespace
         const SceneToneMapSettings previous = settings;
         const auto& global = config.rendering.postFX.toneMap;
         const ToneMapParams inherited = ResolveToneMap( config, {} );
-        ImGui::TextWrapped( "Unchecked fields inherit global settings. Use Save Scene to keep changes." );
+        ImGui::TextWrapped( "%s", LOCALE_TEXT( "EDITOR_POSTFX_INHERIT_HINT" ) );
 
-        BeginSceneOverride( "Function", settings._function, inherited._function );
+        BeginSceneOverride( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_FUNCTION" ), "Function" ).c_str(), settings._function, inherited._function );
         I32 function = to_I32( settings._function.value_or( inherited._function ) );
         if ( Util::Combo( "##sceneFunction", &function, Names::toneMapFunctions, to_I32( ToneMapFunction::COUNT ) ) )
         {
@@ -136,7 +137,7 @@ namespace
         }
         ImGui::EndDisabled();
 
-        BeginSceneOverride( "Manual factor", settings._manualExposureFactor, global.manualExposureFactor );
+        BeginSceneOverride( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_MANUAL_FACTOR" ), "Manual factor" ).c_str(), settings._manualExposureFactor, global.manualExposureFactor );
         F32 manual = settings._manualExposureFactor.value_or( global.manualExposureFactor );
         constexpr F32 MIN_FACTOR = 0.01f;
         constexpr F32 MAX_FACTOR = 100.f;
@@ -153,15 +154,15 @@ namespace
         }
         ImGui::EndDisabled();
 
-        BeginSceneOverride( "Adaptive exposure", settings._adaptive, global.adaptive );
+        BeginSceneOverride( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_ADAPTIVE_EXPOSURE" ), "Adaptive exposure" ).c_str(), settings._adaptive, global.adaptive );
         bool adaptive = settings._adaptive.value_or( global.adaptive );
-        if ( ImGui::Checkbox( "Enabled##sceneAdaptive", &adaptive ) )
+        if ( ImGui::Checkbox( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_COMMON_ENABLED" ), "sceneAdaptive" ).c_str(), &adaptive ) )
         {
             settings._adaptive = adaptive;
         }
         ImGui::EndDisabled();
 
-        ImGui::SeparatorText( "Colour grading overrides" );
+        ImGui::SeparatorText( LOCALE_TEXT( "EDITOR_POSTFX_COLOUR_GRADING_OVERRIDES" ) );
         const auto overrideValue = []( const char* label, std::optional<F32>& field, const F32 fallback, const F32 min, const F32 max )
         {
             ImGui::PushID( label );
@@ -191,27 +192,27 @@ namespace
         const auto overrideGrading = [&overrideValue, &overrideColour]( const char* id, SceneColourGrading& grading, const ColourGrading& fallback )
         {
             ImGui::PushID( id );
-            overrideValue( "Temperature", grading._temperature, fallback._temperature, -MAX_WHITE_BALANCE, MAX_WHITE_BALANCE );
-            overrideValue( "Tint", grading._tint, fallback._tint, -MAX_WHITE_BALANCE, MAX_WHITE_BALANCE );
-            overrideValue( "Exposure offset", grading._exposureOffset, fallback._exposureOffset, -MAX_EXPOSURE_OFFSET, MAX_EXPOSURE_OFFSET );
-            overrideValue( "Contrast", grading._contrast, fallback._contrast, MIN_CONTRAST, MAX_CONTRAST );
-            overrideValue( "Saturation", grading._saturation, fallback._saturation, 0.f, MAX_SATURATION );
-            overrideValue( "Vibrance", grading._vibrance, fallback._vibrance, -MAX_VIBRANCE, MAX_VIBRANCE );
-            overrideColour( "Lift", grading._lift, fallback._lift, MIN_LIFT, MAX_LIFT );
-            overrideColour( "Gamma", grading._gamma, fallback._gamma, MIN_GAMMA, MAX_GAMMA );
-            overrideColour( "Gain", grading._gain, fallback._gain, MIN_GAIN, MAX_GAIN );
+            overrideValue( LOCALE_TEXT( "EDITOR_POSTFX_TEMPERATURE" ), grading._temperature, fallback._temperature, -MAX_WHITE_BALANCE, MAX_WHITE_BALANCE );
+            overrideValue( LOCALE_TEXT( "EDITOR_POSTFX_TINT" ), grading._tint, fallback._tint, -MAX_WHITE_BALANCE, MAX_WHITE_BALANCE );
+            overrideValue( LOCALE_TEXT( "EDITOR_POSTFX_EXPOSURE_OFFSET" ), grading._exposureOffset, fallback._exposureOffset, -MAX_EXPOSURE_OFFSET, MAX_EXPOSURE_OFFSET );
+            overrideValue( LOCALE_TEXT( "EDITOR_POSTFX_CONTRAST" ), grading._contrast, fallback._contrast, MIN_CONTRAST, MAX_CONTRAST );
+            overrideValue( LOCALE_TEXT( "EDITOR_POSTFX_SATURATION" ), grading._saturation, fallback._saturation, 0.f, MAX_SATURATION );
+            overrideValue( LOCALE_TEXT( "EDITOR_POSTFX_VIBRANCE" ), grading._vibrance, fallback._vibrance, -MAX_VIBRANCE, MAX_VIBRANCE );
+            overrideColour( LOCALE_TEXT( "EDITOR_POSTFX_LIFT" ), grading._lift, fallback._lift, MIN_LIFT, MAX_LIFT );
+            overrideColour( LOCALE_TEXT( "EDITOR_POSTFX_GAMMA" ), grading._gamma, fallback._gamma, MIN_GAMMA, MAX_GAMMA );
+            overrideColour( LOCALE_TEXT( "EDITOR_POSTFX_GAIN" ), grading._gain, fallback._gain, MIN_GAIN, MAX_GAIN );
             ImGui::PopID();
         };
         overrideGrading( "day", settings._grading, inherited._grading );
-        if ( ImGui::TreeNode( "Night" ) )
+        if ( ImGui::TreeNode( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_NIGHT_GRADING" ), "Night" ).c_str() ) )
         {
-            ImGui::TextWrapped( "Checked fields replace the ones above once the sky is dark." );
+            ImGui::TextWrapped( "%s", LOCALE_TEXT( "EDITOR_POSTFX_NIGHT_GRADING_HINT" ) );
             overrideGrading( "night", settings._nightGrading, ResolveToneMap( config, settings )._grading );
             ImGui::TreePop();
         }
 
         ImGui::BeginDisabled( settings == SceneToneMapSettings{} );
-        if ( ImGui::Button( "Clear scene overrides" ) )
+        if ( ImGui::Button( LOCALE_TEXT( "EDITOR_POSTFX_CLEAR_SCENE_OVERRIDES" ) ) )
         {
             settings = {};
         }
@@ -236,11 +237,11 @@ namespace
 
         PreRenderBatch& batch = _postFX.getFilterBatch();
 
-        const auto checkBox = [this](const FilterType filter, const char* label = "Enabled", const bool overrideScene = false)
+        const auto checkBox = [this](const FilterType filter, const char* label = nullptr, const bool overrideScene = false)
         {
             bool filterEnabled = _postFX.getFilterState(filter);
             ImGui::PushID(to_base(filter));
-            if (ImGui::Checkbox(label, &filterEnabled))
+            if (ImGui::Checkbox(label != nullptr ? label : LOCALE_TEXT("EDITOR_COMMON_ENABLED"), &filterEnabled))
             {
                 _postFX.setFilterState(filter, filterEnabled, overrideScene);
             }
@@ -249,7 +250,7 @@ namespace
 
         F32 edgeThreshold = batch.edgeDetectionThreshold();
         ImGui::AlignTextToFramePadding();
-        ImGui::Text("Edge Threshold: "); ImGui::SameLine();
+        ImGui::TextUnformatted( LOCALE_TEXT( "EDITOR_POSTFX_EDGE_THRESHOLD" ) ); ImGui::SameLine();
 
         ImGui::PushItemWidth(170);
         {
@@ -260,14 +261,14 @@ namespace
         }
         ImGui::PopItemWidth();
 
-        if (ImGui::CollapsingHeader("Fog Settings"))
+        if (ImGui::CollapsingHeader( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_FOG_SETTINGS" ), "Fog Settings" ).c_str() ))
         {
             bool sceneChanged = false;
             auto& projectManager = context().kernel().projectManager();
             Scene* activeScene = projectManager->activeProject()->getActiveScene();
             auto& activeSceneState = activeScene->state();
             bool fogEnabled = context().config().rendering.enableFog;
-            if (ImGui::Checkbox("Enabled", &fogEnabled))
+            if (ImGui::Checkbox( LOCALE_TEXT( "EDITOR_COMMON_ENABLED" ), &fogEnabled ))
             {
                 context().config().rendering.enableFog = fogEnabled;
                 context().config().changed(true);
@@ -277,7 +278,7 @@ namespace
                 F32 fogDensity = activeSceneState->renderState().fogDetails()._colourAndDensity.a;
                 // No clamp: the shader uses any density above epsilon, and AlwaysClamp's 0.0001 minimum
                 // would raise a typed 0, which turns height fog off.
-                if ( Util::SliderFloat( "Fog Density", &fogDensity, 0.0001f, 0.25f, "%.6f" ) )
+                if ( Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_FOG_DENSITY" ), &fogDensity, 0.0001f, 0.25f, "%.6f" ) )
                 {
                     FogDetails details = activeSceneState->renderState().fogDetails();
                     details._colourAndDensity.a = fogDensity;
@@ -289,7 +290,7 @@ namespace
                 constexpr ImGuiSliderFlags SCATTER_FLAGS = ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp;
 
                 F32 fogScatter = activeSceneState->renderState().fogDetails()._colourSunScatter.a;
-                if ( Util::SliderFloat( "Fog Scatter",    //label
+                if ( Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_FOG_SCATTER" ), //label
                                         &fogScatter,      //value
                                         0.f,              //min
                                         1.f,              //max
@@ -305,7 +306,7 @@ namespace
             {
                 FColour3 fogColour = activeSceneState->renderState().fogDetails()._colourAndDensity.rgb;
                 EditorComponentField tempField = {};
-                tempField._name = "[Fog Colour]";
+                tempField._name = LOCALE_TEXT( "EDITOR_POSTFX_FOG_COLOUR" );
                 tempField._basicType = PushConstantType::FCOLOUR3;
                 tempField._type = EditorComponentFieldType::PUSH_TYPE;
                 tempField._readOnly = false;
@@ -331,12 +332,12 @@ namespace
             {
                 F32 sunGlow = activeSceneState->renderState().fogSunGlow();
                 // Ctrl+click text entry accepts "nan" here too
-                if ( ImGui::SliderFloat( "Sun Glow",                    // label
-                                         &sunGlow,                      // v
-                                         0.f,                           // v_min
-                                         2.f,                           // v_max
-                                         "%.2f",                        // format
-                                         ImGuiSliderFlags_AlwaysClamp ) // flags
+                if ( Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_FOG_SUN_GLOW" ), //label
+                                        &sunGlow,                                    //value
+                                        0.f,                                         //min
+                                        2.f,                                         //max
+                                        "%.2f",                                      //format
+                                        ImGuiSliderFlags_AlwaysClamp )               //flags
                      && std::isfinite( sunGlow ) )
                 {
                     activeSceneState->renderState().fogSunGlow( sunGlow );
@@ -346,7 +347,7 @@ namespace
             {
                 SceneRenderState& renderState = activeSceneState->renderState();
                 bool hasNightColour = renderState.nightFogColour().has_value();
-                if ( ImGui::Checkbox( "Own colour at night", &hasNightColour ) )
+                if ( ImGui::Checkbox( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_NIGHT_FOG_OWN_COLOUR" ), "Own colour at night" ).c_str(), &hasNightColour ) )
                 {
                     const FColour3 dayColour = renderState.fogDetails()._colourAndDensity.rgb;
                     renderState.nightFogColour( hasNightColour ? std::optional<FColour3>{ dayColour } : std::nullopt );
@@ -356,7 +357,7 @@ namespace
                 {
                     FColour3 nightColour = *renderState.nightFogColour();
                     EditorComponentField tempField = {};
-                    tempField._name = "[Night Fog Colour]";
+                    tempField._name = LOCALE_TEXT( "EDITOR_POSTFX_NIGHT_FOG_COLOUR" );
                     tempField._basicType = PushConstantType::FCOLOUR3;
                     tempField._type = EditorComponentFieldType::PUSH_TYPE;
                     tempField._readOnly = false;
@@ -390,7 +391,7 @@ namespace
             }
         }
 
-        if (ImGui::CollapsingHeader("SS Antialiasing"))
+        if (ImGui::CollapsingHeader( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_SS_ANTIALIASING" ), "SS Antialiasing" ).c_str() ))
         {
             PreRenderOperator* op = batch.getOperator(FilterType::FILTER_SS_ANTIALIASING);
             PostAAPreRenderOperator& aaOp = static_cast<PostAAPreRenderOperator&>(*op);
@@ -399,7 +400,7 @@ namespace
             ImGui::PushItemWidth(175);
             {
                 ImGui::AlignTextToFramePadding();
-                ImGui::Text("Quality level: "); ImGui::SameLine();
+                ImGui::TextUnformatted( LOCALE_TEXT( "EDITOR_POSTFX_QUALITY_LEVEL" ) ); ImGui::SameLine();
                 ImGui::PushID("quality_level_slider");
                 if (Util::SliderInt("##hidelabel", &level, 0, to_I32(PostAAPreRenderOperator::MaxQualityLevel(aaOp.useSMAA()))))
                 {
@@ -409,11 +410,11 @@ namespace
             }
             ImGui::PopItemWidth();
             ImGui::AlignTextToFramePadding();
-            ImGui::Text("Method: "); ImGui::SameLine();
+            ImGui::TextUnformatted( LOCALE_TEXT( "EDITOR_POSTFX_METHOD" ) ); ImGui::SameLine();
             static I32 selection = _postFX.getFilterState(FilterType::FILTER_SS_ANTIALIASING) ? (aaOp.useSMAA() ? 0 : 1) : 2;
             const bool a = ImGui::RadioButton("SMAA", &selection, 0); ImGui::SameLine();
             const bool b = ImGui::RadioButton("FXAA", &selection, 1); ImGui::SameLine();
-            const bool c = ImGui::RadioButton("NONE", &selection, 2);
+            const bool c = ImGui::RadioButton( LOCALE_TEXT( "EDITOR_POSTFX_METHOD_NONE" ), &selection, 2 );
             if (a || b|| c)
             {
                 if (selection != 2)
@@ -428,7 +429,7 @@ namespace
             }
         }
 
-        if (ImGui::CollapsingHeader("SS Ambient Occlusion"))
+        if (ImGui::CollapsingHeader( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_SSAO" ), "SS Ambient Occlusion" ).c_str() ))
         {
             checkBox(FilterType::FILTER_SS_AMBIENT_OCCLUSION);
             PreRenderOperator* op = batch.getOperator(FilterType::FILTER_SS_AMBIENT_OCCLUSION);
@@ -440,40 +441,40 @@ namespace
             F32 fade = ssaoOp.fadeStart() * 100.f;
             bool halfRes = ssaoOp.genHalfRes();
 
-            if (ImGui::Checkbox("Generate Half Resolution", &halfRes))
+            if (ImGui::Checkbox( LOCALE_TEXT( "EDITOR_POSTFX_SSAO_HALF_RES" ), &halfRes ))
             {
                 ssaoOp.genHalfRes(halfRes);
             }
-            if (Util::SliderFloat("Radius", &radius, 0.01f, 50.0f))
+            if (Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_SSAO_RADIUS" ), &radius, 0.01f, 50.0f ))
             {
                 ssaoOp.radius(radius);
             }
-            if (Util::SliderFloat("Power", &power, 1.0f, 10.0f))
+            if (Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_SSAO_POWER" ), &power, 1.0f, 10.0f ))
             {
                 ssaoOp.power(power);
             }
-            if (Util::SliderFloat("Bias", &bias, 0.001f, 0.99f))
+            if (Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_SSAO_BIAS" ), &bias, 0.001f, 0.99f ))
             {
                 ssaoOp.bias(bias);
             }
-            if (Util::SliderFloat("Max Range (%)", &range, 0.001f, 100.f))
+            if (Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_SSAO_MAX_RANGE" ), &range, 0.001f, 100.f ))
             {
                 ssaoOp.maxRange(range * 0.01f);
             }
             if (ImGui::IsItemHovered())
             {
-                ImGui::SetTooltip("100% - Far plane");
+                ImGui::SetTooltip( "%s", LOCALE_TEXT( "EDITOR_POSTFX_SSAO_MAX_RANGE_TIP" ) );
             }
-            if (Util::SliderFloat("Fade Start (%)", &fade, 0.001f, 100.f))
+            if (Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_SSAO_FADE_START" ), &fade, 0.001f, 100.f ))
             {
                 ssaoOp.fadeStart(fade * 0.01f);
             }
             if (ImGui::IsItemHovered())
             {
-                ImGui::SetTooltip("Applies to the range [0 - Max Range], not to the far plane!");
+                ImGui::SetTooltip( "%s", LOCALE_TEXT( "EDITOR_POSTFX_SSAO_FADE_START_TIP" ) );
             }
             bool blur = ssaoOp.blurResults();
-            if (ImGui::Checkbox("Blur results", &blur))
+            if (ImGui::Checkbox( LOCALE_TEXT( "EDITOR_POSTFX_SSAO_BLUR_RESULTS" ), &blur ))
             {
                 ssaoOp.blurResults(blur);
             }
@@ -482,38 +483,38 @@ namespace
                 ImGui::BeginDisabled();
             }
             F32 blurThreshold = ssaoOp.blurThreshold();
-            if (Util::SliderFloat("Blur threshold", &blurThreshold, 0.001f, 0.999f))
+            if (Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_SSAO_BLUR_THRESHOLD" ), &blurThreshold, 0.001f, 0.999f ))
             {
                 ssaoOp.blurThreshold(blurThreshold);
             }
             F32 blurSharpness = ssaoOp.blurSharpness();
-            if (Util::SliderFloat("Blur sharpness", &blurSharpness, 0.001f, 128.0f))
+            if (Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_SSAO_BLUR_SHARPNESS" ), &blurSharpness, 0.001f, 128.0f ))
             {
                 ssaoOp.blurSharpness(blurSharpness);
             }
             I32 kernelSize = ssaoOp.blurKernelSize();
-            if (Util::SliderInt("Blur kernel size", &kernelSize, 0, 16))
+            if (Util::SliderInt( LOCALE_TEXT( "EDITOR_POSTFX_SSAO_BLUR_KERNEL_SIZE" ), &kernelSize, 0, 16 ))
             {
                 ssaoOp.blurKernelSize(kernelSize);
             }
             if (ImGui::IsItemHovered())
             {
-                ImGui::SetTooltip("0 = no blur");
+                ImGui::SetTooltip( "%s", LOCALE_TEXT( "EDITOR_POSTFX_SSAO_BLUR_KERNEL_TIP" ) );
             }
             if (!blur)
             {
                 ImGui::EndDisabled();
             }
-            ImGui::Text("SSAO Sample Count: %d", ssaoOp.sampleCount());
+            ImGui::Text( LOCALE_TEXT( "EDITOR_POSTFX_SSAO_SAMPLE_COUNT" ), ssaoOp.sampleCount() );
         }
 
-        if (ImGui::CollapsingHeader("SS Sun Shadows"))
+        if (ImGui::CollapsingHeader( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_SS_SHADOWS" ), "SS Sun Shadows" ).c_str() ))
         {
             ImGui::PushID("SunShadows");
             checkBox(FilterType::FILTER_SS_SHADOWS);
 
             Scene* scene = _context.kernel().projectManager()->activeProject()->getActiveScene();
-            ImGui::SeparatorText("Scene overrides");
+            ImGui::SeparatorText( LOCALE_TEXT( "EDITOR_POSTFX_SCENE_OVERRIDES" ) );
             // The global sliders below share these labels
             ImGui::PushID("Scene");
             if (DrawScreenSpaceShadowOverrides(context().config(), scene->state()->renderState().screenSpaceShadowSettings()))
@@ -522,18 +523,18 @@ namespace
             }
             ImGui::PopID();
 
-            ImGui::SeparatorText("Global settings");
+            ImGui::SeparatorText( LOCALE_TEXT( "EDITOR_POSTFX_GLOBAL_SETTINGS" ) );
             auto& params = context().config().rendering.postFX.screenSpaceShadows;
             constexpr U8 minSamples = ScreenSpaceShadows::MIN_SAMPLE_COUNT;
             constexpr U8 maxSamples = ScreenSpaceShadows::MAX_SAMPLE_COUNT;
             constexpr U8 minRays = ScreenSpaceShadows::MIN_RAY_COUNT;
             constexpr U8 maxRays = ScreenSpaceShadows::MAX_RAY_COUNT;
-            bool dirty = Util::SliderScalar("Rays", ImGuiDataType_U8, &params.rayCount, &minRays, &maxRays);
-            dirty |= Util::SliderScalar("Samples per ray", ImGuiDataType_U8, &params.sampleCount, &minSamples, &maxSamples);
-            dirty |= Util::SliderFloat("Strength", &params.strength, 0.f, 1.f);
-            dirty |= Util::SliderFloat("Reach (m)", &params.reach, 0.01f, 5.f);
-            dirty |= Util::SliderFloat("Thickness (m)", &params.thickness, 0.005f, 1.f, "%.3f");
-            dirty |= Util::SliderFloat("Fade distance (m)", &params.fadeDistance, 1.f, 200.f);
+            bool dirty = Util::SliderScalar( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_SS_SHADOWS_RAYS" ), "Rays" ).c_str(), ImGuiDataType_U8, &params.rayCount, &minRays, &maxRays );
+            dirty |= Util::SliderScalar( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_SS_SHADOWS_SAMPLES" ), "Samples per ray" ).c_str(), ImGuiDataType_U8, &params.sampleCount, &minSamples, &maxSamples );
+            dirty |= Util::SliderFloat( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_SS_SHADOWS_STRENGTH" ), "Strength" ).c_str(), &params.strength, 0.f, 1.f );
+            dirty |= Util::SliderFloat( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_SS_SHADOWS_REACH" ), "Reach (m)" ).c_str(), &params.reach, 0.01f, 5.f );
+            dirty |= Util::SliderFloat( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_SS_SHADOWS_THICKNESS" ), "Thickness (m)" ).c_str(), &params.thickness, 0.005f, 1.f, "%.3f" );
+            dirty |= Util::SliderFloat( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_SS_SHADOWS_FADE_DISTANCE" ), "Fade distance (m)" ).c_str(), &params.fadeDistance, 1.f, 200.f );
             if (dirty)
             {
                 context().config().changed(true);
@@ -541,7 +542,7 @@ namespace
             ImGui::PopID();
         }
 
-        if (ImGui::CollapsingHeader("SS Reflections"))
+        if (ImGui::CollapsingHeader( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_SSR" ), "SS Reflections" ).c_str() ))
         {
             checkBox(FilterType::FILTER_SS_REFLECTIONS);
 
@@ -558,35 +559,35 @@ namespace
             U8&  binarySearchIterations = params.binarySearchIterations;
 
             bool dirty = false;
-            if (Util::SliderFloat("Max Distance", &maxDistance, 0.01f, 5000.0f))
+            if (Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_MAX_DISTANCE" ), &maxDistance, 0.01f, 5000.0f ))
             {
                 dirty = true;
             }
-            if (Util::SliderFloat("Jitter Amount", &jitterAmount, 0.01f, 10.0f))
+            if (Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_SSR_JITTER" ), &jitterAmount, 0.01f, 10.0f ))
             {
                 dirty = true;
             }
-            if (Util::SliderFloat("Stride", &stride, 1.0f, maxSteps))
+            if (Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_SSR_STRIDE" ), &stride, 1.0f, maxSteps ))
             {
                 dirty = true;
             }
-            if (Util::SliderFloat("Z Thickness", &zThickness, 0.01f, 10.0f))
+            if (Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_SSR_Z_THICKNESS" ), &zThickness, 0.01f, 10.0f ))
             {
                 dirty = true;
             }
-            if (Util::SliderFloat("Stride Z Cutoff", &strideZCutoff, 0.01f, 1000.0f))
+            if (Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_SSR_STRIDE_Z_CUTOFF" ), &strideZCutoff, 0.01f, 1000.0f ))
             {
                 dirty = true;
             }
-            if (Util::SliderFloat("Screen Edge Fade Start", &screenEdgeFadeStart, 0.01f, 1.0f))
+            if (Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_SSR_EDGE_FADE" ), &screenEdgeFadeStart, 0.01f, 1.0f ))
             {
                 dirty = true;
             }
-            if (Util::SliderFloat("Eye fade start", &eyeFadeStart, 0.01f, 1.0f))
+            if (Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_SSR_EYE_FADE_START" ), &eyeFadeStart, 0.01f, 1.0f ))
             {
                 dirty = true;
             }
-            if (Util::SliderFloat("Eye fade end", &eyeFadeEnd, eyeFadeStart, 1.0f))
+            if (Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_SSR_EYE_FADE_END" ), &eyeFadeEnd, eyeFadeStart, 1.0f ))
             {
                 dirty = true;
             }
@@ -594,13 +595,13 @@ namespace
             constexpr U16 stepsMin = 1u; 
             constexpr U16 stepsMax = 1 << 15;
 
-            if (Util::SliderScalar("Max Steps", ImGuiDataType_U16, &maxSteps, &stepsMin, &stepsMax))
+            if (Util::SliderScalar( LOCALE_TEXT( "EDITOR_POSTFX_SSR_MAX_STEPS" ), ImGuiDataType_U16, &maxSteps, &stepsMin, &stepsMax ))
             {
                 dirty = true;
             } 
             constexpr U8 iterMin = 1u;
             constexpr U8 iterMax = 1 << 7;
-            if (Util::SliderScalar("Binary Search Iterations", ImGuiDataType_U8, &binarySearchIterations, &iterMin, &iterMax))
+            if (Util::SliderScalar( LOCALE_TEXT( "EDITOR_POSTFX_SSR_BINARY_SEARCH" ), ImGuiDataType_U8, &binarySearchIterations, &iterMin, &iterMax ))
             {
                 dirty = true;
             }
@@ -613,36 +614,41 @@ namespace
             }
         }
 
-        if (ImGui::CollapsingHeader("Heat Haze"))
+        if (ImGui::CollapsingHeader( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_HEAT_HAZE" ), "Heat Haze" ).c_str() ))
         {
             checkBox(FilterType::FILTER_HEAT_HAZE);
-            ImGui::TextDisabled("Add a Heat Haze component to a node to place a volume");
+            ImGui::TextDisabled( "%s", LOCALE_TEXT( "EDITOR_POSTFX_HEAT_HAZE_HINT" ) );
         }
 
-        if (ImGui::CollapsingHeader("Volumetric Scattering"))
+        if (ImGui::CollapsingHeader( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_VOLUMETRIC" ), "Volumetric Scattering" ).c_str() ))
         {
             checkBox(FilterType::FILTER_VOLUMETRIC_SCATTERING);
-            ImGui::TextDisabled("Directional Light or Spot Light > Volumetric Scattering");
-            ImGui::TextDisabled("Medium: the scene fog's density and scatter (Fog Settings)");
+            ImGui::TextDisabled( "%s", LOCALE_TEXT( "EDITOR_POSTFX_VOLUMETRIC_HINT1" ) );
+            ImGui::TextDisabled( "%s", LOCALE_TEXT( "EDITOR_POSTFX_VOLUMETRIC_HINT2" ) );
 
             auto& params = context().config().rendering.postFX.volumetricScattering;
 
             ImGui::PushID("VolumetricScattering");
             bool dirty = false;
-            dirty = Util::SliderFloat("Anisotropy (g)", &params.anisotropy, -VolumetricScattering::MAX_ANISOTROPY, VolumetricScattering::MAX_ANISOTROPY) || dirty;
-            dirty = Util::SliderFloat("Intensity", &params.intensity, 0.f, 10.f) || dirty;
-            dirty = Util::SliderFloat("Max Distance", &params.maxDistance, VolumetricScattering::MIN_MAX_DISTANCE, 2000.f) || dirty;
-            dirty = Util::SliderScalar("Samples", ImGuiDataType_U8, &params.sampleCount, &VolumetricScattering::MIN_SAMPLE_COUNT, &VolumetricScattering::MAX_SAMPLE_COUNT) || dirty;
+            dirty = Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_VOLUMETRIC_ANISOTROPY" ), &params.anisotropy, -VolumetricScattering::MAX_ANISOTROPY, VolumetricScattering::MAX_ANISOTROPY ) || dirty;
+            dirty = Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_VOLUMETRIC_INTENSITY" ), &params.intensity, 0.f, 10.f ) || dirty;
+            dirty = Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_MAX_DISTANCE" ), &params.maxDistance, VolumetricScattering::MIN_MAX_DISTANCE, 2000.f ) || dirty;
+            dirty = Util::SliderScalar( LOCALE_TEXT( "EDITOR_POSTFX_VOLUMETRIC_SAMPLES" ), ImGuiDataType_U8, &params.sampleCount, &VolumetricScattering::MIN_SAMPLE_COUNT, &VolumetricScattering::MAX_SAMPLE_COUNT ) || dirty;
 
-            constexpr const char* resolutionLabels[] = { "Full", "Half", "Quarter" };
+            const char* resolutionLabels[] =
+            {
+                LOCALE_TEXT( "EDITOR_POSTFX_RES_FULL" ),
+                LOCALE_TEXT( "EDITOR_POSTFX_RES_HALF" ),
+                LOCALE_TEXT( "EDITOR_POSTFX_RES_QUARTER" )
+            };
             I32 resolutionIndex = params.resolutionScale <= 1u ? 0 : params.resolutionScale <= 2u ? 1 : 2;
-            if (Util::Combo("Resolution", &resolutionIndex, resolutionLabels, 3))
+            if (Util::Combo( LOCALE_TEXT( "EDITOR_POSTFX_VOLUMETRIC_RESOLUTION" ), &resolutionIndex, resolutionLabels, 3 ))
             {
                 params.resolutionScale = to_U8(1u << resolutionIndex);
                 dirty = true;
             }
 
-            dirty = ImGui::Checkbox("Temporal accumulation", &params.temporal) || dirty;
+            dirty = ImGui::Checkbox( LOCALE_TEXT( "EDITOR_POSTFX_TEMPORAL_ACCUM" ), &params.temporal ) || dirty;
             ImGui::PopID();
 
             if (dirty)
@@ -653,7 +659,7 @@ namespace
             }
         }
 
-        if (ImGui::CollapsingHeader("Depth of Field"))
+        if (ImGui::CollapsingHeader( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_DOF" ), "Depth of Field" ).c_str() ))
         {
             checkBox(FilterType::FILTER_DEPTH_OF_FIELD);
 
@@ -661,7 +667,7 @@ namespace
            
             bool dirty = false;
             I32 blurType = to_I32( TypeUtil::StringToDepthOfFieldBlurType( params.blurType ) );
-            if ( Util::Combo( "Blur Type", &blurType, Names::depthOfFieldBlurType, to_I32( DepthOfFieldBlurType::COUNT ) ) )
+            if ( Util::Combo( LOCALE_TEXT( "EDITOR_POSTFX_DOF_BLUR_TYPE" ), &blurType, Names::depthOfFieldBlurType, to_I32( DepthOfFieldBlurType::COUNT ) ) )
             {
                 params.blurType = Names::depthOfFieldBlurType[blurType];
                 dirty = true;
@@ -683,18 +689,18 @@ namespace
                         dirty = true;
                     }
                 };
-                shareSlider( "Highlights", params.highlights );
-                shareSlider( "Disc Rim", params.discRim );
-                shareSlider( "Cat Eye", params.catEye );
+                shareSlider( LOCALE_TEXT( "EDITOR_POSTFX_DOF_HIGHLIGHTS" ), params.highlights );
+                shareSlider( LOCALE_TEXT( "EDITOR_POSTFX_DOF_DISC_RIM" ), params.discRim );
+                shareSlider( LOCALE_TEXT( "EDITOR_POSTFX_DOF_CAT_EYE" ), params.catEye );
 
                 const bool isRound = params.blades < DepthOfFieldBlur::MIN_BLADES;
                 I32 blades = isRound ? DepthOfFieldBlur::MIN_BLADES - 1 : params.blades;
-                if ( Util::SliderInt( "Aperture Blades",                //label
-                                      &blades,                          //value
-                                      DepthOfFieldBlur::MIN_BLADES - 1, //min
-                                      DepthOfFieldBlur::MAX_BLADES,     //max
-                                      isRound ? "Round" : "%d",         //format
-                                      ImGuiSliderFlags_AlwaysClamp ) )  //flags
+                if ( Util::SliderInt( LOCALE_TEXT( "EDITOR_POSTFX_DOF_APERTURE_BLADES" ), //label
+                                      &blades,                                             //value
+                                      DepthOfFieldBlur::MIN_BLADES - 1,                    //min
+                                      DepthOfFieldBlur::MAX_BLADES,                        //max
+                                      isRound ? LOCALE_TEXT( "EDITOR_POSTFX_DOF_ROUND" ) : "%d", //format
+                                      ImGuiSliderFlags_AlwaysClamp ) )                     //flags
                 {
                     params.blades = blades < DepthOfFieldBlur::MIN_BLADES ? U8{ 0u } : to_U8( blades );
                     dirty = true;
@@ -702,21 +708,21 @@ namespace
             }
 
             F32& focalLength = params.focalLength;
-            if (Util::SliderFloat("Focal Length (mm)", &focalLength, 0.0f, 100.0f))
+            if (Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_DOF_FOCAL_LENGTH" ), &focalLength, 0.0f, 100.0f ))
             {
                 dirty = true;
             }
 
             I32 crtStop = to_I32(TypeUtil::StringToFStops(params.fStop));
             const char* crtStopName = params.fStop.c_str();
-            if (Util::SliderInt("FStop", &crtStop, 0, to_base(FStops::COUNT) - 1, crtStopName))
+            if (Util::SliderInt( LOCALE_TEXT( "EDITOR_POSTFX_DOF_FSTOP" ), &crtStop, 0, to_base(FStops::COUNT) - 1, crtStopName ))
             {
                 params.fStop = TypeUtil::FStopsToString(static_cast<FStops>(crtStop));
                 dirty = true;
             }
 
             bool& autoFocus = params.autoFocus;
-            if (ImGui::Checkbox("Auto Focus", &autoFocus))
+            if (ImGui::Checkbox( LOCALE_TEXT( "EDITOR_POSTFX_DOF_AUTO_FOCUS" ), &autoFocus ))
             {
                 dirty = true;
             }
@@ -726,18 +732,18 @@ namespace
                 ImGui::BeginDisabled();
             }
             F32& focalDepth = params.focalDepth;
-            if (Util::SliderFloat("Focal Depth (m)", &focalDepth, 0.0f, 100.0f))
+            if (Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_DOF_FOCAL_DEPTH" ), &focalDepth, 0.0f, 100.0f ))
             {
                 dirty = true;
             }
             float2& focalPosition = params.focalPoint;
-            if (Util::SliderFloat2("Focal Position", focalPosition._v, 0.0f, 1.0f))
+            if (Util::SliderFloat2( LOCALE_TEXT( "EDITOR_POSTFX_DOF_FOCAL_POS" ), focalPosition._v, 0.0f, 1.0f ))
             {
                 dirty = true;
             }
             if (ImGui::IsItemHovered())
             {
-                ImGui::SetTooltip("Position of focused point on screen (0.0,0.0 - left lower corner, 1.0,1.0 - upper right)");
+                ImGui::SetTooltip( "%s", LOCALE_TEXT( "EDITOR_POSTFX_DOF_FOCAL_POS_TIP" ) );
             }
             if (autoFocus)
             {
@@ -745,7 +751,7 @@ namespace
             }
 
             bool& manualdof = params.manualdof;
-            if (ImGui::Checkbox("Manual dof calculation", &manualdof))
+            if (ImGui::Checkbox( LOCALE_TEXT( "EDITOR_POSTFX_DOF_MANUAL" ), &manualdof ))
             {
                 dirty = true;
             }
@@ -754,22 +760,22 @@ namespace
                 ImGui::BeginDisabled();
             }
             F32& ndofstart = params.ndofstart;
-            if (Util::SliderFloat("Near dof blur start", &ndofstart, 0.0f, 100.0f))
+            if (Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_DOF_NEAR_START" ), &ndofstart, 0.0f, 100.0f ))
             {
                 dirty = true;
             }
             F32& ndofdist = params.ndofdist;
-            if (Util::SliderFloat("Near dof blur falloff distance", &ndofdist, 0.0f, 100.0f))
+            if (Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_DOF_NEAR_DIST" ), &ndofdist, 0.0f, 100.0f ))
             {
                 dirty = true;
             }
             F32& fdofstart = params.fdofstart;
-            if (Util::SliderFloat("Far dof blur start", &fdofstart, 0.0f, 100.0f))
+            if (Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_DOF_FAR_START" ), &fdofstart, 0.0f, 100.0f ))
             {
                 dirty = true;
             }
             F32& fdofdist = params.fdofdist;
-            if (Util::SliderFloat("Far dof blur falloff distance", &fdofdist, 0.0f, 100.0f))
+            if (Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_DOF_FAR_DIST" ), &fdofdist, 0.0f, 100.0f ))
             {
                 dirty = true;
             }
@@ -782,7 +788,7 @@ namespace
                 ImGui::BeginDisabled();
             }
             bool& vignetting = params.vignetting;
-            if (ImGui::Checkbox("Use optical lens vignetting", &vignetting))
+            if (ImGui::Checkbox( LOCALE_TEXT( "EDITOR_POSTFX_DOF_VIGNETTING" ), &vignetting ))
             {
                 dirty = true;
             }
@@ -791,12 +797,12 @@ namespace
                 ImGui::BeginDisabled();
             }
             F32& vignout = params.vignout;
-            if (Util::SliderFloat("Vignetting outer border", &vignout, 0.0f, 100.0f))
+            if (Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_DOF_VIGNETTING_OUTER" ), &vignout, 0.0f, 100.0f ))
             {
                 dirty = true;
             }
             F32& vignin = params.vignin;
-            if (Util::SliderFloat("Vignetting inner border", &vignin, 0.0f, 100.0f))
+            if (Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_DOF_VIGNETTING_INNER" ), &vignin, 0.0f, 100.0f ))
             {
                 dirty = true;
             }
@@ -810,13 +816,13 @@ namespace
             }
           
             bool& debugFocus = params.debugFocus;
-            if (ImGui::Checkbox("Show debug focus point and focal range", &debugFocus))
+            if (ImGui::Checkbox( LOCALE_TEXT( "EDITOR_POSTFX_DOF_DEBUG_FOCUS" ), &debugFocus ))
             {
                 dirty = true;
             }
             if (ImGui::IsItemHovered())
             {
-                ImGui::SetTooltip("red = focal point, green = focal range");
+                ImGui::SetTooltip( "%s", LOCALE_TEXT( "EDITOR_POSTFX_DOF_DEBUG_FOCUS_TIP" ) );
             }
  
             if (dirty)
@@ -828,23 +834,23 @@ namespace
             }
         }
 
-        if (ImGui::CollapsingHeader("Bloom"))
+        if (ImGui::CollapsingHeader( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_BLOOM" ), "Bloom" ).c_str() ))
         {
             checkBox(FilterType::FILTER_BLOOM);
             PreRenderOperator* op = batch.getOperator(FilterType::FILTER_BLOOM);
             BloomPreRenderOperator& bloomOp = static_cast<BloomPreRenderOperator&>(*op);
             F32 radius = bloomOp.filterRadius();
-            if (Util::SliderFloat("Filter Radius", &radius, 0.001f, 0.999f))
+            if (Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_BLOOM_FILTER_RADIUS" ), &radius, 0.001f, 0.999f ))
             {
                 bloomOp.filterRadius(radius);
             } 
             F32 strength = bloomOp.strength();
-            if (Util::SliderFloat("Strength", &strength, 0.001f, 0.999f))
+            if (Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_BLOOM_STRENGTH" ), &strength, 0.001f, 0.999f ))
             {
                 bloomOp.strength(strength);
             }
             bool useThreshold = bloomOp.useThreshold();
-            if (ImGui::Checkbox("Use thresholding", &useThreshold))
+            if (ImGui::Checkbox( LOCALE_TEXT( "EDITOR_POSTFX_BLOOM_USE_THRESHOLD" ), &useThreshold ))
             {
                 bloomOp.useThreshold(useThreshold);
             }
@@ -853,12 +859,12 @@ namespace
                 ImGui::BeginDisabled();
             }
             F32 threshold = bloomOp.threshold();
-            if (Util::SliderFloat("Threshold", &threshold, 0.001f, 15.f))
+            if (Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_BLOOM_THRESHOLD" ), &threshold, 0.001f, 15.f ))
             {
                 bloomOp.threshold(threshold);
             }
             F32 knee = bloomOp.knee();
-            if (Util::SliderFloat("Knee", &knee, 0.001f, 1.f))
+            if (Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_BLOOM_KNEE" ), &knee, 0.001f, 1.f ))
             {
                 bloomOp.knee(knee);
             }
@@ -868,62 +874,62 @@ namespace
             }
         }
 
-        if (ImGui::CollapsingHeader("God Rays"))
+        if (ImGui::CollapsingHeader( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_GOD_RAYS" ), "God Rays" ).c_str() ))
         {
             checkBox(FilterType::FILTER_GOD_RAYS);
             PreRenderOperator* op = batch.getOperator(FilterType::FILTER_GOD_RAYS);
             GodRaysPreRenderOperator& godRaysOp = static_cast<GodRaysPreRenderOperator&>(*op);
             F32 density = godRaysOp.density();
-            if (Util::SliderFloat("Density", &density, 0.01f, 1.f))
+            if (Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_GOD_RAYS_DENSITY" ), &density, 0.01f, 1.f ))
             {
                 godRaysOp.density(density);
             }
             F32 decay = godRaysOp.decay();
-            if (Util::SliderFloat("Decay", &decay, 0.5f, 1.f))
+            if (Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_GOD_RAYS_DECAY" ), &decay, 0.5f, 1.f ))
             {
                 godRaysOp.decay(decay);
             }
             F32 weight = godRaysOp.weight();
-            if (Util::SliderFloat("Weight", &weight, 0.01f, 1.f))
+            if (Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_GOD_RAYS_WEIGHT" ), &weight, 0.01f, 1.f ))
             {
                 godRaysOp.weight(weight);
             }
             F32 exposure = godRaysOp.exposure();
-            if (Util::SliderFloat("Exposure", &exposure, 0.01f, 1.f))
+            if (Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_GOD_RAYS_EXPOSURE" ), &exposure, 0.01f, 1.f ))
             {
                 godRaysOp.exposure(exposure);
             }
             U8 samples = godRaysOp.sampleCount();
             constexpr U8 minSamples = 8u, maxSamples = 128u;
-            if (Util::SliderScalar("Sample Count", ImGuiDataType_U8, &samples, &minSamples, &maxSamples))
+            if (Util::SliderScalar( LOCALE_TEXT( "EDITOR_POSTFX_GOD_RAYS_SAMPLES" ), ImGuiDataType_U8, &samples, &minSamples, &maxSamples ))
             {
                 godRaysOp.sampleCount(samples);
             }
         }
 
-        if (ImGui::CollapsingHeader("Motion Blur"))
+        if (ImGui::CollapsingHeader( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_MOTION_BLUR" ), "Motion Blur" ).c_str() ))
         {
             checkBox(FilterType::FILTER_MOTION_BLUR);
             PreRenderOperator* op = batch.getOperator(FilterType::FILTER_MOTION_BLUR);
             MotionBlurPreRenderOperator& blurOP = static_cast<MotionBlurPreRenderOperator&>(*op);
             F32& velocity = _context.config().rendering.postFX.motionBlur.velocityScale;
-            if (Util::SliderFloat("Velocity Scale", &velocity, 0.01f, 3.0f))
+            if (Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_MOTION_BLUR_VELOCITY" ), &velocity, 0.01f, 3.0f ))
             {
                 blurOP.parametersChanged();
                 _context.config().changed(true);
             }
             U8 samples = blurOP.maxSamples(); constexpr U8 min = 1u, max = 16u;
-            if (Util::SliderScalar("Max Samples", ImGuiDataType_U8, &samples, &min, &max))
+            if (Util::SliderScalar( LOCALE_TEXT( "EDITOR_POSTFX_MOTION_BLUR_MAX_SAMPLES" ), ImGuiDataType_U8, &samples, &min, &max ))
             {
                 blurOP.maxSamples(samples);
             }
         }
 
-        if (ImGui::CollapsingHeader("Tone Mapping"))
+        if (ImGui::CollapsingHeader( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_TONE_MAPPING" ), "Tone Mapping" ).c_str() ))
         {
             Scene* scene = _context.kernel().projectManager()->activeProject()->getActiveScene();
             auto& settings = scene->state()->renderState().toneMapSettings();
-            ImGui::SeparatorText( "Scene overrides" );
+            ImGui::SeparatorText( LOCALE_TEXT( "EDITOR_POSTFX_SCENE_OVERRIDES" ) );
             ImGui::PushID( scene );
             if ( DrawToneMapOverrides( _context.config(), settings ) )
             {
@@ -931,33 +937,33 @@ namespace
             }
             ImGui::PopID();
 
-            if ( ImGui::TreeNode( "Global settings" ) )
+            if ( ImGui::TreeNode( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_GLOBAL_SETTINGS" ), "Global settings" ).c_str() ) )
             {
                 auto& global = _context.config().rendering.postFX.toneMap;
                 I32 function = to_I32( ResolveToneMap( _context.config(), {} )._function );
-                bool dirty = Util::Combo( "Function", &function, Names::toneMapFunctions, to_I32( ToneMapFunction::COUNT ) );
+                bool dirty = Util::Combo( LOCALE_TEXT( "EDITOR_POSTFX_FUNCTION" ), &function, Names::toneMapFunctions, to_I32( ToneMapFunction::COUNT ) );
                 if ( dirty )
                 {
                     global.mappingFunction = Names::toneMapFunctions[function];
                 }
-                dirty |= Util::SliderFloat( "Manual exposure", &global.manualExposureFactor, 0.01f, 100.f );
-                dirty |= ImGui::Checkbox( "Adaptive exposure", &global.adaptive );
-                dirty |= Util::SliderFloat( "Min Log Luminance", &global.minLogLuminance, -16.f, 0.f );
-                dirty |= Util::SliderFloat( "Max Log Luminance", &global.maxLogLuminance, 0.f, 16.f );
-                dirty |= Util::SliderFloat( "Tau", &global.tau, 0.1f, 2.f );
+                dirty |= Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_MANUAL_EXPOSURE" ), &global.manualExposureFactor, 0.01f, 100.f );
+                dirty |= ImGui::Checkbox( LOCALE_TEXT( "EDITOR_POSTFX_ADAPTIVE_EXPOSURE" ), &global.adaptive );
+                dirty |= Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_MIN_LOG_LUMINANCE" ), &global.minLogLuminance, -16.f, 0.f );
+                dirty |= Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_MAX_LOG_LUMINANCE" ), &global.maxLogLuminance, 0.f, 16.f );
+                dirty |= Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_TAU" ), &global.tau, 0.1f, 2.f );
 
                 using namespace Config::ColourGrading;
                 auto& grading = global.grading;
-                ImGui::SeparatorText( "Colour grading" );
-                dirty |= ClampedSlider( "Temperature", grading.temperature, -MAX_WHITE_BALANCE, MAX_WHITE_BALANCE );
-                dirty |= ClampedSlider( "Tint", grading.tint, -MAX_WHITE_BALANCE, MAX_WHITE_BALANCE );
-                dirty |= ClampedSlider( "Exposure offset", grading.exposureOffset, -MAX_EXPOSURE_OFFSET, MAX_EXPOSURE_OFFSET );
-                dirty |= ClampedSlider( "Contrast", grading.contrast, MIN_CONTRAST, MAX_CONTRAST );
-                dirty |= ClampedSlider( "Saturation", grading.saturation, 0.f, MAX_SATURATION );
-                dirty |= ClampedSlider( "Vibrance", grading.vibrance, -MAX_VIBRANCE, MAX_VIBRANCE );
-                dirty |= ClampedSlider( "Lift", grading.lift, MIN_LIFT, MAX_LIFT );
-                dirty |= ClampedSlider( "Gamma", grading.gamma, MIN_GAMMA, MAX_GAMMA );
-                dirty |= ClampedSlider( "Gain", grading.gain, MIN_GAIN, MAX_GAIN );
+                ImGui::SeparatorText( LOCALE_TEXT( "EDITOR_POSTFX_COLOUR_GRADING" ) );
+                dirty |= ClampedSlider( LOCALE_TEXT( "EDITOR_POSTFX_TEMPERATURE" ), grading.temperature, -MAX_WHITE_BALANCE, MAX_WHITE_BALANCE );
+                dirty |= ClampedSlider( LOCALE_TEXT( "EDITOR_POSTFX_TINT" ), grading.tint, -MAX_WHITE_BALANCE, MAX_WHITE_BALANCE );
+                dirty |= ClampedSlider( LOCALE_TEXT( "EDITOR_POSTFX_EXPOSURE_OFFSET" ), grading.exposureOffset, -MAX_EXPOSURE_OFFSET, MAX_EXPOSURE_OFFSET );
+                dirty |= ClampedSlider( LOCALE_TEXT( "EDITOR_POSTFX_CONTRAST" ), grading.contrast, MIN_CONTRAST, MAX_CONTRAST );
+                dirty |= ClampedSlider( LOCALE_TEXT( "EDITOR_POSTFX_SATURATION" ), grading.saturation, 0.f, MAX_SATURATION );
+                dirty |= ClampedSlider( LOCALE_TEXT( "EDITOR_POSTFX_VIBRANCE" ), grading.vibrance, -MAX_VIBRANCE, MAX_VIBRANCE );
+                dirty |= ClampedSlider( LOCALE_TEXT( "EDITOR_POSTFX_LIFT" ), grading.lift, MIN_LIFT, MAX_LIFT );
+                dirty |= ClampedSlider( LOCALE_TEXT( "EDITOR_POSTFX_GAMMA" ), grading.gamma, MIN_GAMMA, MAX_GAMMA );
+                dirty |= ClampedSlider( LOCALE_TEXT( "EDITOR_POSTFX_GAIN" ), grading.gain, MIN_GAIN, MAX_GAIN );
                 if ( dirty )
                 {
                     _context.config().changed( true );
@@ -987,7 +993,7 @@ namespace
                     exposure[player] = batch.adaptiveExposureValue(player);
                 }
 
-                ImGui::Text("Average scene luminance (player %u): %5.3f", to_U32(player) + 1u, exposure[player]);
+                ImGui::Text( LOCALE_TEXT( "EDITOR_POSTFX_AVG_SCENE_LUMINANCE" ), to_U32(player) + 1u, exposure[player] );
                 if (PreviewTextureButton(id, batch.luminanceTex(player), false))
                 {
                     _previewTexture = batch.luminanceTex(player);
@@ -996,7 +1002,7 @@ namespace
             ImGui::EndDisabled();
         }
 
-        if (ImGui::CollapsingHeader("Test Effects"))
+        if (ImGui::CollapsingHeader( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_TEST_EFFECTS" ), "Test Effects" ).c_str() ))
         {
             checkBox(FilterType::FILTER_NOISE, PostFX::FilterName(FilterType::FILTER_NOISE), true);
             checkBox(FilterType::FILTER_VIGNETTE, PostFX::FilterName(FilterType::FILTER_VIGNETTE), true);
@@ -1006,7 +1012,7 @@ namespace
 
         if (_previewTexture != INVALID_HANDLE<Texture>)
         {
-            const string modalName = Util::StringFormat( "Image Preview: {}", Get( _previewTexture )->resourceName() );
+            const string modalName = Util::StringFormat( LOCALE_TEXT( "EDITOR_POSTFX_IMAGE_PREVIEW_TITLE" ), Get( _previewTexture )->resourceName() );
             if (Attorney::EditorGeneralWidget::modalTextureView(_context.editor(), modalName, _previewTexture, float2(512, 512), true, false))
             {
                 _previewTexture = INVALID_HANDLE<Texture>;

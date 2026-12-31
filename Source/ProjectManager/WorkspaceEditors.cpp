@@ -2,7 +2,9 @@
 
 #include "WorkspaceEditors.h"
 #include "Core/Headers/StartupLaunch.h"
+#include "Core/Headers/StringHelper.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "Utility/Headers/Localization.h"
 
 #include <SDL3/SDL_stdinc.h>
 #include <charconv>
@@ -213,8 +215,10 @@ namespace Divide::Launcher
             }
             if ( !executable.empty() )
             {
+                const string formattedLabel = Util::StringFormat( Locale::Get( _ID( "PM_BUTTON_OPEN_EDITOR" ), false, "Open {}" ), editor._name );
+                const std::string buttonLabel = fmt::format( ICON_FK_CODE "  {}", formattedLabel.c_str() );
                 found.push_back( { editor._name,
-                                   std::string{ ICON_FK_CODE "  Open " } + editor._name,
+                                   buttonLabel,
                                    std::move( executable ),
                                    editor._newWindow } );
             }

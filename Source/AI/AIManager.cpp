@@ -5,7 +5,11 @@
 #include "AI/PathFinding/NavMeshes/Headers/NavMesh.h"
 #include "Core/Headers/TaskPool.h"
 #include "ECS/Components/Headers/BoundsComponent.h"
+#include "Graphs/Headers/SceneGraph.h"
 #include "Graphs/Headers/SceneGraphNode.h"
+#include "Graphs/Headers/SceneNode.h"
+#include "Managers/Headers/ProjectManager.h"
+#include "Scenes/Headers/Scene.h"
 
 #include <algorithm>
 #include <cmath>
@@ -51,6 +55,9 @@ void AIManager::destroy()
         pendingCandidates.swap(_pendingCandidates);
         deferredReplacements.swap(_deferredReplacements);
         _deferredReadyRadii.clear();
+        _requestedNavMeshes = 0u;
+        _settledNavMeshes   = 0u;
+        _failedNavMeshes    = 0u;
         for (NavMeshMap::value_type& entry : pendingCandidates)
         {
             if (entry.second != nullptr)
@@ -121,6 +128,12 @@ void AIManager::update(const U64 deltaTimeUS) {
         flushDeferredNavMeshWork();
         _previousTimeUS = _currentTimeUS;
         _running = false;
+    }
+
+    // Also without game time, so a paused scene gets its mesh
+    if ( !shouldStop() )
+    {
+        startRequestedNavMeshes();
     }
 }
 
@@ -332,6 +345,8 @@ bool AIManager::replaceNavMesh(const AIEntity::PresetAgentRadius radius, std::un
                 std::remove(_deferredReadyRadii.begin(), _deferredReadyRadii.end(), radius),
                 _deferredReadyRadii.end());
 
+            clearNavMeshRequest( radius );
+
             std::unique_ptr<Navigation::NavigationMesh>& slot = _navMeshes[radius];
             previous = MOV(slot);
             slot = MOV(candidate);
@@ -494,6 +509,7 @@ bool AIManager::destroyNavMesh(const AIEntity::PresetAgentRadius radius)
         clearIncompleteNavMesh(radius);
 
         LockGuard<SharedMutex> navMeshLock(_navMeshMutex);
+        clearNavMeshRequest( radius );
         const NavMeshMap::iterator pendingIt = _pendingCandidates.find(radius);
         if (pendingIt != std::end(_pendingCandidates))
         {
@@ -547,6 +563,136 @@ bool AIManager::destroyNavMesh(const AIEntity::PresetAgentRadius radius)
     return destroyed;
 }
 
+bool AIManager::requestNavMesh( const AIEntity::PresetAgentRadius radius )
+{
+    if ( isBuildingNavMesh( radius ) )
+    {
+        return false;
+    }
+
+    LockGuard<SharedMutex> navMeshLock( _navMeshMutex );
+    if ( (_requestedNavMeshes & RadiusBit( radius )) == 0u )
+    {
+        clearNavMeshRequest( radius );
+        _requestedNavMeshes |= RadiusBit( radius );
+    }
+    return true;
+}
+
+NavMeshStatus AIManager::navMeshStatus( const AIEntity::PresetAgentRadius radius ) const
+{
+    if ( isBuildingNavMesh( radius ) )
+    {
+        return NavMeshStatus::BUILDING;
+    }
+
+    SharedLock<SharedMutex> navMeshLock( _navMeshMutex );
+    if ( (_requestedNavMeshes & RadiusBit( radius )) != 0u )
+    {
+        return NavMeshStatus::WAITING;
+    }
+    if ( (_failedNavMeshes & RadiusBit( radius )) != 0u )
+    {
+        return NavMeshStatus::FAILED;
+    }
+
+    const NavMeshMap::const_iterator it = _navMeshes.find( radius );
+    const bool isReady = it != std::end( _navMeshes ) && it->second != nullptr && it->second->isComplete();
+    return isReady ? NavMeshStatus::READY : NavMeshStatus::NONE;
+}
+
+bool AIManager::isSceneReady() const
+{
+    const auto hasLoaded = []( const SceneGraphNode* node )
+    {
+        return node->getNode().getState() == ResourceState::RES_LOADED;
+    };
+    return _parentScene.loadComplete() &&
+           std::ranges::all_of( _parentScene.sceneGraph()->getNodesByType( SceneNodeType::TYPE_TERRAIN ), hasLoaded );
+}
+
+bool AIManager::isReplacingNavMesh( const AIEntity::PresetAgentRadius radius ) const
+{
+    const auto isForRadius = [radius]( const DeferredReplacement& item )
+    {
+        return item._radius == radius;
+    };
+    SharedLock<SharedMutex> navMeshLock( _navMeshMutex );
+    return _pendingCandidates.find( radius ) != std::end( _pendingCandidates ) ||
+           std::ranges::any_of( _deferredReplacements, isForRadius );
+}
+
+bool AIManager::isBuildingNavMesh( const AIEntity::PresetAgentRadius radius ) const
+{
+    const auto isForRadius = [radius]( const RegionRebuildRequest& request )
+    {
+        return request._radius == radius;
+    };
+    {
+        LockGuard<Mutex> rebuildLock( _rebuildMutex );
+        if ( (_rebuildActive && isForRadius( _activeRebuild )) ||
+             std::ranges::any_of( _pendingRebuilds, isForRadius ) )
+        {
+            return true;
+        }
+    }
+    if ( isReplacingNavMesh( radius ) )
+    {
+        return true;
+    }
+
+    SharedLock<SharedMutex> navMeshLock( _navMeshMutex );
+    const NavMeshMap::const_iterator it = _navMeshes.find( radius );
+    return it != std::end( _navMeshes ) && it->second != nullptr && it->second->isBuilding();
+}
+
+void AIManager::startRequestedNavMeshes()
+{
+    U8 requested = 0u;
+    {
+        LockGuard<SharedMutex> navMeshLock( _navMeshMutex );
+        if ( _requestedNavMeshes == 0u )
+        {
+            return;
+        }
+
+        // The bounds of a terrain that has just loaded are resolved by the next scene update
+        const U8 settled = isSceneReady() ? _requestedNavMeshes : U8{ 0u };
+        requested = to_U8( std::exchange( _settledNavMeshes, settled ) & settled );
+    }
+
+    for ( U8 i = 0u; i < to_base( AIEntity::PresetAgentRadius::COUNT ); ++i )
+    {
+        const AIEntity::PresetAgentRadius radius = static_cast<AIEntity::PresetAgentRadius>( i );
+        if ( (requested & RadiusBit( radius )) == 0u || isBuildingNavMesh( radius ) )
+        {
+            continue;
+        }
+
+        {
+            LockGuard<SharedMutex> navMeshLock( _navMeshMutex );
+            clearNavMeshRequest( radius );
+        }
+
+        const auto onFinished = [this, radius]( const bool replaced )
+        {
+            if ( !replaced )
+            {
+                LockGuard<SharedMutex> navMeshLock( _navMeshMutex );
+                _failedNavMeshes |= RadiusBit( radius );
+            }
+        };
+
+        Navigation::DivideRecast& recast = *_parentScene.parent().parent().recast();
+        auto candidate = std::make_unique<Navigation::NavigationMesh>( _parentScene.context(), recast, _parentScene );
+        candidate->setFileName( _parentScene.resourceName() );
+        if ( !replaceNavMeshAsync( radius, MOV( candidate ), _parentScene.sceneGraph()->getRoot(), onFinished ) )
+        {
+            onFinished( false );
+        }
+    }
+}
+
 bool AIManager::requestNavMeshRegionRebuild(const AIEntity::PresetAgentRadius radius,
                                             SceneGraphNode* root,
                                             const BoundingBox& changedBounds,
@@ -573,7 +719,8 @@ bool AIManager::requestNavMeshRegionRebuild(const AIEntity::PresetAgentRadius ra
     }
 
     if (const Navigation::NavigationMesh* existing = getNavMesh(radius);
-        existing == nullptr || !existing->isReady() || existing->isFullBuildInProgress())
+        existing == nullptr || !existing->isReady() || existing->isFullBuildInProgress() ||
+        isReplacingNavMesh( radius ))
     {
         return false;
     }
@@ -596,6 +743,7 @@ bool AIManager::requestNavMeshRegionRebuild(const AIEntity::PresetAgentRadius ra
 
         LockGuard<Mutex> w_lock(_rebuildMutex);
         if (_destroyingAll ||
+            isReplacingNavMesh( radius ) ||
             std::find(_destroyingNavMeshes.begin(), _destroyingNavMeshes.end(), radius) != _destroyingNavMeshes.end())
         {
             return false;
