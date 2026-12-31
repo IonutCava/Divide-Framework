@@ -20,6 +20,7 @@
 
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/BoundsComponent.h"
+#include "Utility/Headers/Localization.h"
 
 DISABLE_MSVC_WARNING_PUSH(4505)
 
@@ -264,45 +265,45 @@ void Sky::OnStartup( PlatformContext& context )
 
     if ( g_alwaysGenerateWeatherTextures || !fileExists( curlNoise ) )
     {
-        Console::printfn( "Generating Curl Noise 128x128 RGB" );
+        Console::printfn( LOCALE_STR( "LOG_SKY_GENERATING_CURL_NOISE_128X128_RGB" ) );
         tasks[0] = CreateTask( [fileName = curlNoise.string()]( const Task& )
                                {
                                    GenerateCurlNoise( fileName.c_str(), 128, 128 );
                                } );
         context.taskPool(TaskPoolType::HIGH_PRIORITY).enqueue( *tasks[0] );
-        Console::printfn( "Done!" );
+        Console::printfn( LOCALE_STR( "LOG_SKY_DONE" ) );
     }
     
     if ( g_alwaysGenerateWeatherTextures || !fileExists( weather ) )
     {
-        Console::printfn( "Generating Perlin Noise for LUT's" );
-        Console::printfn( "Generating weather Noise 512x512 RGB" );
+        Console::printfn( LOCALE_STR( "LOG_SKY_GENERATING_PERLIN_NOISE_LUT_S" ) );
+        Console::printfn( LOCALE_STR( "LOG_SKY_GENERATING_WEATHER_NOISE_512X512_RGB" ) );
         tasks[1] = CreateTask( [fileName = weather.string()]( const Task& )
                                {
                                    GeneratePerlinNoise( fileName.c_str(), 512, 512 );
                                } );
         context.taskPool(TaskPoolType::HIGH_PRIORITY).enqueue( *tasks[1] );
-        Console::printfn( "Done!" );
+        Console::printfn( LOCALE_STR( "LOG_SKY_DONE" ) );
     }
 
     if ( g_alwaysGenerateWeatherTextures || !fileExists( worlNoise ) )
     {
         //worley and perlin-worley are from github/sebh/TileableVolumeNoise
         //which is in turn based on noise described in 'real time rendering of volumetric cloudscapes for horizon zero dawn'
-        Console::printfn( "Generating Worley Noise {}x{}x{} RGB", worleySlices, worleySlices, worleySlices );
+        Console::printfn( LOCALE_STR( "LOG_SKY_GENERATING_WORLEY_NOISE_X_X_RGB" ), worleySlices, worleySlices, worleySlices );
         tasks[2] = CreateTask( [fileName = worlNoise.string()]( const Task& )
                                {
                                    GenerateWorleyNoise( fileName.c_str(), worleySlices, worleySlices, worleySlices );
                                } );
         context.taskPool(TaskPoolType::HIGH_PRIORITY).enqueue( *tasks[2] );
-        Console::printfn( "Done!" );
+        Console::printfn( LOCALE_STR( "LOG_SKY_DONE" ) );
     }
 
     if ( g_alwaysGenerateWeatherTextures || !fileExists( perWordNoise ) )
     {
-        Console::printfn( "Generating Perlin-Worley Noise {}x{}x{} RGBA", perlinWorleySlices, perlinWorleySlices, perlinWorleySlices);
+        Console::printfn( LOCALE_STR( "LOG_SKY_GENERATING_PERLIN_WORLEY_NOISE_X_X" ), perlinWorleySlices, perlinWorleySlices, perlinWorleySlices);
         GeneratePerlinWorleyNoise( context, perWordNoise.string().c_str(), perlinWorleySlices, perlinWorleySlices, perlinWorleySlices );
-        Console::printfn( "Done!" );
+        Console::printfn( LOCALE_STR( "LOG_SKY_DONE" ) );
     }
 
     bool keepWaiting = true;
@@ -505,9 +506,9 @@ bool Sky::load( PlatformContext& context )
         shaderDescriptor._globalDefines.emplace_back( "MIE_COEFF vec3(21.0f)" );
 
         shaderDescriptor._globalDefines.emplace_back( "SKIP_REFLECT_REFRACT", true);
-        shaderDescriptor._globalDefines.emplace_back( "dvd_NightSkyColour PushData0[0].xyz" );
+        shaderDescriptor._globalDefines.emplace_back( "dvd_NightSkyColour PushData0[0].rgb" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_RaySteps PushData0[0].w" );
-        shaderDescriptor._globalDefines.emplace_back( "dvd_MoonColour PushData0[1].xyz" );
+        shaderDescriptor._globalDefines.emplace_back( "dvd_MoonColour PushData0[1].rgb" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_MoonScale PushData0[1].w" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_UseDaySkybox ((int(PushData0[2].x) & 1) != 0)" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_UseNightSkybox ((int(PushData0[2].x) & 2) != 0)" );
@@ -522,11 +523,11 @@ bool Sky::load( PlatformContext& context )
         shaderDescriptor._globalDefines.emplace_back( "dvd_Exposure PushData1[0].y" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_MieEccentricity PushData1[0].z" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_Turbidity PushData1[0].w" );
-        shaderDescriptor._globalDefines.emplace_back( "dvd_RayleighColour PushData1[1].xyz" );
+        shaderDescriptor._globalDefines.emplace_back( "dvd_RayleighColour PushData1[1].rgb" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_Rayleigh PushData1[1].w" );
-        shaderDescriptor._globalDefines.emplace_back( "dvd_MieColour PushData1[2].xyz" );
+        shaderDescriptor._globalDefines.emplace_back( "dvd_MieColour PushData1[2].rgb" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_Mie PushData1[2].w" );
-        shaderDescriptor._globalDefines.emplace_back( "dvd_GroundColour PushData1[3].xyz" );
+        shaderDescriptor._globalDefines.emplace_back( "dvd_GroundColour PushData1[3].rgb" );
 
         return shaderDescriptor;
     });

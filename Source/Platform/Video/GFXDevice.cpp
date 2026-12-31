@@ -26,6 +26,7 @@
 
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/Headers/Renderer.h"
+#include "Rendering/RenderPass/Headers/PlanarReflectionFilter.h"
 #include "Rendering/Lighting/Headers/ClusteredLighting.h"
 #include "Rendering/PostFX/Headers/PostFX.h"
 
@@ -53,6 +54,7 @@
 #include "Rendering/Decals/Headers/DecalTypes.h"
 
 #include <cstdlib>
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -118,7 +120,7 @@ namespace Divide
         };
 
         /// Every fixed compute workgroup shape the engine dispatches. Literal shapes mirror the layout declared in the named shader/source.
-        constexpr std::array<RequiredComputeWorkgroup, 12> REQUIRED_COMPUTE_WORKGROUPS
+        constexpr std::array<RequiredComputeWorkgroup, 13> REQUIRED_COMPUTE_WORKGROUPS
         { {
             { "lightCull.glsl", Config::Lighting::ClusteredForward::CLUSTERS_X_THREADS, Config::Lighting::ClusteredForward::CLUSTERS_Y_THREADS, Config::Lighting::ClusteredForward::CLUSTERS_Z_THREADS },
             { "HiZConstruct.glsl", DEPTH_REDUCE_LOCAL_SIZE, DEPTH_REDUCE_LOCAL_SIZE, 1u },
@@ -132,6 +134,7 @@ namespace Divide
             { "irradianceCalc.glsl (prefilter)", 8u, 8u, 1u },
             { "waterFoamEdge.glsl", Config::Water::FOAM_EDGE_GROUP_SIZE, Config::Water::FOAM_EDGE_GROUP_SIZE, 1u },
             { "cloudShadow.glsl", Config::Sky::CLOUD_SHADOW_GROUP_SIZE, Config::Sky::CLOUD_SHADOW_GROUP_SIZE, 1u },
+            { "planarReflectionFilter.glsl", Config::PlanarFilter::GROUP_SIZE, Config::PlanarFilter::GROUP_SIZE, 1u },
         } };
 
         FORCE_INLINE U32 getGroupCount( const U32 threadCount, U32 const localSize )
@@ -1331,8 +1334,8 @@ namespace Divide
         const D64 startupShadersQueuedUS = Time::App::ElapsedMicroseconds();
         WAIT_FOR_CONDITION( loadTasks.load() == 0 );
         const D64 startupShadersEndUS = Time::App::ElapsedMicroseconds();
-        Console::printfn( "Depth convention: {}", Config::Depth::REVERSE_Z ? "reversed" : "forward" );
-        Console::printfn( "Startup shaders: queued in {:.2f} ms, waited {:.2f} ms, total {:.2f} ms",
+        Console::printfn( LOCALE_STR( "LOG_GFX_DEPTH_CONVENTION" ), Config::Depth::REVERSE_Z ? "reversed" : "forward" );
+        Console::printfn( LOCALE_STR( "LOG_GFX_STARTUP_SHADERS_QUEUED_MS_WAITED_MS" ),
                           ( startupShadersQueuedUS - startupShadersBeginUS ) / 1000.,
                           ( startupShadersEndUS - startupShadersQueuedUS ) / 1000.,
                           ( startupShadersEndUS - startupShadersBeginUS ) / 1000. );
@@ -1371,7 +1374,7 @@ namespace Divide
                                           [this] { return _api->waitForGPUIdle(); },
                                           [this] { releaseRenderingResources(); } ) )
         {
-            Console::errorfn( "Renderer: GPU completion failed during uniform upload arena teardown" );
+            Console::errorfn( LOCALE_STR( "ERROR_GFX_RENDERER_GPU_COMPLETION_FAILED_DURING_UNIFORM" ) );
             if ( RenderSmokeTest::Enabled() )
             {
                 RenderSmokeTest::Fail( "gpu_completion", "GPU completion failed during uniform upload arena teardown",
@@ -1622,18 +1625,18 @@ namespace Divide
         switch ( result )
         {
             case UniformUploadResult::INVALID_BLOCK:
-                Console::errorfn( "Renderer: uniform block '{}' of shader '{}' can never be uploaded; draws using it are skipped", blockName, shaderName );
+                Console::errorfn( LOCALE_STR( "ERROR_GFX_RENDERER_UNIFORM_BLOCK_SHADER_CAN_NEVER" ), blockName, shaderName );
                 break;
             case UniformUploadResult::ALLOCATION_FAILED:
                 if ( _uniformUploadFailurePolicy.onFailure( result ) )
                 {
-                    Console::warnfn( "Renderer: uniform upload allocation failed for shader '{}' block '{}'; retrying every frame", shaderName, blockName );
+                    Console::warnfn( LOCALE_STR( "WARN_GFX_RENDERER_UNIFORM_UPLOAD_ALLOCATION_FAILED_SHADER" ), shaderName, blockName );
                 }
                 break;
             case UniformUploadResult::INTERNAL_ERROR:
                 DIVIDE_UNUSED( _uniformUploadFailurePolicy.onFailure( result ) );
                 DIVIDE_ASSERT( false, "Renderer: uniform upload arena bookkeeping failed" );
-                Console::errorfn( "Renderer: uniform upload arena bookkeeping failed for shader '{}' block '{}'", shaderName, blockName );
+                Console::errorfn( LOCALE_STR( "ERROR_GFX_RENDERER_UNIFORM_UPLOAD_ARENA_BOOKKEEPING_FAILED" ), shaderName, blockName );
                 break;
             default:
                 break;
@@ -1795,11 +1798,11 @@ namespace Divide
         const bool keepRunning = _uniformUploadFailurePolicy.endFrame();
         if ( _uniformUploadFailurePolicy.recovered() )
         {
-            Console::printfn( "Renderer: uniform uploads recovered" );
+            Console::printfn( LOCALE_STR( "LOG_GFX_RENDERER_UNIFORM_UPLOADS_RECOVERED" ) );
         }
         else if ( !keepRunning && !_uniformUploadFailurePolicy.fatal() )
         {
-            Console::errorfn( "Renderer: uniform uploads failed for {} consecutive frames", _uniformUploadFailurePolicy.consecutiveFailureFrames() );
+            Console::errorfn( LOCALE_STR( "ERROR_GFX_RENDERER_UNIFORM_UPLOADS_FAILED_CONSECUTIVE_FRAMES" ), _uniformUploadFailurePolicy.consecutiveFailureFrames() );
         }
 
         if ( !_api->frameEnded() || !keepRunning )
@@ -2072,8 +2075,13 @@ namespace Divide
         DIVIDE_ASSERT( Runtime::isMainThread() );
 
         const vec2<U16> renderResolution = _rtPool->getRenderTarget( RenderTargetNames::SCREEN )->getResolution();
-        return _planarTargets->update( demand,
-                                       PlanarTargetResolution( renderResolution, context().config().rendering.reflectionPlaneResolution ) );
+        const bool texturesReplaced = _planarTargets->update( demand,
+                                                              PlanarTargetResolution( renderResolution, context().config().rendering.reflectionPlaneResolution ) );
+        if ( texturesReplaced )
+        {
+            _renderer->planarReflectionFilter().releaseTargets();
+        }
+        return texturesReplaced;
     }
 
     void GFXDevice::setScreenMSAASampleCount( const U8 sampleCount )
@@ -2959,7 +2967,7 @@ namespace Divide
         const DeviceInformation& deviceInfo = GetDeviceInformation();
         if ( !TryPlanOcclusionCullDispatch( cmdCount, deviceInfo._maxWorkgroupCount[0], deviceInfo._maxWorkgroupCount[1], dispatch ) )
         {
-            Console::warnfn( "Hi-Z occlusion skipped: {} commands exceed compute dispatch limits ({} x {})",
+            Console::warnfn( LOCALE_STR( "WARN_GFX_HI_Z_OCCLUSION_SKIPPED_COMMANDS_EXCEED" ),
                              cmdCount, deviceInfo._maxWorkgroupCount[0], deviceInfo._maxWorkgroupCount[1] );
             GFX::EnqueueCommand<GFX::AddDebugMessageCommand>( bufferInOut )->_msg = "Occlusion Culling Skipped: Dispatch Limit";
             return;
@@ -3021,7 +3029,7 @@ namespace Divide
         pushConstantsCmd->_uniformData = passData._uniforms;
 
         PushConstantsStruct& fastConstants = pushConstantsCmd->_fastData;
-        mat4<F32>::Multiply( cameraSnapshot._projectionMatrix, cameraSnapshot._viewMatrix, fastConstants.data[0] );
+        fastConstants.data[0] = Camera::FullViewProjection( cameraSnapshot ); // The Hi-Z buffer spans the whole target
         fastConstants.data[1] = cameraSnapshot._viewMatrix;
 
         GFX::EnqueueCommand<GFX::DispatchShaderTaskCommand>( bufferInOut )->_workGroupSize = { dispatch._groupsX, dispatch._groupsY, 1u };

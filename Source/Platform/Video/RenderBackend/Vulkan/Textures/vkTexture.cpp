@@ -243,7 +243,7 @@ namespace Divide
 
         if constexpr (ENABLED_DEBUG_PRINTING)
         {
-            Console::d_errorfn("vkTexture::generateMipmaps [ {} ]!", resourceName().c_str());
+            Console::d_errorfn(LOCALE_STR( "ERROR_VK_VKTEXTURE_GENERATEMIPMAPS" ), resourceName().c_str());
         }
 
         const Configuration& config = _context.context().config();
@@ -369,7 +369,7 @@ namespace Divide
 
         if constexpr (ENABLED_DEBUG_PRINTING)
         {
-            Console::d_errorfn("vkTexture::prepareTextureData [ {} ] Immutable [ {} ]!", resourceName().c_str(), makeImmutable );
+            Console::d_errorfn(LOCALE_STR( "ERROR_VK_VKTEXTURE_PREPARETEXTUREDATA_IMMUTABLE" ), resourceName().c_str(), makeImmutable );
         }
 
         ImageUsage ret = Texture::prepareTextureData( dimensions, layers, makeImmutable, suppliedMipCount );
@@ -573,7 +573,7 @@ namespace Divide
 
         if constexpr (ENABLED_DEBUG_PRINTING)
         {
-            Console::d_errorfn("vkTexture::loadDataInternal: [ {} ]!", resourceName().c_str());
+            Console::d_errorfn(LOCALE_STR( "ERROR_VK_VKTEXTURE_LOADDATAINTERNAL" ), resourceName().c_str());
         }
 
         DIVIDE_ASSERT(targetMip == ALL_MIPS || targetMip < mipCount());
@@ -665,7 +665,7 @@ namespace Divide
 
                 if constexpr (ENABLED_DEBUG_PRINTING)
                 {
-                    Console::d_errorfn("vkTexture::loadDataInternal: IMCmdContext flush upload [ {} ]!", resourceName().c_str());
+                    Console::d_errorfn(LOCALE_STR( "ERROR_VK_VKTEXTURE_LOADDATAINTERNAL_IMCMDCONTEXT_FLUSH_UPLOAD" ), resourceName().c_str());
                 }
 
                 VkImageSubresourceRange range{};
@@ -801,7 +801,7 @@ namespace Divide
 
                 if constexpr (ENABLED_DEBUG_PRINTING)
                 {
-                    Console::d_errorfn("vkTexture::loadDataInternal: IMCmdContext flush fallback [ {} ]!", resourceName().c_str());
+                    Console::d_errorfn(LOCALE_STR( "ERROR_VK_VKTEXTURE_LOADDATAINTERNAL_IMCMDCONTEXT_FLUSH_FALLBACK" ), resourceName().c_str());
                 }
 
                 const NamedVKImage namedImage{ image()->_image, resourceName().c_str(), false };
@@ -861,7 +861,7 @@ namespace Divide
 
         if constexpr (ENABLED_DEBUG_PRINTING)
         {
-            Console::d_errorfn("vkTexture::loadDataInternal image tools [ {} ]!", resourceName().c_str());
+            Console::d_errorfn(LOCALE_STR( "ERROR_VK_VKTEXTURE_LOADDATAINTERNAL_IMAGE_TOOLS" ), resourceName().c_str());
         }
 
         const U16 numLayers = imageData.layerCount();
@@ -947,7 +947,7 @@ namespace Divide
         {
             if constexpr (ENABLED_DEBUG_PRINTING)
             {
-                Console::d_errorfn("vkTexture::loadDataInternal: upload file data [ {} ]!", resourceName().c_str());
+                Console::d_errorfn(LOCALE_STR( "ERROR_VK_VKTEXTURE_LOADDATAINTERNAL_UPLOAD_FILE_DATA" ), resourceName().c_str());
             }
 
             VkImageMemoryBarrier2 barrier = vk::imageMemoryBarrier2();
@@ -1197,7 +1197,7 @@ namespace Divide
 
         if constexpr (ENABLED_DEBUG_PRINTING)
         {
-            Console::d_errorfn("vkTexture::clearData: [ {} ]!", resourceName().c_str());
+            Console::d_errorfn(LOCALE_STR( "ERROR_VK_VKTEXTURE_CLEARDATA" ), resourceName().c_str());
         }
 
         const NamedVKImage namedImage{ image()->_image, resourceName().c_str(), HasUsageFlagSet(descriptor(), ImageUsage::RT_RESOLVE_TARGET) };
@@ -1407,7 +1407,7 @@ namespace Divide
 
         if (mipLevel == ALL_MIPS )
         {
-            Console::errorfn("vkTexture::readData: ALL_MIPS not a valid mipLevel target!");
+            Console::errorfn(LOCALE_STR( "ERROR_VK_VKTEXTURE_READDATA_ALL_MIPS_NOT_VALID" ));
             return {};
         }
 
@@ -1572,7 +1572,7 @@ namespace Divide
 
         if constexpr (ENABLED_DEBUG_PRINTING)
         {
-            Console::d_errorfn("vkTexture::Copy: [ {} ] -> [ {} ]", source->resourceName().c_str(), destination->resourceName().c_str());
+            Console::d_errorfn(LOCALE_STR( "ERROR_VK_VKTEXTURE_COPY" ), source->resourceName().c_str(), destination->resourceName().c_str());
         }
 
         // We could handle this with a custom shader pass and temp render targets, so leaving the option i
@@ -1631,7 +1631,7 @@ namespace Divide
     {
         if constexpr (ENABLED_DEBUG_PRINTING)
         {
-            Console::d_errorfn("FlushPipelineBarriers: [ {} ] barriers", pDependencyInfo.imageMemoryBarrierCount); 
+            Console::d_errorfn(LOCALE_STR( "ERROR_VK_FLUSHPIPELINEBARRIERS_BARRIERS" ), pDependencyInfo.imageMemoryBarrierCount); 
         }
 
         VK_PROFILE(vkCmdPipelineBarrier2, cmdBuffer, &pDependencyInfo);
@@ -1643,7 +1643,7 @@ namespace Divide
 
         if constexpr (ENABLED_DEBUG_PRINTING)
         {
-            Console::d_errorfn("TransitionTexture [ {} ] to [ {} ]. IsResolve [ {} ] Layer [ {} - {} ]. Mip [ {} - {} ].", namedImage._name, Names::transitionType[to_base(type)], namedImage._isResolveImage, subresourceRange.baseArrayLayer, subresourceRange.layerCount, subresourceRange.baseMipLevel, subresourceRange.levelCount);
+            Console::d_errorfn(LOCALE_STR( "ERROR_VK_TRANSITIONTEXTURE_ISRESOLVE_LAYER_MIP" ), namedImage._name, Names::transitionType[to_base(type)], namedImage._isResolveImage, subresourceRange.baseArrayLayer, subresourceRange.layerCount, subresourceRange.baseMipLevel, subresourceRange.levelCount);
         }
 
         memBarrier = vk::imageMemoryBarrier2();

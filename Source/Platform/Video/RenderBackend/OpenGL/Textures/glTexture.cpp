@@ -5,6 +5,7 @@
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/GLWrapper.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide {
 
@@ -175,7 +176,7 @@ void glTexture::submitTextureData(ImageUsage& crtUsageInOut)
 
     if ( !Runtime::isMainThread() && !GL_API::CompleteForOtherContexts() )
     {
-        Console::errorfn( "OpenGL: failed to upload texture '{}'", resourceName().c_str() );
+        Console::errorfn( LOCALE_STR( "ERROR_GL_OPENGL_FAILED_UPLOAD_TEXTURE" ), resourceName().c_str() );
         crtUsageInOut = ImageUsage::UNDEFINED;
     }
 }
@@ -378,7 +379,7 @@ ImageReadbackData glTexture::readData(const U16 mipLevel, const PixelAlignment& 
 {
     if (mipLevel == ALL_MIPS)
     {
-        Console::errorfn("glTexture::readData: ALL_MIPS not a valid mipLevel target!");
+        Console::errorfn(LOCALE_STR( "ERROR_GL_GLTEXTURE_READDATA_ALL_MIPS_NOT_VALID" ));
         return {};
     }
 

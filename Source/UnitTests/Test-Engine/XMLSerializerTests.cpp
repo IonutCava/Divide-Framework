@@ -60,6 +60,7 @@ namespace Divide
             { "Terrain::saveToXML", "Saved terrain node vegetation settings survive until the vegetation exists" },
             { "TerrainDescriptor::LoadFromXML", "Terrain descriptors round-trip underwater blend tuning" },
             { "TerrainDescriptor::SaveToXML", "Terrain descriptors round-trip underwater blend tuning" },
+            { "TerrainFolder::LoadTerrainSettings", "A new terrain folder loads and reads back as it was asked for" },
             { "ToneMapSettings::LoadSceneToneMapSettings", "Scene tone mapping saves only explicit overrides" },
             { "ToneMapSettings::SaveSceneToneMapSettings", "Scene tone mapping saves only explicit overrides" },
             { "Vegetation::loadSettingsFromXML", "Grass camera push settings round-trip and reject invalid values" },
@@ -252,6 +253,8 @@ namespace Divide
 
     TEST_CASE( "Scene screen-space shadow overrides round-trip and fall back to global settings", "[xml][postfx][screen_space_shadows]" )
     {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         using namespace ScreenSpaceShadows;
         Configuration config{};
         auto& global = config.rendering.postFX.screenSpaceShadows;
@@ -364,6 +367,7 @@ namespace Divide
     TEST_CASE( "Malformed tone mapping fields inherit without dropping valid siblings", "[xml][postfx]" )
     {
         platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         XML::Document scene;
         const XML::Node toneMap = scene.root().ensureChild( "postFX" ).ensureChild( "toneMap" );
         toneMap.ensureChild( "mappingFunction" ).setText( "\xC3\x84" "CES" );
@@ -429,6 +433,7 @@ namespace Divide
     TEST_CASE( "Malformed and out-of-range grading values never reach the shader", "[xml][postfx]" )
     {
         platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         XML::Document scene;
         const XML::Node grading = scene.root().ensureChild( "postFX" ).ensureChild( "toneMap" ).ensureChild( "grading" );
         grading.ensureChild( "contrast" ).setText( "nan" );
@@ -480,7 +485,7 @@ namespace Divide
         CHECK( displayData._hasDisplayGrade );
         CHECK( displayData._inverseGamma == float3{ 1.f, 1.f, 0.5f } );
 
-        const auto apply = []( const ColourGradingShaderData& data, const float3& colour )
+        const auto apply = []( const ColourGradingShaderData& data, const FColour3& colour )
         {
             return float3{ Dot( data._sceneMatrix[0], colour ), Dot( data._sceneMatrix[1], colour ), Dot( data._sceneMatrix[2], colour ) };
         };
@@ -572,6 +577,8 @@ namespace Divide
 
     TEST_CASE( "Sampler descriptors survive an XML round trip", "[xml][texture]" )
     {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         SamplerDescriptor source{};
         source._customBorderColour = UColour4{ 12u, 34u, 56u, 78u };
         source._lod = { -4.f, 12.5f, 0.25f };

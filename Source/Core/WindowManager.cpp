@@ -121,7 +121,7 @@ namespace
         U16 width = 0u, height = 0u;
         if ( !ImageTools::LoadRGBA8( Paths::g_iconsPath, iconName, pixels, width, height ) )
         {
-            Console::warnfn( "Window icon [ {} ] could not be loaded. Windows keep the default icon", (Paths::g_iconsPath / iconName).string() );
+            Console::warnfn( LOCALE_STR( "WARN_WINDOW_ICON_COULD_NOT_BE_LOADED" ), (Paths::g_iconsPath / iconName).string() );
             return nullptr;
         }
 
@@ -785,10 +785,10 @@ ErrorCode WindowManager::applyAPISettingsPostCreate( const PlatformContext& cont
         if ( SDL_GL_GetSwapInterval( &swapInterval ) )
         {
             const bool vsyncRequested = ( targetWindow->flags() & to_base( WindowFlags::VSYNC ) ) != 0u;
-            Console::printfn( "OpenGL swap interval: {} (VSync requested: {})", swapInterval, vsyncRequested );
+            Console::printfn( LOCALE_STR( "LOG_WINDOW_OPENGL_SWAP_INTERVAL_VSYNC_REQUESTED" ), swapInterval, vsyncRequested );
             if ( !vsyncRequested && swapInterval != 0 )
             {
-                Console::warnfn( "OpenGL swap interval is {} although VSync is disabled: presentation is synchronised to the display refresh rate", swapInterval );
+                Console::warnfn( LOCALE_STR( "WARN_WINDOW_OPENGL_SWAP_INTERVAL_ALTHOUGH_VSYNC_DISABLED" ), swapInterval );
             }
         }
     }
@@ -1017,7 +1017,7 @@ bool WindowManager::SetTextInput(const DisplayWindow* window, const bool state, 
 
     if (logFailure)
     {
-        Console::errorfn("WindowManager: could not {} text input: [ {} ]", state ? "start" : "stop", SDL_GetError());
+        Console::errorfn(LOCALE_STR( "ERROR_WINDOW_WINDOWMANAGER_COULD_NOT_TEXT_INPUT" ), state ? "start" : "stop", SDL_GetError());
     }
     return false;
 }

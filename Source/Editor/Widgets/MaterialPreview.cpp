@@ -5,11 +5,13 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "ECS/Components/Headers/AnimationComponent.h"
+#include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "Editor/Headers/Editor.h"
 #include "Editor/Headers/Utils.h"
 #include "Editor/Widgets/DockedWindows/Headers/NodePreviewWindow.h"
+#include "Editor/Widgets/Headers/ImGuiExtensions.h"
 #include "Geometry/Material/Headers/MaterialAppearance.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Geometry/Shapes/Predefined/Headers/Box3D.h"
@@ -21,6 +23,11 @@
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Rendering/Lighting/Headers/LightPool.h"
+#include "Scenes/Headers/Scene.h"
+#include "Scenes/Headers/SceneEnvironmentProbePool.h"
+#include "Scenes/Headers/SceneShaderData.h"
+#include "Utility/Headers/Localization.h"
 
 #include <IconsForkAwesome.h>
 
@@ -28,11 +35,30 @@ namespace Divide
 {
     namespace
     {
-        constexpr const char* SHAPE_NAMES[] = { "Sphere", "Cube", "Plane", "Own Mesh" };
-        static_assert( std::size( SHAPE_NAMES ) == to_base( MaterialPreview::Shape::COUNT ) );
+        constexpr U64 SHAPE_KEYS[] =
+        {
+            _ID( "EDITOR_MAT_PREVIEW_SHAPE_SPHERE" ),
+            _ID( "EDITOR_MAT_PREVIEW_SHAPE_CUBE" ),
+            _ID( "EDITOR_MAT_PREVIEW_SHAPE_PLANE" ),
+            _ID( "EDITOR_MAT_PREVIEW_SHAPE_OWN_MESH" )
+        };
+        static_assert( std::size( SHAPE_KEYS ) == to_base( MaterialPreview::Shape::COUNT ) );
 
-        constexpr const char* BACKGROUND_NAMES[] = { "Grey", "Black", "White", "Checker" };
-        static_assert( std::size( BACKGROUND_NAMES ) == to_base( MaterialPreview::Background::COUNT ) );
+        constexpr U64 BACKGROUND_KEYS[] =
+        {
+            _ID( "EDITOR_MAT_PREVIEW_BG_GREY" ),
+            _ID( "EDITOR_MAT_PREVIEW_BG_BLACK" ),
+            _ID( "EDITOR_MAT_PREVIEW_BG_WHITE" ),
+            _ID( "EDITOR_MAT_PREVIEW_BG_CHECKER" )
+        };
+        static_assert( std::size( BACKGROUND_KEYS ) == to_base( MaterialPreview::Background::COUNT ) );
+
+        constexpr U64 LIGHTING_KEYS[] =
+        {
+            _ID( "EDITOR_MAT_PREVIEW_LIGHT_STUDIO" ),
+            _ID( "EDITOR_MAT_PREVIEW_LIGHT_SCENE" )
+        };
+        static_assert( std::size( LIGHTING_KEYS ) == to_base( MaterialPreview::Lighting::COUNT ) );
 
         constexpr U32 NODE_COMPONENTS = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) | to_base( ComponentType::RENDERING );
 
@@ -103,6 +129,17 @@ namespace Divide
         {
             // Quaternions count as equal up to 0.1 degrees apart, which shows when an object turns slowly
             return a._orientation._elements == b._orientation._elements && a._translation == b._translation && a._scale == b._scale;
+        }
+
+        [[nodiscard]] float4 SunLight( const Scene& scene )
+        {
+            const Light* sun = scene.dayNightData()._sunLight;
+            if ( sun == nullptr || !scene.lightPool()->isLit( *sun ) )
+            {
+                return { 0.f, 0.f, 0.f, 1.f };
+            }
+            // The pool still has the light of the last frame
+            return { sun->getDiffuseColour() * scene.lightingFrame().resolve( sun->getGUID(), sun->intensity() )._intensity, 1.f };
         }
 
         template<typename T>
@@ -181,50 +218,75 @@ namespace Divide
 
     bool MaterialPreview::drawToolbar()
     {
-        constexpr const char* COMPARE = "Compare";
         const F32 comboWidth = ImGui::GetFontSize() * 6.5f;
         const Shape shown = shownShape();
         ImGui::SetNextItemWidth( comboWidth );
-        if ( Util::BeginCombo( "##shape", SHAPE_NAMES[to_base( shown )] ) )
+        if ( Util::BeginCombo( "##shape", Locale::Get( SHAPE_KEYS[to_base( shown )], false ) ) )
         {
             for ( U8 i = 0u; i < to_base( Shape::COUNT ); ++i )
             {
                 const Shape shape = static_cast<Shape>( i );
                 ImGui::BeginDisabled( shape == Shape::OWN_MESH && !_hasOwnMesh );
-                if ( ImGui::Selectable( SHAPE_NAMES[i], shape == shown ) )
+                if ( ImGui::Selectable( Locale::Get( SHAPE_KEYS[i], false ), shape == shown ) )
                 {
                     _shape = shape;
                 }
                 ImGui::EndDisabled();
                 if ( shape == Shape::OWN_MESH )
                 {
-                    ImGui::SetItemTooltip( _hasOwnMesh ? "The object that has this material" : "This object can't be shown on its own" );
+                    ImGui::SetItemTooltip( "%s", _hasOwnMesh ? LOCALE_TEXT( "EDITOR_MAT_PREVIEW_TIP_OWN_MESH" )
+                                                             : LOCALE_TEXT( "EDITOR_MAT_PREVIEW_TIP_OWN_MESH_UNAVAILABLE" ) );
                 }
             }
             ImGui::EndCombo();
         }
 
         Util::SameLineIfRoom( comboWidth );
+        const char* backgroundNames[] =
+        {
+            Locale::Get( BACKGROUND_KEYS[0], false ),
+            Locale::Get( BACKGROUND_KEYS[1], false ),
+            Locale::Get( BACKGROUND_KEYS[2], false ),
+            Locale::Get( BACKGROUND_KEYS[3], false )
+        };
+        static_assert( std::size( backgroundNames ) == to_base( Background::COUNT ) );
         I32 background = to_I32( _background );
         ImGui::SetNextItemWidth( comboWidth );
-        if ( Util::Combo( "##background", &background, BACKGROUND_NAMES, to_I32( std::size( BACKGROUND_NAMES ) ) ) )
+        if ( Util::Combo( "##background", &background, backgroundNames, to_I32( std::size( backgroundNames ) ) ) )
         {
             _background = static_cast<Background>( background );
             redraw();
         }
-        ImGui::SetItemTooltip( "Background. The checker shows through holes and see-through materials." );
+        ImGui::SetItemTooltip( "%s", LOCALE_TEXT( "EDITOR_MAT_PREVIEW_TIP_BACKGROUND" ) );
 
-        Util::SameLineIfRoom( ImGui::CalcTextSize( COMPARE ).x + ImGui::GetStyle().FramePadding.x * 2.f );
-        ImGui::Button( COMPARE );
+        Util::SameLineIfRoom( comboWidth );
+        const char* lightingNames[] =
+        {
+            Locale::Get( LIGHTING_KEYS[0], false ),
+            Locale::Get( LIGHTING_KEYS[1], false )
+        };
+        static_assert( std::size( lightingNames ) == to_base( Lighting::COUNT ) );
+        I32 lighting = to_I32( _lighting );
+        ImGui::SetNextItemWidth( comboWidth );
+        if ( Util::Combo( "##lighting", &lighting, lightingNames, to_I32( std::size( lightingNames ) ) ) )
+        {
+            _lighting = static_cast<Lighting>( lighting );
+            redraw();
+        }
+        ImGui::SetItemTooltip( "%s", LOCALE_TEXT( "EDITOR_MAT_PREVIEW_TIP_LIGHTING" ) );
+
+        const char* compareText = LOCALE_TEXT( "EDITOR_MAT_PREVIEW_COMPARE" );
+        Util::SameLineIfRoom( ImGui::CalcTextSize( compareText ).x + ImGui::GetStyle().FramePadding.x * 2.f );
+        ImGui::Button( ImGui::LocalisedLabel( compareText, "Compare" ).c_str() );
         const bool comparing = ImGui::IsItemActive();
         if ( !comparing )
         {
-            ImGui::SetItemTooltip( "Hold to see the material of the last save. Space does the same over the picture." );
+            ImGui::SetItemTooltip( "%s", LOCALE_TEXT( "EDITOR_MAT_PREVIEW_TIP_COMPARE" ) );
         }
 
         Util::SameLineIfRoom( ImGui::CalcTextSize( ICON_FK_QUESTION_CIRCLE ).x );
         ImGui::TextDisabled( ICON_FK_QUESTION_CIRCLE );
-        ImGui::SetItemTooltip( "Drag the picture to turn it, scroll to zoom, double-click to start over" );
+        ImGui::SetItemTooltip( "%s", LOCALE_TEXT( "EDITOR_MAT_PREVIEW_TIP_CONTROLS" ) );
         return comparing;
     }
 
@@ -404,6 +466,20 @@ namespace Divide
         }
     }
 
+    void MaterialPreview::followSceneLight()
+    {
+        const float4 light = SunLight( _sceneGraph->parentScene() );
+        const float3& direction = _editor.context().gfx().sceneData()->sunDirection(); // The shaders get it a tick after the scene
+        const U32 skyRevision = SceneEnvironmentProbePool::SkyLightRevision();
+        if ( light != _sceneLight || direction != _sunDirection || skyRevision != _skyLightRevision )
+        {
+            _sceneLight = light;
+            _sunDirection = direction;
+            _skyLightRevision = skyRevision;
+            redraw();
+        }
+    }
+
     void MaterialPreview::destroyNode()
     {
         if ( _node != nullptr )
@@ -487,6 +563,10 @@ namespace Divide
         }
 
         updateNode();
+        if ( _lighting == Lighting::SCENE )
+        {
+            followSceneLight();
+        }
     }
 
     bool MaterialPreview::needsRender() const noexcept
@@ -516,6 +596,7 @@ namespace Divide
             ._background = colour,
             ._checker = _background == Background::CHECKER ? checkerPipeline() : nullptr,
             ._checkerCell = _checkerCell,
+            ._light = _lighting == Lighting::SCENE ? SunLight( _sceneGraph->parentScene() ) : float4{ VECTOR4_ZERO },
             ._pendingShaderOut = &_shaderPending
         };
     }

@@ -6,6 +6,7 @@
 #include "Platform/Video/Headers/DepthConvention.h"
 
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -124,7 +125,7 @@ namespace Divide
 
         if constexpr ( ENABLED_DEBUG_PRINTING )
         {
-            Console::d_errorfn("vkRenderTarget::blitFrom [ {} ]", name().c_str());
+            Console::d_errorfn(LOCALE_STR( "ERROR_VK_VKRENDERTARGET_BLITFROM" ), name().c_str());
         }
 
         if ( source == nullptr || !IsValid(params) )
@@ -454,7 +455,7 @@ namespace Divide
 
             if constexpr (ENABLED_DEBUG_PRINTING)
             {
-                Console::d_errorfn("vkRenderTarget::transitionAttachments [{}][Colour : {}][ render={} resolve={} ] -> [ {} ]",
+                Console::d_errorfn(LOCALE_STR( "ERROR_VK_VKRENDERTARGET_TRANSITIONATTACHMENTS_COLOUR_RENDER_RESO" ),
                                     name().c_str(),
                                     i,
                                     RTUsageTracker::Names::layout[to_base(currentRenderUsage)],
@@ -501,7 +502,7 @@ namespace Divide
             {
                 if constexpr (ENABLED_DEBUG_PRINTING)
                 {
-                    Console::d_errorfn("vkRenderTarget::transitionAttachments skip [ {} ]", vkTexRender->resourceName().c_str());
+                    Console::d_errorfn(LOCALE_STR( "ERROR_VK_VKRENDERTARGET_TRANSITIONATTACHMENTS_SKIP" ), vkTexRender->resourceName().c_str());
                 }
             }
 
@@ -537,7 +538,7 @@ namespace Divide
                 }
                 else if constexpr (ENABLED_DEBUG_PRINTING)
                 {
-                    Console::d_errorfn("vkRenderTarget::transitionAttachments skip [ {} ]", vkTexResolve->resourceName().c_str());
+                    Console::d_errorfn(LOCALE_STR( "ERROR_VK_VKRENDERTARGET_TRANSITIONATTACHMENTS_SKIP" ), vkTexResolve->resourceName().c_str());
                 }
             }
         }
@@ -555,7 +556,7 @@ namespace Divide
 
             if constexpr (ENABLED_DEBUG_PRINTING)
             {
-                Console::d_errorfn("vkRenderTarget::transitionAttachments [ {} ][Depth][ render={} resolve={} ] -> [ {} ]",
+                Console::d_errorfn(LOCALE_STR( "ERROR_VK_VKRENDERTARGET_TRANSITIONATTACHMENTS_DEPTH_RENDER_RESOL" ),
                                     name().c_str(),
                                     RTUsageTracker::Names::layout[to_base(currentDepthRenderUsage)],
                                     RTUsageTracker::Names::layout[to_base(attachment->_resolveUsage._usage)],
@@ -602,7 +603,7 @@ namespace Divide
             {
                 if constexpr (ENABLED_DEBUG_PRINTING)
                 {
-                    Console::d_errorfn("vkRenderTarget::transitionAttachments skip [ {} ]", vkTexRender->resourceName().c_str());
+                    Console::d_errorfn(LOCALE_STR( "ERROR_VK_VKRENDERTARGET_TRANSITIONATTACHMENTS_SKIP" ), vkTexRender->resourceName().c_str());
                 }
             }
 
@@ -638,7 +639,7 @@ namespace Divide
                 }
                 else if constexpr (ENABLED_DEBUG_PRINTING)
                 {
-                    Console::d_errorfn("vkRenderTarget::transitionAttachments skip [ {} ]", vkTexResolve->resourceName().c_str());
+                    Console::d_errorfn(LOCALE_STR( "ERROR_VK_VKRENDERTARGET_TRANSITIONATTACHMENTS_SKIP" ), vkTexResolve->resourceName().c_str());
                 }
 
             }
@@ -659,7 +660,7 @@ namespace Divide
         PROFILE_VK_EVENT_AUTO_AND_CONTEXT( cmdBuffer );
         if constexpr (ENABLED_DEBUG_PRINTING)
         {
-            Console::d_errorfn("vkRenderTarget::begin [ {} ]", name().c_str());
+            Console::d_errorfn(LOCALE_STR( "ERROR_VK_VKRENDERTARGET_BEGIN" ), name().c_str());
         }
         constexpr RTTransitionMask s_defaultTransitionMask = {true, true, true, true, true };
 
@@ -706,7 +707,7 @@ namespace Divide
             SubRange range{};
             if ( !GetAttachmentLayerRange( entry, availableLayers, IsCubeTexture( type ), range ) )
             {
-                Console::errorfn( "Invalid render-target layer selection for texture '{}': offset {}, count {}, face {}, available {}",
+                Console::errorfn( LOCALE_STR( "ERROR_VK_INVALID_RENDER_TARGET_LAYER_SELECTION_TEXTURE" ),
                                   texture.resourceName().c_str(), entry._layer._offset, entry._layer._count,
                                   entry._cubeFace, availableLayers );
                 Console::Flush();
@@ -718,7 +719,7 @@ namespace Divide
         {
             if ( haveLayerCount && layerCount != count )
             {
-                Console::errorfn( "Render-target attachments have different layer counts: {} and {}", layerCount, count );
+                Console::errorfn( LOCALE_STR( "ERROR_VK_RENDER_TARGET_ATTACHMENTS_HAVE_DIFFERENT_LAYER" ), layerCount, count );
                 Console::Flush();
                 std::abort();
             }
@@ -879,7 +880,7 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
         if constexpr (ENABLED_DEBUG_PRINTING)
         {
-            Console::d_errorfn("vkRenderTarget::end [ {} ]", name().c_str());
+            Console::d_errorfn(LOCALE_STR( "ERROR_VK_VKRENDERTARGET_END" ), name().c_str());
         }
         transitionAttachments( cmdBuffer, _previousPolicy, mask, false );
 

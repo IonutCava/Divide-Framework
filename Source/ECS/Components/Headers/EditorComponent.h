@@ -179,6 +179,13 @@ namespace XML
         [[nodiscard]] const char* getDisplayName(const U32 index) const;
         [[nodiscard]] bool supportsByteCount() const noexcept;
         [[nodiscard]] bool isMatrix() const noexcept;
+
+        /// Dispatches numeric PushConstantType/PushConstantSize fields to the matching typed visitor.
+        /// Returns false for non-numeric types (BOOL, FCOLOUR3, FCOLOUR4, COUNT).
+        template<typename ScalarVisitor, typename VectorVisitor, typename MatrixVisitor>
+        [[nodiscard]] bool visitNumericType( ScalarVisitor&& onScalar,
+                                             VectorVisitor&& onVector,
+                                             MatrixVisitor&& onMatrix ) const;
     };
 
     class EditorComponent final : public PlatformContextComponent, public GUIDWrapper
