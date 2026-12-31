@@ -498,7 +498,7 @@ U16 VertexBuffer::partitionBuffer()
     return to_U16(_partitions.size() - 1);
 }
 
-size_t VertexBuffer::getPartitionIndexCount(const U16 partitionID)
+size_t VertexBuffer::getPartitionIndexCount(const U16 partitionID) const
 {
     if (_partitions.empty())
     {

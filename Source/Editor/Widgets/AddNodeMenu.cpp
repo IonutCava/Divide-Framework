@@ -1,12 +1,15 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/AddNodeMenu.h"
+#include "Headers/TerrainWidget.h"
 
 #include "Editor/Headers/NodeCreator.h"
 #include "Editor/Headers/Utils.h"
+#include "Editor/Widgets/Headers/ImGuiExtensions.h"
 #include "Geometry/Importer/Headers/MeshImporter.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "Utility/Headers/Localization.h"
 
 #include <IconsForkAwesome.h>
 #include <imgui_internal.h>
@@ -38,8 +41,9 @@ namespace Divide
         }
     }
 
-    AddNodeMenu::AddNodeMenu( NodeCreator& creator ) noexcept
+    AddNodeMenu::AddNodeMenu( NodeCreator& creator, TerrainWidget& terrainWidget ) noexcept
         : _creator( creator )
+        , _terrainWidget( terrainWidget )
     {
     }
 
@@ -52,28 +56,30 @@ namespace Divide
         }
         if ( parent == nullptr )
         {
-            ImGui::TextDisabled( "No scene is open" );
+            ImGui::TextDisabled( "%s", LOCALE_TEXT( "EDITOR_ADD_NODE_NO_SCENE" ) );
             return;
         }
 
         if ( selected != nullptr )
         {
             ImGui::AlignTextToFramePadding();
-            ImGui::TextDisabled( "Add to" );
+            ImGui::TextDisabled( "%s", LOCALE_TEXT( "EDITOR_ADD_NODE_ADD_TO" ) );
             ImGui::SameLine();
             if ( ImGui::RadioButton( Util::StringFormat( "{}###SelectedNode", selected->name() ).c_str(), !_creator.addToRoot() ) )
             {
                 _creator.addToRoot( false );
             }
             ImGui::SameLine();
-            if ( ImGui::RadioButton( "Scene root", _creator.addToRoot() ) )
+            if ( ImGui::RadioButton( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_ADD_NODE_SCENE_ROOT" ), "Scene root" ).c_str(), _creator.addToRoot() ) )
             {
                 _creator.addToRoot( true );
             }
         }
         else
         {
-            ImGui::TextDisabled( "Add to %s", parent->parent() != nullptr ? parent->name().c_str() : "the scene root" );
+            ImGui::TextDisabled( LOCALE_TEXT( "EDITOR_ADD_NODE_ADD_TO_TARGET" ),
+                                 parent->parent() != nullptr ? parent->name().c_str()
+                                                             : LOCALE_TEXT( "EDITOR_ADD_NODE_THE_SCENE_ROOT" ) );
         }
 
         ImGui::Separator();
@@ -100,7 +106,7 @@ namespace Divide
             }
 
             const NodeKindGroupInfo& info = GetNodeKindGroupInfo( subMenu );
-            if ( ImGui::BeginMenuEx( info._label, info._icon ) )
+            if ( ImGui::BeginMenuEx( ImGui::LocalisedLabel( GetNodeKindGroupLabel( subMenu ), info._label ).c_str(), info._icon ) )
             {
                 drawGroup( subMenu, context, parentGUID );
                 ImGui::EndMenu();
@@ -113,11 +119,15 @@ namespace Divide
         const NodeKindInfo& info = GetNodeKindInfo( kind );
         const char* blockedReason = NodeKindBlockedReason( kind, context );
 
-        if ( ImGui::MenuItemEx( info._label, info._icon, nullptr, false, blockedReason == nullptr ) )
+        if ( ImGui::MenuItemEx( ImGui::LocalisedLabel( GetNodeKindLabel( kind ), info._label ).c_str(), info._icon, nullptr, false, blockedReason == nullptr ) )
         {
             if ( kind == NodeKind::MODEL )
             {
                 openModelPicker( parentGUID );
+            }
+            else if ( kind == NodeKind::TERRAIN )
+            {
+                _terrainWidget.openDialog( parentGUID );
             }
             else
             {
@@ -136,7 +146,7 @@ namespace Divide
         const FileError error = listDirectory( Paths::g_modelsLocation, true, entries );
         if ( error != FileError::NONE )
         {
-            Console::errorfn( "Couldn't list every model in [ {} ]: {}", Paths::g_modelsLocation.string(), Names::fileError[to_base( error )] );
+            Console::errorfn( LOCALE_STR( "ERROR_EDITOR_ADD_NODE_LIST_MODELS" ), Paths::g_modelsLocation.string(), Names::fileError[to_base( error )] );
         }
 
         _models.clear();
@@ -170,15 +180,16 @@ namespace Divide
 
     void AddNodeMenu::drawModelPicker()
     {
+        const Str<256> pickerTitle = ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_ADD_NODE_MODEL_PICKER_TITLE" ), MODEL_PICKER_NAME );
         if ( std::exchange( _modelPickerRequested, false ) )
         {
-            ImGui::OpenPopup( MODEL_PICKER_NAME );
+            ImGui::OpenPopup( pickerTitle.c_str() );
         }
 
         const F32 fontSize = ImGui::GetFontSize();
         ImGui::SetNextWindowPos( ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2( 0.5f, 0.5f ) );
         ImGui::SetNextWindowSize( ImVec2( fontSize * 45.f, fontSize * 30.f ), ImGuiCond_Appearing );
-        if ( !ImGui::BeginPopupModal( MODEL_PICKER_NAME ) )
+        if ( !ImGui::BeginPopupModal( pickerTitle.c_str() ) )
         {
             return;
         }
@@ -215,7 +226,7 @@ namespace Divide
         {
             if ( _shownModels.empty() )
             {
-                ImGui::TextDisabled( _models.empty() ? "There are no model files in Assets/Models" : "No model matches the search" );
+                ImGui::TextDisabled( "%s", _models.empty() ? LOCALE_TEXT( "EDITOR_ADD_NODE_NO_MODELS" ) : LOCALE_TEXT( "EDITOR_ADD_NODE_NO_MATCHING_MODEL" ) );
             }
 
             ImGuiListClipper clipper;
@@ -242,10 +253,10 @@ namespace Divide
         }
         ImGui::EndChild();
 
-        const bool cancelled = Util::CancelButton( "Cancel", ImVec2( fontSize * 8.f, 0.f ) ) || ImGui::IsKeyPressed( ImGuiKey_Escape );
+        const bool cancelled = Util::CancelButton( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_COMMON_CANCEL" ), "Cancel" ).c_str(), ImVec2( fontSize * 8.f, 0.f ) ) || ImGui::IsKeyPressed( ImGuiKey_Escape );
         ImGui::SameLine();
         ImGui::BeginDisabled( _shownModels.empty() );
-        confirmed = Util::ConfirmButton( "Add", ImVec2( fontSize * 8.f, 0.f ) ) || ImGui::IsKeyPressed( ImGuiKey_Enter ) || ImGui::IsKeyPressed( ImGuiKey_KeypadEnter ) || confirmed;
+        confirmed = Util::ConfirmButton( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_ADD_NODE_MENU" ), "Add" ).c_str(), ImVec2( fontSize * 8.f, 0.f ) ) || ImGui::IsKeyPressed( ImGuiKey_Enter ) || ImGui::IsKeyPressed( ImGuiKey_KeypadEnter ) || confirmed;
         ImGui::EndDisabled();
 
         if ( confirmed && !cancelled && _selectedModel < _shownModels.size() )

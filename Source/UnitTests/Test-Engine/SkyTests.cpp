@@ -599,6 +599,9 @@ namespace Divide
 
     TEST_CASE( "Cloud drift settings load from scene XML and save back", "[sky][scene_loading]" )
     {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
         SECTION( "A scene without the node keeps the default weather" )
         {
             XML::Document tree;

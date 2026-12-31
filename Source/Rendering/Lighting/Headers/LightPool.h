@@ -157,6 +157,9 @@ class LightPool final : public FrameListener, public PlatformContextComponent
     /// shadows. Returns false if there is none, for example at night.
     [[nodiscard]] bool screenSpaceShadowDirection(float3& directionToLightOut) const;
 
+    /// False for a light that is off, on its own or with all lights of its type
+    [[nodiscard]] bool isLit( const Light& light ) const noexcept;
+
     [[nodiscard]] bool addLight(Light& light);
     [[nodiscard]] bool removeLight(const Light& light);
     void toggleLightType(const LightType type)                   noexcept { toggleLightType(type, !lightTypeEnabled(type)); }

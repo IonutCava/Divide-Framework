@@ -657,6 +657,8 @@ namespace Divide
 
     TEST_CASE( "Import normalization rejects invalid settings before changing the scene", "[mesh_import][render_smoke]" )
     {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         aiScene scene;
         scene.mRootNode = new aiNode{};
         const aiMatrix4x4 original = scene.mRootNode->mTransformation;

@@ -70,6 +70,7 @@ struct TessellationParams
 
     PROPERTY_RW(float2, WorldScale);
     PROPERTY_RW(float2, SnapGridSize);
+    PROPERTY_R( F32, fineRingRadius, 0.f );
     PROPERTY_RW(U32, tessellatedTriangleWidth, 32u);
 
     static constexpr U8 VTX_PER_TILE_EDGE = 9; // overlap => -2
@@ -92,6 +93,8 @@ struct TessellationParams
                                                   std::string_view heightfieldFile,
                                                   vec2<U16> dimensions,
                                                   float2 altitudeRange, U64 rawHash, bool flipHeight );
+/// True for the cache names of one terrain folder, whatever its heights and altitude range
+[[nodiscard]] bool SameTerrainHeightSource( std::string_view cacheName, std::string_view otherCacheName ) noexcept;
 
 /// Where a coordinate in [0, 1] across the terrain falls between two neighbouring height samples of one axis
 struct TerrainHeightSample
@@ -208,10 +211,7 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
     void toggleBoundingBoxes();
 
     [[nodiscard]] const vector<VertexBuffer::Vertex>& getVerts() const noexcept;
-    [[nodiscard]] bool hasCollisionHeightData() const noexcept { return _collisionHeightDataValid; }
-    /// Advances whenever loadResources finishes. Physics checks it to recook on an in-place height reload, which
-    /// nothing triggers yet: loadResources only runs from load(), before any terrain body exists.
-    [[nodiscard]] U64 collisionHeightRevision() const noexcept { return _collisionHeightRevision; }
+    [[nodiscard]] CollisionGeometry collisionGeometry() const override;
     [[nodiscard]] Vert      getVert(F32 x_clampf, F32 z_clampf, bool smooth) const;
     [[nodiscard]] Vert      getVertFromGlobal(F32 x, F32 z, bool smooth) const;
     [[nodiscard]] vec2<U16> getDimensions() const noexcept;
@@ -253,6 +253,7 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
 
      void createVegetation( PlatformContext& context );
      void bakeLayerMap( PlatformContext& context, std::span<const string> blendMaps );
+     void addVegetationNodes( SceneGraphNode* sgn );
 
      void clearGeometryRejection(SceneGraphNode& node);
      void clearLoadedGeometryRejection();
@@ -267,6 +268,7 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
 
    public:
     bool _collisionHeightDataValid = false;
+    /// Differs between any two loads, so physics cooks the shape again when a node gets another terrain
     U64 _collisionHeightRevision = 0u;
     /// Content hash of the heightfield bytes loaded into `_physicsVerts` (placement caches bind to this snapshot)
     U64 _heightfieldContentHash = 0u;

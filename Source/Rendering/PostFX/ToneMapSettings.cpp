@@ -3,6 +3,7 @@
 #include "Headers/ToneMapSettings.h"
 #include "Core/Headers/Configuration.h"
 #include "Utility/Headers/XMLNode.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -201,7 +202,7 @@ namespace Divide
         if ( ( function && !settings._function ) || ( manual && !settings._manualExposureFactor ) || ( adaptive && !settings._adaptive ) ||
              !isGradingValid )
         {
-            Console::warnfn( "Invalid scene postFX.toneMap fields will inherit global settings." );
+            Console::warnfn( LOCALE_STR( "WARN_POSTFX_INVALID_SCENE_POSTFX_TONEMAP_FIELDS_WILL" ) );
         }
         return settings;
     }
