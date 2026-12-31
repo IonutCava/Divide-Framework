@@ -884,6 +884,7 @@ namespace Lighting {
     /// Bits per world AO depth texel: 16 (unsigned normalised) or 32 (float). 16 bits resolve about 1/65535 of the scene's
     /// static height range plus margins, so a world several kilometres tall needs 32
     constexpr U8 WORLD_AO_DEPTH_BITS = 16u;
+    constexpr F32 WORLD_AO_MIN_CASTER_EXTENT = 1.75f; ///< Metres. Casters smaller than this along every axis stay out of world AO
 
     /// Maximum number of lights we process per frame. We need this upper bound for pre-allocating arrays and setting up shaders. Increasing it shouldn't hurt performance in a linear fashion
     constexpr U16 MAX_ACTIVE_LIGHTS_PER_FRAME = 1 << 12;
