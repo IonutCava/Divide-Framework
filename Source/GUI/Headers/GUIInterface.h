@@ -57,8 +57,6 @@ public:
     explicit GUIInterface(GUI& context);
     virtual ~GUIInterface();
 
-    void onLanguageChange(std::string_view newLanguage);
-
     GUI& getParentContext() noexcept { return *_context; }
     const GUI& getParentContext() const noexcept { return *_context; }
     template <typename T> requires std::is_base_of_v<GUIElement, T>

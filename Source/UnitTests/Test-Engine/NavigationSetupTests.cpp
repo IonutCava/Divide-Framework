@@ -68,6 +68,11 @@ namespace Divide
         CHECK( TerrainHeightCacheName( "a.b", "heightfield.raw", dims, range, 1u, false ) !=
                TerrainHeightCacheName( "a_b", "heightfield.raw", dims, range, 1u, false ) );
 
+        // Old caches are found by the terrain folder
+        CHECK( SameTerrainHeightSource( main, TerrainHeightCacheName( "Main", "heightfield.raw", vec2<U16>{ 128u, 64u }, float2{ 0.f, 6.f }, 2u, true ) ) );
+        CHECK_FALSE( SameTerrainHeightSource( main, featureTests ) );
+        CHECK_FALSE( SameTerrainHeightSource( main, "Main_Main_vegetation_grass_1_00000000000000ff.cache" ) );
+
         // Same descriptor but a different grid or altitude range must not share a cache either
         CHECK( main != TerrainHeightCacheName( "Main", "heightfield.raw", vec2<U16>{ 128u, 64u }, range, 1u, false ) );
         CHECK( main != TerrainHeightCacheName( "Main", "heightfield.raw", dims, float2{ 0.f, 6.f }, 1u, false ) );
@@ -337,6 +342,7 @@ namespace Divide
     TEST_CASE( "NavigationComponent fields round-trip through scene XML", "[navmesh][serialization]" )
     {
         platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         Application app;
         PlatformContext context{ app };
         EditorComponent component{ context, ComponentType::NAVIGATION, "NAVIGATION" };
