@@ -70,6 +70,14 @@ enum class ErrorCode : I8;
 enum class PhysicsGroup : U8;
 class RigidBodyComponent;
 
+/// Which bodies a query can hit
+enum class PhysicsQueryScope : U8
+{
+    /// Everything except non-blocking bodies
+    DEFAULT = 0,
+    WITH_NON_BLOCKING
+};
+
 /// Distances are in lengths of the ray's direction, which are metres when it is a unit vector
 struct PhysicsCast
 {
@@ -77,6 +85,7 @@ struct PhysicsCast
     std::span<const I64> _ignoredNodes{}; ///< Scene node GUIDs, borrowed for the call
     float2               _range{ 0.f, 0.f };
     F32                  _radius            = 0.f; ///< 0 casts a ray, more sweeps a sphere
+    PhysicsQueryScope    _scope             = PhysicsQueryScope::DEFAULT;
     bool                 _includeStatic     = true;
     bool                 _includeKinematic  = true;
     bool                 _includeDynamic    = true;
@@ -104,14 +113,6 @@ enum class PhysicsDragMode : U8
     SPRING = 0,
     CARRY,
     COUNT
-};
-
-/// Which bodies a query can hit
-enum class PhysicsQueryScope : U8
-{
-    /// Everything except non-blocking bodies
-    DEFAULT = 0,
-    WITH_NON_BLOCKING
 };
 
 /// Sphere collider radius for local bounds scaled by a (possibly mirrored) world scale.

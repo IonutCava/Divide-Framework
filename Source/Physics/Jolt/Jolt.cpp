@@ -4439,6 +4439,7 @@ namespace Divide
         const JPH::Vec3              castPath  = JPH::Vec3( direction.x, direction.y, direction.z ) * length;
         const JPH::NarrowPhaseQuery& world     = _physicsSystem->GetNarrowPhaseQuery();
         const CastBodyFilter         bodyFilter( query );
+        const QueryScopeFilter       scopeFilter( query._scope );
 
         PhysicsCastHit hit{};
         if ( query._radius == 0.f )
@@ -4447,7 +4448,7 @@ namespace Divide
             world.CastRay( JPH::RRayCast( castStart, castPath ), //inRay
                            JPH::RayCastSettings{},               //inRayCastSettings
                            collector,                            //ioCollector
-                           {},                                   //inBroadPhaseLayerFilter
+                           scopeFilter,                          //inBroadPhaseLayerFilter
                            {},                                   //inObjectLayerFilter
                            bodyFilter );                         //inBodyFilter
             if ( !collector.HadHit() )
@@ -4482,7 +4483,7 @@ namespace Divide
                              settings,     //inShapeCastSettings
                              castStart,    //inBaseOffset
                              collector,    //ioCollector
-                             {},           //inBroadPhaseLayerFilter
+                             scopeFilter,  //inBroadPhaseLayerFilter
                              {},           //inObjectLayerFilter
                              bodyFilter ); //inBodyFilter
             if ( !collector.HadHit() )
