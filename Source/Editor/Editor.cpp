@@ -14,6 +14,7 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 
 #include "ECS/Components/Headers/BoundsComponent.h"
+#include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "ECS/Systems/Headers/ECSManager.h"
 #include "Editor/Widgets/DockedWindows/Headers/ContentExplorerWindow.h"
@@ -1509,6 +1510,11 @@ namespace Divide
         return ImGui::GetTopMostPopupModal() != nullptr;
     }
 
+    bool Editor::needsSelection() const noexcept
+    {
+        return _terrainWidget->needsSelection();
+    }
+
     SceneGraphNode* Editor::findSceneNode( const I64 guid ) const
     {
         const Scene* scene = activeSceneOrNull();
@@ -2024,6 +2030,12 @@ namespace Divide
     bool Editor::isNodeInView( const SceneGraphNode& node ) const noexcept
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
+
+        const RenderingComponent* rendering = node.get<RenderingComponent>();
+        if ( rendering != nullptr && !rendering->renderOptionEnabled( RenderingComponent::RenderOptions::IS_VISIBLE ) )
+        {
+            return false;
+        }
 
         const I64 targetGUID = node.getGUID();
 
