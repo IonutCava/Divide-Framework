@@ -76,7 +76,11 @@ namespace Divide
         vector<Entry> _entries;
 
         /// Runs the first entry whose modifiers are held and that has actions. True if one ran.
-        bool run( const InputParams& params, U16 modifierMask, bool onPress ) const;
+        /// With bindings, the remaining actions are skipped once one of them moves the device to another player.
+        bool run( const InputParams& params,
+                  U16 modifierMask,
+                  bool onPress,
+                  const Input::DeviceBindings* bindings = nullptr ) const;
 
         void from( const PressReleaseActions& actions, const InputActionList& actionList );
     };
@@ -206,6 +210,10 @@ namespace Divide
         void releaseHeldMovement( PlayerIndex player ) noexcept;
         /// The same for every player, for when any device may have changed player
         void releaseHeldMovement() noexcept;
+        /// The local player the mouse drives, or DeviceBindings::NO_PLAYER
+        [[nodiscard]] PlayerIndex mousePlayer() const noexcept;
+        /// Ends camera look and drag selection of the player that had the mouse, unless it still has it
+        void endMouseGestures( PlayerIndex previousPlayer );
 
       private:
         Scene& _parentScene;

@@ -3252,6 +3252,13 @@ namespace Divide
         return data._selectionApplied;
     }
 
+    void Scene::endMouseGestures( const PlayerIndex idx )
+    {
+        lockCameraToPlayerMouse( idx, false, CameraUnlockCursor::LEAVE_IN_PLACE );
+        endDragSelection( idx, false );
+        _physicsPlayTools->endPlayer( idx );
+    }
+
     void Scene::pickDragRectangle( const PlayerIndex idx, DragSelectData& data )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );

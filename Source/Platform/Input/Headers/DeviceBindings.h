@@ -117,7 +117,13 @@ namespace Divide::Input
                 return;
             }
 
+            const bool isFirst = _livePlayers == 0u;
             _livePlayers = to_U8( _livePlayers | PlayerBit( player ) );
+            if ( !isFirst )
+            {
+                return;
+            }
+
             for ( const InputDeviceType type : SHARED_DEVICES )
             {
                 if ( boundPlayer( type, 0u ) == NO_PLAYER )

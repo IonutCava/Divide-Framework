@@ -124,8 +124,18 @@ namespace Divide
         return true;
     }
 
-    bool PressReleaseActionCbks::run( const InputParams& params, const U16 modifierMask, const bool onPress ) const
+    bool PressReleaseActionCbks::run( const InputParams& params,
+                                      const U16 modifierMask,
+                                      const bool onPress,
+                                      const Input::DeviceBindings* bindings ) const
     {
+        const auto currentPlayer = [bindings, &params]()
+        {
+            return bindings != nullptr ? bindings->playerForDevice( params._deviceType, params._deviceIndex )
+                                       : Input::DeviceBindings::NO_PLAYER;
+        };
+        const PlayerIndex player = currentPlayer();
+
         for ( const Entry& entry : _entries )
         {
             if ( !entry.modifiersHeld( modifierMask ) )
@@ -140,6 +150,10 @@ namespace Divide
                 for ( const auto& action : actions )
                 {
                     action( params );
+                    if ( currentPlayer() != player )
+                    {
+                        break;
+                    }
                 }
 
                 return true;
@@ -170,14 +184,18 @@ namespace Divide
 
     void SceneInput::onPlayerAdd( const U8 index )
     {
+        const PlayerIndex previousMousePlayer = mousePlayer();
         _deviceBindings.addPlayer( index );
         releaseHeldMovement();
+        endMouseGestures( previousMousePlayer );
     }
 
     void SceneInput::onPlayerRemove( const U8 index )
     {
+        const PlayerIndex previousMousePlayer = mousePlayer();
         _deviceBindings.removePlayer( index );
         releaseHeldMovement();
+        endMouseGestures( previousMousePlayer );
     }
 
     PlayerIndex SceneInput::getPlayerIndexForDevice( const Input::InputDeviceType deviceType, const U32 deviceIndex ) const
@@ -202,7 +220,7 @@ namespace Divide
             _bindingCache.endDispatch();
         };
 
-        return cbks->run( params, modifierMask, onPress );
+        return cbks->run( params, modifierMask, onPress, &_deviceBindings );
     }
 
     bool SceneInput::onKeyInternal( Input::KeyEvent& argInOut)
@@ -403,11 +421,14 @@ namespace Divide
 
     bool SceneInput::bindDevice( const PlayerIndex player, const Input::InputDeviceType deviceType, const U32 deviceIndex )
     {
+        const PlayerIndex previousMousePlayer = mousePlayer();
         const PlayerIndex previous = _deviceBindings.playerForDevice( deviceType, deviceIndex );
         if ( !_deviceBindings.bind( deviceType, deviceIndex, player ) )
         {
             return false;
         }
+
+        endMouseGestures( previousMousePlayer );
 
         if ( previous != player )
         {
@@ -418,9 +439,24 @@ namespace Divide
 
     void SceneInput::unbindDevice( const Input::InputDeviceType deviceType, const U32 deviceIndex )
     {
+        const PlayerIndex previousMousePlayer = mousePlayer();
         const PlayerIndex previous = _deviceBindings.playerForDevice( deviceType, deviceIndex );
         _deviceBindings.unbindDevice( deviceType, deviceIndex );
         releaseHeldMovement( previous );
+        endMouseGestures( previousMousePlayer );
+    }
+
+    PlayerIndex SceneInput::mousePlayer() const noexcept
+    {
+        return _deviceBindings.playerForDevice( Input::InputDeviceType::MOUSE, 0u );
+    }
+
+    void SceneInput::endMouseGestures( const PlayerIndex previousPlayer )
+    {
+        if ( previousPlayer != Input::DeviceBindings::NO_PLAYER && previousPlayer != mousePlayer() )
+        {
+            Attorney::SceneInput::endMouseGestures( &_parentScene, previousPlayer );
+        }
     }
 
     void SceneInput::releaseHeldMovement() noexcept

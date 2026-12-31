@@ -2,6 +2,7 @@
 
 #include "UnitTests/unitTestCommon.h"
 #include "Platform/Input/Headers/DeviceBindings.h"
+#include "Scenes/Headers/SceneInput.h"
 
 namespace Divide
 {
@@ -71,6 +72,14 @@ namespace Divide
             bindings.addPlayer( 0u );
             CHECK( bindings.playerForDevice( InputDeviceType::KEYBOARD, 0u ) == 2u );
             CHECK( bindings.playerForDevice( InputDeviceType::MOUSE, 0u ) == 2u );
+        }
+
+        SECTION( "A keyboard the game took away stays free when another player joins" )
+        {
+            bindings.unbindDevice( InputDeviceType::KEYBOARD, 0u );
+            bindings.addPlayer( 3u );
+            CHECK( bindings.playerForDevice( InputDeviceType::KEYBOARD, 0u ) == DeviceBindings::NO_PLAYER );
+            CHECK( bindings.playerForDevice( InputDeviceType::MOUSE, 0u ) == 0u );
         }
 
         SECTION( "A leaving player's pads drive nobody, even after a new player takes its index" )
@@ -143,5 +152,34 @@ namespace Divide
             CHECK( bindings.bind( InputDeviceType::GAMEPAD, 7u, 3u ) );
             CHECK( bindings.boundPlayer( InputDeviceType::GAMEPAD, 7u ) == 3u );
         }
+    }
+
+    TEST_CASE( "An input event stops once one of its actions gives the device to another player", "[input]" )
+    {
+        DeviceBindings bindings;
+        bindings.addPlayer( 0u );
+        bindings.addPlayer( 1u );
+        REQUIRE( bindings.bind( InputDeviceType::GAMEPAD, 7u, 1u ) );
+
+        bool unbinds = false;
+        U32 moves = 0u;
+        PressReleaseActionCbks binding{};
+        auto& actions = binding._entries.emplace_back()._actions[to_base( PressReleaseActions::Action::PRESS )];
+        actions.push_back( [&bindings, &unbinds]( InputParams )
+        {
+            if ( unbinds )
+            {
+                bindings.unbindDevice( InputDeviceType::GAMEPAD, 7u );
+            }
+        } );
+        actions.push_back( [&moves]( InputParams ) { ++moves; } );
+
+        const InputParams params{ InputDeviceType::GAMEPAD, 7u, 0 };
+        CHECK( binding.run( params, 0u, true, &bindings ) );
+        CHECK( moves == 1u );
+
+        unbinds = true;
+        CHECK( binding.run( params, 0u, true, &bindings ) );
+        CHECK( moves == 1u );
     }
 }
