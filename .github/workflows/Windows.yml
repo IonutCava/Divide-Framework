@@ -143,7 +143,7 @@ jobs:
           run-tests: ${{ matrix.run-tests || 'true' }}
 
       - name: Keep the sanitizer crash dump
-        if: ${{ failure() && hashFiles('ci-source/Output/asan-crash.dmp') != '' }}
+        if: ${{ failure() && runner.environment == 'github-hosted' && hashFiles('ci-source/Output/asan-crash.dmp') != '' }}
         continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
@@ -153,7 +153,7 @@ jobs:
             ci-source/Output/Build/windows-msvc-editor-asan-ubsan/bin/Debug/Divide-Test-*.exe
             ci-source/Output/Build/windows-msvc-editor-asan-ubsan/bin/Debug/Divide-Test-*.pdb
             ci-source/Output/Build/windows-msvc-editor-asan-ubsan/bin/Debug/Jolt.dll
-            ci-source/Output/Build/windows-msvc-editor-asan-ubsan/vcpkg_installed/*/bin/Jolt.pdb
+            ci-source/Output/Build/windows-msvc-editor-asan-ubsan/vcpkg_installed/*/debug/bin/Jolt.pdb
           if-no-files-found: ignore
           retention-days: 5
 
