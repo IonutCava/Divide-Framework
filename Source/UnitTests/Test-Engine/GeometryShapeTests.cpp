@@ -1,8 +1,15 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "UnitTests/unitTestCommon.h"
+#include "Core/Headers/Application.h"
+#include "Core/Headers/Kernel.h"
+#include "Core/Headers/PlatformContext.h"
+#include "Core/Resources/Headers/ResourceCache.h"
 #include "Geometry/Shapes/Predefined/Headers/Box3DGeometry.h"
 #include "Geometry/Shapes/Predefined/Headers/Quad3DGeometry.h"
+#include "Geometry/Shapes/Predefined/Headers/Sphere3D.h"
+#include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
+#include "UnitTests/Test-Engine/KernelTestAccess.h"
 #include "Utility/Headers/XMLNode.h"
 
 namespace Divide
@@ -105,5 +112,75 @@ namespace Divide
         const float2 smallest = Quad3DGeometry::Size( Quad3DGeometry::Resize( {}, { -1.f, 0.f } ) );
         CHECK( smallest.x == Catch::Approx( Quad3DGeometry::MIN_SIDE_LENGTH ).margin( 1e-6 ) );
         CHECK( smallest.y == Catch::Approx( Quad3DGeometry::MIN_SIDE_LENGTH ).margin( 1e-6 ) );
+    }
+
+    TEST_CASE( "A sphere's texture continues across its rows of triangles", "[geometry][sphere3d]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& context = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            Attorney::GFXDeviceTestAccess::DestroyNoneAPIIfUninitialized( context.gfx() );
+            context.terminate();
+        };
+        REQUIRE( Attorney::GFXDeviceTestAccess::CreateNoneAPI( context.gfx() ) == ErrorCode::NO_ERR );
+        TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
+        REQUIRE( loader.init( 1u ) );
+        SCOPE_EXIT
+        {
+            loader.shutdown();
+        };
+        ResourceCache::Init( RenderAPI::None, context );
+        SCOPE_EXIT
+        {
+            ResourceCache::Stop();
+        };
+
+        ResourceDescriptor<Sphere3D> descriptor{ "sphere_texture_test" };
+        descriptor.flag( true ); // No default material
+        descriptor.enumValue( Util::FLOAT_TO_UINT( 1.f ) );
+        descriptor.ID( 8u );     // Resolution
+        Handle<Sphere3D> handle = CreateResource( descriptor );
+        SCOPE_EXIT
+        {
+            DestroyResource( handle );
+            ResourceCache::OnFrameStart();
+        };
+        REQUIRE( Get( handle ) != nullptr );
+
+        const VertexBuffer& vertices = *Get( handle )->geometryBuffer();
+        const U32 vertexCount = to_U32( vertices.getVertexCount() );
+        REQUIRE( vertexCount > 0u );
+
+        U32 sharedPositions = 0u;
+        for ( U32 i = 0u; i < vertexCount; ++i )
+        {
+            const float3 position = vertices.getPosition( i );
+            const float2 uv = vertices.getTexCoord( i );
+            CAPTURE( i, position.x, position.y, position.z, uv.s, uv.t );
+            CHECK( uv.s >= -1e-3f );
+            CHECK( uv.s <= 1.001f );
+
+            const bool pole = std::abs( position.x ) < 1e-3f && std::abs( position.y ) < 1e-3f;
+            for ( U32 j = i + 1u; j < vertexCount && !pole; ++j )
+            {
+                if ( position.distance( vertices.getPosition( j ) ) > 1e-3f )
+                {
+                    continue;
+                }
+                const float2 other = vertices.getTexCoord( j );
+                CAPTURE( j, other.s, other.t );
+                // The texture wraps once around the sphere, so both ends of the seam share their positions
+                const F32 difference = std::abs( uv.s - other.s );
+                CHECK( std::min( difference, std::abs( 1.f - difference ) ) < 1e-3f );
+                CHECK( uv.t == Catch::Approx( other.t ).margin( 1e-3 ) );
+                ++sharedPositions;
+            }
+        }
+        CHECK( sharedPositions > 0u );
     }
 } //namespace Divide
