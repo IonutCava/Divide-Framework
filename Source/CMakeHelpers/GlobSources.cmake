@@ -1218,6 +1218,7 @@ set( TEST_PLATFORM_SOURCE UnitTests/unitTestCommon.h
                           UnitTests/Test-Platform/FileManagement.cpp
                           UnitTests/Test-Platform/FactoryTests.cpp
                           UnitTests/Test-Platform/FileTransferTests.cpp
+                          UnitTests/Test-Platform/FileWatcherTests.cpp
                           UnitTests/Test-Platform/NetworkingTests.cpp
                           UnitTests/Test-Platform/ProfilerTests.cpp
                           UnitTests/Test-Platform/ConversionTests.cpp

@@ -416,13 +416,19 @@ namespace Divide
         constexpr U8 billboardsPlaneCount = to_U8( std::size( transform ) );
 
         vector<float3> vertices{};
+        vector<float3> tangents{};
         vector<float2> texCoords{};
         vertices.reserve( billboardsPlaneCount * cardVertices );
+        tangents.reserve( billboardsPlaneCount * cardVertices );
         texCoords.reserve( billboardsPlaneCount * cardVertices );
         for ( U8 i = 0u; i < billboardsPlaneCount; ++i )
         {
+            // Every card's normal faces up. Its tangent runs along the card, which grass.glsl rounds and tilts the normal towards.
+            const float3 cardTangent = Normalized( float3( transform[i] * float4( 1.f, 0.f, 0.f, 0.f ) ) );
             for ( U8 row = 0u; row <= cardSegments; ++row )
             {
+                tangents.push_back( cardTangent );
+                tangents.push_back( cardTangent );
                 const F32 cardFraction = to_F32( row ) / cardSegments;
                 vertices.push_back( transform[i] * float4( -1.f, cardFraction, 0.f, 1.f ) );
                 vertices.push_back( transform[i] * float4( 1.f, cardFraction, 0.f, 1.f ) );
@@ -441,7 +447,7 @@ namespace Divide
         {
             _buffer->modifyPositionValue( i, vertices[i] );
             _buffer->modifyNormalValue( i, WORLD_Y_AXIS );
-            _buffer->modifyTangentValue( i, WORLD_X_AXIS );
+            _buffer->modifyTangentValue( i, tangents[i] );
             _buffer->modifyTexCoordValue( i, texCoords[i].s, texCoords[i].t );
         }
 
@@ -633,8 +639,9 @@ namespace Divide
             grassSampler._wrapW = TextureWrap::CLAMP_TO_EDGE;
             grassSampler._anisotropyLevel = 8u;
 
+            const ResourcePath billboardLocation{ GetVariable( _descriptor.parentTerrain->descriptor(), "vegetationTextureLocation" ) };
             ResourceDescriptor<Texture> vegetationBillboards( "Vegetation Billboards" );
-            vegetationBillboards.assetLocation( ResourcePath { GetVariable( _descriptor.parentTerrain->descriptor(), "vegetationTextureLocation" ) } );
+            vegetationBillboards.assetLocation( billboardLocation );
             vegetationBillboards.assetName(_descriptor.billboardTextureArray );
             vegetationBillboards.waitForReady( false );
             TextureDescriptor& grassTexDescriptor = vegetationBillboards._propertyDescriptor;
@@ -642,6 +649,38 @@ namespace Divide
             grassTexDescriptor._packing = GFXImagePacking::NORMALIZED_SRGB;
             Handle<Texture> grassBillboardArray = CreateResource( vegetationBillboards, loadTasks );
             matPtr->setTexture( TextureSlot::UNIT0, grassBillboardArray, grassSampler, TextureOperation::REPLACE, true );
+
+            // The surface maps share the albedo array's layers. grass.glsl reads them itself, so the material's bump method stays off.
+            const auto bindSurfaceMaps = [&billboardLocation, &grassSampler, &loadTasks, &matPtr]( const TextureSlot slot, const char* name, const string& maps, const bool isNormalMap )
+            {
+                ResourceDescriptor<Texture> surfaceMaps( name );
+                surfaceMaps.assetLocation( billboardLocation );
+                surfaceMaps.assetName( maps );
+                surfaceMaps.waitForReady( false );
+                TextureDescriptor& surfaceDescriptor = surfaceMaps._propertyDescriptor;
+                surfaceDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
+                surfaceDescriptor._textureOptions._alphaChannelTransparency = false;
+                surfaceDescriptor._textureOptions._isNormalMap = isNormalMap;
+                const Handle<Texture> texture = CreateResource( surfaceMaps, loadTasks );
+                return texture != INVALID_HANDLE<Texture> && matPtr->setTexture( slot, texture, grassSampler, TextureOperation::NONE, true );
+            };
+            if ( !_descriptor.billboardNormalArray.empty() &&
+                 !bindSurfaceMaps( TextureSlot::NORMALMAP, "Vegetation Billboard Normals", _descriptor.billboardNormalArray, true ) )
+            {
+                Console::warnfn( "Vegetation {} could not bind its billboard normal maps. The grass keeps its geometric normals.", _descriptor.name.c_str() );
+            }
+            if ( !_descriptor.billboardORMArray.empty() )
+            {
+                if ( bindSurfaceMaps( TextureSlot::METALNESS, "Vegetation Billboard ORM", _descriptor.billboardORMArray, false ) )
+                {
+                    // The map's roughness and metalness scale the material's factors
+                    matPtr->properties().roughness( 1.f );
+                }
+                else
+                {
+                    Console::warnfn( "Vegetation {} could not bind its billboard occlusion, roughness and metalness maps.", _descriptor.name.c_str() );
+                }
+            }
         }
 
         ShaderModuleDescriptor compModule = {};
@@ -1321,9 +1360,8 @@ namespace Divide
                     uniforms->set( _ID( "dvd_treeRangeOffsets" ), PushConstantType::UVEC4, treeRangeOffsets );
                     uniforms->set( _ID( "dvd_treeRangeCounts" ), PushConstantType::UVEC4, treeRangeCounts );
                 }
-                // mat4 'a * b' composes as b·a, so name the order: the cull shader expects P·V, as GFXDevice::occlusionCull passes it
-                uniforms->set( _ID( "dvd_occlusionViewProjection" ), PushConstantType::MAT4,
-                               mat4<F32>::Multiply( cameraSnapshot._projectionMatrix, cameraSnapshot._viewMatrix ) );
+                // Uncropped as in GFXDevice::occlusionCull: the Hi-Z buffer spans the whole target
+                uniforms->set( _ID( "dvd_occlusionViewProjection" ), PushConstantType::MAT4, Camera::FullViewProjection( cameraSnapshot ) );
                 // The dispatch runs after every local player's pass is recorded, and each pass prepares this package again
                 CullConstantSnapshots().record( GFXDevice::FrameCount(), *uniforms, [&cullConstantsCmd]( UniformData& snapshot )
                 {
@@ -1593,6 +1631,13 @@ namespace Divide
         return nullptr;
     }
 
+    std::string_view Vegetation::treeMeshAt( const U32 chunkID, const float3& point )
+    {
+        const VegetationInstance* instance = findInstance( chunkID );
+        const std::optional<size_t> trunk  = instance != nullptr ? NearestTrunk( instance->_trunkColliders, point ) : std::nullopt;
+        return trunk.has_value() ? std::string_view{ _treeMeshNames[instance->_trunkMeshes[*trunk]].c_str() } : std::string_view{};
+    }
+
     void Vegetation::registerInstance( const U32 chunkID, VegetationInstance* instance )
     {
         LockGuard<SharedMutex> w_lock(_instanceLock);
@@ -1639,6 +1684,24 @@ namespace Divide
             return std::nullopt;
         }
         return ManualCollider{ float3{ base.x, base.y + halfHeight, base.z }, radius, halfHeight - radius };
+    }
+
+    std::optional<size_t> NearestTrunk( const std::span<const ManualCollider> trunks, const float3& point ) noexcept
+    {
+        std::optional<size_t> nearest;
+        F32 smallest = std::numeric_limits<F32>::max();
+        for ( size_t i = 0u; i < trunks.size(); ++i )
+        {
+            const ManualCollider& trunk = trunks[i];
+            const F32 up = std::clamp( point.y - trunk._centre.y, -trunk._halfCylinderHeight, trunk._halfCylinderHeight );
+            const F32 distance = std::abs( ( point - trunk._centre - WORLD_Y_AXIS * up ).length() - trunk._radius );
+            if ( distance < smallest )
+            {
+                smallest = distance;
+                nearest  = i;
+            }
+        }
+        return nearest;
     }
 
     void UpdateTrunkColliders( RigidBodyComponent& body, const std::span<const ManualCollider> trunks,
@@ -1691,11 +1754,14 @@ namespace Divide
             {
                 const auto& dimensions = parentPtr->_descriptor.trunkDimensions;
                 _trunkColliders.reserve( _treeCandidates.size() );
+                _trunkMeshes.reserve( _treeCandidates.size() );
                 for ( const VegetationData& entry : _treeCandidates )
                 {
-                    if ( const auto collider = BuildTrunkCollider( entry, dimensions[to_size( entry._data.x )] ) )
+                    const U8 mesh = to_U8( entry._data.x );
+                    if ( const auto collider = BuildTrunkCollider( entry, dimensions[mesh] ) )
                     {
                         _trunkColliders.push_back( *collider );
+                        _trunkMeshes.push_back( mesh );
                     }
                 }
             }

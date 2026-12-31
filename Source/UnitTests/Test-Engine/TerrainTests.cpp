@@ -47,6 +47,23 @@ namespace Divide
         CHECK( trunk->_halfCylinderHeight == Catch::Approx( 1.5f ) );
     }
 
+    TEST_CASE( "A point on a trunk belongs to that trunk", "[vegetation]" )
+    {
+        CHECK_FALSE( NearestTrunk( {}, { 0.f, 0.f, 0.f } ).has_value() );
+        VegetationData tree{};
+        tree._positionAndScale = float4{ 0.f, 0.f, 0.f, 1.f };
+        const auto thick = BuildTrunkCollider( tree, { 1.f, 6.f } );
+        tree._positionAndScale = float4{ 2.f, 0.f, 0.f, 1.f };
+        const auto thin = BuildTrunkCollider( tree, { 0.25f, 2.f } );
+        REQUIRE( thick.has_value() );
+        REQUIRE( thin.has_value() );
+        const std::array trunks{ *thick, *thin };
+        CHECK( NearestTrunk( trunks, { 1.f, 3.f, 0.f } ) == 0u );
+        CHECK( NearestTrunk( trunks, { 1.75f, 1.f, 0.f } ) == 1u );
+        CHECK( NearestTrunk( trunks, { 2.f, 2.f, 0.f } ) == 1u );
+        CHECK( NearestTrunk( trunks, { 0.f, 6.f, 0.f } ) == 0u );
+    }
+
     TEST_CASE("Tree wind keeps the trunk still and sways the canopy inside conservative culling bounds", "[vegetation][wind]")
     {
         using std::sin;
@@ -827,6 +844,48 @@ namespace Divide
             XML::Document edgeMask;
             addGrassMap( edgeMask.root(), "map.png", 15 );
             CHECK( ParseGrassMaps( edgeMask.root(), maps, "test" ) );
+        }
+    }
+
+    TEST_CASE( "Grass billboard lists keep a surface map list only when every billboard names its map", "[terrain][vegetation]" )
+    {
+        TerrainDescriptor descriptor;
+        Init( descriptor, "GrassBillboardLists" );
+        AddVariable( descriptor, "grassBillboard1", "a.png" );
+        AddVariable( descriptor, "grassBillboard3", "c.png" );
+        AddVariable( descriptor, "grassNormal1", "a_n.png" );
+        AddVariable( descriptor, "grassORM1", "a_orm.png" );
+        // An absent billboard's maps are ignored rather than shifting the layers
+        AddVariable( descriptor, "grassNormal2", "b_n.png" );
+
+        SECTION( "Every present billboard names both maps" )
+        {
+            AddVariable( descriptor, "grassNormal3", "c_n.png" );
+            AddVariable( descriptor, "grassORM3", "c_orm.png" );
+            const GrassBillboardLists lists = BuildGrassBillboardLists( descriptor );
+            CHECK( lists._albedo == "a.png,c.png" );
+            CHECK( lists._normals == "a_n.png,c_n.png" );
+            CHECK( lists._orm == "a_orm.png,c_orm.png" );
+        }
+
+        SECTION( "A map that one billboard lacks is dropped for every billboard" )
+        {
+            AddVariable( descriptor, "grassNormal3", "c_n.png" );
+            const GrassBillboardLists lists = BuildGrassBillboardLists( descriptor );
+            CHECK( lists._albedo == "a.png,c.png" );
+            CHECK( lists._normals == "a_n.png,c_n.png" );
+            CHECK( lists._orm.empty() );
+        }
+
+        SECTION( "Billboards without maps keep only the albedo list" )
+        {
+            TerrainDescriptor plain;
+            Init( plain, "GrassBillboardListsPlain" );
+            AddVariable( plain, "grassBillboard2", "b.png" );
+            const GrassBillboardLists lists = BuildGrassBillboardLists( plain );
+            CHECK( lists._albedo == "b.png" );
+            CHECK( lists._normals.empty() );
+            CHECK( lists._orm.empty() );
         }
     }
 
