@@ -33,7 +33,7 @@ namespace Divide::Decals
         placement._axisY      = axisY * cosSpin - axisX * sinSpin;
         placement._axisZ      = decal._normal;
         placement._size       = decal._size;
-        placement._tint       = float3{ decal._brightness };
+        placement._tint       = FColour3{ decal._brightness };
         placement._definition = definition;
         return placement;
     }
