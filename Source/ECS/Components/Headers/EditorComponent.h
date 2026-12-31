@@ -75,7 +75,8 @@ namespace XML
         ENVIRONMENT_PROBE = toBit(16),
         CHARACTER_CONTROLLER = toBit(17),
         DECAL = toBit(18),
-        COUNT = 18
+        HEAT_HAZE = toBit(19),
+        COUNT = 19
     };
 
     namespace Names {
@@ -99,6 +100,7 @@ namespace XML
             "ENVIRONMENT_PROBE",
             "CHARACTER_CONTROLLER",
             "DECAL",
+            "HEAT_HAZE",
             "NONE",
         };
     };
@@ -161,8 +163,8 @@ namespace XML
         bool _readOnly         = false;
         bool _serialise        = true;
         bool _hexadecimal      = false;
-        /// Action buttons can notify the component without changing authored scene data.
-        bool _buttonEditsScene = true;
+        bool _hidden           = false; ///< From the property panel only
+        bool _buttonEditsScene = true;  ///< False for action buttons that leave the saved scene data alone
 
         template<typename T>
         T* getPtr() const;
@@ -178,6 +180,13 @@ namespace XML
         [[nodiscard]] const char* getDisplayName(const U32 index) const;
         [[nodiscard]] bool supportsByteCount() const noexcept;
         [[nodiscard]] bool isMatrix() const noexcept;
+
+        /// Dispatches numeric PushConstantType/PushConstantSize fields to the matching typed visitor.
+        /// Returns false for non-numeric types (BOOL, FCOLOUR3, FCOLOUR4, COUNT).
+        template<typename ScalarVisitor, typename VectorVisitor, typename MatrixVisitor>
+        [[nodiscard]] bool visitNumericType( ScalarVisitor&& onScalar,
+                                             VectorVisitor&& onVector,
+                                             MatrixVisitor&& onMatrix ) const;
     };
 
     class EditorComponent final : public PlatformContextComponent, public GUIDWrapper
@@ -210,6 +219,7 @@ namespace XML
 
         PROPERTY_RW(Str<128>, name, "");
         PROPERTY_R( ComponentType, componentType, ComponentType::COUNT );
+        PROPERTY_R( bool, loading, false ); ///< True while the fields get their values from a scene file
 
       protected:
         /// Dispatch the callback and report whether the scene needs saving.
@@ -219,6 +229,7 @@ namespace XML
 
         bool saveCache(ByteBuffer& outputBuffer) const;
         bool loadCache(ByteBuffer& inputBuffer);
+        static void SkipSaved(ByteBuffer& inputBuffer);
 
         void saveFieldToXML(const EditorComponentField& field, const XML::Node& pt) const;
         void loadFieldFromXML(EditorComponentField& field, const XML::Node& pt);
@@ -265,6 +276,11 @@ namespace XML
             static bool loadCache( EditorComponent& comp, ByteBuffer& inputBuffer )
             {
                 return comp.loadCache(inputBuffer);
+            }
+
+            static void SkipSaved( ByteBuffer& inputBuffer )
+            {
+                EditorComponent::SkipSaved( inputBuffer );
             }
 
             friend class Divide::SceneNode;

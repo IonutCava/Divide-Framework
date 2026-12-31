@@ -2,9 +2,74 @@
 
 #include "Headers/SceneState.h"
 #include "Platform/Video/Headers/RenderStagePass.h"
+#include "Utility/Headers/XMLNode.h"
 
 namespace Divide
 {
+    FogDetails LoadSceneFog( const XML::Node& sceneTree, const FogDetails& defaults )
+    {
+        FogDetails result = defaults;
+        const XML::Node fog = sceneTree.child( "fog" );
+        if ( !fog.valid() )
+        {
+            return result;
+        }
+
+        const XML::Node colour = fog.child( "fogColour" );
+        result._colourAndDensity.r = colour.attribute<F32>( "r", result._colourAndDensity.r );
+        result._colourAndDensity.g = colour.attribute<F32>( "g", result._colourAndDensity.g );
+        result._colourAndDensity.b = colour.attribute<F32>( "b", result._colourAndDensity.b );
+        result._colourAndDensity.a = fog.child( "fogDensity" ).value( result._colourAndDensity.a );
+        result._colourSunScatter.a = fog.child( "fogScatter" ).value( result._colourSunScatter.a );
+        return result;
+    }
+
+    void SaveSceneFog( const XML::Node& sceneTree, const FogDetails& fog )
+    {
+        const XML::Node fogNode = sceneTree.ensureChild( "fog" );
+        fogNode.ensureChild( "fogDensity" ).setValue( fog._colourAndDensity.a );
+        fogNode.ensureChild( "fogScatter" ).setValue( fog._colourSunScatter.a );
+        fogNode.ensureChild( "fogColour" ).setAttribute( "r", fog._colourAndDensity.r );
+        fogNode.ensureChild( "fogColour" ).setAttribute( "g", fog._colourAndDensity.g );
+        fogNode.ensureChild( "fogColour" ).setAttribute( "b", fog._colourAndDensity.b );
+    }
+
+    std::optional<FColour3> LoadSceneNightFogColour( const XML::Node& sceneTree )
+    {
+        const XML::Node colour = sceneTree.child( "fog" ).child( "fogNightColour" );
+        if ( !colour.valid() )
+        {
+            return std::nullopt;
+        }
+        return FColour3{ colour.attribute<F32>( "r", 0.f ), colour.attribute<F32>( "g", 0.f ), colour.attribute<F32>( "b", 0.f ) };
+    }
+
+    void SaveSceneNightFogColour( const XML::Node& sceneTree, const std::optional<FColour3>& colour )
+    {
+        if ( colour.has_value() )
+        {
+            const XML::Node node = sceneTree.ensureChild( "fog" ).ensureChild( "fogNightColour" );
+            node.setAttribute( "r", colour->r );
+            node.setAttribute( "g", colour->g );
+            node.setAttribute( "b", colour->b );
+        }
+    }
+
+    FColour3 FogColourInDarkness( const FColour3& day, const std::optional<FColour3>& night, const F32 darkness ) noexcept
+    {
+        return night.has_value() ? Lerp( day, *night, darkness ) : day;
+    }
+
+    bool LoadSavedStateEnabled( const XML::Node& sceneTree )
+    {
+        return sceneTree.child( "savedState" ).attribute( "enabled", true );
+    }
+
+    void SaveSavedStateEnabled( const XML::Node& sceneTree, const bool enabled )
+    {
+        sceneTree.ensureChild( "savedState" ).setAttribute( "enabled", enabled );
+    }
+
     void SceneStatePerPlayer::resetMoveDirections() noexcept
     {
         _moveFB.reset();
@@ -20,6 +85,7 @@ namespace Divide
     {
         resetMoveDirections();
 
+        _viewEffects = {};
         _cameraUnderwater = false;
         _cameraUpdated = false;
         _overrideCamera = nullptr;

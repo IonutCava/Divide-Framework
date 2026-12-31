@@ -36,7 +36,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "Core/Headers/PlatformContextComponent.h"
 #include "Geometry/Shapes/Headers/Object3D.h"
 
-#include <ImGuiMisc/imguifilesystem/imguifilesystem.h>
+struct ImVec4;
 
 namespace Divide
 {
@@ -45,23 +45,27 @@ namespace Divide
     class Texture;
 
     class MenuBar final : public PlatformContextComponent, NonMovable {
-        enum class DebugObject : U8 {
-            SPONZA = 0,
-            COUNT
+    public:
+        enum class Command : U8 {
+            NONE = 0,
+            NEW_SCENE,
+            SAVE_SCENE,
+            SAVE_SCENE_AS
         };
 
-    public:
         explicit MenuBar(PlatformContext& context, bool mainMenu);
         ~MenuBar();
         void draw(bool readOnly, bool optionsOpen);
         void updateTitleDragArea() const;
         [[nodiscard]] static ImVec4 FrameTimingColour( F32 elapsedMS, I16 frameRateLimit );
 
+        PROPERTY_RW( Command, queuedCommand, Command::NONE ); ///< Runs with the next draw, for keyboard shortcuts
+
     protected:
         void drawFileMenu(bool modifierPressed);
         void drawEditMenu(bool modifierPressed) const;
         void drawProjectMenu(bool modifierPressed) const;
-        void drawObjectMenu(bool modifierPressed);
+        void drawObjectMenu();
         void drawToolsMenu(bool modifierPressed);
         void drawWindowsMenu(bool modifierPressed) const;
         void drawPostFXMenu(bool modifierPressed) const;
@@ -74,9 +78,9 @@ namespace Divide
         F32 drawUIScaleControl( F32 leftLimit, F32 rightLimit ) const;
         F32 drawDiagnosticsControl( F32 leftLimit, F32 rightLimit ) const;
         void drawAboutDialog();
-        void spawnDebugObject(DebugObject object, bool modifierPressed) const;
 
-        void saveAndDrawModalPopup( const SceneEntry& targetScene );
+        void run( Command command );
+        void saveAndDrawModalPopup( const SceneEntry* copy = nullptr );
 
     protected:
         bool _isMainMenu = true;
@@ -84,20 +88,16 @@ namespace Divide
         bool _restartPopup = false;
         bool _newScenePopup = false;
         bool _saveSceneAsPopup = false;
+        bool _openSceneCopy = true;
         bool _closePopup = false;
         bool _savePopup = false;
         bool _aboutPopup = false;
-        SceneNodeType _newPrimitiveType = SceneNodeType::COUNT;
-        DebugObject _debugObject = DebugObject::COUNT;
         
         string _errorMsg = "";
         vector<Handle<Texture>> _previewTextures;
         Handle<Texture> _logoIcon = INVALID_HANDLE<Texture>;
         F32 _menuBarClipBottom = 0.f;
         Rect<I32> _titleDragArea{};
-        
-        ImGuiFs::Dialog _sceneOpenDialog;
-        ImGuiFs::Dialog _sceneSaveDialog;
     };
 
     FWD_DECLARE_MANAGED_CLASS(MenuBar);

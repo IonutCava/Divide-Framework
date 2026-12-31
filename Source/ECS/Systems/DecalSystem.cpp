@@ -8,6 +8,7 @@
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/IMPrimitiveDescriptors.h"
 #include "Rendering/Decals/Headers/DecalPool.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -61,7 +62,6 @@ namespace Divide
 
         if ( pool.definitionGeneration() != _definitionGeneration )
         {
-            // New definitions arrived: components that could not resolve theirs try again
             _definitionGeneration = pool.definitionGeneration();
             for ( DecalComponent* comp : _componentCache )
             {
@@ -101,7 +101,6 @@ namespace Divide
                 const Str<64>& name = comp.settings().definitionName();
                 if ( name.empty() )
                 {
-                    // A component the editor just added has no definition yet
                     return false;
                 }
                 definition = pool.findDefinition( name );
@@ -109,7 +108,6 @@ namespace Divide
                 {
                     if constexpr ( Config::Build::ENABLE_EDITOR )
                     {
-                        // The editor loads definitions the scene did not start with; the decal draws once its definition arrives
                         if ( pool.requestDefinition( name ) )
                         {
                             return false;
@@ -122,15 +120,14 @@ namespace Divide
                         reported = true;
                         if constexpr ( Config::Build::ENABLE_EDITOR )
                         {
-                            Console::errorfn( "DecalSystem: node [ {} ] names decal definition [ {} ], but the scene already holds {} definitions; the decal is not drawn",
+                            Console::errorfn( LOCALE_STR( "ERROR_DECAL_DECALSYSTEM_DEFINITION_TABLE_FULL" ),
                                               comp.parentSGN()->name(),
                                               name,
                                               Config::Decals::MAX_DECAL_DEFINITIONS );
                         }
                         else
                         {
-                            Console::errorfn( "DecalSystem: node [ {} ] names decal definition [ {} ], which the scene did not load; the decal is not drawn",
-                                              comp.parentSGN()->name(), name );
+                            Console::errorfn( LOCALE_STR( "ERROR_DECAL_DECALSYSTEM_NODE_NAMES_DECAL_DEFINITION_WHICH" ), comp.parentSGN()->name(), name );
                         }
                     }
                     return false;
@@ -226,7 +223,7 @@ namespace Divide
                 if ( !_reportedSlotsFull )
                 {
                     _reportedSlotsFull = true;
-                    Console::errorfn( "DecalSystem: all {} authored decal slots are in use; further decals are not drawn until slots free up",
+                    Console::errorfn( LOCALE_STR( "ERROR_DECAL_DECALSYSTEM_ALL_AUTHORED_DECAL_SLOTS_USE" ),
                                       Decals::DecalStore::AUTHORED_SLOT_COUNT );
                 }
                 break;
@@ -249,12 +246,11 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
-        // Other debug primitives use a GUID plus a small offset, so negative IDs cannot collide with them
+        // Negative, as other debug primitives use a GUID plus a small offset
         const auto debugID = []( const I64 guid, const I64 part ) noexcept
         {
             return -( guid * 2 + part ) - 1;
         };
-        // The selection colours the rendering component uses for its own gizmo
         const UColour4 colour = editMode ? UColour4( 255, 255, 255, 255 ) : UColour4( 64, 255, 128, 255 );
 
         refreshComponentCache();
@@ -285,7 +281,6 @@ namespace Divide
             box.colour = colour;
             gfxInOut.debugDrawOBB( debugID( node->getGUID(), 0 ), box );
 
-            // An arrowhead from the centre to the back face: the decal projects along -Z
             IM::ConeDescriptor direction{};
             direction.root      = position - axisZ * ( size.z * 0.5f );
             direction.direction = axisZ;
