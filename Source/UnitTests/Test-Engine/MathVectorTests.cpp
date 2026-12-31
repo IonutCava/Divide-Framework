@@ -4,6 +4,7 @@
 
 #include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
 #include "Core/Math/BoundingVolumes/Headers/OBB.h"
+#include "Core/Math/Headers/Ray.h"
 #include "Core/Math/Headers/TransformInterface.h"
 
 namespace Divide
@@ -193,6 +194,49 @@ TEST_CASE( "A box flattened by a zero scale keeps finite corners", "[math_vector
         }
         CHECK( box.cornerPoint( 0u ).compare( world * boxMin, 1e-4f ) );
         CHECK( box.cornerPoint( 7u ).compare( world * boxMax, 1e-4f ) );
+    }
+}
+
+TEST_CASE( "A box flattened by a zero scale has no extent along that direction", "[math_vectors_test]" )
+{
+    constexpr F32 RAY_LENGTH = 100.f;
+
+    const quatf rotation( Angle::to_RADIANS( vec3<Angle::DEGREES_F>( 20.f, 40.f, -60.f ) ) );
+    const mat4<F32> turn( VECTOR3_ZERO, VECTOR3_UNIT, rotation );
+    const std::array<float3, 3> axes
+    {
+        ( turn * float4( WORLD_X_AXIS, 0.f ) ).xyz,
+        ( turn * float4( WORLD_Y_AXIS, 0.f ) ).xyz,
+        ( turn * float4( WORLD_Z_AXIS, 0.f ) ).xyz
+    };
+
+    const U8 flatAxes = GENERATE( to_U8( 1 ), to_U8( 2 ), to_U8( 3 ), to_U8( 4 ), to_U8( 5 ), to_U8( 6 ), to_U8( 7 ) );
+    CAPTURE( to_U32( flatAxes ) );
+
+    float3 scale = VECTOR3_UNIT;
+    for ( U8 i = 0u; i < 3u; ++i )
+    {
+        if ( ( flatAxes & ( 1u << i ) ) != 0u )
+        {
+            scale[i] = 0.f;
+        }
+    }
+
+    OBB box{};
+    const mat4<F32> world( float3{ 5.f, 6.f, 7.f }, scale, rotation );
+    box.fromBoundingBox( BoundingBox{ float3{ -2.f }, float3{ 2.f } }, world );
+
+    CHECK( box.containsPoint( box.position() ) );
+    for ( U8 i = 0u; i < 3u; ++i )
+    {
+        CAPTURE( to_U32( i ) );
+        const bool isFlat = scale[i] == 0.f;
+        const float3 beside = box.position() + axes[i];
+        CHECK( box.containsPoint( beside ) == !isFlat );
+
+        const float3& along = axes[( i + 1u ) % 3u];
+        const Ray ray{ beside - along * 10.f, along };
+        CHECK( box.intersect( GetIntersectionRay( ray ), 0.f, RAY_LENGTH ).hit == !isFlat );
     }
 }
 
