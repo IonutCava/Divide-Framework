@@ -12,11 +12,13 @@
 #include "Geometry/Animations/Headers/Bone.h"
 #include "Geometry/Animations/Headers/GreyboxCharacter.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
+#include "Geometry/Animations/Headers/Skeleton.h"
 #include "Geometry/Importer/Headers/DVDConverter.h"
 #include "Geometry/Importer/Headers/MeshImporter.h"
 #include "Geometry/Material/Headers/LegacyMaterialConversion.h"
 #include "UnitTests/Test-Engine/ConsoleScope.h"
 #include "Geometry/Shapes/Headers/Mesh.h"
+#include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Geometry/Shapes/Headers/Object3DTriangleList.h"
 #include "Graphs/Headers/SceneNode.h"
 #include "Graphs/Headers/SceneGraphNode.h"
@@ -426,11 +428,12 @@ namespace Divide
     TEST_CASE( "Vertex colours round to the nearest 16-bit value and clamp to the unit range", "[mesh_import]" )
     {
         using Colour = VertexBuffer::Colour;
-        CHECK( VertexBuffer::PackColour( float4( 1.f, 1.f, 1.f, 1.f ) ) == Colour( U16_MAX ) );
-        CHECK( VertexBuffer::PackColour( float4( 0.f, 0.5f, 0.25f, 0.75f ) ) == Colour( 0u, 32768u, 16384u, 49151u ) );
-        CHECK( VertexBuffer::PackColour( float4( -1.f, 2.f, 1.f / 65535.f, 0.499f / 65535.f ) ) == Colour( 0u, U16_MAX, 1u, 0u ) );
+        CHECK( VertexBuffer::PackColour( FColour4( 1.f, 1.f, 1.f, 1.f ) ) == Colour( U16_MAX ) );
+        CHECK( VertexBuffer::PackColour( FColour4( 0.f, 0.5f, 0.25f, 0.75f ) ) == Colour( 0u, 32768u, 16384u, 49151u ) );
+        CHECK( VertexBuffer::PackColour( FColour4( -1.f, 2.f, 1.f / 65535.f, 0.499f / 65535.f ) ) == Colour( 0u, U16_MAX, 1u, 0u ) );
         // 8-bit sources expand exactly
-        CHECK( VertexBuffer::PackColour( float4( 128.f / 255.f, 1.f / 255.f, 0.f, 1.f ) ) == Colour( 128u * 257u, 257u, 0u, U16_MAX ) );
+        CHECK( VertexBuffer::PackColour( FColour4( 128.f / 255.f, 1.f / 255.f, 0.f, 1.f ) ) == Colour( 128u * 257u, 257u, 0u, U16_MAX ) );
+        CHECK( VertexBuffer::PackColour( FColour3( 0.f, 0.5f, 0.25f ) ) == Colour( 0u, 32768u, 16384u, U16_MAX ) );
     }
 
     TEST_CASE( "Vertex colours land at their attribute offset without overwriting neighbouring attributes", "[mesh_import]" )
@@ -654,6 +657,8 @@ namespace Divide
 
     TEST_CASE( "Import normalization rejects invalid settings before changing the scene", "[mesh_import][render_smoke]" )
     {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         aiScene scene;
         scene.mRootNode = new aiNode{};
         const aiMatrix4x4 original = scene.mRootNode->mTransformation;
@@ -1382,6 +1387,85 @@ namespace Divide
         CHECK( Get( original ) == nullptr );
     }
 
+    TEST_CASE( "Submesh resources stay with the owning geometry buffer", "[mesh_import][editor]" )
+    {
+        Import::SubMeshData data{};
+        data.name( "shared-name" );
+        data._index = 7u;
+        const auto original = Import::SubMeshDescriptor( data, 1u, 3u );
+        CHECK( original.data().x == 3u );
+        CHECK( original.data().y == 7u );
+        CHECK( original.getHash() == Import::SubMeshDescriptor( data, 1u, 3u ).getHash() );
+        CHECK( original.getHash() != Import::SubMeshDescriptor( data, 2u, 3u ).getHash() );
+        CHECK( original.getHash() != Import::SubMeshDescriptor( data, 0x100000001ull, 3u ).getHash() );
+    }
+
+    TEST_CASE( "The node of an animated model only keeps the axis correction of the import", "[mesh_import]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        Application app;
+        PlatformContext context{ app };
+
+        aiNode root;
+        aiMatrix4x4 rotation, translation, basis;
+        aiMatrix4x4::RotationX( -AI_MATH_HALF_PI_F, rotation );
+        aiMatrix4x4::Translation( { 1.f, 2.f, 3.f }, translation );
+        aiMatrix4x4::Scaling( { 0.01f, 0.01f, 0.01f }, basis );
+        root.mTransformation = translation * rotation;
+
+        MeshNodeData imported;
+        CHECK( DVDConverter::PopulateNodeData( &root, imported, basis ) == 0u );
+        CHECK( ModelNodeTransform( imported, nullptr ).compare( imported._transform, EPSILON_F32 ) );
+
+        Animation::GreyboxCharacterDescriptor descriptor{};
+        descriptor._jointCount = Animation::GreyboxCharacterDescriptor::MIN_JOINTS;
+        Animation::GreyboxCharacter character = Animation::BuildGreyboxCharacter( descriptor );
+        REQUIRE( character._root != nullptr );
+        AnimUtils::TransformMatrix( root.mTransformation, character._root->_localTransform );
+
+        SceneAnimator animator{ false };
+        REQUIRE( animator.init( context, MOV( character._root ) ) );
+
+        mat4<F32> expected;
+        AnimUtils::TransformMatrix( basis, expected );
+        CHECK( ModelNodeTransform( imported, &animator ).compare( expected, 0.0001f ) );
+    }
+
+    TEST_CASE( "Rigid parts of an animated model keep the root transform that its skinned meshes get from their pose", "[mesh_import]" )
+    {
+        const auto toMatrix = []( const aiVector3D& scale, const F32 angle, const aiVector3D& translation )
+        {
+            mat4<F32> ret;
+            AnimUtils::TransformMatrix( aiMatrix4x4( scale, aiQuaternion( aiVector3D( 1.f, 0.f, 0.f ), angle ), translation ), ret );
+            return ret;
+        };
+
+        // root -> armature -> skinned character and rigid belt, armature -> hand -> rigid weapon
+        const mat4<F32> root     = toMatrix( { 2.f, 2.f, 2.f }, -AI_MATH_HALF_PI_F, { 1.f, 2.f, 3.f } );
+        const mat4<F32> armature = toMatrix( { 0.5f, 0.5f, 0.5f }, 0.7f, { -4.f, 0.f, 1.f } );
+        const mat4<F32> hand     = toMatrix( { 1.f, 1.f, 1.f }, 0.3f, { 0.f, 5.f, 0.f } );
+        const mat4<F32> weapon   = toMatrix( { 1.f, 1.f, 3.f }, 1.1f, { 0.f, 0.f, 6.f } );
+
+        mat4<F32> rigid = root;
+        const mat4<F32> armatureNode = ModelChildTransform( armature, true, rigid );
+        CHECK( armatureNode.compare( armature, EPSILON_F32 ) );
+        CHECK( (rigid * armatureNode).compare( armature * root, 0.0001f ) );
+
+        const mat4<F32> handNode = ModelChildTransform( hand, false, rigid );
+        CHECK( rigid.compare( MAT4_IDENTITY, EPSILON_F32 ) );
+        const mat4<F32> weaponNode = ModelChildTransform( weapon, false, rigid );
+        CHECK( weaponNode.compare( weapon, EPSILON_F32 ) );
+        CHECK( (weaponNode * handNode * armatureNode).compare( weapon * hand * armature * root, 0.0001f ) );
+
+        // A node scaled to zero has no inverse
+        const mat4<F32> hidden = toMatrix( { 0.f, 0.f, 0.f }, 0.3f, { 1.f, 0.f, 0.f } );
+        rigid = root;
+        CHECK( ModelChildTransform( hidden, true, rigid ).compare( hidden, EPSILON_F32 ) );
+        CHECK( rigid.compare( MAT4_IDENTITY, EPSILON_F32 ) );
+    }
+
     TEST_CASE( "Model transform nodes carry their own names", "[mesh_import]" )
     {
         MeshNodeData root{};
@@ -1448,6 +1532,43 @@ namespace Divide
         CHECK( RegisterBoneBinding( excessBone, offset, lastIndex ) == BoneBindingStatus::LIMIT_EXCEEDED );
         CHECK( excessBone._boneID == Bone::INVALID_BONE_IDX );
         CHECK( lastIndex == Config::MAX_BONE_COUNT_PER_NODE );
+    }
+
+    TEST_CASE( "A bind pose that scales its vertices skins with matrices", "[mesh_import][animation]" )
+    {
+        using namespace Animation;
+        using namespace DVDConverter::detail;
+
+        // Bones own the children they are constructed with
+        Bone root{ "root", nullptr };
+        Bone* const joint = new Bone{ "joint", &root };
+
+        JointTransform local;
+        local._translation.set( 3.f, 45.f, -5.f );
+        local._rotation.fromEuler( Angle::DEGREES_F( 20.f ), Angle::DEGREES_F( 70.f ), Angle::DEGREES_F( -35.f ) );
+        joint->_localTransform = ToMatrix( local );
+        joint->_offsetMatrix = joint->_localTransform.getInverse();
+        joint->_boneID = 0u;
+        CHECK_FALSE( BindPoseNeedsMatrixSkinning( root ) );
+
+        // A scale above the joint that the inverse bind matrix does not undo, as when an exporter resizes the whole model
+        JointTransform rootLocal;
+        rootLocal._scale.set( 1.85f );
+        root._localTransform = ToMatrix( rootLocal );
+        CHECK( BindPoseNeedsMatrixSkinning( root ) );
+
+        // The same scale, undone by the inverse bind matrix
+        joint->_offsetMatrix = ( joint->_localTransform * root._localTransform ).getInverse();
+        CHECK_FALSE( BindPoseNeedsMatrixSkinning( root ) );
+
+        rootLocal._scale.set( -1.f, 1.f, 1.f );
+        root._localTransform = ToMatrix( rootLocal );
+        joint->_offsetMatrix = joint->_localTransform.getInverse();
+        CHECK( BindPoseNeedsMatrixSkinning( root ) );
+
+        // Only bones that move vertices count
+        joint->_boneID = Bone::INVALID_BONE_IDX;
+        CHECK_FALSE( BindPoseNeedsMatrixSkinning( root ) );
     }
 
     namespace
@@ -2439,7 +2560,7 @@ namespace Divide
 
         const DielectricSpecular specular{ ._colour = { 0.5f, 2.f, 1.f }, ._factor = 0.25f, ._ior = 1.5f };
         const F32 reflectance = IORReflectance( specular._ior );
-        const float4 expectedSpecular{ reflectance * 0.5f, reflectance * 2.f, reflectance, 0.25f };
+        const FColour4 expectedSpecular{ reflectance * 0.5f, reflectance * 2.f, reflectance, 0.25f };
 
         SECTION( "Dielectric specular terms alone make a block with an empty transform mask" )
         {

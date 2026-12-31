@@ -4,6 +4,7 @@
 
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/RenderBackend/Vulkan/Headers/VKWrapper.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide {
     namespace
@@ -67,7 +68,7 @@ namespace Divide {
                 static std::atomic_bool s_fallbackLogged{ false };
                 if ( !s_fallbackLogged.exchange( true ) )
                 {
-                    Console::warnfn( "Vulkan: this device cannot sample custom border colours without a format; samplers use the nearest built-in border colour instead." );
+                    Console::warnfn( LOCALE_STR( "WARN_VK_VULKAN_THIS_DEVICE_CANNOT_SAMPLE_CUSTOM" ) );
                 }
                 borderColour = NearestBuiltInBorderColour( borderColour, descriptor._customBorderColour );
             }
@@ -76,7 +77,7 @@ namespace Divide {
                 static std::atomic_bool s_limitLogged{ false };
                 if ( !s_limitLogged.exchange( true ) )
                 {
-                    Console::warnfn( "Vulkan: reached the device limit of {} custom border colour samplers; further samplers use the nearest built-in border colour instead.", device.maxCustomBorderColourSamplers() );
+                    Console::warnfn( LOCALE_STR( "WARN_VK_VULKAN_REACHED_DEVICE_LIMIT_CUSTOM_BORDER" ), device.maxCustomBorderColourSamplers() );
                 }
                 borderColour = NearestBuiltInBorderColour( borderColour, descriptor._customBorderColour );
             }
@@ -122,7 +123,7 @@ namespace Divide {
             static std::atomic_bool s_failureLogged{ false };
             if ( !s_failureLogged.exchange( true ) )
             {
-                Console::errorfn( "Vulkan: failed to create sampler {}: {}", GetHash( descriptor ), VKErrorString( result ) );
+                Console::errorfn( LOCALE_STR( "ERROR_VK_VULKAN_FAILED_CREATE_SAMPLER" ), GetHash( descriptor ), VKErrorString( result ) );
             }
             return VK_NULL_HANDLE;
         }

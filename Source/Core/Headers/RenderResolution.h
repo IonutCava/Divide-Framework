@@ -103,6 +103,25 @@ namespace Divide
         }
     }
 
+    /// Converts a mouse position from window units to pixels of the rendering resolution, which is what CEGUI and scene
+    /// picking work in. Positions on the bars around the picture move to its nearest edge.
+    [[nodiscard]] inline int2 WindowToRenderPosition( const int2 position, const vec2<U16> window, const vec2<U16> drawable, const vec2<U16> render ) noexcept
+    {
+        const Rect<I32> picture = FitRenderViewport( drawable, render );
+        if ( window.x == 0 || window.y == 0 || picture.z <= 0 || picture.w <= 0 )
+        {
+            return position;
+        }
+
+        const auto convert = []( const I32 value, const U16 windowSize, const U16 drawableSize, const I32 pictureStart, const I32 pictureSize, const U16 renderSize )
+        {
+            const D64 pixel = to_D64( value ) * drawableSize / windowSize;
+            return std::clamp( to_I32( ( pixel - pictureStart ) * renderSize / pictureSize ), 0, renderSize - 1 );
+        };
+        return { convert( position.x, window.x, drawable.x, picture.x, picture.z, render.x ),
+                 convert( position.y, window.y, drawable.y, picture.y, picture.w, render.y ) };
+    }
+
     inline void ResizePerspectiveCamera( Camera& camera, const F32 aspectRatio )
     {
         const auto& state = camera.snapshot();
@@ -114,5 +133,18 @@ namespace Divide
             camera.setProjection( aspectRatio, verticalFoV, state._zPlanes );
             camera.updateLookAt();
         }
+    }
+
+    inline void FitSavedCamera( Camera& camera, const Camera& view )
+    {
+        const auto& state = camera.snapshot();
+        const bool hasUsableShape = state._isOrthoCamera || state._aspectRatio > 0.f;
+        if ( !hasUsableShape )
+        {
+            camera.setProjection( view.snapshot()._aspectRatio, view.snapshot()._fov, state._zPlanes );
+            camera.updateLookAt();
+            return;
+        }
+        ResizePerspectiveCamera( camera, view.snapshot()._aspectRatio );
     }
 }

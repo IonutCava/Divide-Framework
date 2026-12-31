@@ -3,6 +3,7 @@
 #include "UnitTests/Test-Engine/AllocationTrackerTestAccess.h"
 
 #include "Platform/File/Headers/FileManagement.h"
+#include "UnitTests/Test-Platform/TemporaryDirectory.h"
 #include "Utility/Headers/XMLNode.h"
 
 namespace Divide
@@ -284,6 +285,36 @@ namespace Divide
         CHECK( sensitive.root().child( "config" ).child( "runtime" ).child( "assetLoaderThreads" ).value( 0 ) == 3 );
     }
 
+    TEST_CASE( "XML nodes list the attributes and children a reader does not know", "[xml][xml_node]" )
+    {
+        constexpr std::string_view text = "<rule field=\"slope\" fullTO=\"3\" weight=\"1\"><!-- note --><density/><Size/><extra/></rule>";
+        constexpr std::array<std::string_view, 3u> attributes{ "field", "fullTo", "weight" };
+        constexpr std::array<std::string_view, 2u> children{ "density", "size" };
+
+        XML::Document sensitive{};
+        REQUIRE( sensitive.parse( text, XML::Whitespace::TRIM, "sensitive" ) );
+        const XML::Node rule = sensitive.root().child( "rule" );
+        const vector<std::string_view> unknownAttributes = rule.unknownAttributes( attributes );
+        REQUIRE( unknownAttributes.size() == 1u );
+        CHECK( unknownAttributes[0] == "fullTO" );
+        const vector<XML::Node> unknownChildren = rule.unknownChildren( children );
+        REQUIRE( unknownChildren.size() == 2u );
+        CHECK( unknownChildren[0].name() == "Size" );
+        CHECK( unknownChildren[1].name() == "extra" );
+        CHECK( rule.unknownAttributes( {} ).size() == 3u );
+
+        XML::Document insensitive{ XML::KeyCase::INSENSITIVE };
+        REQUIRE( insensitive.parse( text, XML::Whitespace::TRIM, "insensitive" ) );
+        const XML::Node looseRule = insensitive.root().child( "rule" );
+        CHECK( looseRule.unknownAttributes( attributes ).empty() );
+        const vector<XML::Node> looseChildren = looseRule.unknownChildren( children );
+        REQUIRE( looseChildren.size() == 1u );
+        CHECK( looseChildren[0].name() == "extra" );
+
+        CHECK( XML::Node{}.unknownAttributes( attributes ).empty() );
+        CHECK( XML::Node{}.unknownChildren( children ).empty() );
+    }
+
     TEST_CASE( "XML writes build trees that read back with the same data", "[xml][xml_node]" )
     {
         XML::Document document{};
@@ -406,6 +437,27 @@ namespace Divide
         const XML::Node node = entities.root().child( "entities" ).child( "node" );
         CHECK( node.attribute( "name" ) == std::optional<std::string_view>{ "Rock & Moss" } );
         CHECK( node.child( "note" ).text() == "a < b > c \"quoted\" 'single' A" );
+    }
+
+    TEST_CASE( "XML files keep names outside the system code page", "[xml][xml_node]" )
+    {
+        const TemporaryDirectory directory{ "divide-xml-names" };
+        const ResourcePath file{ directory._path.fileSystemPath() / u8"\u753b\u50cf.xml" };
+
+        XML::Document document;
+        REQUIRE( document.parse( "<Icon>\xE7\x94\xBB\xE5\x83\x8F.png</Icon>", XML::Whitespace::KEEP, "names" ) );
+        REQUIRE( document.save( file, XML::Indent::FOUR_SPACES ) );
+
+        XML::Document loaded;
+        string error;
+        REQUIRE( loaded.load( file, XML::Whitespace::KEEP, &error ) );
+        CHECK( loaded.root().child( "Icon" ).text() == "\xE7\x94\xBB\xE5\x83\x8F.png" );
+
+        const ResourcePath malformed{ directory._path.fileSystemPath() / u8"\u753b.xml" };
+        WriteBinary( directory._path, "malformed.xml", "<Icon>" );
+        REQUIRE( movePath( directory._path / "malformed.xml", malformed ) == FileError::NONE );
+        CHECK_FALSE( loaded.load( malformed, XML::Whitespace::KEEP, &error ) );
+        CHECK_FALSE( error.empty() );
     }
 
     TEST_CASE( "XML files save and load through the file system", "[xml][xml_node]" )

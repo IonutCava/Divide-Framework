@@ -166,6 +166,16 @@
 				<debugFocus>false</debugFocus>
 				<!-- Manual dof calculation -->
 				<manualDoF>false</manualDoF>
+				<!-- STANDARD: an even blur. BOKEH: bright points open into discs in the shape of the lens -->
+				<blurType>STANDARD</blurType>
+				<!-- BOKEH: how much bright points win over darker surroundings, 0 to 1 -->
+				<highlights>0.5</highlights>
+				<!-- BOKEH: how much brighter discs are at their edge, 0 to 1 -->
+				<discRim>0</discRim>
+				<!-- BOKEH: how much discs narrow towards the corners of the view, 0 to 1 -->
+				<catEye>0</catEye>
+				<!-- BOKEH: aperture blades, 5 to 8, or 0 for round discs -->
+				<blades>0</blades>
 			</dof>
 			<ssr>
 				<enabled>true</enabled>
@@ -234,6 +244,15 @@
 					<FadeDistance>0.99000001</FadeDistance>
 				</HalfRes>
 			</ssao>
+			<screenSpaceShadows>
+				<enabled>true</enabled>
+				<sampleCount>24</sampleCount>
+				<rayCount>6</rayCount>
+				<strength>0.75</strength>
+				<reach>0.349999994</reach>
+				<thickness>0.0500000007</thickness>
+				<fadeDistance>30</fadeDistance>
+			</screenSpaceShadows>
 		</postFX>
 		<shadowMapping>
 			<enabled>true</enabled>

@@ -53,15 +53,22 @@ namespace Divide
         public:
         static bool loadScene( Scene* activeScene );
         // Reads live scene state, so call it on the main thread outside the scene update.
-        [[nodiscard]] static bool snapshotSceneXML( const Scene* activeScene, XML::SaveSnapshot& snapshotOut );
+        [[nodiscard]] static bool snapshotSceneXML( const Scene* activeScene, const Str<256>& sceneName, XML::SaveSnapshot& snapshotOut );
         // Reads live scene state, so call it on the main thread outside the scene update. Leaves dataOut empty when
         // the scene has saving disabled.
         [[nodiscard]] static bool serializeSceneCache( Scene* activeScene, ByteBuffer& dataOut );
         // File I/O only; safe on any thread.
         [[nodiscard]] static bool writeSceneCache( const ResourcePath& path, ByteBuffer& data );
+        /// Advances the autosave timer by one frame and returns whether an autosave is due. Never due if the scene does
+        /// not save its state
+        [[nodiscard]] static bool AutoSaveDue( U64& timerUSInOut, U64 deltaTimeUS, bool savesState ) noexcept;
+        /// Puts a copy of the backup in the place of a current save that can't be read
+        [[nodiscard]] static bool restoreBackupSave( const ResourcePath& path );
+        /// The editor's own moves only: the rest of the save and its backup stays as it is
+        static void dropTransformEdits( const Scene& scene );
 
         static bool saveNodeToXML( Scene* activeScene, const SceneGraphNode* node );
-        static bool loadNodeFromXML( Scene* activeScene, SceneGraphNode* node );
+        static NodeLoadResult loadNodeFromXML( Scene* activeScene, SceneGraphNode* node, bool rebaseDefault );
     };
 
     enum class RenderStage : U8;
@@ -72,6 +79,7 @@ namespace Divide
 
         class ProjectManagerScene;
         class ProjectManagerEditor;
+        class ProjectManagerTestAccess;
         class ProjectManagerKernel;
         class ProjectManagerRenderPass;
         class ProjectManagerSSRAccessor;
@@ -157,10 +165,13 @@ namespace Divide
     {
         friend class Attorney::ProjectScenePool;
         friend class Attorney::ProjectManagerProject;
+        friend class Attorney::ProjectManagerTestAccess;
 
       public:
          [[nodiscard]] static bool CreateNewProject( const ProjectID& projectID );
          [[nodiscard]] static bool CreateNewScene( const SceneEntry& scene, const ProjectID& projectID );
+         /// A name for the files of a new scene that works on every platform
+         [[nodiscard]] static bool IsValidSceneName( std::string_view name );
 
       public:
 
@@ -182,6 +193,8 @@ namespace Divide
 
         /// A background scene load is running, or it finished and the main thread has not applied it yet.
         [[nodiscard]] bool sceneLoadInFlight() const noexcept { return _sceneLoad.inFlight(); }
+        /// Another scene is about to open or still loading, so edits of the active scene would be lost
+        [[nodiscard]] bool sceneSwitchPending() const noexcept { return IsSet( _sceneSwitchTarget ) || _sceneLoad.inFlight(); }
         /// Main thread. Applies a finished background load (unload previous, post-load, activate) and reports what happened.
         [[nodiscard]] SceneLoadPoll pollSceneLoad();
         /// Asks a queued load that has not started yet to give up (shutdown while loading).
@@ -190,6 +203,10 @@ namespace Divide
         void drainSceneLoad();
 
         [[nodiscard]] inline const SceneEntries& getSceneEntries() const noexcept { return _sceneEntries; }
+        /// Lists the scenes on disk again, with the script setting of the project
+        void readSceneEntries();
+        /// Looks at what is on disk now and ignores case
+        [[nodiscard]] bool isSceneNameTaken( std::string_view name ) const;
         [[nodiscard]] inline const ProjectStartupSceneConfig& startupSceneConfig() const noexcept { return _startupSceneConfig; }
 
         [[nodiscard]] inline ProjectManager& parent() noexcept { return _parentManager; }
@@ -197,6 +214,9 @@ namespace Divide
         PROPERTY_R_IW( ProjectID, id );
 
         PROPERTY_R(ScenePool, scenePool);
+
+        /// Trades some frame rate for newer input on screen: `<lowLatency>true</lowLatency>` in the project's config.xml.
+        PROPERTY_R_IW( bool, lowLatency, false );
 
       protected:
         [[nodiscard]] bool switchSceneInternal();
@@ -217,6 +237,8 @@ namespace Divide
 
         void runSceneLoad() noexcept;
         [[nodiscard]] bool completeSceneLoad();
+        /// The part of setActiveScene that brings back the scene's saved state
+        void startActiveScene( Scene& scene );
 
         SwitchSceneTarget _sceneSwitchTarget{};
         SceneLoadState _sceneLoad;
@@ -239,6 +261,7 @@ namespace Divide
 
         friend class Attorney::ProjectManagerScene;
         friend class Attorney::ProjectManagerEditor;
+        friend class Attorney::ProjectManagerTestAccess;
         friend class Attorney::ProjectManagerKernel;
         friend class Attorney::ProjectManagerRenderPass;
         friend class Attorney::ProjectManagerSSRAccessor;
@@ -264,10 +287,14 @@ namespace Divide
 
         [[nodiscard]] bool resetSelection( PlayerIndex idx, const bool resetIfLocked );
         void setSelected( PlayerIndex idx, const vector<SceneGraphNode*>& SGNs, bool recursive );
-        void onNodeDestroy( Scene* parentScene, SceneGraphNode* node );
+        void               onSelectionPruned( Scene& scene, PlayerIndex idx );
         void cullSceneGraph( const NodeCullParams& cullParams, const U16 cullFlags, VisibleNodeList<>& nodesOut );
         /// Searches the scenegraph for the specified nodeGUID and, if found, adds it (and its children) to nodesOut, followed by the sky if requested
-        void findNode( const float3& cameraEye, const I64 nodeGUID, bool includeSky, VisibleNodeList<>& nodesOut );
+        void findNode( const float3& cameraEye,
+                       I64 nodeGUID,
+                       SceneGraphNode* detachedRoot,
+                       bool includeSky,
+                       VisibleNodeList<>& nodesOut );
         /// init default culling values like max cull distance and other scene related states
         void initDefaultCullValues( RenderStage stage, NodeCullParams& cullParamsInOut ) noexcept;
         void getSortedReflectiveNodes( const Camera* camera, bool inView, VisibleNodeList<>& nodesOut ) const;
@@ -293,7 +320,14 @@ namespace Divide
             return _currentPlayerPass;
         }
 
+        /// msgCallback runs on the thread that writes the files, finishCallback on the main thread
         [[nodiscard]] bool saveActiveScene( bool toCache, bool deferred, const DELEGATE<void, std::string_view>& msgCallback = {}, const DELEGATE<void, bool>& finishCallback = {} );
+        /// Writes the open scene with its unsaved edits as a new scene of the project. The open scene stays open and unsaved
+        [[nodiscard]] bool saveActiveSceneCopy( const SceneEntry& copy, const DELEGATE<void, std::string_view>& msgCallback = {}, const DELEGATE<void, bool>& finishCallback = {} );
+
+        /// The save cache belongs to game mode: it is off while the editor runs or when this launch resolved editor startup to open
+        [[nodiscard]] bool sceneSaveCacheEnabled() const;
+        void dropSavedTransformEdits( const Scene& scene );
 
         [[nodiscard]] AI::Navigation::DivideRecast* recast() const noexcept
         {
@@ -303,6 +337,8 @@ namespace Divide
         [[nodiscard]] SceneEnvironmentProbePool* getEnvProbes() const noexcept;
 
         [[nodiscard]] U8 activePlayerCount() const noexcept;
+        /// The slot of the player shown in this view. Views have no gaps, but slots do once a player leaves
+        [[nodiscard]] PlayerIndex playerSlot( U8 view ) const noexcept;
 
         public:  /// Input
          [[nodiscard]] bool onKeyInternal(Input::KeyEvent& argInOut) override;
@@ -322,7 +358,6 @@ namespace Divide
         void mouseMovedExternally( const Input::MouseMoveEvent& arg );
 
         PROPERTY_R_IW(ProjectIDs, availableProjects);
-        PROPERTY_R(Project_uptr, activeProject, nullptr);
 
         [[nodiscard]] const PlatformContext& platformContext() const noexcept;
         [[nodiscard]]       PlatformContext& platformContext()       noexcept;
@@ -334,13 +369,20 @@ namespace Divide
         ProjectIDs& init( );
         void initPostLoadState( bool openEditor ) noexcept;
 
-        void addPlayerInternal( Scene* parentScene, SceneGraphNode* playerNode );
+        void addPlayerInternal( Scene* parentScene, SceneGraphNode* playerNode, PlayerIndex slot );
         void removePlayerInternal( Scene* parentScene, SceneGraphNode* playerNode );
 
-        void addPlayer( Scene* parentScene, SceneGraphNode* playerNode, bool queue );
+        /// The scene picks the slot, so queued adds and the gaps removed players leave cannot hand two nodes the same one
+        void addPlayer( Scene* parentScene, SceneGraphNode* playerNode, PlayerIndex slot, bool queue );
+        /// A deactivated scene's queued adds would land in slots its next activation hands out again
+        void dropQueuedPlayerAdds( const Scene* parentScene );
         void removePlayer( Scene* parentScene, SceneGraphNode* playerNode, bool queue );
 
+        [[nodiscard]] bool resetSelection( Scene* scene, PlayerIndex idx, bool resetIfLocked );
+
         void waitForSaveTask();
+        /// Queued by the autosave timer and by every save to the scene files. Stays queued while another save still writes
+        void saveQueuedSceneState();
 
     protected:
         [[nodiscard]] bool frameStarted( const FrameEvent& evt ) override;
@@ -352,11 +394,13 @@ namespace Divide
         [[nodiscard]] LightDataBinding prepareLightData( RenderStagePass stagePass, const CameraSnapshot& cameraSnapshot, GFX::MemoryBarrierCommand& memCmdInOut );
         [[nodiscard]] Camera* playerCamera( bool skipOverride = false ) const noexcept;
         [[nodiscard]] Camera* playerCamera( PlayerIndex idx, bool skipOverride = false ) const noexcept;
+        [[nodiscard]] I64 playerNodeGUID( PlayerIndex idx ) const noexcept; ///< -1 for an empty slot
         void editorPreviewNode( const I64 editorPreviewNode ) noexcept;
+        [[nodiscard]] Camera* displayCamera( PlayerIndex idx ) const noexcept;
         void currentPlayerPass( PlayerIndex idx );
-        BoundingSphere moveCameraToNode( Camera* camera, const SceneGraphNode* targetNode ) const;
-        bool saveNode( const SceneGraphNode* targetNode ) const;
-        bool loadNode( SceneGraphNode* targetNode ) const;
+        void refreshPlayerPass() noexcept; ///< The updates before the next view must not use a player who left
+        bool saveNode( const SceneGraphNode* targetNode );
+        NodeLoadResult loadNode( SceneGraphNode* targetNode, bool rebaseDefault );
         std::pair<Handle<Texture>, SamplerDescriptor> getSkyTexture() const;
         /// With asyncSceneLoad the startup scene loads on a loader thread: the caller keeps the main thread
         /// presenting and applies the result with pollSceneLoad(). Otherwise the load finishes before this returns.
@@ -367,6 +411,7 @@ namespace Divide
     private:
         /// Null while the startup scene is still loading or no project is active. Event listeners reachable from the SDL pump must use this.
         [[nodiscard]] Scene* activeSceneOrNull() const noexcept;
+        void startSaveTask( TaskPriority priority, DELEGATE<bool>&& write, const DELEGATE<void, bool>& finishCallback );
 
     private:
         bool _init = false;
@@ -383,7 +428,14 @@ namespace Divide
 
         bool _playerQueueDirty = false;
         bool _autoSaveQueued = false;
-        eastl::queue<std::pair<Scene*, SceneGraphNode*>>  _playerAddQueue;
+        bool _openEditorAtStartup = false;
+        struct QueuedPlayerAdd
+        {
+            Scene* _scene = nullptr;
+            SceneGraphNode* _node = nullptr;
+            PlayerIndex _slot = 0u;
+        };
+        eastl::queue<QueuedPlayerAdd>  _playerAddQueue;
         eastl::queue<std::pair<Scene*, SceneGraphNode*>>  _playerRemoveQueue;
         AI::Navigation::DivideRecast_uptr _recast;
 
@@ -393,6 +445,8 @@ namespace Divide
         vector<SceneGraphNode*> _committedSelection;
         VisibleNodeList<> _recentlyRenderedNodes;
 
+        // Destroyed first: unloading its scenes uses the members above
+        PROPERTY_R(Project_uptr, activeProject, nullptr);
     };
 
     namespace Attorney
@@ -435,14 +489,24 @@ namespace Divide
 
         class ProjectManagerScene
         {
-            static void addPlayer( Divide::ProjectManager& manager, Scene* parentScene, SceneGraphNode* playerNode, const bool queue )
+            static void addPlayer( Divide::ProjectManager& manager, Scene* parentScene, SceneGraphNode* playerNode, const PlayerIndex slot, const bool queue )
             {
-                manager.addPlayer( parentScene, playerNode, queue );
+                manager.addPlayer( parentScene, playerNode, slot, queue );
+            }
+
+            static void dropQueuedPlayerAdds( Divide::ProjectManager& manager, const Scene* parentScene )
+            {
+                manager.dropQueuedPlayerAdds( parentScene );
             }
 
             static void removePlayer( Divide::ProjectManager& manager, Scene* parentScene, SceneGraphNode* playerNode, const bool queue )
             {
                 manager.removePlayer( parentScene, playerNode, queue );
+            }
+
+            static void clearSelection( Divide::ProjectManager& manager, Scene* scene, const PlayerIndex idx )
+            {
+                DIVIDE_EXPECTED_CALL( manager.resetSelection( scene, idx, true ) );
             }
 
             friend class Divide::Scene;
@@ -458,6 +522,11 @@ namespace Divide
             static void initPostLoadState( Divide::ProjectManager* manager, const bool openEditor ) noexcept
             {
                 manager->initPostLoadState( openEditor );
+            }
+
+            static void SetOpenEditorAtStartup( Divide::ProjectManager* manager, const bool openEditor ) noexcept
+            {
+                manager->_openEditorAtStartup = openEditor;
             }
 
             static ErrorCode loadStartupProject( Divide::ProjectManager* manager, const ProjectID& project, const std::optional<std::string>& scene )
@@ -480,9 +549,9 @@ namespace Divide
                 manager->currentPlayerPass( idx );
             }
 
-            [[nodiscard]] static Camera* playerCamera( const Divide::ProjectManager* manager, const PlayerIndex idx ) noexcept
+            [[nodiscard]] static Camera* displayCamera( const Divide::ProjectManager* manager, const PlayerIndex idx ) noexcept
             {
-                return manager->playerCamera( idx, true );
+                return manager->displayCamera( idx );
             }
 
             static bool networkUpdate( Divide::ProjectManager* manager, const U64 frameCount )
@@ -500,14 +569,16 @@ namespace Divide
                 return manager->getEnvProbes();
             }
 
-            static bool saveNode( const Divide::ProjectManager* mgr, const SceneGraphNode* targetNode )
+            static bool saveNode( Divide::ProjectManager* mgr, const SceneGraphNode* targetNode )
             {
                 return mgr->saveNode( targetNode );
             }
 
-            static bool loadNode( const Divide::ProjectManager* mgr, SceneGraphNode* targetNode )
+            static NodeLoadResult loadNode( Divide::ProjectManager* mgr,
+                                            SceneGraphNode*         targetNode,
+                                            const bool              rebaseDefault )
             {
-                return mgr->loadNode( targetNode );
+                return mgr->loadNode( targetNode, rebaseDefault );
             }
 
             static Camera* playerCamera( const Divide::ProjectManager* mgr, bool skipOverride = false ) noexcept
@@ -518,6 +589,11 @@ namespace Divide
             static Camera* playerCamera( const Divide::ProjectManager* mgr, PlayerIndex idx, bool skipOverride = false ) noexcept
             {
                 return mgr->playerCamera( idx, skipOverride );
+            }
+
+            [[nodiscard]] static I64 playerNodeGUID( const Divide::ProjectManager* mgr, const PlayerIndex idx ) noexcept
+            {
+                return mgr->playerNodeGUID( idx );
             }
 
             static void editorPreviewNode( Divide::ProjectManager* mgr, const I64 editorPreviewNode )
@@ -540,6 +616,16 @@ namespace Divide
 
         class ProjectManagerCameraAccessor
         {
+            [[nodiscard]] static Camera* DisplayCamera( const Divide::ProjectManager* mgr ) noexcept
+            {
+                return mgr->displayCamera( mgr->playerPass() );
+            }
+
+            [[nodiscard]] static Camera* DisplayCamera( const Divide::ProjectManager& mgr, const PlayerIndex idx ) noexcept
+            {
+                return mgr.displayCamera( idx );
+            }
+
             static Camera* playerCamera( const Divide::ProjectManager* mgr, const bool skipOverride = false ) noexcept
             {
                 return mgr->playerCamera( skipOverride );
@@ -560,11 +646,6 @@ namespace Divide
                 return mgr.playerCamera( idx, skipOverride );
             }
 
-            static BoundingSphere moveCameraToNode( const Divide::ProjectManager* mgr, Camera* camera, const SceneGraphNode* targetNode )
-            {
-                return mgr->moveCameraToNode( camera, targetNode );
-            }
-
             friend class Divide::Scene;
             friend class Divide::Editor;
             friend class Divide::ShadowMap;
@@ -582,9 +663,18 @@ namespace Divide
                 mgr->cullSceneGraph( cullParams, cullFlags, nodesOut );
             }
 
-            static void findNode( Divide::ProjectManager* mgr, const float3& cameraEye, const I64 nodeGUID, const bool includeSky, VisibleNodeList<>& nodesOut )
+            static void FindNode( Divide::ProjectManager* const mgr,
+                                  const float3& cameraEye,
+                                  const I64 nodeGUID,
+                                  SceneGraphNode* const detachedRoot,
+                                  const bool includeSky,
+                                  VisibleNodeList<>& nodesOut )
             {
-                mgr->findNode( cameraEye, nodeGUID, includeSky, nodesOut );
+                mgr->findNode( cameraEye,
+                               nodeGUID,
+                               detachedRoot,
+                               includeSky,
+                               nodesOut );
             }
 
             static void initDefaultCullValues( Divide::ProjectManager* mgr, const RenderStage stage, NodeCullParams& cullParamsInOut ) noexcept
@@ -612,9 +702,9 @@ namespace Divide
                 mgr->postRender(bufferInOut, memCmdInOut);
             }
 
-            static const Camera* playerCamera( const Divide::ProjectManager* mgr ) noexcept
+            [[nodiscard]] static const Camera* DisplayCamera( const Divide::ProjectManager* mgr ) noexcept
             {
-                return mgr->playerCamera();
+                return mgr->displayCamera( mgr->playerPass() );
             }
 
             static const SceneStatePerPlayer& playerState( const Divide::ProjectManager* mgr ) noexcept

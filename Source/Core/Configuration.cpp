@@ -46,7 +46,7 @@ bool Configuration::loadSettings( const ResourcePath& sharedDirectory, const Res
 
     if ( !SerializerContext.readOverrides( userDirectory, fileName ) )
     {
-        Console::errorfn( "Cannot recover personal settings. Using shared defaults without saving." );
+        Console::errorfn( LOCALE_STR( "ERROR_CONFIG_CANNOT_RECOVER_PERSONAL_SETTINGS_USING_SHARED" ) );
         return true;
     }
     if ( SerializerContext.rootNode() )
@@ -104,7 +104,9 @@ void Configuration::readValues()
     GET_PARAM(debug.renderFilter.decals);
     GET_PARAM(debug.renderFilter.treeInstances);
     GET_PARAM(debug.renderFilter.grassInstances);
+    GET_PARAM(serverAddress);
     GET_PARAM(language);
+    GET_PARAM(allowRemoteConnections);
     GET_PARAM(startupProject);
     GET_PARAM(runtime.title);
     GET_PARAM(runtime.enableEditor);
@@ -142,6 +144,7 @@ void Configuration::readValues()
     GET_PARAM(terrain.detailLevel);
     GET_PARAM(terrain.textureQuality);
     GET_PARAM(terrain.parallaxMode);
+    GET_PARAM(terrain.heightBlend);
     GET_PARAM(terrain.wireframe);
     GET_PARAM(terrain.showNormals);
     GET_PARAM(terrain.showLoDs);
@@ -179,6 +182,21 @@ void Configuration::readValues()
     GET_PARAM(rendering.postFX.toneMap.maxLogLuminance);
     GET_PARAM(rendering.postFX.toneMap.tau);
     GET_PARAM(rendering.postFX.toneMap.mappingFunction);
+    GET_PARAM_ATTRIB(rendering.postFX.toneMap.grading.lift, r);
+    GET_PARAM_ATTRIB(rendering.postFX.toneMap.grading.lift, g);
+    GET_PARAM_ATTRIB(rendering.postFX.toneMap.grading.lift, b);
+    GET_PARAM_ATTRIB(rendering.postFX.toneMap.grading.gamma, r);
+    GET_PARAM_ATTRIB(rendering.postFX.toneMap.grading.gamma, g);
+    GET_PARAM_ATTRIB(rendering.postFX.toneMap.grading.gamma, b);
+    GET_PARAM_ATTRIB(rendering.postFX.toneMap.grading.gain, r);
+    GET_PARAM_ATTRIB(rendering.postFX.toneMap.grading.gain, g);
+    GET_PARAM_ATTRIB(rendering.postFX.toneMap.grading.gain, b);
+    GET_PARAM(rendering.postFX.toneMap.grading.temperature);
+    GET_PARAM(rendering.postFX.toneMap.grading.tint);
+    GET_PARAM(rendering.postFX.toneMap.grading.exposureOffset);
+    GET_PARAM(rendering.postFX.toneMap.grading.contrast);
+    GET_PARAM(rendering.postFX.toneMap.grading.saturation);
+    GET_PARAM(rendering.postFX.toneMap.grading.vibrance);
     GET_PARAM(rendering.postFX.dof.enabled);
     GET_PARAM_ATTRIB(rendering.postFX.dof.focalPoint, x);
     GET_PARAM_ATTRIB(rendering.postFX.dof.focalPoint, y);
@@ -195,6 +213,11 @@ void Configuration::readValues()
     GET_PARAM(rendering.postFX.dof.vignetting);
     GET_PARAM(rendering.postFX.dof.debugFocus);
     GET_PARAM(rendering.postFX.dof.manualdof);
+    GET_PARAM(rendering.postFX.dof.blurType);
+    GET_PARAM(rendering.postFX.dof.highlights);
+    GET_PARAM(rendering.postFX.dof.discRim);
+    GET_PARAM(rendering.postFX.dof.catEye);
+    GET_PARAM(rendering.postFX.dof.blades);
     GET_PARAM(rendering.postFX.ssr.enabled);
     GET_PARAM(rendering.postFX.ssr.maxDistance);
     GET_PARAM(rendering.postFX.ssr.jitterAmount);
@@ -220,6 +243,7 @@ void Configuration::readValues()
     GET_PARAM(rendering.postFX.godRays.weight);
     GET_PARAM(rendering.postFX.godRays.exposure);
     GET_PARAM(rendering.postFX.godRays.sampleCount);
+    GET_PARAM(rendering.postFX.heatHaze.enabled);
     GET_PARAM(rendering.postFX.volumetricScattering.enabled);
     GET_PARAM(rendering.postFX.volumetricScattering.resolutionScale);
     GET_PARAM(rendering.postFX.volumetricScattering.sampleCount);
@@ -249,6 +273,13 @@ void Configuration::readValues()
     GET_PARAM(rendering.postFX.ssao.HalfRes.BlurKernelSize);
     GET_PARAM(rendering.postFX.ssao.HalfRes.MaxRange);
     GET_PARAM(rendering.postFX.ssao.HalfRes.FadeDistance);
+    GET_PARAM(rendering.postFX.screenSpaceShadows.enabled);
+    GET_PARAM(rendering.postFX.screenSpaceShadows.sampleCount);
+    GET_PARAM(rendering.postFX.screenSpaceShadows.rayCount);
+    GET_PARAM(rendering.postFX.screenSpaceShadows.strength);
+    GET_PARAM(rendering.postFX.screenSpaceShadows.reach);
+    GET_PARAM(rendering.postFX.screenSpaceShadows.thickness);
+    GET_PARAM(rendering.postFX.screenSpaceShadows.fadeDistance);
     GET_PARAM(rendering.shadowMapping.enabled);
     GET_PARAM(rendering.shadowMapping.csm.enabled);
     GET_PARAM(rendering.shadowMapping.csm.shadowMapResolution);
@@ -312,7 +343,9 @@ void Configuration::writeValues() const
     PUT_PARAM(debug.renderFilter.decals);
     PUT_PARAM(debug.renderFilter.treeInstances);
     PUT_PARAM(debug.renderFilter.grassInstances);
+    PUT_PARAM(serverAddress);
     PUT_PARAM(language);
+    PUT_PARAM(allowRemoteConnections);
     PUT_PARAM(startupProject);
     PUT_PARAM(runtime.title);
     PUT_PARAM(runtime.enableEditor);
@@ -350,6 +383,7 @@ void Configuration::writeValues() const
     PUT_PARAM(terrain.detailLevel);
     PUT_PARAM(terrain.textureQuality);
     PUT_PARAM(terrain.parallaxMode);
+    PUT_PARAM(terrain.heightBlend);
     PUT_PARAM(terrain.wireframe);
     PUT_PARAM(terrain.showNormals);
     PUT_PARAM(terrain.showLoDs);
@@ -386,6 +420,21 @@ void Configuration::writeValues() const
     PUT_PARAM(rendering.postFX.toneMap.maxLogLuminance);
     PUT_PARAM(rendering.postFX.toneMap.tau);
     PUT_PARAM(rendering.postFX.toneMap.mappingFunction);
+    PUT_PARAM_ATTRIB(rendering.postFX.toneMap.grading.lift, r);
+    PUT_PARAM_ATTRIB(rendering.postFX.toneMap.grading.lift, g);
+    PUT_PARAM_ATTRIB(rendering.postFX.toneMap.grading.lift, b);
+    PUT_PARAM_ATTRIB(rendering.postFX.toneMap.grading.gamma, r);
+    PUT_PARAM_ATTRIB(rendering.postFX.toneMap.grading.gamma, g);
+    PUT_PARAM_ATTRIB(rendering.postFX.toneMap.grading.gamma, b);
+    PUT_PARAM_ATTRIB(rendering.postFX.toneMap.grading.gain, r);
+    PUT_PARAM_ATTRIB(rendering.postFX.toneMap.grading.gain, g);
+    PUT_PARAM_ATTRIB(rendering.postFX.toneMap.grading.gain, b);
+    PUT_PARAM(rendering.postFX.toneMap.grading.temperature);
+    PUT_PARAM(rendering.postFX.toneMap.grading.tint);
+    PUT_PARAM(rendering.postFX.toneMap.grading.exposureOffset);
+    PUT_PARAM(rendering.postFX.toneMap.grading.contrast);
+    PUT_PARAM(rendering.postFX.toneMap.grading.saturation);
+    PUT_PARAM(rendering.postFX.toneMap.grading.vibrance);
     PUT_PARAM(rendering.postFX.dof.enabled);
     PUT_PARAM_ATTRIB(rendering.postFX.dof.focalPoint, x);
     PUT_PARAM_ATTRIB(rendering.postFX.dof.focalPoint, y);
@@ -402,6 +451,11 @@ void Configuration::writeValues() const
     PUT_PARAM(rendering.postFX.dof.vignetting);
     PUT_PARAM(rendering.postFX.dof.debugFocus);
     PUT_PARAM(rendering.postFX.dof.manualdof);
+    PUT_PARAM(rendering.postFX.dof.blurType);
+    PUT_PARAM(rendering.postFX.dof.highlights);
+    PUT_PARAM(rendering.postFX.dof.discRim);
+    PUT_PARAM(rendering.postFX.dof.catEye);
+    PUT_PARAM(rendering.postFX.dof.blades);
     PUT_PARAM(rendering.postFX.ssr.enabled);
     PUT_PARAM(rendering.postFX.ssr.maxDistance);
     PUT_PARAM(rendering.postFX.ssr.jitterAmount);
@@ -427,6 +481,7 @@ void Configuration::writeValues() const
     PUT_PARAM(rendering.postFX.godRays.weight);
     PUT_PARAM(rendering.postFX.godRays.exposure);
     PUT_PARAM(rendering.postFX.godRays.sampleCount);
+    PUT_PARAM(rendering.postFX.heatHaze.enabled);
     PUT_PARAM(rendering.postFX.volumetricScattering.enabled);
     PUT_PARAM(rendering.postFX.volumetricScattering.resolutionScale);
     PUT_PARAM(rendering.postFX.volumetricScattering.sampleCount);
@@ -456,6 +511,13 @@ void Configuration::writeValues() const
     PUT_PARAM(rendering.postFX.ssao.HalfRes.BlurKernelSize);
     PUT_PARAM(rendering.postFX.ssao.HalfRes.MaxRange);
     PUT_PARAM(rendering.postFX.ssao.HalfRes.FadeDistance);
+    PUT_PARAM(rendering.postFX.screenSpaceShadows.enabled);
+    PUT_PARAM(rendering.postFX.screenSpaceShadows.sampleCount);
+    PUT_PARAM(rendering.postFX.screenSpaceShadows.rayCount);
+    PUT_PARAM(rendering.postFX.screenSpaceShadows.strength);
+    PUT_PARAM(rendering.postFX.screenSpaceShadows.reach);
+    PUT_PARAM(rendering.postFX.screenSpaceShadows.thickness);
+    PUT_PARAM(rendering.postFX.screenSpaceShadows.fadeDistance);
     PUT_PARAM(rendering.reflectionProbeResolution);
     PUT_PARAM(rendering.shadowMapping.enabled);
     PUT_PARAM(rendering.shadowMapping.csm.enabled);

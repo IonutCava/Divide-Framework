@@ -47,6 +47,12 @@ namespace ScriptDetail
     concept ScriptArgument = ScriptValue<T> || std::is_same_v<T, std::string_view>;
 
     template<typename T>
+    concept ScriptStringReturn = std::is_same_v<T, string> ||
+                                 std::is_same_v<T, std::string> ||
+                                 std::is_same_v<T, std::string_view> ||
+                                 std::is_same_v<T, std::optional<string>>;
+
+    template<typename T>
     struct CallableTraits : CallableTraits<decltype(&T::operator())>
     {
     };
@@ -239,9 +245,29 @@ namespace ScriptDetail
             callable( Read<typename Traits::template Arg<I>>( state, to_I32( I ) + 1 )... );
             return 0;
         }
+        else if constexpr ( ScriptStringReturn<std::decay_t<Return>> )
+        {
+            const std::decay_t<Return> result = callable( Read<typename Traits::template Arg<I>>( state, to_I32( I ) + 1 )... );
+            if constexpr ( std::is_same_v<std::decay_t<Return>, std::optional<string>> )
+            {
+                if ( result.has_value() )
+                {
+                    lua_pushlstring( state, result->data(), result->size() );
+                }
+                else
+                {
+                    lua_pushnil( state );
+                }
+            }
+            else
+            {
+                lua_pushlstring( state, result.data(), result.size() );
+            }
+            return 1;
+        }
         else
         {
-            static_assert(ScriptValue<std::decay_t<Return>>, "Bound functions may only return numbers, bool or vec3<F32>");
+            static_assert(ScriptValue<std::decay_t<Return>>, "Bound functions may only return numbers, bool, vec3<F32> or string");
             const std::decay_t<Return> result = callable( Read<typename Traits::template Arg<I>>( state, to_I32( I ) + 1 )... );
             if ( !ExactAsNumber( result ) )
             {
@@ -358,6 +384,14 @@ bool Script::call( FunctionHandle handle, Args... args )
     lua_getref( _thread, handle._ref );
     (ScriptDetail::Push( _thread, args ), ...);
     return finishCall( to_I32( sizeof...(Args) ) );
+}
+
+template<typename... Args>
+bool Script::call( NamedFunction function, Args... args )
+{
+    return function._scriptGUID == getGUID() &&
+           function._index < _followedFunctions.size() &&
+           call( _followedFunctions[function._index]._handle, args... );
 }
 
 } //namespace Divide
