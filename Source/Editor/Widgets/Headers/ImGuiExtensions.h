@@ -43,6 +43,14 @@ namespace ImGui {
 
     bool ToggleButton(const char* str_id, bool* v);
 
+    /// Formats a localised ImGui label with a fixed ID suffix ("<text>###<stableID>") in stack storage,
+    /// keeping ImGui window, docking and widget IDs stable when the display text is translated.
+    [[nodiscard]] Divide::Str<256> LocalisedLabel( const char* localisedText, std::string_view stableID );
+    /// Formats an icon followed by localised text ("<icon> <text>") in stack storage.
+    [[nodiscard]] Divide::Str<256> LocalisedIconLabel( const char* icon, const char* localisedText );
+    /// Formats an icon, localised text and a fixed ID suffix ("<icon> <text>###<stableID>") in stack storage.
+    [[nodiscard]] Divide::Str<256> LocalisedIconLabel( const char* icon, const char* localisedText, std::string_view stableID );
+
     //From: https://github.com/Flix01/imgui
     // zoomCenter is panning in [(0,0),(1,1)]
     // returns true if some user interaction have been processed

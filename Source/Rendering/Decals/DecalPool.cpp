@@ -15,6 +15,7 @@
 #include "Scenes/Headers/Scene.h"
 #include "Utility/Headers/ImageTools.h"
 #include "Utility/Headers/XMLParser.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -99,7 +100,7 @@ namespace Divide
         const size_t definitionCount = std::min( names.size(), to_size( Config::Decals::MAX_DECAL_DEFINITIONS ) );
         if ( definitionCount < names.size() )
         {
-            Console::errorfn( "DecalPool: the scene uses {} decal definitions; only the first {} load", names.size(), definitionCount );
+            Console::errorfn( LOCALE_STR( "ERROR_DECAL_DECALPOOL_SCENE_USES_DECAL_DEFINITIONS_ONLY" ), names.size(), definitionCount );
         }
 
         _definitionAssets.resize( definitionCount );
@@ -113,7 +114,7 @@ namespace Divide
             if ( !Decals::IsDecalAssetName( std::string_view{ names[i].c_str(), names[i].size() } ) || !XML::readXML( file, document ) )
             {
                 // A visible stand-in: the missing-texture image at full opacity
-                Console::errorfn( "DecalPool: decal definition [ {} ] is missing, unreadable or outside the decal folder; it shows a placeholder", file );
+                Console::errorfn( LOCALE_STR( "ERROR_DECAL_DECALPOOL_DECAL_DEFINITION_MISSING_UNREADABLE_OR" ), file );
                 asset._textures[to_base( Decals::TextureArray::COLOUR )] = Decals::PLACEHOLDER_TEXTURE_MARKER;
                 continue;
             }
@@ -121,7 +122,7 @@ namespace Divide
             string errors;
             if ( !Decals::LoadDefinitionXML( document.root(), asset, &errors ) )
             {
-                Console::errorfn( "DecalPool: decal definition [ {} ] has invalid entries; numbers keep their defaults and textures show the missing-texture image: {}", file, errors );
+                Console::errorfn( LOCALE_STR( "ERROR_DECAL_DECALPOOL_DECAL_DEFINITION_HAS_INVALID_ENTRIES" ), file, errors );
             }
         }
 
@@ -129,13 +130,13 @@ namespace Divide
         const U32 dropped = Decals::AssignTextureLayers( _definitionAssets, files );
         if ( dropped > 0u )
         {
-            Console::errorfn( "DecalPool: {} decal textures did not fit the {}-layer arrays and are not drawn", dropped, Config::Decals::MAX_ARRAY_LAYERS );
+            Console::errorfn( LOCALE_STR( "ERROR_DECAL_DECALPOOL_DECAL_TEXTURES_DID_NOT_FIT" ), dropped, Config::Decals::MAX_ARRAY_LAYERS );
         }
 
         _textureArraysReady = buildTextureArrays( files );
         if ( !_textureArraysReady )
         {
-            Console::errorfn( "DecalPool: decal texture arrays failed to build; decals will not render" );
+            Console::errorfn( LOCALE_STR( "ERROR_DECAL_DECALPOOL_DECAL_TEXTURE_ARRAYS_FAILED_BUILD" ) );
         }
 
         for ( size_t i = 0u; i < _definitionAssets.size(); ++i )
@@ -147,7 +148,7 @@ namespace Divide
 
         buildScatter();
 
-        Console::printfn( "DecalPool: loaded [ {} ] decal definitions using [ {} / {} / {} ] colour, normal and surface layers",
+        Console::printfn( LOCALE_STR( "LOG_DECAL_DECALPOOL_LOADED_DECAL_DEFINITIONS_USING_COLOUR" ),
                           _definitionAssets.size(),
                           files[to_base( Decals::TextureArray::COLOUR )].size(),
                           files[to_base( Decals::TextureArray::NORMAL )].size(),
@@ -169,8 +170,7 @@ namespace Divide
             const F32 range = _definitionAssets[index]._definition._fadeEndDistance;
             if ( range <= 0.f || range > Config::Decals::MAX_SCATTER_RANGE )
             {
-                Console::warnfn( "DecalPool: scattered decal definition [ {} ] has no distance fade that ends within {} m, "
-                                 "so its decals pop in and out at that distance.",
+                Console::warnfn( LOCALE_STR( "WARN_DECAL_DECALPOOL_SCATTERED_DEFINITION_WITHOUT_FADE" ),
                                  name.c_str(), Config::Decals::MAX_SCATTER_RANGE );
             }
             definitions.push_back( Decals::ScatterDefinition{ ._range = range, ._index = index } );
@@ -178,7 +178,7 @@ namespace Divide
         _scatter.build( definitions );
         if ( _scatter.size() > 0u )
         {
-            Console::printfn( "DecalPool: scattered [ {} ] decals, up to [ {} ] near the viewers at a time",
+            Console::printfn( LOCALE_STR( "LOG_DECAL_DECALPOOL_SCATTERED_DECALS" ),
                               _scatter.size(), Config::Decals::MAX_SCATTERED_DECALS );
         }
     }
@@ -257,7 +257,7 @@ namespace Divide
                         }
                         if ( !decodedOnly )
                         {
-                            Console::errorfn( "DecalPool: decal texture [ {} ] is missing or unreadable; its layer shows the missing-texture image", folder / fileName );
+                            Console::errorfn( LOCALE_STR( "ERROR_DECAL_DECALPOOL_DECAL_TEXTURE_MISSING_OR_UNREADABLE" ), folder / fileName );
                         }
                         if ( isPlaceholder || !loadLayer( Paths::g_texturesLocation, Texture::MissingTextureFileName() ) )
                         {
@@ -273,7 +273,7 @@ namespace Divide
                         {
                             if ( decodedOnly )
                             {
-                                Console::errorfn( "DecalPool: decal texture [ {} ] has an incompatible format or mip chain; its layer shows the missing-texture image", folder / fileName );
+                                Console::errorfn( LOCALE_STR( "ERROR_DECAL_DECALPOOL_DECAL_TEXTURE_HAS_INCOMPATIBLE_FORMAT" ), folder / fileName );
                             }
                             usePlaceholder.set( layerIdx );
                         }

@@ -17,7 +17,7 @@ namespace Divide
         {
             if ( SDL_GL_GetCurrentContext() == nullptr )
             {
-                Console::errorfn( "OpenGL: cannot wait for a buffer fence without a current context" );
+                Console::errorfn( LOCALE_STR( "ERROR_GL_OPENGL_CANNOT_WAIT_BUFFER_FENCE_WITHOUT" ) );
                 return false;
             }
 
@@ -40,7 +40,7 @@ namespace Divide
                 }
                 if ( waitRet != gl46core::GL_TIMEOUT_EXPIRED )
                 {
-                    Console::errorfn( "OpenGL: buffer fence wait failed (status {})", to_U32( waitRet ) );
+                    Console::errorfn( LOCALE_STR( "ERROR_GL_OPENGL_BUFFER_FENCE_WAIT_FAILED_STATUS" ), to_U32( waitRet ) );
                     return false;
                 }
                 if ( retryCount == g_MaxLockWaitRetries )

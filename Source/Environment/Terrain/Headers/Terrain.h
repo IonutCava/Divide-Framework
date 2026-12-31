@@ -96,6 +96,8 @@ struct TessellationParams
                                                   std::string_view heightfieldFile,
                                                   vec2<U16> dimensions,
                                                   float2 altitudeRange, U64 rawHash, bool flipHeight );
+/// True for the cache names of one terrain folder, whatever its heights and altitude range
+[[nodiscard]] bool SameTerrainHeightSource( std::string_view cacheName, std::string_view otherCacheName ) noexcept;
 
 /// Where a coordinate in [0, 1] across the terrain falls between two neighbouring height samples of one axis
 struct TerrainHeightSample
@@ -169,8 +171,7 @@ struct TerrainCoverageTint
     std::span<const U8> _coverage;
     /// As the terrain's albedo maps store colour
     FColour3 _colour{ 0.f, 0.f, 0.f };
-    /// What the editor calls the mask. Static storage duration.
-    const char* _label = "Coverage tint";
+    const char* _label = nullptr; ///< What the editor calls the mask, from the language file
     /// How much of the colour the ground takes at full coverage, 0 to 1
     F32 _strength = 0.f;
     U16 _size = 0u;
@@ -235,10 +236,7 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
     void toggleBoundingBoxes();
 
     [[nodiscard]] const vector<VertexBuffer::Vertex>& getVerts() const noexcept;
-    [[nodiscard]] bool hasCollisionHeightData() const noexcept { return _collisionHeightDataValid; }
-    /// Advances whenever loadResources finishes. Physics checks it to recook on an in-place height reload, which
-    /// nothing triggers yet: loadResources only runs from load(), before any terrain body exists.
-    [[nodiscard]] U64 collisionHeightRevision() const noexcept { return _collisionHeightRevision; }
+    [[nodiscard]] CollisionGeometry collisionGeometry() const override;
     [[nodiscard]] Vert      getVert(F32 x_clampf, F32 z_clampf, bool smooth) const;
     [[nodiscard]] Vert      getVertFromGlobal(F32 x, F32 z, bool smooth) const;
     /// The terrain's environment fields: its ground height at the centre of every texel of a grid
@@ -305,7 +303,8 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
      void onEditorChange(std::string_view field);
 
      [[nodiscard]] string ownResourceName( std::string_view use ) const; ///< Differs between terrains that share a name, as two loaded scenes can have
-
+     /// The terrain's name, with the editor's reload count, so a reloaded terrain shares no resource with the one it replaces
+     [[nodiscard]] string uniqueName() const;
      void createVegetation( PlatformContext& context, TerrainMapImages& maps );
      /// Works out where the ground decals of the terrain's descriptor lie. Call once every chunk is placed.
      void layGroundDecals( PlatformContext& context, TerrainMapImages& maps );
@@ -316,6 +315,7 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
                                std::span<const string> blendMaps,
                                std::span<const string> channelMaterials );
      void bakeLayerMap( PlatformContext& context, TerrainMapImages& maps, std::span<const string> blendMaps );
+     void addVegetationNodes( SceneGraphNode* sgn );
 
      void clearGeometryRejection(SceneGraphNode& node);
      void clearLoadedGeometryRejection();
@@ -331,6 +331,7 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
 
    public:
     bool _collisionHeightDataValid = false;
+    /// Differs between any two loads, so physics cooks the shape again when a node gets another terrain
     U64 _collisionHeightRevision = 0u;
     /// Content hash of the heightfield bytes loaded into `_physicsVerts` (placement caches bind to this snapshot)
     U64 _heightfieldContentHash = 0u;
@@ -360,7 +361,7 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
     Handle<Vegetation> _vegetation = INVALID_HANDLE<Vegetation>;
     Handle<Texture> _groundColourMap = INVALID_HANDLE<Texture>;
     /// rgb: the coverage tint's colour. a: its strength, 0 while no tint is set.
-    float4 _coverageTint{ 0.f, 0.f, 0.f, 0.f };
+    FColour4 _coverageTint{ 0.f, 0.f, 0.f, 0.f };
     std::atomic<F32> _coverageTintStart{ F32_MAX };
     std::atomic<F32> _coverageTintEnd{ F32_MAX };
     /// Vegetation settings from the node XML, applied when the vegetation is created. See VegetationSavedSettings().

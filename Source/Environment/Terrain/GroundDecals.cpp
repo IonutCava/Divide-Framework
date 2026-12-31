@@ -3,6 +3,7 @@
 #include "Headers/GroundDecals.h"
 
 #include "Environment/Vegetation/Headers/VegetationPlacement.h"
+#include "Utility/Headers/Localization.h"
 
 #include <ranges>
 
@@ -28,12 +29,12 @@ namespace
     {
         for ( const std::string_view attribute : node.unknownAttributes( attributes ) )
         {
-            Console::warnfn( "Ground decals in {} have a <{}> with an attribute [ {} ] that nothing reads. Ignoring it.",
+            Console::warnfn( LOCALE_STR( "WARN_TERRAIN_GROUND_DECALS_ATTRIBUTE_NOT_READ" ),
                              source, node.name(), attribute );
         }
         for ( const XML::Node child : node.unknownChildren( children ) )
         {
-            Console::warnfn( "Ground decals in {} have a <{}> with a child <{}> that nothing reads. Ignoring it.",
+            Console::warnfn( LOCALE_STR( "WARN_TERRAIN_GROUND_DECALS_CHILD_NOT_READ" ),
                              source, node.name(), child.name() );
         }
     }
@@ -75,7 +76,7 @@ namespace
             style._definition = Str<64>{ node.attribute( "name" ).value_or( "" ) };
             if ( style._definition.empty() )
             {
-                Console::warnfn( "Ground decals in {} have a <decal> without a name. Ignoring it.", source );
+                Console::warnfn( LOCALE_STR( "WARN_TERRAIN_GROUND_DECALS_WITHOUT_NAME" ), source );
                 continue;
             }
             const NumberReader read{ node, source };
@@ -94,7 +95,7 @@ namespace
         }
         if ( styles.empty() )
         {
-            Console::warnfn( "Ground decals in {} have a <{}> without a usable <decal>. Ignoring it.", source, rule.name() );
+            Console::warnfn( LOCALE_STR( "WARN_TERRAIN_GROUND_DECALS_RULE_WITHOUT_DECAL" ), source, rule.name() );
         }
         return styles;
     }
@@ -113,7 +114,7 @@ namespace
             }
             if ( !XML::ParseValue( number, mesh ) || mesh == 0u || mesh > MAX_VEGETATION_TREE_MESHES )
             {
-                Console::warnfn( "Ground decals in {} name a plant mesh [ {} ], which is not a number from 1 to {}. Ignoring it.",
+                Console::warnfn( LOCALE_STR( "WARN_TERRAIN_GROUND_DECALS_INVALID_PLANT_MESH" ),
                                  source, number, MAX_VEGETATION_TREE_MESHES );
                 continue;
             }
@@ -121,7 +122,7 @@ namespace
         }
         if ( mask == 0u )
         {
-            Console::warnfn( "Ground decals in {} have a <plants> that names no plant mesh. Ignoring it.", source );
+            Console::warnfn( LOCALE_STR( "WARN_TERRAIN_GROUND_DECALS_PLANTS_WITHOUT_MESH" ), source );
         }
         return mask;
     }
@@ -172,7 +173,7 @@ GroundDecalRules ReadGroundDecals( const XML::Node& descTree, const std::string_
         edge._styles      = ReadStyles( edgeNode, source );
         if ( edge._file.empty() )
         {
-            Console::warnfn( "Ground decals in {} have an <edge> that names no map. Ignoring it.", source );
+            Console::warnfn( LOCALE_STR( "WARN_TERRAIN_GROUND_DECALS_EDGE_WITHOUT_MAP" ), source );
         }
         else if ( !edge._styles.empty() )
         {

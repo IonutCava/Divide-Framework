@@ -32,6 +32,7 @@
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "Environment/Terrain/Headers/Terrain.h"
 #include "Rendering/Lighting/Headers/CascadeGridAnchor.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -254,7 +255,7 @@ namespace Divide
         ShadowStaticCacheKey key
         {
             ._owner = light.getGUID(),
-            ._coverageRevision = light.sgn()->sceneGraph()->worldAORevision(),
+            ._coverageRevision = sceneGraph->staticShadowRevision(),
             ._renderMask = (filter.primitives ? toBit(0) : 0u) |
                            (filter.meshes ? toBit(1) : 0u) |
                            (filter.terrain ? toBit(2) : 0u) |
@@ -355,6 +356,152 @@ namespace Divide
     {
     }
 
+    Pipeline* ShadowMapGenerator::createBlurPipeline( const U32 invocationCount, const std::span<const char* const> fragmentDefines, Handle<ShaderProgram>& shaderOut ) const
+    {
+        ShaderModuleDescriptor vertModule{ ShaderType::VERTEX,   "baseVertexShaders.glsl", "FullScreenQuad" };
+        ShaderModuleDescriptor geomModule{ ShaderType::GEOMETRY, "blur.glsl",              "GaussBlur" };
+        ShaderModuleDescriptor fragModule{ ShaderType::FRAGMENT, "blur.glsl",              "GaussBlur.Layered" };
+
+        geomModule._defines.emplace_back( "verticalBlur uint(PushData0[1].x)" );
+        geomModule._defines.emplace_back( "layerCount int(PushData0[1].y)" );
+        geomModule._defines.emplace_back( "layerOffsetRead int(PushData0[1].z)" );
+        geomModule._defines.emplace_back( "layerOffsetWrite int(PushData0[1].w)" );
+
+        fragModule._defines.emplace_back( "LAYERED" );
+        fragModule._defines.emplace_back( "layer uint(PushData0[0].x)" );
+        fragModule._defines.emplace_back( "size PushData0[0].yz" );
+        fragModule._defines.emplace_back( "verticalBlur uint(PushData0[1].x)" );
+        for ( const char* define : fragmentDefines )
+        {
+            fragModule._defines.emplace_back( define );
+        }
+
+        ShaderProgramDescriptor shaderDescriptor = {};
+        shaderDescriptor._modules.push_back( vertModule );
+        shaderDescriptor._modules.push_back( geomModule );
+        shaderDescriptor._modules.push_back( fragModule );
+        shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "GS_MAX_INVOCATIONS {}", invocationCount ) );
+
+        ResourceDescriptor<ShaderProgram> blurShader( Util::StringFormat( "GaussBlur_{}_invocations", invocationCount ), shaderDescriptor );
+        blurShader.waitForReady( true );
+        shaderOut = CreateResource( blurShader );
+
+        PipelineDescriptor pipelineDescriptor = {};
+        pipelineDescriptor._stateBlock = _context.get2DStateBlock();
+        pipelineDescriptor._shaderProgramHandle = shaderOut;
+        pipelineDescriptor._primitiveTopology = PrimitiveTopology::POINTS;
+        return _context.newPipeline( pipelineDescriptor );
+    }
+
+    RenderTargetHandle ShadowMapGenerator::allocateDrawBuffer( const char* name, const U8 msaaSamples ) const
+    {
+        const RenderTarget* rt = ShadowMap::getShadowMap( _type )._rt;
+        const auto& texDescriptor = Get( rt->getAttachment( RTAttachmentType::COLOUR )->texture() )->descriptor();
+
+        TextureDescriptor colourDescriptor{};
+        colourDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
+        colourDescriptor._dataType = texDescriptor._dataType;
+        colourDescriptor._baseFormat = texDescriptor._baseFormat;
+        colourDescriptor._layerCount = 1u;
+        colourDescriptor._mipMappingState = MipMappingState::OFF;
+
+        TextureDescriptor depthDescriptor{};
+        depthDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
+        depthDescriptor._dataType = GFXDataFormat::UNSIGNED_INT;
+        depthDescriptor._baseFormat = GFXImageFormat::RED;
+        depthDescriptor._packing = GFXImagePacking::DEPTH;
+        depthDescriptor._layerCount = 1u;
+        depthDescriptor._mipMappingState = MipMappingState::OFF;
+
+        RenderTargetDescriptor desc = {};
+        desc._attachments =
+        {
+            InternalRTAttachmentDescriptor{ colourDescriptor, BlurSampler(), RTAttachmentType::COLOUR, RTColourAttachmentSlot::SLOT_0 },
+            InternalRTAttachmentDescriptor{ depthDescriptor, BlurSampler(), RTAttachmentType::DEPTH, RTColourAttachmentSlot::SLOT_0 }
+        };
+        desc._resolution = rt->getResolution();
+        desc._name = name;
+        desc._msaaSamples = msaaSamples;
+
+        RenderTargetHandle handle = _context.renderTargetPool().allocateRT( desc );
+        handle._rt->allowSkippedDraws( true );
+        return handle;
+    }
+
+    SamplerDescriptor ShadowMapGenerator::BlurSampler() noexcept
+    {
+        SamplerDescriptor sampler{};
+        sampler._wrapU = TextureWrap::CLAMP_TO_EDGE;
+        sampler._wrapV = TextureWrap::CLAMP_TO_EDGE;
+        sampler._wrapW = TextureWrap::CLAMP_TO_EDGE;
+        sampler._mipSampling = TextureMipSampling::NONE;
+        sampler._anisotropyLevel = 0u;
+        return sampler;
+    }
+
+    void ShadowMapGenerator::SetBlurOffsets( const U16 resolution, PushConstantsStruct& constantsOut ) noexcept
+    {
+        // Twelve offsets, each half the previous one, packed in pairs from the third vector on.
+        F32 offset = 1.f / resolution;
+        for ( U8 i = 2u; i < 8u; ++i )
+        {
+            constantsOut.data[i / 4u]._vec[i % 4u].set( offset, offset, offset * 0.5f, offset * 0.5f );
+            offset *= 0.25f;
+        }
+    }
+
+    void ShadowMapGenerator::blurLayers( const RenderTargetHandle& blurBuffer,
+                                         const std::span<const RTColourAttachmentSlot> colourSlots,
+                                         Pipeline* pipeline,
+                                         PushConstantsStruct constants,
+                                         const U16 layerOffset,
+                                         const U16 layerCount,
+                                         GFX::CommandBuffer& bufferInOut ) const
+    {
+        constexpr std::array textureSlots{ PerDrawSlot::TEX_0, PerDrawSlot::TEX_1 };
+        DIVIDE_ASSERT( colourSlots.size() <= textureSlots.size() );
+
+        const RenderTargetHandle& shadowMap = ShadowMap::getShadowMap( _type );
+
+        for ( const bool vertical : { false, true } )
+        {
+            const RenderTargetHandle& source = vertical ? blurBuffer : shadowMap;
+
+            GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = vertical ? "Shadow Blur Vertical" : "Shadow Blur Horizontal";
+
+            GFX::BeginRenderPassCommand beginRenderPassCmd{};
+            beginRenderPassCmd._target = vertical ? shadowMap._targetID : blurBuffer._targetID;
+            beginRenderPassCmd._name = vertical ? "DO_SHADOW_BLUR_PASS_VERTICAL" : "DO_SHADOW_BLUR_PASS_HORIZONTAL";
+            for ( const RTColourAttachmentSlot slot : colourSlots )
+            {
+                beginRenderPassCmd._clearDescriptor[to_base( slot )] = { DefaultColours::WHITE, !vertical };
+                beginRenderPassCmd._descriptor._drawMask[to_base( slot )] = true;
+                beginRenderPassCmd._descriptor._writeLayers[to_base( slot )]._layer._count = ALL_LAYERS;
+            }
+            GFX::EnqueueCommand( bufferInOut, beginRenderPassCmd );
+
+            GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = pipeline;
+            {
+                auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
+                for ( size_t i = 0u; i < colourSlots.size(); ++i )
+                {
+                    const auto& attachment = source._rt->getAttachment( RTAttachmentType::COLOUR, colourSlots[i] );
+                    DescriptorSetBinding& binding = AddBinding( *cmd, textureSlots[i], ShaderStageVisibility::FRAGMENT );
+                    Set( binding._data, attachment->texture(), attachment->_descriptor._sampler );
+                }
+            }
+
+            // Direction, layer count, first layer read, first layer written
+            constants.data[0]._vec[1].set( vertical ? 1.f : 0.f, to_F32( layerCount ), vertical ? 0.f : to_F32( layerOffset ), vertical ? to_F32( layerOffset ) : 0.f );
+            GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData = constants;
+
+            GFX::EnqueueCommand<GFX::DrawCommand>( bufferInOut )->_drawCommands.emplace_back();
+
+            GFX::EnqueueCommand<GFX::EndRenderPassCommand>( bufferInOut );
+            GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
+        }
+    }
+
     ShadowType ShadowMap::getShadowTypeForLightType( const LightType type ) noexcept
     {
         switch ( type )
@@ -431,7 +578,7 @@ namespace Divide
         // Start with the smallest layout. updateCSMLayout grows it when local players join.
         s_csmLayout = RequiredCSMLayout( context.context().config(), 1u, 1u );
         const U16 csmLayerCount = s_csmLayout.layerCount();
-        Console::printfn( "[ShadowMap] CSM slots: {}, cascades per slot: {}, resolution: {}",
+        Console::printfn( LOCALE_STR( "LOG_LIGHT_SHADOWMAP_CSM_SLOTS_CASCADES_PER_SLOT" ),
                           s_csmLayout._slotCount, s_csmLayout._cascadesPerSlot, s_csmLayout._resolution );
         settings.spot.shadowMapResolution = ShadowMapResolution( settings.spot.shadowMapResolution );
         settings.point.shadowMapResolution = ShadowMapResolution( settings.point.shadowMapResolution );
@@ -818,7 +965,7 @@ namespace Divide
         }
         DIVIDE_ASSERT( layout.layerCount() <= CSM_LAYER_COUNT && layout._resolution > 0u );
 
-        Console::printfn( "[ShadowMap] CSM slots: {} -> {}, cascades per slot: {} -> {}, resolution: {} -> {}",
+        Console::printfn( LOCALE_STR( "LOG_LIGHT_SHADOWMAP_CSM_SLOTS_CASCADES_PER_SLOT_2" ),
                           s_csmLayout._slotCount, layout._slotCount,
                           s_csmLayout._cascadesPerSlot, layout._cascadesPerSlot,
                           s_csmLayout._resolution, layout._resolution );
@@ -841,8 +988,7 @@ namespace Divide
             }
             if ( !usable )
             {
-                Console::errorfn( "[ShadowMap] Failed to recreate the CSM targets with {} layers of {} x {}. "
-                                  "Directional shadows may be wrong. Try a lower shadowMapResolution.",
+                Console::errorfn( LOCALE_STR( "ERROR_LIGHT_SHADOWMAP_FAILED_RECREATE_CSM_TARGETS_WITH" ),
                                   layerCount, layout._resolution, layout._resolution );
             }
         }
@@ -880,7 +1026,7 @@ namespace Divide
     {
         if ( !commitLayerRange( light ) )
         {
-            Console::errorfn( "Unable to allocate shadow layers for light [{}] (requested {}).",
+            Console::errorfn( LOCALE_STR( "ERROR_LIGHT_UNABLE_ALLOCATE_SHADOW_LAYERS_LIGHT_REQUESTED" ),
                               light.getGUID(), getLightLayerRequirements( light ) );
             return false;
         }
@@ -902,7 +1048,7 @@ namespace Divide
         const U8 shadowTypeIdx = to_base( getShadowTypeForLightType( light.getLightType() ) );
         if ( s_shadowMapGenerators[shadowTypeIdx] == nullptr ) [[unlikely]]
         {
-            Console::errorfn( "Missing shadow generator for light [{}] (shadow type {}).", light.getGUID(), shadowTypeIdx );
+            Console::errorfn( LOCALE_STR( "ERROR_LIGHT_MISSING_SHADOW_GENERATOR_LIGHT_SHADOW_TYPE" ), light.getGUID(), shadowTypeIdx );
             return false;
         }
 
@@ -1024,7 +1170,7 @@ namespace Divide
     {
         if ( type == LightType::COUNT )
         {
-            Console::errorfn( "[Shadow Preview] Cannot preview an invalid light type." );
+            Console::errorfn( LOCALE_STR( "ERROR_LIGHT_SHADOW_PREVIEW_CANNOT_PREVIEW_INVALID_LIGHT" ) );
             return false;
         }
 
@@ -1040,7 +1186,7 @@ namespace Divide
         Handle<ShaderProgram> created = CreateShadowPreviewShader( cubemap );
         if ( created == INVALID_HANDLE<ShaderProgram> )
         {
-            Console::errorfn( "[Shadow Preview] Failed to load the shadow preview shader." );
+            Console::errorfn( LOCALE_STR( "ERROR_LIGHT_SHADOW_PREVIEW_FAILED_LOAD_SHADOW_PREVIEW" ) );
             return false;
         }
 
@@ -1095,14 +1241,14 @@ namespace Divide
             const LightType lightType = light->getLightType();
             if ( lightType == LightType::COUNT )
             {
-                Console::errorfn( "[Shadow Preview] Cannot preview an invalid light type." );
+                Console::errorfn( LOCALE_STR( "ERROR_LIGHT_SHADOW_PREVIEW_CANNOT_PREVIEW_INVALID_LIGHT" ) );
                 s_shadowPreviewLight = nullptr;
                 return;
             }
             const Handle<ShaderProgram> previewShader = lightType == LightType::POINT ? s_cubePreviewShader : s_layeredPreviewShader;
             if ( previewShader == INVALID_HANDLE<ShaderProgram> )
             {
-                Console::errorfn( "[Shadow Preview] Failed to load the shadow preview shader." );
+                Console::errorfn( LOCALE_STR( "ERROR_LIGHT_SHADOW_PREVIEW_FAILED_LOAD_SHADOW_PREVIEW" ) );
                 s_shadowPreviewLight = nullptr;
                 return;
             }

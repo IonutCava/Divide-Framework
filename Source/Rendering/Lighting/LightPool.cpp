@@ -28,6 +28,7 @@
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
 
 #include <bit>
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -608,7 +609,7 @@ namespace Divide
             }
             if ( lightType == LightType::COUNT )
             {
-                Console::errorfn( "[Shadow Preview] Cannot select a light outside this pool." );
+                Console::errorfn( LOCALE_STR( "ERROR_LIGHT_SHADOW_PREVIEW_CANNOT_SELECT_LIGHT_OUTSIDE" ) );
                 return;
             }
         }
@@ -624,7 +625,7 @@ namespace Divide
             const auto it = findLightLocked( lightGUID, lightType );
             if ( it == _lights[to_base( lightType )].cend() || *it != light )
             {
-                Console::errorfn( "[Shadow Preview] The selected light was removed before the preview was ready." );
+                Console::errorfn( LOCALE_STR( "ERROR_LIGHT_SHADOW_PREVIEW_SELECTED_LIGHT_REMOVED_BEFORE" ) );
                 return;
             }
         }
@@ -684,6 +685,11 @@ namespace Divide
         return nextPOW2( std::max( 32u, required ) );
     }
 
+    bool LightPool::isLit( const Light& light ) const noexcept
+    {
+        return lightTypeEnabled( light.getLightType() ) && light.enabled() && light.range() > 0.f && !IsRemoved( light );
+    }
+
     U32 LightPool::uploadLightList( const RenderStage stage, const LightList& lights, const mat4<F32>& viewMatrix, ViewLightData& view )
     {
         const U8 stageIndex = to_U8( stage );
@@ -700,13 +706,13 @@ namespace Divide
         const Light* const screenSpaceShadowSource = screenSpaceShadowLight();
 
         lightCount.fill( 0 );
-        float3 tempColour;
+        FColour3 tempColour;
         for ( Light* light : lights )
         {
             const LightType type = light->getLightType();
             const U32 typeIndex = to_U32( type );
 
-            if ( _lightTypeState[typeIndex] && light->enabled() && light->range() > 0.f && !IsRemoved( *light ) )
+            if ( isLit( *light ) )
             {
                 const bool isDir = type == LightType::DIRECTIONAL;
                 const LightContribution output = contribution( *light );

@@ -38,6 +38,11 @@ namespace Divide {
                 continue;
             }
 
+            if ( std::exchange( comp->_rebuildBody, false ) )
+            {
+                comp->_rigidBody.reset();
+            }
+
             if (comp->_rigidBody != nullptr && comp->parentSGN()->handle()._type == SceneNodeType::TYPE_SUBMESH &&
                 (!pfx.supportsRigidActor(comp->parentSGN()) ||
                  comp->_appliedSubmeshCollider != comp->staticSubmeshCollider()))

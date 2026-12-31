@@ -39,9 +39,9 @@ namespace Divide
     struct ColourGrading
     {
         /// Display-referred, per channel: raises the blacks, bends the midtones and scales the whites.
-        float3 _lift{ 0.f };
-        float3 _gamma{ 1.f };
-        float3 _gain{ 1.f };
+        FColour3 _lift{ 0.f };
+        FColour3 _gamma{ 1.f };
+        FColour3 _gain{ 1.f };
         /// White balance in [-1, 1]. Positive temperature warms the image, positive tint shifts it towards magenta.
         F32 _temperature = 0.f;
         F32 _tint = 0.f;
@@ -58,9 +58,9 @@ namespace Divide
 
     struct SceneColourGrading
     {
-        std::optional<float3> _lift;
-        std::optional<float3> _gamma;
-        std::optional<float3> _gain;
+        std::optional<FColour3> _lift;
+        std::optional<FColour3> _gamma;
+        std::optional<FColour3> _gain;
         std::optional<F32> _temperature;
         std::optional<F32> _tint;
         std::optional<F32> _exposureOffset;
@@ -76,9 +76,9 @@ namespace Divide
     {
         /// White balance, exposure offset and saturation as rows of one scene-linear matrix.
         float3 _sceneMatrix[3]{ { 1.f, 0.f, 0.f }, { 0.f, 1.f, 0.f }, { 0.f, 0.f, 1.f } };
-        float3 _lift{ 0.f };
-        float3 _inverseGamma{ 1.f };
-        float3 _gain{ 1.f };
+        FColour3 _lift{ 0.f };
+        FColour3 _inverseGamma{ 1.f };
+        FColour3 _gain{ 1.f };
         F32 _contrast = 1.f;
         F32 _vibrance = 0.f;
         /// False when the controls applied before the curve are at their defaults, so the shader skips them.
