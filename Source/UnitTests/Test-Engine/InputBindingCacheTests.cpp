@@ -164,7 +164,8 @@ namespace Divide
     {
         XML::Document bindings;
         string error;
-        const bool isLoaded = bindings.load( ResourcePath{ "Config" } / "KeyBindings.xml", XML::Whitespace::TRIM, &error );
+        const ResourcePath path = ResourcePath{ "Config" } / "KeyBindings.xml";
+        const bool isLoaded = bindings.load( path, XML::Whitespace::TRIM, &error );
         INFO( error.c_str() );
         REQUIRE( isLoaded );
 
@@ -189,7 +190,8 @@ namespace Divide
 
             ++releaseBindings;
             bool endsDrag = false;
-            for ( const std::string& action : Util::Split<vector<std::string>, std::string>( releaseActions.c_str(), ',' ) )
+            const auto actionIDs = Util::Split<vector<std::string>, std::string>( releaseActions.c_str(), ',' );
+            for ( const std::string& action : actionIDs )
             {
                 U16 id = 0u;
                 endsDrag = endsDrag || ( XML::ParseValue( action, id ) && id == *dragSelectEnd );
