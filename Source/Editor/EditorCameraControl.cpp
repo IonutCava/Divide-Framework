@@ -310,12 +310,14 @@ namespace Divide
             case CameraLensField::NEAR_PLANE:
             {
                 const F32 farPlane     = std::min( zPlanes.max, MAX_FAR_PLANE );
-                const F32 minRange     = MinClipRange( farPlane );
-                const F32 clipRange    = farPlane > 0.f ? std::min( minRange, farPlane * 0.5f ) : minRange;
-                const F32 maxNearPlane = farPlane - clipRange;
+                const F32 maxNearPlane = farPlane - MinClipRange( farPlane );
                 // An orthographic view may start behind the camera
                 const F32 minNearPlane = snapshot._isOrthoCamera ? -MAX_FAR_PLANE : Camera::s_minNearZ;
-                return { std::min( minNearPlane, maxNearPlane ), maxNearPlane };
+                if ( minNearPlane > maxNearPlane )
+                {
+                    return { zPlanes.min, zPlanes.min }; // No room for another value
+                }
+                return { minNearPlane, maxNearPlane };
             }
             case CameraLensField::FAR_PLANE:
             {
@@ -373,7 +375,7 @@ namespace Divide
     {
         const auto isUsable = []( const F32 extent )
         {
-            return std::isfinite( extent ) && std::isfinite( 1.f / extent );
+            return std::isfinite( extent ) && std::abs( extent ) >= std::numeric_limits<F32>::min();
         };
         if ( isUsable( rect.right - rect.left ) && isUsable( rect.top - rect.bottom ) )
         {

@@ -347,8 +347,8 @@ namespace Divide
 
     TEST_CASE( "Values typed into the camera fields keep the projection usable", "[editor][camera]" )
     {
-        EditorView view;
-        Camera& camera = view._camera;
+        EditorView            view;
+        Camera&               camera   = view._camera;
         const CameraSnapshot& snapshot = camera.snapshot();
 
         SECTION( "Aspect ratio" )
@@ -438,6 +438,16 @@ namespace Divide
 
             SetCameraLens( camera, CameraLensField::FAR_PLANE, std::numeric_limits<F32>::max() );
             CHECK( snapshot._zPlanes.max > nearPlane );
+            CheckProjection( camera );
+        }
+
+        SECTION( "The near plane stays when the far plane leaves no room for another value" )
+        {
+            const F32 typed = GENERATE( 0.f, 0.05f, 5.f );
+            camera.setProjection( float2{ 0.1f, 0.105f } );
+            SetCameraLens( camera, CameraLensField::NEAR_PLANE, typed );
+            CHECK( snapshot._zPlanes.min == 0.1f );
+            CHECK( snapshot._zPlanes.max == 0.105f );
             CheckProjection( camera );
         }
 
