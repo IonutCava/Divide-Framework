@@ -441,6 +441,11 @@ namespace Divide
             CHECK( clock.dateTime().tm_mday == 20 );
             CHECK( clock.secondsOfDay() == 23.0 * 3600.0 );
 
+            // The year has no leap day in either direction
+            CHECK( clock.follow( SimpleDate{ 1u, 1u }, -364.0 * 86400.0 ) );
+            CHECK( clock.dateTime().tm_mon == 0 );
+            CHECK( clock.dateTime().tm_mday == 2 );
+
             // A clock that ran for a very long time
             CHECK( clock.follow( DATE, 86400.0 * 365.0 * 1000.0 + 3600.0 ) );
             CHECK( clock.dateTime().tm_mday == 21 );
@@ -473,6 +478,8 @@ namespace Divide
         CHECK( ClockAt( SimpleDate{ 19u, 9u }, 12.0 * HOUR ).secondsSince( noon ) == 90.0 * DAY );
         CHECK( noon.secondsSince( ClockAt( DATE, 12.0 * HOUR + 90.0 * DAY ) ) == -90.0 * DAY );
         CHECK( ClockAt( DATE, 12.0 * HOUR + 2.0 * DAY ).secondsSince( noon ) == 2.0 * DAY );
+        CHECK( ClockAt( DATE, 13.0 * HOUR + DAY ).secondsSince( noon ) == DAY + HOUR );
+        CHECK( noon.secondsSince( ClockAt( DATE, 13.0 * HOUR + DAY ) ) == -DAY - HOUR );
 
         // Over midnight, on the same date, on the next one and over the end of the year
         const SunClock late = ClockAt( DATE, 23.0 * HOUR );

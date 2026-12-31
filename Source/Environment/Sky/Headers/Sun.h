@@ -76,8 +76,8 @@ namespace Divide {
         [[nodiscard]] D64 secondFraction() const noexcept { return _secondFraction; }
         /// Since midnight, as of the last move of the sun
         [[nodiscard]] D64 secondsOfDay() const noexcept;
-        /// From the last move of another clock's sun to this one's, the shorter way around the year. A difference of one whole day
-        /// does not count, so a clock that wraps at midnight has not jumped.
+        /// From the last move of another clock's sun to this one's, the shorter way around the year. Up to one whole day apart, only
+        /// the time of day counts, so a clock that wraps at midnight has not jumped.
         [[nodiscard]] D64 secondsSince( const SunClock& other ) const noexcept;
 
     private:

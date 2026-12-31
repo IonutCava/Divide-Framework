@@ -195,7 +195,13 @@ bool SunClock::follow( const SimpleDate date, const D64 secondsOfDay ) noexcept
     const D64 fraction     = rounded - wholeSeconds;
 
     std::tm dateTime = MakeSunDateTime( date, SimpleTime{} );
-    dateTime.tm_sec  = to_I32( wholeSeconds );
+    NormalizeSunDateTime( dateTime );
+    // Within the sun year, whose neighbours can have a leap day
+    constexpr D64 SECONDS_PER_YEAR = DAYS_PER_YEAR * SECONDS_PER_DAY;
+    const D64 startOfDay    = dateTime.tm_yday * SECONDS_PER_DAY;
+    const D64 secondsOfYear = std::fmod( SECONDS_PER_YEAR + startOfDay + wholeSeconds, SECONDS_PER_YEAR );
+    dateTime                = MakeSunDateTime( SimpleDate{ 1u, 1u }, SimpleTime{} );
+    dateTime.tm_sec         = to_I32( secondsOfYear );
     NormalizeSunDateTime( dateTime );
 
     const bool moves = TimeGM( &dateTime ) != TimeGM( &_dateTime ) || fraction != _secondFraction;
@@ -214,12 +220,11 @@ D64 SunClock::secondsSince( const SunClock& other ) const noexcept
 {
     using Config::DayNight::SECONDS_PER_DAY;
 
-    const D64 days      = to_D64( _dateTime.tm_yday - other._dateTime.tm_yday );
-    const D64 apart     = days * SECONDS_PER_DAY + secondsOfDay() - other.secondsOfDay();
-    const D64 passed    = std::remainder( apart, DAYS_PER_YEAR * SECONDS_PER_DAY );
-    const D64 withinDay = std::remainder( passed, SECONDS_PER_DAY );
-    const D64 wholeDays = std::round( std::abs( passed - withinDay ) / SECONDS_PER_DAY );
-    return wholeDays > 1.0 ? passed : withinDay;
+    const D64 days         = to_D64( _dateTime.tm_yday - other._dateTime.tm_yday );
+    const D64 apart        = days * SECONDS_PER_DAY + secondsOfDay() - other.secondsOfDay();
+    const D64 passed       = std::remainder( apart, DAYS_PER_YEAR * SECONDS_PER_DAY );
+    const bool isWithinDay = std::abs( passed ) < SECONDS_PER_DAY + 1.0;
+    return isWithinDay ? std::remainder( passed, SECONDS_PER_DAY ) : passed;
 }
 
 SunInfo SunPosition::CalculateSunPosition(const struct tm &dateTime, const Angle::DEGREES_F latitude, const Angle::DEGREES_F longitude, const D64 secondsAfter)
