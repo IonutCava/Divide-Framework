@@ -26,6 +26,9 @@ class TransformComponent;
 ///   setRotation(handle, yaw, pitch, roll)   degrees
 ///   setScale(handle, scale)                 vector; unequal components make the node
 ///                                              scale non-uniformly
+///   snapTransform(handle)                   draws the node and everything below it at the pose
+///                                              set before this call, without a blend from the
+///                                              last tick
 ///   getEmissive(handle)                     -> current linear RGB factor before texturing
 ///   setEmissive(handle, colour)             absolute linear RGB, finite and non-negative, HDR allowed
 ///   setLightColour(handle, colour)          vector (r, g, b), each channel in [0, 1];
@@ -103,6 +106,7 @@ public:
     void setPosition( I32 handle, vec3<F32> position );
     void setRotation( I32 handle, F32 yaw, F32 pitch, F32 roll );
     void setScale( I32 handle, vec3<F32> scale );
+    void snapTransform( I32 handle );
     [[nodiscard]] vec3<F32> getEmissive( I32 handle );
     void setEmissive( I32 handle, FColour3 colour );
     /// Each channel must be finite and in [0, 1]. For a live light anything else throws
@@ -163,6 +167,7 @@ private:
         std::optional<F32> _radiance;
         std::optional<F32> _hazeStrength;
         std::optional<bool> _hazeEnabled;
+        bool _snapsTransform{ false };
     };
 
     using InitialWrites = fixed_vector<InitialValues, 32, true>;

@@ -861,6 +861,7 @@ TEST_CASE( "Scene script bindings ignore invalid handles without allocating", "[
             setPosition(handle, position + vector.create(1, 2, 3))
             setRotation(handle, 90, 45, 10)
             setScale(handle, vector.create(2, 2, 2))
+            snapTransform(handle)
             setEmissive(handle, vector.create(-1, 2, 3))
             setLightColour(handle, vector.create(1, 0, 0))
             setLightIntensity(handle, 3)
