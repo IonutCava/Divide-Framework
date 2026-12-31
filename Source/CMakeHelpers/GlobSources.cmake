@@ -119,6 +119,7 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Math/Headers/MathUtil.h
                          Core/Math/Headers/MathVectors.h
                          Core/Math/Headers/MathVectors.inl
+                         Core/Math/Headers/SeededRandom.h
                          Core/Math/Headers/Plane.h
                          Core/Math/Headers/Quaternion.h
                          Core/Math/Headers/Quaternion.inl
@@ -1183,6 +1184,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/SimulationBaselineTests.cpp
                         UnitTests/Test-Engine/SceneNodeEventTests.cpp
                         UnitTests/Test-Engine/SceneStateCacheTests.cpp
+                        UnitTests/Test-Engine/SeededRandomTests.cpp
                         UnitTests/Test-Engine/SmokeCameraScriptTests.cpp
                         UnitTests/Test-Engine/ShaderCompilerTests.cpp
                         UnitTests/Test-Engine/ScriptingTests.cpp
