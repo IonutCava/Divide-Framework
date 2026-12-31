@@ -7,7 +7,6 @@
 #include "AI/PathFinding/NavMeshes/Headers/NavMesh.h"
 #include "Core/Headers/PlatformContext.h"
 #include "ECS/Components/Headers/BoundsComponent.h"
-#include "Environment/Terrain/Headers/Terrain.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Managers/Headers/ProjectManager.h"
@@ -26,8 +25,6 @@ namespace
     constexpr I32 g_pathTarget = 0;
     /// Endpoints sit this far in from the terrain corners (fraction of the extent)
     constexpr F32 g_endpointInset = 0.12f;
-    /// How often the scene polls for terrain readiness / bake completion
-    constexpr U64 g_pollIntervalUS = 250'000u;
     constexpr F32 g_pathLift = 0.35f;
     constexpr F32 g_pathWidth = 3.f;
     // Snap tolerances for putting the endpoints onto the navmesh (XZ distance, vertical search extent)
@@ -48,142 +45,41 @@ TestNavigation::~TestNavigation()
     }
 }
 
-bool TestNavigation::unload()
+bool TestNavigation::load()
 {
-    // Destroying the mesh stops an in-flight bake; its callback only touches the shared state
-    DIVIDE_UNUSED( _aiManager->destroyNavMesh(g_agentRadius) );
-    _terrainNode = nullptr;
-    _sceneGraphReadyForBake = false;
-    _path.clear();
-    _pathDirty = false;
-    _bakeStarted = false;
-    _routePlanned = false;
-    _bakeState->_status.store(BakeStatus::IDLE);
-    return Scene::unload();
+    return Scene::load() && _aiManager->requestNavMesh( g_agentRadius );
 }
 
-bool TestNavigation::terrainReady() const
+bool TestNavigation::unload()
 {
-    if (_terrainNode == nullptr)
-    {
-        return false;
-    }
-
-    Terrain& terrain = _terrainNode->getNode<Terrain>();
-    return terrain.getState() == ResourceState::RES_LOADED &&
-           !terrain.getVerts().empty() &&
-           _terrainNode->get<BoundsComponent>() != nullptr;
+    _path.clear();
+    _pathDirty = false;
+    _routePlanned = false;
+    return Scene::unload();
 }
 
 void TestNavigation::updateSceneStateInternal(const U64 deltaTimeUS)
 {
     Scene::updateSceneStateInternal(deltaTimeUS);
 
-    if (getState() != ResourceState::RES_LOADED || !loadComplete())
+    if ( !_routePlanned && _aiManager->navMeshStatus( g_agentRadius ) == AI::NavMeshStatus::READY )
     {
-        return;
+        _routePlanned = true;
+        _aiManager->toggleNavMeshDebugDraw(true);
+        planRoute();
     }
-
-    const U64 now = sceneRuntimeUS();
-    if (!_bakeStarted)
-    {
-        // The terrain is looked up (and re-checked) at a low rate until its heightfield is available
-        if (now < _nextPollUS)
-        {
-            return;
-        }
-        _nextPollUS = now + g_pollIntervalUS;
-
-        if (_terrainNode == nullptr)
-        {
-            const vector<SceneGraphNode*> terrains = sceneGraph()->getNodesByType(SceneNodeType::TYPE_TERRAIN);
-            if (!terrains.empty())
-            {
-                _terrainNode = terrains.front();
-            }
-        }
-
-        if (terrainReady())
-        {
-            if (!_sceneGraphReadyForBake)
-            {
-                _sceneGraphReadyForBake = true;
-                return;
-            }
-            startBake();
-        }
-        else
-        {
-            _sceneGraphReadyForBake = false;
-        }
-        return;
-    }
-
-    if (_routePlanned)
-    {
-        return;
-    }
-
-    switch (_bakeState->_status.load())
-    {
-        case BakeStatus::SUCCEEDED:
-        {
-            onBakeSucceeded();
-        } break;
-        case BakeStatus::FAILED:
-        {
-            Console::errorfn(LOCALE_STR( "ERROR_SCENE_TESTNAVIGATION_NAVMESH_BAKE_FAILED" ));
-            _routePlanned = true; // do not retry every frame
-        } break;
-        default: break;
-    }
-}
-
-void TestNavigation::startBake()
-{
-    AI::Navigation::NavigationMesh* navMesh = _aiManager->getNavMesh(g_agentRadius);
-    if (navMesh != nullptr)
-    {
-        DIVIDE_UNUSED(_aiManager->destroyNavMesh(g_agentRadius));
-    }
-
-    navMesh = _aiManager->addNavMesh(_context, *_parent.parent().recast(), *this, g_agentRadius);
-    navMesh->setFileName(resourceName());
-
-    _bakeStarted = true;
-    _bakeState->_status.store(BakeStatus::RUNNING);
-
-    const std::shared_ptr<BakeState> bakeState = _bakeState;
-    const bool started = navMesh->build(_sceneGraph->getRoot(),
-                                        [bakeState](AI::Navigation::NavigationMesh*, const bool success)
-                                        {
-                                            bakeState->_status.store(success ? BakeStatus::SUCCEEDED : BakeStatus::FAILED);
-                                        });
-    if (!started)
-    {
-        // A failed start already invoked the callback; make sure the status is terminal either way
-        BakeStatus expected = BakeStatus::RUNNING;
-        DIVIDE_UNUSED(_bakeState->_status.compare_exchange_strong(expected, BakeStatus::FAILED));
-    }
-}
-
-void TestNavigation::onBakeSucceeded()
-{
-    _routePlanned = true;
-    _aiManager->navMeshReady(g_agentRadius);
-    _aiManager->toggleNavMeshDebugDraw(true);
-    planRoute();
 }
 
 void TestNavigation::planRoute()
 {
     AI::Navigation::NavigationMesh* navMesh = _aiManager->getNavMesh(g_agentRadius);
-    if (navMesh == nullptr || !navMesh->isReady() || !terrainReady())
+    const vector<SceneGraphNode*>& terrains = sceneGraph()->getNodesByType(SceneNodeType::TYPE_TERRAIN);
+    if (navMesh == nullptr || terrains.empty())
     {
         return;
     }
 
-    const BoundingBox& bounds = _terrainNode->get<BoundsComponent>()->getBoundingBox();
+    const BoundingBox& bounds = terrains.front()->get<BoundsComponent>()->getBoundingBox();
     const TestNavigationRoute::Endpoints endpoints = TestNavigationRoute::ComputeEndpoints(bounds, g_endpointInset);
 
     float3 start = endpoints._start;

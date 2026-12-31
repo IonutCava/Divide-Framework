@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<heightfield>heightfield.raw</heightfield>
+<heightfieldTex>heightfield.png</heightfieldTex>
+<heightfieldResolution x="128" y="128" />
+<tileSettings startWidth="0.25" ringCount="4" ring1="8" ring2="16" ring3="16" ring4="24" />
+<alphaMaps file="alpha_maps.xml">
+    <tileFactor material="0" channel="0" s="0.0625" t="0.0625" />
+    <tileFactor material="0" channel="1" s="0.0625" t="0.0625" />
+    <tileFactor material="0" channel="2" s="0.0625" t="0.0625" />
+</alphaMaps>
+<altitudeRange min="0" max="18" />

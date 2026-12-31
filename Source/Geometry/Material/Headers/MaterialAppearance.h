@@ -41,6 +41,7 @@ namespace Divide
         DECAL_LAYERS,
         SPECULAR_ANTI_ALIASING,
         REFLECTOR_TYPE,
+        ROUGH_REFLECTIONS,
         REFRACTOR_TYPE,
         COUNT
     };
