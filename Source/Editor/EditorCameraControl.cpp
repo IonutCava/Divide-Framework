@@ -314,7 +314,6 @@ namespace Divide
         }
 
         DIVIDE_UNEXPECTED_CALL();
-        return {};
     }
 
     void SetCameraLens( Camera& camera, const CameraLensField field, const F32 value )
