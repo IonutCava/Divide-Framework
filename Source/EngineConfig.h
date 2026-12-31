@@ -352,7 +352,7 @@ namespace Navigation
     constexpr U32 GEOMETRY_PARTITION_SIZE = 8u * 1024u;
     /// LZ4 HC level for baked tile cache layers. Decoding speed does not depend on it; higher levels bake slower and store less
     constexpr I32 TILE_CACHE_LZ4HC_LEVEL = 9;
-    constexpr F32 BLOCKED_VOLUME_TOP_MARGIN = 0.01f; ///< cells; ground level with the top stays walkable
+    constexpr F32 BLOCKED_VOLUME_MARGIN = 0.01f; ///< cells; ground this close to the top or bottom is level with it
     constexpr F32 WADING_DEPTH_FRACTION = 0.5f; ///< of the agent's height, when the scene sets no wading depth
 } // namespace Navigation
 

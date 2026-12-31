@@ -235,9 +235,12 @@ namespace Divide::AI::Navigation
     {
         for ( const BoundingBox& volume : data._blockedVolumes )
         {
-            float3 top = volume._max;
-            top.y -= heightfieldInOut.ch * Config::Navigation::BLOCKED_VOLUME_TOP_MARGIN;
-            rcMarkBoxArea( &ctx, volume._min._v, top._v, RC_NULL_AREA, heightfieldInOut );
+            // rcMarkBoxArea rounds both ends down to whole cells
+            float3 bottom = volume._min;
+            float3 top    = volume._max;
+            bottom.y += heightfieldInOut.ch * (1.f - Config::Navigation::BLOCKED_VOLUME_MARGIN);
+            top.y    -= heightfieldInOut.ch * Config::Navigation::BLOCKED_VOLUME_MARGIN;
+            rcMarkBoxArea( &ctx, bottom._v, top._v, RC_NULL_AREA, heightfieldInOut );
         }
         return rcErodeWalkableArea( &ctx, walkableRadius, heightfieldInOut );
     }

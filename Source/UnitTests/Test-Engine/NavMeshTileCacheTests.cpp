@@ -192,8 +192,8 @@ namespace Divide::AI::Navigation
             return BakeScene( scene, WADING_DEPTH, POOL_RADIUS );
         }
 
-        /// Whether ground 3, 4 and 5 cells high is walkable in a volume from height 0 up to volumeTop, in cells
-        [[nodiscard]] std::array<bool, 3> WalkableInVolume( const F32 volumeTop )
+        /// Whether ground 3, 4 and 5 cells high is walkable with a volume from volumeBottom to volumeTop, in cells
+        [[nodiscard]] std::array<bool, 3> WalkableInVolume( const F32 volumeBottom, const F32 volumeTop )
         {
             constexpr F32 CELL_HEIGHT = 0.5f;
             const float3 boundsMin{ 0.f, 0.f, 0.f };
@@ -225,7 +225,8 @@ namespace Divide::AI::Navigation
             REQUIRE( rcBuildCompactHeightfield( &context, 4, 2, solid, compact ) );
 
             NavModelData data;
-            data._blockedVolumes.emplace_back( boundsMin, float3{ 3.f, volumeTop * CELL_HEIGHT, 1.f } );
+            data._blockedVolumes.emplace_back( float3{ 0.f, volumeBottom * CELL_HEIGHT, 0.f },
+                                               float3{ 3.f, volumeTop * CELL_HEIGHT, 1.f } );
             REQUIRE( ErodeWalkableArea( context, data, 0, compact ) );
 
             std::array<bool, 3> isWalkable{};
@@ -703,8 +704,14 @@ namespace Divide::AI::Navigation
 
     TEST_CASE( "Ground level with the top of a blocked volume stays walkable", "[navmesh][tilecache]" )
     {
-        CHECK( WalkableInVolume( 4.f ) == std::array<bool, 3>{ false, true, true } );
-        CHECK( WalkableInVolume( 4.5f ) == std::array<bool, 3>{ false, false, true } );
+        CHECK( WalkableInVolume( 0.f, 4.f ) == std::array<bool, 3>{ false, true, true } );
+        CHECK( WalkableInVolume( 0.f, 4.5f ) == std::array<bool, 3>{ false, false, true } );
+    }
+
+    TEST_CASE( "Ground below the bottom of a blocked volume stays walkable", "[navmesh][tilecache]" )
+    {
+        CHECK( WalkableInVolume( 3.8f, 8.f ) == std::array<bool, 3>{ true, false, false } );
+        CHECK( WalkableInVolume( 4.f, 8.f ) == std::array<bool, 3>{ true, false, false } );
     }
 
     TEST_CASE( "Polygon flags follow the area id, with null areas disabled", "[navmesh][tilecache]" )
