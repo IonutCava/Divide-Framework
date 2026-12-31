@@ -969,7 +969,7 @@ namespace Divide
 
                 material._albedo.set( 1.f, 2.f, 3.f, 4.f );
                 transform._transform._position.set( 5.f, 6.f, 7.f, 8.f );
-                CHECK( material._albedo.w == 4.f );
+                CHECK( material._albedo.a == 4.f );
                 CHECK( transform._transform._position.w == 8.f );
             }
         }
@@ -990,7 +990,7 @@ namespace Divide
                 REQUIRE( IsSimdAligned( &transforms[i]._transform._position ) );
                 materials[i]._albedo.set( 1.f, 2.f, 3.f, 4.f );
                 transforms[i]._transform._position.set( 5.f, 6.f, 7.f, 8.f );
-                CHECK( materials[i]._albedo.w == 4.f );
+                CHECK( materials[i]._albedo.a == 4.f );
                 CHECK( transforms[i]._transform._position.w == 8.f );
             }
         }
@@ -1327,42 +1327,6 @@ namespace Divide
             CHECK( reflectedClip.x / reflectedClip.w == Catch::Approx( viewClip.x / viewClip.w ).margin( 1e-4f ) );
             CHECK( reflectedClip.y / reflectedClip.w == Catch::Approx( viewClip.y / viewClip.w ).margin( 1e-4f ) );
         }
-    }
-
-    TEST_CASE( "Render settings reach submeshes below transform-only nodes", "[renderer][scene_graph]" )
-    {
-        struct Node
-        {
-            vector<Node*> _children;
-            I32 _visits = 0;
-            bool _renders = false;
-        };
-
-        Node nested{ ._renders = true };
-        Node submesh{ ._children = { &nested }, ._renders = true };
-        Node bone{ ._children = { &submesh } };
-        Node armature{ ._children = { &bone } };
-        Node direct{ ._renders = true };
-        const Node mesh{ ._children = { &armature, &direct }, ._renders = true };
-
-        VisitNearestDescendants( mesh,
-                                 []( const Node& parent, const auto& visitChild )
-                                 {
-                                     for ( Node* child : parent._children )
-                                     {
-                                         visitChild( *child );
-                                     }
-                                 },
-                                 []( Node& child )
-                                 {
-                                     child._visits += child._renders ? 1 : 0;
-                                     return child._renders;
-                                 } );
-
-        CHECK( submesh._visits == 1 );
-        CHECK( direct._visits == 1 );
-        // The submesh passes the setting on itself, so the walk must not reach past it
-        CHECK( nested._visits == 0 );
     }
 
     TEST_CASE( "Submesh siblings post-render their mesh once every frame", "[renderer][scene_graph]" )

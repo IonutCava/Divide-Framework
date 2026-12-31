@@ -134,6 +134,7 @@ void WarScene::checkGameCompletion() {
                 flagtComp->popTransforms();
                 _flag[i]->setParent(_sceneGraph->getRoot());
                 flagtComp->setPosition(float3(25.0f, 0.1f, i == 0 ? -206.0f : 206.0f));
+                flagtComp->snap();
             }
             AI::WarSceneAIProcessor::reset();
             AI::WarSceneAIProcessor::registerFlags(_flag[0], _flag[1]);
@@ -153,6 +154,7 @@ void WarScene::registerPoint(const U16 teamID, const string& unitName) {
                 WAIT_FOR_CONDITION(!flagtComp->popTransforms());
                 _flag[i]->setParent(_sceneGraph->getRoot());
                 flagtComp->setPosition(float3(25.0f, 0.1f, i == 0 ? -206.0f : 206.0f));
+                flagtComp->snap();
             }
         }
         AI::WarSceneAIProcessor::reset();
