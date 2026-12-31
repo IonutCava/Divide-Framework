@@ -182,15 +182,10 @@ void LightEngine::loadLightAnimationScript()
     _lightAnimationScript->setGlobal("lightGridSpacing", g_lightGridSpacing);
     _lightAnimationScript->setGlobal("lightGridHeight", g_lightGridHeight);
 
-    _lightAnimationScript->onReload([this](Script& script)
-    {
-        _animateLights = script.findFunction("animateLights");
-    });
+    _animateLights = _lightAnimationScript->followFunction("animateLights");
 
-    if (_lightAnimationScript->eval())
-    {
-        _animateLights = _lightAnimationScript->findFunction("animateLights");
-    }
+    const bool evaluated = _lightAnimationScript->eval();
+    DIVIDE_UNUSED(evaluated);
 
     Console::printfn(LOCALE_STR( "LOG_SCENE_LIGHTENGINE_LIGHT_ANIMATION_SCRIPT_VM_USES" ), _lightAnimationScript->memoryBytes());
 }
