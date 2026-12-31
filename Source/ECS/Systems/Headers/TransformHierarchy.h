@@ -87,6 +87,14 @@ namespace Divide
         }
     }
 
+    inline void SnapWorldTransform( TransformComponent::Values& world ) noexcept
+    {
+        world._previousValues      = world._values;
+        world._historyInitialized  = true;
+        world._historyNeedsAdvance = false;
+        ++world._snapCount;
+    }
+
     template<typename Node, typename GetParent, typename GetEntry>
     void ResolveWorldTransform(Node& node, const U64 epoch, const GetParent& getParent, const GetEntry& getEntry)
     {
@@ -120,14 +128,13 @@ namespace Divide
         entry._world._values = ComposeWorldTransform(entry._local._values,
                                                      parentWorld != nullptr ? &parentWorld->_values : nullptr,
                                                      entry._useLocalRotations);
-        if (entry._world._historyInitialized)
+        if ( entry._world._historyInitialized && ( entry._broadcastMask & to_U32( TransformType::SNAP ) ) == 0u )
         {
             entry._world._historyNeedsAdvance = true;
         }
         else
         {
-            entry._world._previousValues = entry._world._values;
-            entry._world._historyInitialized = true;
+            SnapWorldTransform( entry._world );
         }
 
         entry._world._matrix = mat4<F32>

@@ -50,6 +50,7 @@ class GFXDevice;
 class TaskPool;
 class SceneGraphNode;
 class RenderingComponent;
+struct RenderPackage;
 struct RenderStagePass;
 
 namespace GFX {
@@ -58,6 +59,8 @@ namespace GFX {
 
 struct RenderBinItem {
     RenderingComponent* _renderable{ nullptr };
+    /// The renderable's package for the pass that filled the bin. The renderable owns it and never moves it.
+    RenderPackage* _package{ nullptr };
     size_t _stateHash{ 0u };
     I64 _shaderKey{ I64_LOWEST };
     I64 _textureKey{ I64_LOWEST };
@@ -90,12 +93,46 @@ struct RenderBinItem {
     return false;
 }
 
+/// Groups items that can share a draw call: by shader, then render state, albedo texture and geometry buffers. Nearer items come first within a group.
+[[nodiscard]] inline bool RenderBinItemStateLess( const RenderBinItem& lhs, const RenderBinItem& rhs ) noexcept
+{
+    if ( lhs._shaderKey != rhs._shaderKey )
+    {
+        return lhs._shaderKey < rhs._shaderKey;
+    }
+    if ( lhs._stateHash != rhs._stateHash )
+    {
+        return lhs._stateHash < rhs._stateHash;
+    }
+    if ( lhs._textureKey != rhs._textureKey )
+    {
+        return lhs._textureKey < rhs._textureKey;
+    }
+    if ( lhs._geometrySortKey != rhs._geometrySortKey )
+    {
+        return RenderBinGeometrySortKeyLess( lhs._geometrySortKey, rhs._geometrySortKey );
+    }
+
+    return lhs._distanceToCameraSq < rhs._distanceToCameraSq;
+}
+
+/// Same grouping, but every item without transparency comes before the first one with it
+[[nodiscard]] inline bool RenderBinItemStateAlphaLastLess( const RenderBinItem& lhs, const RenderBinItem& rhs ) noexcept
+{
+    if ( lhs._hasTransparency != rhs._hasTransparency )
+    {
+        return rhs._hasTransparency;
+    }
+
+    return RenderBinItemStateLess( lhs, rhs );
+}
+
 enum class RenderingOrder : U8 {
     NONE = 0,
     FRONT_TO_BACK,
-    FRONT_TO_BACK_ALPHA_LAST,
     BACK_TO_FRONT,
     BY_STATE,
+    BY_STATE_ALPHA_LAST,
     COUNT
 };
 
@@ -106,7 +143,7 @@ enum class RenderBinType : U8 {
     TERRAIN,     ///< Actual terrain. It should cover most of the remaining empty screen space
     TERRAIN_AUX, ///< E.g. infinite ground plane
     SKY,         ///< Sky needs to be drawn after ALL opaque geometry to save on fillrate
-    ALPHA_TESTED,///< Cutout geometry (e.g. foliage) skips the depth pre-pass and writes its own depth after the opaque main pass
+    ALPHA_TESTED,///< Cutout geometry (e.g. foliage) is absent from the opaque depth pre-pass and draws before the opaque main pass
     TRANSLUCENT, ///< Translucent items use a [0.0...1.0] alpha value supplied via an opacity map or via the albedo's alpha channel
     IMPOSTOR,    ///< Impostors should be overlayed over everything since they are a debugging tool
     COUNT
@@ -123,12 +160,10 @@ static_assert(std::size( Names::renderBinType ) == to_base( RenderBinType::COUNT
 /// The render bins a colour or depth pass draws. Shadow passes draw every bin.
 enum class RenderBinContent : U8 {
     OPAQUE,       ///< Every bin except alpha-tested and translucent ones: the depth pre-pass and the opaque main pass
-    ALPHA_TESTED, ///< Cutout geometry drawn with depth writes after the opaque main pass
+    ALPHA_TESTED, ///< Cutout geometry drawn before the opaque main pass, which it hides
     TRANSLUCENT,  ///< Blended geometry: weighted OIT or sorted forward transparency
     COUNT
 };
-
-struct RenderPackage;
 
 class SceneRenderState;
 class RenderPassManager;
@@ -157,7 +192,7 @@ class RenderBin {
     RenderBin() = default;
 
     void sort(TaskPool& pool, RenderBinType type, RenderingOrder renderOrder);
-    void populateRenderQueue(RenderStagePass stagePass, RenderQueuePackages& queueInOut) const;
+    void populateRenderQueue(RenderQueuePackages& queueInOut) const;
     void postRender(const SceneRenderState& renderState, RenderStagePass stagePass, GFX::CommandBuffer& bufferInOut);
 
     /// Single threaded. Grows the bin's storage to hold `maxItems` more nodes, so a parallel fill through addNodeToBin never allocates or overflows.

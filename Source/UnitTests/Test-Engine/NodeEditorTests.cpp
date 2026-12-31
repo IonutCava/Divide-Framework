@@ -6,6 +6,7 @@
 #include "ECS/Components/Headers/EditorComponent.h"
 #include "ECS/Components/Headers/PointLightComponent.h"
 #include "Editor/Headers/UndoManager.h"
+#include "Editor/Widgets/DockedWindows/Headers/SolutionExplorerWindow.h"
 #include "Utility/Headers/XMLNode.h"
 
 namespace Divide
@@ -52,9 +53,46 @@ namespace Divide
         CHECK(emitter._radiance == 12.f);
     }
 
+    TEST_CASE( "Component fields that a file leaves out are not set", "[editor][xml]" )
+    {
+        platformInitRunListener::PlatformInit();
+        Application app;
+        PlatformContext context{ app };
+        EditorComponent component{ context, ComponentType::SPOT_LIGHT, "SPOT_LIGHT" };
+
+        F32 range = 1.f;
+        EditorComponentField rangeField{};
+        rangeField._name = "Range";
+        rangeField._data = &range;
+        rangeField._type = EditorComponentFieldType::PUSH_TYPE;
+        rangeField._basicType = PushConstantType::FLOAT;
+        component.registerField( MOV( rangeField ) );
+
+        U32 directionSets = 0u;
+        EditorComponentField directionField{};
+        directionField._name = "Direction";
+        directionField._dataGetter = []( void* dataOut, [[maybe_unused]] void* userData ) { static_cast<float3*>( dataOut )->set( WORLD_Z_NEG_AXIS ); };
+        directionField._dataSetter = [&directionSets]( [[maybe_unused]] const void* data, [[maybe_unused]] void* userData ) { ++directionSets; };
+        directionField._type = EditorComponentFieldType::PUSH_TYPE;
+        directionField._basicType = PushConstantType::VEC3;
+        component.registerField( MOV( directionField ) );
+
+        XML::Document tree;
+        const XML::Node saved = tree.root().ensureChild( "SPOT_LIGHT" );
+        REQUIRE( saved.ensureChild( "Range" ).setValue( 25.f ) );
+        Attorney::EditorComponentTestAccess::Load( component, tree.root() );
+        CHECK( range == 25.f );
+        CHECK( directionSets == 0u );
+
+        REQUIRE( saved.ensureChild( "Direction" ).setAttribute( "y", -1.f ) );
+        Attorney::EditorComponentTestAccess::Load( component, tree.root() );
+        CHECK( directionSets == 1u );
+    }
+
     TEST_CASE("Typed dropdown fields preserve automatic and explicit values through XML and undo", "[editor][serialization][worldAO]")
     {
         platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         Application app;
         PlatformContext context{app};
         EditorComponent component{context, ComponentType::RENDERING, "RENDERING"};
@@ -110,6 +148,68 @@ namespace Divide
         CHECK(history.Redo());
         CHECK(value == 2u);
         CHECK(notifications == 2u);
+    }
+
+    TEST_CASE("Solution Explorer FPS cap remembers session values and observes external configuration", "[editor][fps_limit]")
+    {
+        SolutionExplorerWindow::FrameRateLimitState state;
+        I16 configuredLimit = GENERATE(I16{-1}, I16{0});
+        state.observe(configuredLimit);
+        CHECK(state.lastPositiveLimit() == 120);
+        CHECK_FALSE(state.setEnabled(false, configuredLimit));
+        CHECK_FALSE(state.setValue(144, configuredLimit));
+        REQUIRE(state.setEnabled(true, configuredLimit));
+        CHECK(configuredLimit == 120);
+        CHECK_FALSE(state.setEnabled(true, configuredLimit));
+        CHECK_FALSE(state.setValue(120, configuredLimit));
+
+        REQUIRE(state.setValue(144, configuredLimit));
+        for (U8 i = 0u; i < 3u; ++i)
+        {
+            REQUIRE(state.setEnabled(false, configuredLimit));
+            CHECK(configuredLimit == 0);
+            CHECK(state.lastPositiveLimit() == 144);
+            REQUIRE(state.setEnabled(true, configuredLimit));
+            CHECK(configuredLimit == 144);
+        }
+
+        configuredLimit = 240;
+        state.observe(configuredLimit);
+        CHECK(configuredLimit == 240);
+        CHECK(state.lastPositiveLimit() == 240);
+        configuredLimit = -1;
+        state.observe(configuredLimit);
+        CHECK(configuredLimit == -1);
+        REQUIRE(state.setEnabled(true, configuredLimit));
+        CHECK(configuredLimit == 240);
+
+        configuredLimit = 480;
+        state.observe(configuredLimit);
+        CHECK(configuredLimit == 480);
+        REQUIRE(state.setEnabled(false, configuredLimit));
+        REQUIRE(state.setEnabled(true, configuredLimit));
+        CHECK(configuredLimit == 480);
+
+        SolutionExplorerWindow::FrameRateLimitState newSession;
+        CHECK(newSession.lastPositiveLimit() == 120);
+    }
+
+    TEST_CASE("Solution Explorer FPS edits clamp and only report actual config changes", "[editor][fps_limit]")
+    {
+        SolutionExplorerWindow::FrameRateLimitState state;
+        I16 configuredLimit = 120;
+        const I32 editedLimit = GENERATE(-50, 0, 9, 10, 120, 320, 321, 9999);
+        const I32 expectedLimit = std::clamp(editedLimit,
+                                            SolutionExplorerWindow::FrameRateLimitState::MIN_FPS,
+                                            SolutionExplorerWindow::FrameRateLimitState::MAX_FPS);
+        CHECK(state.setValue(editedLimit, configuredLimit) == (expectedLimit != 120));
+        CHECK(configuredLimit == expectedLimit);
+        CHECK(state.lastPositiveLimit() == expectedLimit);
+        CHECK_FALSE(state.setValue(editedLimit, configuredLimit));
+        REQUIRE(state.setEnabled(false, configuredLimit));
+        CHECK_FALSE(state.setValue(200, configuredLimit));
+        REQUIRE(state.setEnabled(true, configuredLimit));
+        CHECK(configuredLimit == expectedLimit);
     }
 
     TEST_CASE("EditorComponentField set keeps backing store in sync when a setter is present", "[editor][fields]")
@@ -385,5 +485,37 @@ namespace Divide
             }
         }
         CHECK(vector == expectedVector);
+    }
+
+    TEST_CASE( "Floating Scene View takes precedence over the preview underneath it", "[editor][input][docking]" )
+    {
+        ImGuiContext* previous = ImGui::GetCurrentContext();
+        ImGuiContext* gui      = ImGui::CreateContext();
+        SCOPE_EXIT
+        {
+            ImGui::DestroyContext( gui );
+            ImGui::SetCurrentContext( previous );
+        };
+        ImGui::SetCurrentContext( gui );
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename   = nullptr;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        io.DisplaySize   = ImVec2( 1024.f, 768.f );
+        for ( U8 frame = 0u; frame < 2u; ++frame )
+        {
+            ImGui::NewFrame();
+            ImGui::SetNextWindowPos( ImVec2( 40.f, 40.f ) );
+            ImGui::SetNextWindowSize( ImVec2( 400.f, 300.f ) );
+            ImGui::Begin( "Preview" );
+            ImGui::End();
+            ImGui::SetNextWindowPos( ImVec2( 240.f, 40.f ) );
+            ImGui::SetNextWindowSize( ImVec2( 400.f, 300.f ) );
+            ImGui::Begin( "Scene" );
+            ImGui::End();
+            ImGui::Render();
+        }
+        CHECK( DockedWindow::HitTest( "Preview", ImVec2( 120.f, 150.f ), nullptr ) );
+        CHECK_FALSE( DockedWindow::HitTest( "Preview", ImVec2( 300.f, 150.f ), nullptr ) );
+        CHECK( DockedWindow::HitTest( "Scene", ImVec2( 300.f, 150.f ), nullptr ) );
     }
 }

@@ -6,7 +6,7 @@
 //Ref: https://github.com/urho3d/Urho3D/blob/master/bin/CoreData/Shaders/GLSL/PBRLitSolid.glsl
 #include "nodeDataDefinition.cmn"
 
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, NODE_TRANSFORM_DATA, std430) coherent ACCESS_R buffer dvd_TransformBlock
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, NODE_TRANSFORM_DATA, std430) ACCESS_R buffer dvd_TransformBlock
 {
     NodeTransformData dvd_Transforms[];
 };
@@ -21,7 +21,7 @@ uniform uint INDIRECT_DATA_IDX;
 #define INDIRECT_DATA_IDX (DVD_GL_BASE_INSTANCE - 1u)
 #endif //!OVERRIDE_DATA_IDX || STORAGE_BUFFER_INSTANCING
 
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, NODE_INDIRECTION_DATA, std430) coherent ACCESS_R buffer dvd_IndirectionBlock
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, NODE_INDIRECTION_DATA, std430) ACCESS_R buffer dvd_IndirectionBlock
 {
     NodeIndirectionData dvd_IndirectionData[];
 };
@@ -38,14 +38,14 @@ void ComputeIndirectionData()
 #endif //VERT_SHADER
 
 #if defined(FRAG_SHADER)
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, NODE_MATERIAL_DATA, std430) coherent ACCESS_R buffer dvd_MaterialBlock
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, NODE_MATERIAL_DATA, std430) ACCESS_R buffer dvd_MaterialBlock
 {
     NodeMaterialData dvd_Materials[];
 };
 
 #if defined(USE_TEXTURE_TRANSFORM) || defined(USE_DIELECTRIC_SPECULAR) || defined(USE_TRANSMISSION)
 // Optional per-material blocks (MaterialExtensions.h). A material's block starts at dvd_ExtensionOffset; offset 0 is an empty header.
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, NODE_MATERIAL_EXTENSIONS, std430) coherent ACCESS_R buffer dvd_MaterialExtensionBlock
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, NODE_MATERIAL_EXTENSIONS, std430) ACCESS_R buffer dvd_MaterialExtensionBlock
 {
     vec4 dvd_MaterialExtensions[];
 };

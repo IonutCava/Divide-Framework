@@ -31,6 +31,14 @@ bool UniformData::remove( const U64 bindingHash )
     return false;
 }
 
+bool UniformData::contains( const U64 bindingHash ) const noexcept
+{
+    return std::ranges::any_of( _data, [bindingHash]( const Entry& uniform )
+    {
+        return uniform._bindingHash == bindingHash && uniform._type != PushConstantType::COUNT;
+    } );
+}
+
 bool Merge( UniformData& lhs, UniformData& rhs)
 {
     if ( &lhs == &rhs )

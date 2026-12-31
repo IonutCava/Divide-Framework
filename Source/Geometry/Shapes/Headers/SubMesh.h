@@ -50,6 +50,8 @@ the parent mesh position.
 
 namespace Divide {
 
+class AnimationSystem;
+
 namespace Attorney
 {
     class SubMeshMesh;
@@ -81,6 +83,8 @@ DEFINE_3D_OBJECT_TYPE(SubMesh, SceneNodeType::TYPE_SUBMESH)
 
     void postLoad(SceneGraphNode* sgn) override;
     using Object3D::postLoad;
+
+    [[nodiscard]] CollisionGeometry collisionGeometry() const override;
 
     PROPERTY_R_IW(ResourcePtr<Mesh>, parentMesh, nullptr);
     PROPERTY_R(U32, id, 0u);
@@ -148,6 +152,7 @@ class SubMeshMeshSceneGraphNode
     }
 
     friend class Divide::SceneGraphNode;
+    friend class Divide::AnimationSystem;
 };
 };  // namespace Attorney
 };  // namespace Divide

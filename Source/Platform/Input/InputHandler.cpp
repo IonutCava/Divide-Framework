@@ -56,7 +56,7 @@ bool InputHandler::openGamepad(const U32 deviceID)
     const Joystick slot = _gamepadSlots.acquire(deviceID);
     if (slot == Joystick::COUNT)
     {
-        Console::warnfn("[Input] Every gamepad slot is taken; ignoring gamepad {}", deviceID);
+        Console::warnfn(LOCALE_STR( "WARN_INPUT_EVERY_GAMEPAD_SLOT_TAKEN_IGNORING" ), deviceID);
         return false;
     }
 
@@ -71,7 +71,7 @@ bool InputHandler::openGamepad(const U32 deviceID)
 
     _gamepads[to_base(slot)] = gamepad;
     const char* name = SDL_GetGamepadName(gamepad);
-    Console::printfn("[Input] Opened gamepad {} \"{}\" as joystick{}", deviceID, name != nullptr ? name : "unknown", to_base(slot) + 1u);
+    Console::printfn(LOCALE_STR( "LOG_INPUT_OPENED_GAMEPAD_AS_JOYSTICK" ), deviceID, name != nullptr ? name : "unknown", to_base(slot) + 1u);
     return true;
 }
 
@@ -85,7 +85,7 @@ void InputHandler::closeGamepad(const U32 deviceID)
 
     SDL_CloseGamepad(_gamepads[to_base(slot)]);
     _gamepads[to_base(slot)] = nullptr;
-    Console::printfn("[Input] Closed gamepad {} (joystick{})", deviceID, to_base(slot) + 1u);
+    Console::printfn(LOCALE_STR( "LOG_INPUT_CLOSED_GAMEPAD_JOYSTICK" ), deviceID, to_base(slot) + 1u);
 }
 
 bool InputHandler::isGamepad(const U32 deviceID) const noexcept
