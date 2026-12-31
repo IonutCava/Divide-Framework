@@ -405,7 +405,7 @@ namespace Divide
 
             camera.setProjection( float4{ -5.f, 5.f, -5.f, 5.f }, float2{ -1.f, 0.f } );
             SetCameraLens( camera, CameraLensField::NEAR_PLANE, -0.5f );
-            CHECK( snapshot._zPlanes.min < 0.f );
+            CHECK( snapshot._zPlanes.min == -0.5f );
             CHECK( snapshot._zPlanes.max == 0.f );
             CheckProjection( camera );
         }
@@ -440,7 +440,13 @@ namespace Divide
         SECTION( "The clip planes of a camera with a ready-made orthographic projection" )
         {
             const float2 zPlanes{ 0.1f, 80.f };
-            camera.setProjection( Camera::Ortho( -6.f, 2.f, -4.f, 4.f, zPlanes.min, zPlanes.max ), zPlanes, true );
+            const mat4<F32> projection = Camera::Ortho( -6.f,          //left
+                                                        2.f,           //right
+                                                        -4.f,          //bottom
+                                                        4.f,           //top
+                                                        zPlanes.min,   //zNear
+                                                        zPlanes.max ); //zFar
+            camera.setProjection( projection, zPlanes, true );
             CHECK( camera.orthoRect().compare( float4{ -6.f, 2.f, -4.f, 4.f }, TOLERANCE ) );
 
             SetCameraLens( camera, CameraLensField::FAR_PLANE, 40.f );

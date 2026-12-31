@@ -320,7 +320,9 @@ namespace Divide
                 const F32 minRange     = MinClipRange( farPlane );
                 const F32 clipRange    = farPlane > 0.f ? std::min( minRange, farPlane * 0.5f ) : minRange;
                 const F32 maxNearPlane = farPlane - clipRange;
-                return { std::min( Camera::s_minNearZ, maxNearPlane ), maxNearPlane };
+                // An orthographic view may start behind the camera
+                const F32 minNearPlane = zPlanes.min < 0.f ? -MAX_FAR_PLANE : Camera::s_minNearZ;
+                return { std::min( minNearPlane, maxNearPlane ), maxNearPlane };
             }
             case CameraLensField::FAR_PLANE:
             {

@@ -350,7 +350,13 @@ namespace Divide
             };
 
             Camera source{ "camera-copy-cropped-ortho-source", Camera::Mode::STATIC };
-            source.setProjection( Camera::Ortho( -2.f, 6.f, -1.f, 3.f, zPlanes.min, zPlanes.max ), zPlanes, true );
+            const mat4<F32> projection = Camera::Ortho( orthoRect.left,   //left
+                                                        orthoRect.right,  //right
+                                                        orthoRect.bottom, //bottom
+                                                        orthoRect.top,    //top
+                                                        zPlanes.min,      //zNear
+                                                        zPlanes.max );    //zFar
+            source.setProjection( projection, zPlanes, true );
             source.setProjectionCrop( float2{ -1.f, -1.f }, float2{ 0.f, 0.f } );
             checkRect( source );
 
