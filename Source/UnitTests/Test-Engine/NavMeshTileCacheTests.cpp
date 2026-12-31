@@ -75,6 +75,8 @@ namespace Divide::AI::Navigation
         constexpr F32 BAY_EAST      = 48.f;
         constexpr F32 BAY_SHORE     = 52.f;
         constexpr F32 BAY_BED_SLOPE = 0.25f;
+        constexpr F32 POOL_DEPTH    = 2.f;
+        constexpr I32 POOL_RADIUS   = 3; ///< cells of 1 m an agent keeps from the edges of the pools
 
         /// The bed of a bay, up to 4 m under its water level at height 0. It opens at z = 0 and ends at BAY_SHORE.
         [[nodiscard]] float3 BayGround( const F32 x, const F32 z ) noexcept
@@ -119,12 +121,10 @@ namespace Divide::AI::Navigation
             return water;
         }
 
-        [[nodiscard]] std::shared_ptr<NavMeshSnapshot> BakeBay( const NavigationMeshLoader::MeshDetailLevel waterDetail,
-                                                                const F32 wadingDepth )
+        [[nodiscard]] std::shared_ptr<NavMeshSnapshot> BakeScene( const NavigationMeshLoader::NavSceneSnapshot& scene,
+                                                                  const F32 wadingDepth,
+                                                                  const I32 walkableRadius )
         {
-            NavigationMeshLoader::NavSceneSnapshot scene;
-            scene._entries.push_back( MakeBayGround() );
-            scene._entries.push_back( MakeBayWater( waterDetail ) );
             NavModelData data;
             REQUIRE( NavigationMeshLoader::BuildModelData( scene, data, wadingDepth ) );
 
@@ -133,6 +133,7 @@ namespace Divide::AI::Navigation
             config.ch                     = 0.5f;
             config.walkableHeight         = 4;
             config.walkableClimb          = 2;
+            config.walkableRadius         = walkableRadius;
             config.walkableSlopeAngle     = 45.f;
             config.maxSimplificationError = 1.3f;
             config.tileSize               = 32;
@@ -155,6 +156,86 @@ namespace Divide::AI::Navigation
             return snapshot;
         }
 
+        [[nodiscard]] std::shared_ptr<NavMeshSnapshot> BakeBay( const NavigationMeshLoader::MeshDetailLevel waterDetail,
+                                                                const F32 wadingDepth )
+        {
+            NavigationMeshLoader::NavSceneSnapshot scene;
+            scene._entries.push_back( MakeBayGround() );
+            scene._entries.push_back( MakeBayWater( waterDetail ) );
+            return BakeScene( scene, wadingDepth, 0 );
+        }
+
+        /// Flat ground with a dry strip along z between two deep pools, which leave no other way from north to south.
+        [[nodiscard]] std::shared_ptr<NavMeshSnapshot> BakePools( const F32 stripWidth )
+        {
+            const F32 size      = to_F32( BAY_CELLS );
+            const F32 poolWidth = (size - stripWidth) * 0.5f;
+
+            NavigationMeshLoader::NavGeometryEntry ground;
+            ground._areaType  = SamplePolyAreas::SAMPLE_POLYAREA_GROUND;
+            ground._positions = { float3{ 0.f, -POOL_DEPTH, 0.f }, float3{ 0.f, -POOL_DEPTH, size },
+                                  float3{ size, -POOL_DEPTH, size }, float3{ size, -POOL_DEPTH, 0.f } };
+            ground._triangles = { uint3{ 0u, 1u, 2u }, uint3{ 0u, 2u, 3u } };
+
+            NavigationMeshLoader::NavGeometryEntry pool;
+            pool._areaType    = SamplePolyAreas::SAMPLE_POLYAREA_WATER;
+            pool._detailLevel = NavigationMeshLoader::MeshDetailLevel::BOUNDINGBOX;
+
+            const BoundingBox west{ float3{ 0.f, WATER_BOTTOM, 16.f }, float3{ poolWidth, 0.f, 48.f } };
+            const BoundingBox east{ float3{ size - poolWidth, WATER_BOTTOM, 16.f }, float3{ size, 0.f, 48.f } };
+            NavigationMeshLoader::NavSceneSnapshot scene;
+            scene._entries.push_back( ground );
+            pool._boxPoints = west.getPoints();
+            scene._entries.push_back( pool );
+            pool._boxPoints = east.getPoints();
+            scene._entries.push_back( pool );
+            return BakeScene( scene, WADING_DEPTH, POOL_RADIUS );
+        }
+
+        /// Whether ground 3, 4 and 5 cells high is walkable in a volume from height 0 up to volumeTop, in cells
+        [[nodiscard]] std::array<bool, 3> WalkableInVolume( const F32 volumeTop )
+        {
+            constexpr F32 CELL_HEIGHT = 0.5f;
+            const float3 boundsMin{ 0.f, 0.f, 0.f };
+            const float3 boundsMax{ 3.f, 8.f, 1.f };
+            rcContextDivide context( false );
+            rcHeightfield solid;
+            const bool isCreated = rcCreateHeightfield( &context,      //context
+                                                        solid,         //heightfield
+                                                        3,             //sizeX
+                                                        1,             //sizeZ
+                                                        boundsMin._v,  //minBounds
+                                                        boundsMax._v,  //maxBounds
+                                                        1.f,           //cellSize
+                                                        CELL_HEIGHT ); //cellHeight
+            REQUIRE( isCreated );
+            for ( I32 x = 0; x < 3; ++x )
+            {
+                const bool isAdded = rcAddSpan( &context,         //context
+                                                solid,            //heightfield
+                                                x,                //x
+                                                0,                //z
+                                                0u,               //spanMin
+                                                to_U16( x + 3 ),  //spanMax
+                                                RC_WALKABLE_AREA, //areaID
+                                                1 );              //flagMergeThreshold
+                REQUIRE( isAdded );
+            }
+            rcCompactHeightfield compact;
+            REQUIRE( rcBuildCompactHeightfield( &context, 4, 2, solid, compact ) );
+
+            NavModelData data;
+            data._blockedVolumes.emplace_back( boundsMin, float3{ 3.f, volumeTop * CELL_HEIGHT, 1.f } );
+            REQUIRE( ErodeWalkableArea( context, data, 0, compact ) );
+
+            std::array<bool, 3> isWalkable{};
+            for ( size_t x = 0u; x < isWalkable.size(); ++x )
+            {
+                isWalkable[x] = compact.areas[compact.cells[x].index] != RC_NULL_AREA;
+            }
+            return isWalkable;
+        }
+
         /// 0 when no polygon is within 2 m to the side and 1 m up or down
         [[nodiscard]] dtPolyRef FindPolygon( const NavMeshSnapshot& snapshot, const float3& position )
         {
@@ -173,8 +254,11 @@ namespace Divide::AI::Navigation
             return flags;
         }
 
-        /// The largest z along the shortest path. Fails the test if the path does not reach its end.
-        [[nodiscard]] F32 PathDetour( const NavMeshSnapshot& snapshot, const float3& start, const float3& end )
+        /// The number of polygons along the shortest path, or 0 if it does not reach its end
+        [[nodiscard]] I32 FindPath( const NavMeshSnapshot& snapshot,
+                                    const float3& start,
+                                    const float3& end,
+                                    std::array<dtPolyRef, MAX_PATHPOLY>& pathOut )
         {
             const dtPolyRef startPolygon = FindPolygon( snapshot, start );
             const dtPolyRef endPolygon   = FindPolygon( snapshot, end );
@@ -182,19 +266,26 @@ namespace Divide::AI::Navigation
             REQUIRE( endPolygon != 0u );
 
             const dtQueryFilter filter{};
-            std::array<dtPolyRef, MAX_PATHPOLY> path{};
             I32 pathLength = 0;
             const dtStatus pathStatus = snapshot._navQuery->findPath( startPolygon,   //startRef
                                                                       endPolygon,     //endRef
                                                                       start._v,       //startPos
                                                                       end._v,         //endPos
                                                                       &filter,        //filter
-                                                                      path.data(),    //path
+                                                                      pathOut.data(), //path
                                                                       &pathLength,    //pathCount
                                                                       MAX_PATHPOLY ); //maxPath
             REQUIRE( dtStatusSucceed( pathStatus ) );
             REQUIRE( pathLength > 0 );
-            REQUIRE( path[to_size( pathLength - 1 )] == endPolygon );
+            return pathOut[to_size( pathLength - 1 )] == endPolygon ? pathLength : 0;
+        }
+
+        /// The largest z along the shortest path. Fails the test if the path does not reach its end.
+        [[nodiscard]] F32 PathDetour( const NavMeshSnapshot& snapshot, const float3& start, const float3& end )
+        {
+            std::array<dtPolyRef, MAX_PATHPOLY> path{};
+            const I32 pathLength = FindPath( snapshot, start, end, path );
+            REQUIRE( pathLength > 0 );
 
             std::array<F32, MAX_PATHVERT * 3> corners{};
             I32 cornerCount = 0;
@@ -566,9 +657,10 @@ namespace Divide::AI::Navigation
             REQUIRE( shallows != 0u );
             CHECK( PolygonFlags( *snapshot, shallows ) == walkFlags );
 
-            // The bed is WADING_DEPTH deep 4 m from the shore. The contours are simplified by up to 1.3 m.
+            // The bed is WADING_DEPTH deep 4 m from the shore and a cell height deeper 6 m from it.
+            // The contours are simplified by up to 1.3 m.
             const F32 detour = PathDetour( *snapshot, westShore, eastShore );
-            CHECK( detour > BAY_SHORE - 6.f );
+            CHECK( detour > BAY_SHORE - 7.5f );
             CHECK( detour < BAY_SHORE );
         }
 
@@ -588,6 +680,31 @@ namespace Divide::AI::Navigation
             REQUIRE( surface != 0u );
             CHECK( PolygonFlags( *snapshot, surface ) == swimFlags );
         }
+    }
+
+    TEST_CASE( "Agents keep their radius from ground under deep water", "[navmesh][tilecache]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const float3 north{ 32.f, -POOL_DEPTH, 8.f };
+        const float3 south{ 32.f, -POOL_DEPTH, 56.f };
+        std::array<dtPolyRef, MAX_PATHPOLY> path{};
+
+        SECTION( "A strip narrower than the agent between two pools is closed" )
+        {
+            CHECK( FindPath( *BakePools( 6.f ), north, south, path ) == 0 );
+        }
+
+        SECTION( "A wide strip stays open" )
+        {
+            CHECK( FindPath( *BakePools( 16.f ), north, south, path ) > 0 );
+        }
+    }
+
+    TEST_CASE( "Ground level with the top of a blocked volume stays walkable", "[navmesh][tilecache]" )
+    {
+        CHECK( WalkableInVolume( 4.f ) == std::array<bool, 3>{ false, true, true } );
+        CHECK( WalkableInVolume( 4.5f ) == std::array<bool, 3>{ false, false, true } );
     }
 
     TEST_CASE( "Polygon flags follow the area id, with null areas disabled", "[navmesh][tilecache]" )

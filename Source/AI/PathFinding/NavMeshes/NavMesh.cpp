@@ -975,12 +975,11 @@ namespace Divide::AI::Navigation
             return false;
         }
 
-        if ( !rcErodeWalkableArea( ctx, cfg.walkableRadius, *_compactHeightField ) )
+        if ( !ErodeWalkableArea( *ctx, data, cfg.walkableRadius, *_compactHeightField ) )
         {
             Console::errorfn( LOCALE_STR( "ERROR_NAV_WALKABLE" ), _fileName.c_str() );
             return false;
         }
-        MarkBlockedVolumes( *ctx, data, *_compactHeightField );
 
         if constexpr( false )
         {

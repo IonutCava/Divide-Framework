@@ -228,12 +228,18 @@ namespace Divide::AI::Navigation
         return to_U16( SamplePolyFlags::SAMPLE_POLYFLAGS_DISABLED );
     }
 
-    void MarkBlockedVolumes( rcContext& ctx, const NavModelData& data, rcCompactHeightfield& heightfieldInOut )
+    bool ErodeWalkableArea( rcContext& ctx,
+                            const NavModelData& data,
+                            const I32 walkableRadius,
+                            rcCompactHeightfield& heightfieldInOut )
     {
         for ( const BoundingBox& volume : data._blockedVolumes )
         {
-            rcMarkBoxArea( &ctx, volume._min._v, volume._max._v, RC_NULL_AREA, heightfieldInOut );
+            float3 top = volume._max;
+            top.y -= heightfieldInOut.ch * Config::Navigation::BLOCKED_VOLUME_TOP_MARGIN;
+            rcMarkBoxArea( &ctx, volume._min._v, top._v, RC_NULL_AREA, heightfieldInOut );
         }
+        return rcErodeWalkableArea( &ctx, walkableRadius, heightfieldInOut );
     }
 
     bool CalcTileGrid( const F32* bmin, const F32* bmax, const F32 cellSize, const F32 cellHeight, const I32 tileSize, const I32 borderSize, TileGridInfo& gridOut ) noexcept
@@ -592,12 +598,11 @@ namespace Divide::AI::Navigation
         CompactHeightfieldPtr compact( rcAllocCompactHeightfield(), &rcFreeCompactHeightfield );
         if ( !compact ||
              !rcBuildCompactHeightfield( &ctx, tileConfig.walkableHeight, tileConfig.walkableClimb, *solid, *compact ) ||
-             !rcErodeWalkableArea( &ctx, tileConfig.walkableRadius, *compact ) )
+             !ErodeWalkableArea( ctx, data, tileConfig.walkableRadius, *compact ) )
         {
             Console::errorfn( LOCALE_STR( "ERROR_NAV_NAVIGATION_TILE_FAILED_BUILD_COMPACT_HEIGHTFIELD" ), tx, ty );
             return false;
         }
-        MarkBlockedVolumes( ctx, data, *compact );
         solid.reset();
 
         LayerSetPtr layerSet( rcAllocHeightfieldLayerSet(), &rcFreeHeightfieldLayerSet );

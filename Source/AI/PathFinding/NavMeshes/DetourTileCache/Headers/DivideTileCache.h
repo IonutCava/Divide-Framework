@@ -57,8 +57,11 @@ namespace Divide::AI::Navigation
 
     /// Polygon flags assigned to a Detour polygon from its Recast area id (SamplePolyAreas + 1).
     [[nodiscard]] U16 PolyFlagsForArea( U8 area ) noexcept;
-    /// Leaves the ground inside the model's blocked volumes unwalkable.
-    void MarkBlockedVolumes( rcContext& ctx, const NavModelData& data, rcCompactHeightfield& heightfieldInOut );
+    /// Removes the ground in the model's blocked volumes, then the ground within walkableRadius cells of any edge.
+    [[nodiscard]] bool ErodeWalkableArea( rcContext& ctx,
+                                          const NavModelData& data,
+                                          I32 walkableRadius,
+                                          rcCompactHeightfield& heightfieldInOut );
 
     struct TileGridInfo
     {

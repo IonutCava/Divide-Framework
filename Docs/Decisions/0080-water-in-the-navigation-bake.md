@@ -19,5 +19,7 @@ A water node that asks for its full geometry still adds its surface as swimmable
 ## Consequences
 
 - The wading depth holds for every agent of a mesh. Changing it bakes the mesh again.
+- Agents keep their radius from deep ground, as they do from walls and ledges. A strip between two deep areas is closed when it is narrower than an agent.
+- The bake measures depth in whole cells. Ground at the wading depth is always kept, and ground up to one cell height deeper can be kept too.
 - Water that is set to be ignored by navigation blocks nothing.
 - The box is axis aligned, so rotated water also blocks deep ground in the corners around it.
