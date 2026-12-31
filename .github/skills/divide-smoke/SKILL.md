@@ -11,8 +11,8 @@ Choose the smallest scene that exercises the change. Check its [project data](..
 
 | Project | Useful scenes |
 |---|---|
-| [Rendering Experiments](../../../Projects/Rendering%20Experiments/Scenes/) | `TestPBR`, `TestLegacyMaterials`, `TestGLTF`, `TestReflections`, `LightEngine` for clustered lights, [LocalEmitters](../../../Projects/Rendering%20Experiments/Scenes/LocalEmitters/) with its [fixed camera](../../../Tools/Smoke/CameraTracks/local-emitters.camtrack) for local shadows, [ShadowContacts](../../../Projects/Rendering%20Experiments/Scenes/ShadowContacts/) for leaks, [TestDecals](../divide-visual-debug/SKILL.md#clustered-decals) for decal culling, `TestOIT` for transparency, `TestDepthPrecision` for depth precision at range, `test-particles` and `test-particles-stress` |
-| [Feature Tests](../../../Projects/Feature%20Tests/Scenes/) | `TestPhysics` and `TestNavigation` |
+| [Rendering Experiments](../../../Projects/Rendering%20Experiments/Scenes/) | `TestPBR`, `TestLegacyMaterials`, `TestGLTF`, `TestReflections`, `LightEngine` for clustered lights, [LocalEmitters](../../../Projects/Rendering%20Experiments/Scenes/LocalEmitters/) with its [fixed camera](../../../Tools/Smoke/CameraTracks/local-emitters.camtrack) for local shadows, [ShadowContacts](../../../Projects/Rendering%20Experiments/Scenes/ShadowContacts/) for leaks, [TestDecals](../divide-visual-debug/SKILL.md#clustered-decals) for decal culling, `TestOIT` for transparency, `TestHighlights` for outlines, `TestDepthPrecision` for depth precision at range, `test-particles` and `test-particles-stress` |
+| [Feature Tests](../../../Projects/Feature%20Tests/Scenes/) | `TestPhysics`, `TestNavigation` and `TestSceneBuilder`, which holds one of every node in the editor's add menu |
 | [Games](../../../Projects/Games/Scenes/) | `WarScene` for general coverage |
 
 ### Local emitter comparisons
@@ -54,11 +54,25 @@ $run = @{
 
 - For a first run on an unfamiliar machine, check the debugger and process supervision with `.\Tools\Smoke\FrameworkSmokeTest.ps1 @run -PreflightOnly` before the diagnostic. Preflight alone provides no rendering evidence.
 - Require exit 0 and a completion entry for the current run in `timeline.log`. A successful diagnostic leaves `state.json` at `needs_fix` because full acceptance is outstanding. Inspect `scene.png` and `editor.png` in the recorded attempt directory. The supervisor's focused tests do not cover the full [test suite](../divide-build-test/SKILL.md).
+- To end a run early by hand, quit from the editor and confirm with Yes. The supervisor then exits 3 with `state.json` at `stopped_by_user` (or `stopped_no_progress` during an approved stalled diagnostic) and no GPU recovery. Rerun with the same root to continue. Closing the window any other way counts as an unexpected exit.
 - For full acceptance run `.\Tools\Smoke\FrameworkSmokeTest.ps1 @run -MinimumPresents 300` without diagnostic switches. Confirm `success` in `state.json`. Use `-Revalidate` to repeat after changing a previously accepted build.
 - For an OpenGL comparison use a separate root, `-Backend OpenGL` and `-ExpectedGPU` with the 32 hexadecimal digits after `GPU uuid=` in the Vulkan attempt's `events.log`. Keep the scene, camera, resolution and settings matched.
 
 Smoke runs use shared settings and layout from `Config/`. They skip personal overrides, saves and layout writes.
 Vulkan validates the GPU preference in the shared configuration. Keep supervised evidence outside the checkout.
+
+## Session check without a graphics card
+
+The None backend [runs a session without pictures](../../../Docs/Decisions/0064-sessions-without-rendering.md). Its smoke checks that the scene loads, the simulation runs the requested ticks, the exit is clean and the error log is empty. It compiles no shaders and records no commands, so **it never counts as a render smoke, the pre-PR quick smoke or an acceptance run**.
+
+```powershell
+.\Tools\Smoke\FrameworkSmokeTest.ps1 -OutputRoot $root -Backend None -Project Games -Scene WarScene -DiagnosticPresents 300
+```
+
+- `-DiagnosticPresents` counts simulation ticks here. The runner refuses options for pictures, graphics cards or acceptance. `-Music` (`--smokeMusic`) is allowed.
+- It takes no place in the GPU queue, and no supervisor in another checkout waits for it. It can run at any time, but not beside another run or an editor from the same checkout, because they share the build and the logs. A second supervisor in the same checkout waits for the first.
+- It still loads the processor, so keep it away from performance runs. Use a separate output root.
+- Require exit 0 and the `session check completed` entry in `timeline.log`.
 
 ## API validation
 
@@ -95,3 +109,5 @@ output=$(mktemp -d /tmp/divide-smoke.XXXXXXXX)
 ```
 
 Require a clean exit and `RESULT status=success` in `events.log` with at least the requested presents. Use at least 300 for acceptance. [Direct mode](../../../Source/Core/RenderSmokeTest.cpp) lacks Windows supervision, debugger capture and recovery.
+
+For the [session check](#session-check-without-a-graphics-card), use `--frameworkSmokeTest=None`, where `--smokeFrames` counts simulation ticks. It needs no GPU. On a machine without a screen, set `SDL_VIDEO_DRIVER=offscreen`. Direct mode does not read the log, so also require an empty `Output/Logs/errors.log`.
