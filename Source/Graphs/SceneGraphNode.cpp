@@ -111,6 +111,11 @@ void SceneGraphNode::RemoveSGNComponentInternal(SGNComponent* comp)
         return;
     }
 
+    if (comp->type() == ComponentType::ANIMATION || comp->type() == ComponentType::RENDERING)
+    {
+        invalidateWorldAO();
+    }
+
     dvd_erase_if(Hacks._components, [comp](const SGNComponent* it) noexcept { return it == comp; });
 
     _componentMask &= ~to_U32(comp->type());
@@ -130,6 +135,10 @@ void SceneGraphNode::RemoveSGNComponentInternal(SGNComponent* comp)
     if (comp->type() == ComponentType::RENDERING)
     {
         Hacks._renderingComponent = nullptr;
+        if (_sceneGraph != nullptr)
+        {
+            _sceneGraph->setNodeDrawsViews(this, NodeViews::NONE);
+        }
     }
     if (comp->type() == ComponentType::BOUNDS)
     {
@@ -145,14 +154,24 @@ void SceneGraphNode::RemoveSGNComponentInternal(SGNComponent* comp)
             Attorney::SceneGraphSGN::onNodeCollisionRemoved(_sceneGraph, getGUID());
         }
     }
-    if (comp->type() == ComponentType::ANIMATION || comp->type() == ComponentType::RENDERING)
+    else if (comp->type() == ComponentType::DIRECTIONAL_LIGHT)
     {
-        invalidateWorldAO();
+        if (_sceneGraph != nullptr)
+        {
+            _sceneGraph->parentScene().onSunRemoved(*this);
+        }
     }
 }
 
 void SceneGraphNode::RemoveComponents(const U32 componentMask)
 {
+    constexpr U32 DRAWN_COMPONENTS = to_base(ComponentType::RENDERING) | to_base(ComponentType::ANIMATION);
+    const BoundsComponent* bounds = get<BoundsComponent>();
+    if (_sceneGraph != nullptr && bounds != nullptr && (componentMask & DRAWN_COMPONENTS) != 0u)
+    {
+        _sceneGraph->invalidateShadowBounds(*this, bounds->getBoundingSphere(), usageContext() == NodeUsageContext::NODE_STATIC);
+    }
+
     for (auto i = 1u; i < to_base(ComponentType::COUNT) + 1; ++i)
     {
         const U32 componentBit = 1 << i;
@@ -251,12 +270,34 @@ SceneGraphNode::~SceneGraphNode()
     RemoveAllComponents();
 }
 
-void SceneGraphNode::invalidateWorldAO() const noexcept
+void SceneGraphNode::invalidateWorldAO( const bool previouslyCastShadows ) const noexcept
 {
     if (_sceneGraph != nullptr && !isDetached())
     {
         _sceneGraph->invalidateWorldAO();
+        _sceneGraph->invalidateStaticShadows( *this, false, previouslyCastShadows );
     }
+}
+
+void SceneGraphNode::replaceNode( SceneNodeHandle nodeHandle )
+{
+    DIVIDE_ASSERT( nodeHandle._type == _descriptor._nodeHandle._type );
+    DIVIDE_ASSERT( nodeHandle._nodePtr != nullptr && nodeHandle._nodePtr->getState() == ResourceState::RES_LOADED );
+
+    std::swap( _descriptor._nodeHandle, nodeHandle );
+    _node = _descriptor._nodeHandle._nodePtr;
+
+    if ( BoundsComponent* bounds = get<BoundsComponent>() )
+    {
+        bounds->onNodeReplaced();
+    }
+    if ( RenderingComponent* rendering = get<RenderingComponent>() )
+    {
+        rendering->onNodeReplaced();
+    }
+    invalidateWorldAO();
+    PostLoad( _node, this );
+    nodeHandle._deleter();
 }
 
 void SceneGraphNode::changeUsageContext(const NodeUsageContext& newContext)
@@ -360,7 +401,7 @@ void SceneGraphNode::setParent( SceneGraphNode* parent, const bool defer, const 
 {
     if (parent == nullptr)
     {
-        Console::errorfn("Cannot reparent scene node {} to a null parent", name().c_str());
+        Console::errorfn(LOCALE_STR( "ERROR_SCENEGRAPH_CANNOT_REPARENT_SCENE_NODE_NULL_PARENT" ), name().c_str());
         return;
     }
     // Detached roots have no GUID registration for deferred parent lookup.
@@ -395,7 +436,7 @@ void SceneGraphNode::setParentInternal( SceneGraphNode* immediateParent )
 
     if (newParent == nullptr)
     {
-        Console::warnfn("Cannot reparent scene node {}: the requested parent no longer exists", name().c_str());
+        Console::warnfn(LOCALE_STR( "WARN_SCENEGRAPH_CANNOT_REPARENT_SCENE_NODE_REQUESTED_PARENT" ), name().c_str());
         return;
     }
 
@@ -403,7 +444,7 @@ void SceneGraphNode::setParentInternal( SceneGraphNode* immediateParent )
     {
         if (ancestor == this)
         {
-            Console::errorfn("Cannot reparent scene node {} to itself or one of its descendants", name().c_str());
+            Console::errorfn(LOCALE_STR( "ERROR_SCENEGRAPH_CANNOT_REPARENT_SCENE_NODE_ITSELF_OR" ), name().c_str());
             return;
         }
     }
@@ -420,18 +461,18 @@ void SceneGraphNode::setParentInternal( SceneGraphNode* immediateParent )
     {
         if (_parent != nullptr)
         {
-            Console::errorfn("Cannot preserve the transform of scene node {} under parent {}",
+            Console::errorfn(LOCALE_STR( "ERROR_SCENEGRAPH_CANNOT_PRESERVE_TRANSFORM_SCENE_NODE_UNDER" ),
                              name().c_str(), newParent->name().c_str());
             return;
         }
-        Console::warnfn("Cannot preserve the initial transform of scene node {} under parent {}; keeping its local transform",
+        Console::warnfn(LOCALE_STR( "WARN_SCENEGRAPH_CANNOT_PRESERVE_INITIAL_TRANSFORM_SCENE_NODE" ),
                         name().c_str(), newParent->name().c_str());
     }
 
     AuthoredTransform authoredTransform{};
     if ( rebaseSimulationDefault && !sceneGraph()->parentScene().tryReparentAuthoredTransform( *this, *newParent, authoredTransform ) )
     {
-        Console::errorfn("Cannot preserve the authored transform of scene node {} under parent {}",
+        Console::errorfn(LOCALE_STR( "ERROR_SCENEGRAPH_CANNOT_PRESERVE_AUTHORED_TRANSFORM_SCENE_NODE" ),
                          name().c_str(), newParent->name().c_str());
         return;
     }
@@ -445,12 +486,12 @@ void SceneGraphNode::setParentInternal( SceneGraphNode* immediateParent )
     }
     else if ( !_simulationSpawned && newParent->simulationSpawned() )
     {
-        Console::warnfn( "Cannot move an authored node under a temporary simulation node" );
+        Console::warnfn( LOCALE_STR( "WARN_SCENEGRAPH_CANNOT_MOVE_AUTHORED_NODE_UNDER_TEMPORARY" ) );
         return;
     }
     if (oldParent != nullptr && !oldParent->removeChildNode(this, false, false))
     {
-        Console::errorfn("Cannot reparent scene node {}: its current parent does not contain it", name().c_str());
+        Console::errorfn(LOCALE_STR( "ERROR_SCENEGRAPH_CANNOT_REPARENT_SCENE_NODE_ITS_CURRENT" ), name().c_str());
         return;
     }
     _parent = newParent;
@@ -1687,7 +1728,7 @@ NodeLoadResult SceneGraphNode::loadFromXML( const ResourcePath& sceneLocation, b
         }
         else
         {
-            Console::errorfn( "The file of scene node {} was saved for another type of node or another model. Only its components were loaded", name().c_str() );
+            Console::errorfn( LOCALE_STR( "ERROR_SCENEGRAPH_FILE_SCENE_NODE_SAVED_ANOTHER_TYPE" ), name().c_str() );
             result = NodeLoadResult::COMPONENTS_ONLY;
         }
     }

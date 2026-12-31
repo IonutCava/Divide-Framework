@@ -546,6 +546,29 @@ namespace Divide
         CHECK( resaved.toString( XML::Indent::TAB ) == saved.toString( XML::Indent::TAB ) );
     }
 
+    TEST_CASE( "The sky light's ground reflects no more light than it receives", "[sky][lighting]" )
+    {
+        using std::max;
+        const auto smoothstep = []( const F32 low, const F32 high, const F32 value )
+        {
+            const F32 t = std::clamp( (value - low) / (high - low), 0.f, 1.f );
+            return t * t * (3.f - 2.f * t);
+        };
+
+        // White ground under an even sky and no sun is as bright as that sky
+        CHECK_THAT( SKY_GROUND_RADIANCE( 1.f, 0.f, 1.f, 0.7f ), Catch::Matchers::WithinRel( 0.7f, 1e-5f ) );
+        // The light it sends up, pi times its radiance, is the sunlight that lands on it
+        CHECK_THAT( SKY_GROUND_RADIANCE( 1.f, 4.f, 0.5f, 0.f ) * M_PI_f, Catch::Matchers::WithinRel( 2.f, 1e-4f ) );
+        CHECK_THAT( SKY_GROUND_RADIANCE( 0.25f, 4.f, 0.5f, 0.f ) * M_PI_f, Catch::Matchers::WithinRel( 0.5f, 1e-4f ) );
+        // A sun below the horizon adds nothing and takes nothing away
+        CHECK( SKY_GROUND_RADIANCE( 1.f, 4.f, -0.5f, 0.2f ) == SKY_GROUND_RADIANCE( 1.f, 0.f, 0.f, 0.2f ) );
+
+        // The sky above the horizon stays untouched, and straight down is all ground
+        CHECK( SKY_GROUND_WEIGHT( 1.f ) == 0.f );
+        CHECK( SKY_GROUND_WEIGHT( 0.f ) == 0.f );
+        CHECK( SKY_GROUND_WEIGHT( -1.f ) == 1.f );
+    }
+
     TEST_CASE( "Cloud drift sweeps coverage between the scene's bounds", "[sky]" )
     {
         CloudDrift drift{};
@@ -607,6 +630,9 @@ namespace Divide
 
     TEST_CASE( "Cloud drift settings load from scene XML and save back", "[sky][scene_loading]" )
     {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
         SECTION( "A scene without the node keeps the default weather" )
         {
             XML::Document tree;
@@ -851,29 +877,6 @@ namespace Divide
                 CHECK( light < 1.3f * darkest );
             }
         }
-    }
-
-    TEST_CASE( "The sky light's ground reflects no more light than it receives", "[sky][lighting]" )
-    {
-        using std::max;
-        const auto smoothstep = []( const F32 low, const F32 high, const F32 value )
-        {
-            const F32 t = std::clamp( (value - low) / (high - low), 0.f, 1.f );
-            return t * t * (3.f - 2.f * t);
-        };
-
-        // White ground under an even sky and no sun is as bright as that sky
-        CHECK_THAT( SKY_GROUND_RADIANCE( 1.f, 0.f, 1.f, 0.7f ), Catch::Matchers::WithinRel( 0.7f, 1e-5f ) );
-        // The light it sends up, pi times its radiance, is the sunlight that lands on it
-        CHECK_THAT( SKY_GROUND_RADIANCE( 1.f, 4.f, 0.5f, 0.f ) * M_PI_f, Catch::Matchers::WithinRel( 2.f, 1e-4f ) );
-        CHECK_THAT( SKY_GROUND_RADIANCE( 0.25f, 4.f, 0.5f, 0.f ) * M_PI_f, Catch::Matchers::WithinRel( 0.5f, 1e-4f ) );
-        // A sun below the horizon adds nothing and takes nothing away
-        CHECK( SKY_GROUND_RADIANCE( 1.f, 4.f, -0.5f, 0.2f ) == SKY_GROUND_RADIANCE( 1.f, 0.f, 0.f, 0.2f ) );
-
-        // The sky above the horizon stays untouched, and straight down is all ground
-        CHECK( SKY_GROUND_WEIGHT( 1.f ) == 0.f );
-        CHECK( SKY_GROUND_WEIGHT( 0.f ) == 0.f );
-        CHECK( SKY_GROUND_WEIGHT( -1.f ) == 1.f );
     }
 
 } //namespace Divide

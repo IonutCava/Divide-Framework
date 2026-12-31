@@ -6,6 +6,7 @@
 
 #include "lightingCalc.frag"
 #include "turboColormap.frag"
+#include "utility.frag"
 
 // Blending and alpha-to-coverage need the real alpha, so tone mapping still applies to those debug colours
 #if defined(OIT_PASS) || defined(TRANSPARENCY_PASS) || defined(ALPHA_TO_COVERAGE)
@@ -155,8 +156,8 @@ bool getDebugColour(in PBRMaterial material, in NodeMaterialData materialData, i
         } break;
         case DEBUG_PARALLAX_HEIGHT: debugColour = vec3( g_visibleRelief.x ); break;
         case DEBUG_PARALLAX_DEPTH: debugColour = vec3( clamp( g_visibleRelief.y, 0.f, 1.f ) ); break;
-        case DEBUG_PARALLAX_SOURCES: debugColour = reliefSources( int( MATERIAL_IDX ) ); break;
-        case DEBUG_PARALLAX_METRICS: debugColour = reliefMetrics(); break;
+        case DEBUG_PARALLAX_SOURCES: debugColour = ToLinearAccurate( reliefSources( int( MATERIAL_IDX ) ) ); break;
+        case DEBUG_PARALLAX_METRICS: debugColour = ToLinearAccurate( reliefMetrics() ); break;
         case DEBUG_PARALLAX_STEPS:
         {
             if ( g_visibleRelief.z > 0.f )

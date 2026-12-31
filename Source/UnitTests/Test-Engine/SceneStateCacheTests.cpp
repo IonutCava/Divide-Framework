@@ -8,11 +8,15 @@
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "ECS/Components/Headers/BoundsComponent.h"
+#include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "ECS/Components/Headers/HeatHazeComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/SpotLightComponent.h"
+#include "ECS/Systems/Headers/ECSManager.h"
 #include "Dynamics/Entities/Units/Headers/Player.h"
 #include "Editor/Headers/Editor.h"
+#include "Environment/Sky/Headers/Sky.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Geometry/Shapes/Predefined/Headers/Box3D.h"
@@ -99,6 +103,29 @@ namespace Divide
     {
         using Attorney::EditorTestAccess;
         using Attorney::TransformComponentTestAccess;
+
+        constexpr F32 LARGE_CASTER_EXTENT = 2.f * Config::Lighting::WORLD_AO_MIN_CASTER_EXTENT;
+        constexpr F32 SMALL_CASTER_EXTENT = 0.5f * Config::Lighting::WORLD_AO_MIN_CASTER_EXTENT;
+
+        [[nodiscard]] BoundingBox CasterBounds( const F32 extent ) noexcept
+        {
+            return BoundingBox{ float3{ extent * -0.5f }, float3{ extent * 0.5f } };
+        }
+
+        /// Keeps the transforms of a node from draw to draw, as the renderer does
+        struct DrawnNode
+        {
+            NodeTransformData     _data{};
+            DrawnTransformHistory _history{};
+
+            void draw( const TransformComponent& transform, const F32 factor )
+            {
+                const U32 snapCount            = transform.world()._snapCount;
+                const TransformData lastDrawn  = _data._transform;
+                _data._transform._position.xyz = transform.getInterpolatedWorldValues( factor )._translation;
+                _data._prevTransform           = _history.advance( lastDrawn, _data._transform, snapCount );
+            }
+        };
 
         /// Position of a child at each level, from the root down
         using NodePath = std::initializer_list<size_t>;
@@ -551,6 +578,7 @@ namespace Divide
                 descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) | to_base( ComponentType::RENDERING );
                 node = detached ? graph.createDetachedNode( descriptor ) : graph.getRoot()->addChildNode( descriptor );
                 REQUIRE( node != nullptr );
+                node->get<BoundsComponent>()->setWorldBoundsOverride( CasterBounds( LARGE_CASTER_EXTENT ) );
                 update();
                 update();
             } );
@@ -566,7 +594,7 @@ namespace Divide
             check( "activate", false, [&]() { node->setFlag( Flags::ACTIVE ); update(); } );
             check( "shadow size", false, [&]() { node->setFlag( Flags::SHADOW_AT_ANY_SIZE ); update(); } );
             check( "move", true, [&]() { node->get<TransformComponent>()->setPosition( float3( 5.f, 0.f, 0.f ) ); update(); } );
-            check( "remove component", false, [&]() { node->RemoveComponents( to_base( ComponentType::RENDERING ) ); } );
+            check( "remove component", true, [&]() { node->RemoveComponents( to_base( ComponentType::RENDERING ) ); } );
             check( "add component", false, [&]() { node->AddComponents( to_base( ComponentType::RENDERING ), false ); } );
             check( "destroy", false, [&]()
             {
@@ -576,6 +604,130 @@ namespace Divide
                 }
                 graph.destroySceneGraphNode( node );
             } );
+        } );
+    }
+
+    TEST_CASE( "Only static casters redraw the cached static shadows, and small casters leave world AO alone", "[scene_graph][shadows][worldAO]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            using RenderOptions = RenderingComponent::RenderOptions;
+            using Flags         = SceneGraphNode::Flags;
+
+            TaskPool& updatePool = context.taskPool( TaskPoolType::HIGH_PRIORITY );
+            REQUIRE( updatePool.init( 1u ) );
+            SCOPE_EXIT
+            {
+                updatePool.shutdown();
+            };
+
+            Scene scene{ context, project, SceneEntry{ ._name = "StaticShadowTest" } };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+            Attorney::ProjectManagerTestAccess::SetActiveScene( project.parent(), scene );
+            const auto settle = [&graph, &scene]()
+            {
+                for ( U8 i = 0u; i < 4u; ++i )
+                {
+                    graph.GetECSEngine().OnFrameStart();
+                    graph.sceneUpdate( Time::MillisecondsToMicroseconds( 16u ), *scene.state() );
+                }
+            };
+            settle();
+
+            const bool isStatic = GENERATE( false, true );
+            const bool isLarge  = GENERATE( false, true );
+            CAPTURE( isStatic, isLarge );
+
+            const NodeUsageContext usage      = isStatic ? NodeUsageContext::NODE_STATIC : NodeUsageContext::NODE_DYNAMIC;
+            const NodeUsageContext otherUsage = isStatic ? NodeUsageContext::NODE_DYNAMIC : NodeUsageContext::NODE_STATIC;
+
+            const auto check = [&graph, &settle]( const char* step, const bool refreshesWorldAO, const bool redrawsStaticShadows, const auto& change )
+            {
+                CAPTURE( step );
+                const U64 worldAO       = graph.worldAORevision();
+                const U64 staticShadows = graph.staticShadowRevision();
+                change();
+                settle();
+                CHECK( (graph.worldAORevision() != worldAO) == refreshesWorldAO );
+                CHECK( (graph.staticShadowRevision() != staticShadows) == redrawsStaticShadows );
+            };
+
+            SceneGraphNode* node = nullptr;
+            const auto resize = [&node]( const F32 extent )
+            {
+                node->get<BoundsComponent>()->setWorldBoundsOverride( CasterBounds( extent ) );
+            };
+            check( "create", true, isStatic, [&graph, &node, &resize, usage, isLarge]()
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = "Caster";
+                descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<SubMesh>{ "Caster" } ) );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) | to_base( ComponentType::RENDERING );
+                descriptor._usageContext  = usage;
+                node = graph.getRoot()->addChildNode( descriptor );
+                REQUIRE( node != nullptr );
+                resize( isLarge ? LARGE_CASTER_EXTENT : SMALL_CASTER_EXTENT );
+            } );
+
+            RenderingComponent& rendering = *node->get<RenderingComponent>();
+            TransformComponent& transform = *node->get<TransformComponent>();
+            check( "nothing", false, false, []() {} );
+            check( "move", isLarge, isStatic, [&transform]() { transform.setPosition( float3( 5.f, 0.f, 0.f ) ); } );
+            check( "change usage", isLarge, true, [node, otherUsage]() { node->changeUsageContext( otherUsage ); } );
+            check( "restore usage", isLarge, true, [node, usage]() { node->changeUsageContext( usage ); } );
+            check( "hide", true, isStatic, [&rendering]() { rendering.toggleRenderOption( RenderOptions::IS_VISIBLE, false ); } );
+            check( "show", true, isStatic, [&rendering]() { rendering.toggleRenderOption( RenderOptions::IS_VISIBLE, true ); } );
+            check( "stop drawing", isLarge, isStatic, [node]() { node->getNode().renderState().drawState( false ); } );
+            check( "draw again", isLarge, isStatic, [node]() { node->getNode().renderState().drawState( true ); } );
+            check( "lock shadow LoD", isLarge, isStatic, [&rendering]() { rendering.lockLoD( RenderStage::SHADOW, 2u ); } );
+            check( "lock the same shadow LoD", false, false, [&rendering]() { rendering.lockLoD( RenderStage::SHADOW, 2u ); } );
+            check( "lock display LoD", false, false, [&rendering]() { rendering.lockLoD( RenderStage::DISPLAY, 1u ); } );
+            check( "lock every LoD", isLarge, isStatic, [&rendering]() { rendering.lockLoD( 1u ); } );
+            check( "unlock shadow LoD", isLarge, isStatic, [&rendering]() { rendering.unlockLoD( RenderStage::SHADOW ); } );
+            check( "unlock every other LoD", false, false, [&rendering]() { rendering.unlockLoD(); } );
+            check( "lower the maximum range", isLarge, isStatic, [&rendering]() { rendering.setMaxRenderRange( 100.f ); } );
+            check( "raise the minimum range", isLarge, isStatic, [&rendering]() { rendering.setMinRenderRange( 1.f ); } );
+            check( "set the same range", false, false, [&rendering]() { rendering.setRenderRange( 1.f, 100.f ); } );
+            check( "hide geometry", isLarge, isStatic, [&rendering]() { rendering.toggleRenderOption( RenderOptions::RENDER_GEOMETRY, false ); } );
+            check( "show geometry", isLarge, isStatic, [&rendering]() { rendering.toggleRenderOption( RenderOptions::RENDER_GEOMETRY, true ); } );
+            check( "show wireframe", isLarge, isStatic, [&rendering]() { rendering.toggleRenderOption( RenderOptions::RENDER_WIREFRAME, true ); } );
+            check( "stop casting", true, isStatic, [&rendering]() { rendering.toggleRenderOption( RenderOptions::CAST_SHADOWS, false ); } );
+            check( "hide without a shadow", true, false, [&rendering]() { rendering.toggleRenderOption( RenderOptions::IS_VISIBLE, false ); } );
+            check( "show without a shadow", true, false, [&rendering]() { rendering.toggleRenderOption( RenderOptions::IS_VISIBLE, true ); } );
+            check( "move without a shadow", false, false, [&transform]() { transform.setPosition( float3( 7.f, 0.f, 0.f ) ); } );
+            check( "cast again", true, isStatic, [&rendering]() { rendering.toggleRenderOption( RenderOptions::CAST_SHADOWS, true ); } );
+            check( "deactivate", true, isStatic, [node]() { node->clearFlag( Flags::ACTIVE ); } );
+            check( "activate", true, isStatic, [node]() { node->setFlag( Flags::ACTIVE ); } );
+            check( "shrink", isLarge, isStatic, [&resize]() { resize( SMALL_CASTER_EXTENT * 0.5f ); } );
+            check( "move while small", false, isStatic, [&transform]() { transform.setPosition( float3( 10.f, 0.f, 0.f ) ); } );
+            check( "grow", true, isStatic, [&resize]() { resize( LARGE_CASTER_EXTENT ); } );
+            check( "destroy", true, isStatic, [&graph, &node]()
+            {
+                REQUIRE( node->parent()->removeChildNode( node, false, false ) );
+                graph.destroySceneGraphNode( node );
+            } );
+
+            SceneGraphNode* nonCaster = nullptr;
+            check( "create a node that never casts", true, false, [&graph, &nonCaster, usage]()
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = "NonCaster";
+                descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ "NonCaster" } ) );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) | to_base( ComponentType::RENDERING );
+                descriptor._usageContext  = usage;
+                nonCaster = graph.getRoot()->addChildNode( descriptor );
+                REQUIRE( nonCaster != nullptr );
+            } );
+            RenderingComponent& nonCasterRendering = *nonCaster->get<RenderingComponent>();
+            check( "hide a node that never casts", true, false, [&nonCasterRendering]() { nonCasterRendering.toggleRenderOption( RenderOptions::IS_VISIBLE, false ); } );
+            check( "show a node that never casts", true, false, [&nonCasterRendering]() { nonCasterRendering.toggleRenderOption( RenderOptions::IS_VISIBLE, true ); } );
+            check( "limit the range of a node that never casts", false, false, [&nonCasterRendering]() { nonCasterRendering.setMaxRenderRange( 100.f ); } );
+            check( "deactivate a node that never casts", true, false, [nonCaster]() { nonCaster->clearFlag( Flags::ACTIVE ); } );
         } );
     }
 
@@ -606,6 +758,160 @@ namespace Divide
 
             CHECK( manager.resetSelection( 0u, true ) );
             CHECK( selection.empty() );
+        } );
+    }
+
+    TEST_CASE( "A snapped node and its children take the new pose while others blend", "[transform][scene_graph]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            TaskPool& updatePool = context.taskPool( TaskPoolType::HIGH_PRIORITY );
+            REQUIRE( updatePool.init( 1u ) );
+            SCOPE_EXIT
+            {
+                updatePool.shutdown();
+            };
+
+            Scene scene{ context, project, SceneEntry{ ._name = "TransformSnapTest" } };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+            Attorney::ProjectManagerTestAccess::SetActiveScene( project.parent(), scene );
+
+            const auto addNode = []( SceneGraphNode& parent, const char* name ) -> SceneGraphNode&
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = name;
+                descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM );
+                descriptor._usageContext  = NodeUsageContext::NODE_DYNAMIC;
+                return *parent.addChildNode( descriptor );
+            };
+            SceneGraphNode&     parentNode = addNode( *graph.getRoot(), "SnapParent" );
+            TransformComponent& parent     = *parentNode.get<TransformComponent>();
+            TransformComponent& child      = *addNode( parentNode, "SnapChild" ).get<TransformComponent>();
+            TransformComponent& other      = *addNode( *graph.getRoot(), "SnapOther" ).get<TransformComponent>();
+            child.setPosition( 2.f, 0.f, 0.f );
+
+            const auto update = [&graph, &scene]()
+            {
+                graph.GetECSEngine().OnFrameStart();
+                graph.sceneUpdate( Time::MillisecondsToMicroseconds( 16u ), *scene.state() );
+            };
+            const auto drawnX = []( const TransformComponent& transform, const F32 factor )
+            {
+                return transform.getInterpolatedWorldValues( factor )._translation.x;
+            };
+            update();
+            update();
+            const U32 parentSnaps = parent.world()._snapCount;
+            const U32 childSnaps  = child.world()._snapCount;
+            const U32 otherSnaps  = other.world()._snapCount;
+
+            SECTION( "The snap covers the node and its children until the next update" )
+            {
+                parent.setPosition( 10.f, 0.f, 0.f );
+                parent.snap();
+                other.setPosition( 10.f, 0.f, 0.f );
+                update();
+                CHECK( drawnX( parent, 0.f ) == Catch::Approx( 10.f ) );
+                CHECK( drawnX( child, 0.f ) == Catch::Approx( 12.f ) );
+                CHECK( drawnX( other, 0.5f ) == Catch::Approx( 5.f ) );
+                CHECK( parent.world()._snapCount != parentSnaps );
+                CHECK( child.world()._snapCount != childSnaps );
+                CHECK( other.world()._snapCount == otherSnaps );
+
+                parent.setPosition( 20.f, 0.f, 0.f );
+                update();
+                CHECK( drawnX( parent, 0.5f ) == Catch::Approx( 15.f ) );
+                CHECK( drawnX( child, 0.5f ) == Catch::Approx( 17.f ) );
+            }
+
+            SECTION( "A snapped child leaves its parent blending" )
+            {
+                parent.setPosition( 10.f, 0.f, 0.f );
+                child.setPosition( 5.f, 0.f, 0.f );
+                child.snap();
+                update();
+                CHECK( drawnX( parent, 0.5f ) == Catch::Approx( 5.f ) );
+                CHECK( drawnX( child, 0.f ) == Catch::Approx( 15.f ) );
+            }
+
+            SECTION( "A snap after the update takes effect in the next one" )
+            {
+                parent.setPosition( 10.f, 0.f, 0.f );
+                update();
+                parent.snap();
+                CHECK( drawnX( parent, 0.5f ) == Catch::Approx( 5.f ) );
+                parent.setPosition( 20.f, 0.f, 0.f );
+                update();
+                CHECK( drawnX( parent, 0.f ) == Catch::Approx( 20.f ) );
+            }
+
+            SECTION( "A reset or a snap of the whole scene counts as a jump" )
+            {
+                other.reset();
+                other.setPosition( 10.f, 0.f, 0.f );
+                update();
+                CHECK( drawnX( other, 0.f ) == Catch::Approx( 10.f ) );
+                CHECK( other.world()._snapCount != otherSnaps );
+
+                parent.setPosition( 10.f, 0.f, 0.f );
+                graph.GetECSManager().resolveTransformsNow();
+                CHECK( drawnX( child, 0.f ) == Catch::Approx( 12.f ) );
+                CHECK( child.world()._snapCount != childSnaps );
+            }
+
+            SECTION( "The first draw after a snap has no motion, however many updates came in between" )
+            {
+                DrawnNode drawn;
+                parent.setPosition( 10.f, 0.f, 0.f );
+                update();
+                drawn.draw( parent, 0.5f );
+                CHECK( drawn._data._transform._position.x == Catch::Approx( 5.f ) );
+                CHECK( drawn._data._prevTransform._position.x == Catch::Approx( 5.f ) );
+                drawn.draw( parent, 1.f );
+                CHECK( drawn._data._prevTransform._position.x == Catch::Approx( 5.f ) );
+
+                parent.setPosition( 100.f, 0.f, 0.f );
+                parent.snap();
+                update();
+                parent.setPosition( 102.f, 0.f, 0.f );
+                update();
+                parent.setPosition( 104.f, 0.f, 0.f );
+                update();
+                drawn.draw( parent, 0.5f );
+                CHECK( drawn._data._transform._position.x == Catch::Approx( 103.f ) );
+                CHECK( drawn._data._prevTransform._position.x == Catch::Approx( 103.f ) );
+
+                drawn.draw( parent, 1.f );
+                CHECK( drawn._data._transform._position.x == Catch::Approx( 104.f ) );
+                CHECK( drawn._data._prevTransform._position.x == Catch::Approx( 103.f ) );
+            }
+
+            SECTION( "Scripts snap nodes" )
+            {
+                SceneScriptBindings bindings( &graph );
+                Script script( R"(
+                    local parent = findNode("SnapParent")
+                    setPosition(parent, vector.create(10, 0, 0))
+                    snapTransform(parent)
+                    function move()
+                        setPosition(parent, vector.create(20, 0, 0))
+                        snapTransform(parent)
+                    end
+                )" );
+                REQUIRE( bindings.registerWith( script ) );
+                REQUIRE( bindings.evaluateBody( script ) );
+                update();
+                CHECK( drawnX( child, 0.f ) == Catch::Approx( 12.f ) );
+                REQUIRE( script.call( script.findFunction( "move" ) ) );
+                update();
+                CHECK( drawnX( child, 0.f ) == Catch::Approx( 22.f ) );
+            }
         } );
     }
 
@@ -764,6 +1070,42 @@ namespace Divide
                 REQUIRE( spawned->simulationSpawned() );
                 CHECK_FALSE( spawned->get<RenderingComponent>()->renderOptionEnabled( option ) );
             }
+        } );
+    }
+
+    TEST_CASE( "A visit below a node takes parents first and can skip a branch or stop", "[scene_graph]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            using VisitResult = SceneGraphNode::VisitResult;
+
+            const TestNode arm{ "Arm", 0, false, { { "Hand", 0, false, { { "Finger" } } }, { "Sleeve" } } };
+            const TestNode body{ "Body", 0, false, { arm, { "Leg" } } };
+            TestScene scene{ context, project, { "ROOT", 0, false, { body, { "Crate" } } } };
+
+            std::string visited;
+            const auto visit = [&visited]( const SceneGraphNode& top, std::string_view name, const VisitResult atName )
+            {
+                visited.clear();
+                return top.visitDescendants( [&visited, name, atName]( const SceneGraphNode& node )
+                {
+                    visited.append( node.name().c_str() ).append( " " );
+                    return name == node.name().c_str() ? atName : VisitResult::CONTINUE;
+                } );
+            };
+            const SceneGraphNode& bodyNode = scene.node( { 0u } );
+
+            CHECK( visit( bodyNode, "", VisitResult::CONTINUE ) );
+            CHECK( visited == "Arm Hand Finger Sleeve Leg " );
+
+            CHECK( visit( bodyNode, "Hand", VisitResult::SKIP_CHILDREN ) );
+            CHECK( visited == "Arm Hand Sleeve Leg " );
+
+            CHECK_FALSE( visit( bodyNode, "Finger", VisitResult::STOP ) );
+            CHECK( visited == "Arm Hand Finger " );
+
+            CHECK( visit( scene.node( { 1u } ), "", VisitResult::STOP ) );
+            CHECK( visited.empty() );
         } );
     }
 
@@ -1956,6 +2298,46 @@ namespace Divide
             // The spot light puts the angles of a file in order
             CHECK( light.coneCutoffAngle().value == 20.f );
             CHECK( light.outerConeCutoffAngle().value == 40.f );
+        } );
+    }
+
+    TEST_CASE( "The day and night cycle lets go of a sun that is removed", "[scene][sky]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            Scene scene{ context, project, SceneEntry{ ._name = "SunRemovalTest" } };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+
+            SceneGraphNodeDescriptor descriptor{};
+            descriptor._name          = "Sun";
+            descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ "Sun" } ) );
+            descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::DIRECTIONAL_LIGHT );
+            SceneGraphNode* const sun = graph.getRoot()->addChildNode( descriptor );
+            sun->get<TransformComponent>()->setPosition( float3( 1.f, 2.f, 3.f ) );
+
+            Sky sky{ ResourceDescriptor<Sky>{ "sun_removal_test" } };
+            const float3 withoutSun = scene.getSunPosition();
+            scene.initDayNightCycle( sky, *sun->get<DirectionalLightComponent>() );
+            CHECK( scene.getSunPosition() != withoutSun );
+
+            const bool wholeNode = GENERATE( false, true );
+            CAPTURE( wholeNode );
+            if ( wholeNode )
+            {
+                REQUIRE( sun->parent()->removeChildNode( sun, false, false ) );
+                SceneGraphNode* removed = sun;
+                graph.destroySceneGraphNode( removed );
+            }
+            else
+            {
+                sun->RemoveComponents( to_base( ComponentType::DIRECTIONAL_LIGHT ) );
+            }
+            CHECK( scene.getSunPosition() == withoutSun );
         } );
     }
 

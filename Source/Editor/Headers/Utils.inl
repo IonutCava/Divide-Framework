@@ -160,7 +160,7 @@ inline DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
     PopButtonStyle();
 
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ImGui::SetTooltip( "Reset to %s", FormatFieldValue( data_type, &resetValue, format ).c_str() );
+        ImGui::SetTooltip( LOCALE_TEXT( "EDITOR_TOOLTIP_RESET_TO" ), FormatFieldValue( data_type, &resetValue, format ).c_str() );
     }
 
     ImGui::SameLine();
@@ -517,7 +517,7 @@ inline bool inputMatrix(Editor & parent, const char* label, const F32 stepIn, co
 
     if (showTooltip && field._readOnly)
     {
-        const char* tooltip = "\n\nClick to copy values to clipboard.";
+        const char* tooltip = LOCALE_TEXT( "EDITOR_TOOLTIP_CLICK_COPY_CLIPBOARD" );
         string matrixText = "";
 
         for (size_t i = 0; i < num_rows; ++i)
@@ -547,7 +547,7 @@ inline bool inputMatrix(Editor & parent, const char* label, const F32 stepIn, co
         if (copyToClipboard)
         {
             SetClipboardText(matrixText.c_str());
-            parent.showStatusMessage("Copied values to clipboard!", Time::SecondsToMilliseconds<F32>(3.f), false);
+            parent.showStatusMessage( LOCALE_TEXT( "EDITOR_STATUS_COPIED_CLIPBOARD" ), Time::SecondsToMilliseconds<F32>(3.f), false);
         }
     }
 

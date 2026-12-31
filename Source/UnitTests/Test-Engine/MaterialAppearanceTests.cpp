@@ -64,6 +64,7 @@ namespace Divide
             properties.decalLayerMask( 5u );
             properties.specularAntiAliasing( true );
             properties.reflectorType( ReflectorType::PLANAR );
+            properties.roughReflections( true );
             properties.refractorType( RefractorType::PLANAR );
         }
     }

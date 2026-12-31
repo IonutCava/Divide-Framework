@@ -298,7 +298,17 @@ namespace
         using std::max;
         using std::min;
         using std::pow;
+        using std::sqrt;
 
+        constexpr F32 PLANAR_FILTER_LEVEL_COUNT = to_F32( Config::PlanarFilter::LEVEL_COUNT );
+        constexpr F32 PLANAR_FILTER_MIN_ROUGHNESS = Config::PlanarFilter::MIN_ROUGHNESS;
+        constexpr F32 PLANAR_FILTER_MAX_ROUGHNESS = Config::PlanarFilter::MAX_ROUGHNESS;
+        constexpr F32 PLANAR_FILTER_FADE_START = Config::PlanarFilter::FADE_START;
+        constexpr F32 PLANAR_FILTER_MAX_SHARPNESS = Config::PlanarFilter::MAX_CONTACT_SHARPNESS;
+        constexpr F32 PLANAR_REFLECTION_SHIFT_SCALE = Config::PlanarFilter::SHIFT_SCALE;
+        constexpr F32 PLANAR_REFLECTION_MAX_SHIFT = Config::PlanarFilter::MAX_SHIFT;
+
+        F32 length( const float2& v ) { return sqrt( v.x * v.x + v.y * v.y ); }
         F32 Saturate( const F32 x ) { return max( 0.f, min( x, 1.f ) ); }
         F32 smoothstep( const F32 edge0, const F32 edge1, const F32 x )
         {
@@ -529,6 +539,66 @@ TEST_CASE( "Probe lighting conserves energy and keeps occlusion off reflected ra
         CHECK( getSSRWeight( 1.f, 0.6f ) == Catch::Approx( 0.f ) );
         CHECK( getSSRWeight( 1.f, 1.f ) == Catch::Approx( 0.f ) );
         CHECK( getSSRWeight( 1.f, 0.5f ) < getSSRWeight( 1.f, 0.4f ) );
+    }
+    SECTION( "Planar reflections cover the mirror face only and fade like screen-space hits" )
+    {
+        CHECK( getPlanarReflectionWeight( 1.f, 0.f ) == Catch::Approx( 1.f ) );
+        CHECK( getPlanarReflectionWeight( 0.f, 0.f ) == Catch::Approx( 0.f ) );
+        CHECK( getPlanarReflectionWeight( -1.f, 0.f ) == Catch::Approx( 0.f ) );
+        CHECK( getPlanarReflectionWeight( 1.f, 0.6f ) == Catch::Approx( 0.f ) );
+        for ( const F32 roughness : { 0.f, 0.35f, 0.45f, 0.55f } )
+        {
+            CHECK( getPlanarReflectionWeight( 1.f, roughness ) == Catch::Approx( getSSRWeight( 1.f, roughness ) ) );
+        }
+    }
+    SECTION( "Rough planar reflections stay sharp on smooth surfaces and read the level filtered for their roughness" )
+    {
+        CHECK( getPlanarReflectionLevel( 0.f ) == 0.f );
+        CHECK( getPlanarReflectionLevel( PLANAR_FILTER_MIN_ROUGHNESS ) == 0.f );
+        CHECK( getPlanarReflectionLevel( 1.f ) == Catch::Approx( PLANAR_FILTER_LEVEL_COUNT ) );
+        for ( U8 level = 0u; level <= Config::PlanarFilter::LEVEL_COUNT; ++level )
+        {
+            CHECK( getPlanarReflectionLevel( getPlanarReflectionLevelRoughness( to_F32( level ) ) ) == Catch::Approx( to_F32( level ) ).margin( 0.001 ) );
+        }
+    }
+    SECTION( "Objects that touch a rough mirror reflect sharply and distant ones keep the full blur" )
+    {
+        CHECK( getPlanarContactSharpness( 4.f, 4.f ) == PLANAR_FILTER_MAX_SHARPNESS );
+        // Depth precision can place a touching object just in front of the mirror
+        CHECK( getPlanarContactSharpness( 4.f, 3.99f ) == PLANAR_FILTER_MAX_SHARPNESS );
+        CHECK( getPlanarContactSharpness( 4.f, 1.e6f ) == Catch::Approx( 1.f ).margin( 0.001 ) );
+        // Half of the ray lies beyond the mirror, so the lobe looks half as wide: that is the roughness squared, halved
+        CHECK( getPlanarContactSharpness( 4.f, 8.f ) == Catch::Approx( sqrt( 2.f ) ) );
+
+        CHECK( getPlanarContactRoughness( 0.5f, 1.f ) == 0.5f );
+        CHECK( getPlanarContactRoughness( 0.5f, PLANAR_FILTER_MAX_SHARPNESS ) == Catch::Approx( 0.05f ) );
+        F32 previous = 0.5f;
+        for ( const F32 imageDistance : { 40.f, 8.f, 5.f, 4.1f } )
+        {
+            const F32 roughness = getPlanarContactRoughness( 0.5f, getPlanarContactSharpness( 4.f, imageDistance ) );
+            CHECK( roughness < previous );
+            previous = roughness;
+        }
+    }
+    SECTION( "Rough planar reflections outlast the sharp ones and end where their filter does" )
+    {
+        CHECK( getRoughPlanarReflectionWeight( 1.f, PLANAR_FILTER_FADE_START ) == Catch::Approx( 1.f ) );
+        CHECK( getRoughPlanarReflectionWeight( 1.f, PLANAR_FILTER_MAX_ROUGHNESS ) == Catch::Approx( 0.f ) );
+        CHECK( getRoughPlanarReflectionWeight( 0.f, 0.f ) == Catch::Approx( 0.f ) );
+        CHECK( getRoughPlanarReflectionWeight( 1.f, 0.6f ) > getPlanarReflectionWeight( 1.f, 0.6f ) );
+    }
+    SECTION( "Bent normals never shift a planar reflection past the margin its pass renders" )
+    {
+        CHECK( length( getPlanarReflectionShift( float2( 0.f, 0.f ) ) ) == 0.f );
+        F32 previous = 0.f;
+        for ( const F32 tilt : { 0.01f, 0.1f, 0.5f, 1.f, 2.f } )
+        {
+            const F32 shift = length( getPlanarReflectionShift( float2( 0.f, -tilt ) ) );
+            CHECK( shift > previous );
+            CHECK( shift < PLANAR_REFLECTION_MAX_SHIFT );
+            CHECK( getPlanarReflectionShift( float2( 0.f, -tilt ) ).y < 0.f );
+            previous = shift;
+        }
     }
 }
 

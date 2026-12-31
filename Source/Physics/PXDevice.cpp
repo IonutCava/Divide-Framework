@@ -202,6 +202,12 @@ namespace Divide
         return _api != nullptr && _api->dragGrabPoint( slot, pointOut );
     }
 
+    PhysicsCastResult PXDevice::castClosest( const PhysicsCast& query ) const
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Physics );
+        return _api != nullptr ? _api->castClosest( query ) : PhysicsCastResult{};
+    }
+
     PhysicsBodyCounts PXDevice::bodyCounts() const
     {
         return _api->bodyCounts();
