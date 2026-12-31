@@ -419,5 +419,42 @@ namespace Divide
             CHECK( snapshot._zPlanes.max > SHADOW_NEAR_PLANE );
             CheckProjection( camera );
         }
+
+        SECTION( "A restored value may be outside the limits" )
+        {
+            camera.setProjection( 16.f / 9.f, Angle::DEGREES_F{ 60.f }, { 1.f, 1000.f } );
+            RestoreCameraLens( camera, CameraLensField::NEAR_PLANE, 0.01f );
+            CHECK( snapshot._zPlanes.min == 0.01f );
+            RestoreCameraLens( camera, CameraLensField::ASPECT_RATIO, 12.f );
+            CHECK( snapshot._aspectRatio == 12.f );
+            CheckProjection( camera );
+        }
+
+        SECTION( "A restored plane stays on its side of the other one" )
+        {
+            camera.setProjection( 16.f / 9.f, Angle::DEGREES_F{ 60.f }, { 10.f, 50.f } );
+            RestoreCameraLens( camera, CameraLensField::NEAR_PLANE, 80.f );
+            CHECK( snapshot._zPlanes.min < snapshot._zPlanes.max );
+            CheckProjection( camera );
+            RestoreCameraLens( camera, CameraLensField::FAR_PLANE, 5.f );
+            CHECK( snapshot._zPlanes.min < snapshot._zPlanes.max );
+            CheckProjection( camera );
+        }
+
+        SECTION( "An orthographic rectangle needs a width and a height" )
+        {
+            const float4 rect{ -5.f, 5.f, -4.f, 4.f };
+            camera.setProjection( rect, float2{ 0.1f, 80.f } );
+            SetCameraOrthoRect( camera, float4{ 5.f, 5.f, -4.f, 4.f } );
+            CHECK( camera.orthoRect() == rect );
+            SetCameraOrthoRect( camera, float4{ -5.f, 5.f, 4.f, 4.f } );
+            CHECK( camera.orthoRect() == rect );
+            CheckProjection( camera );
+
+            const float4 wider{ -8.f, 5.f, -4.f, 4.f };
+            SetCameraOrthoRect( camera, wider );
+            CHECK( camera.orthoRect() == wider );
+            CheckProjection( camera );
+        }
     }
 } //namespace Divide

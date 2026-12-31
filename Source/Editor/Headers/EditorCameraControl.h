@@ -79,6 +79,10 @@ namespace Divide
     [[nodiscard]] float2 CameraLensLimits( CameraLensField field, float2 zPlanes ) noexcept;
     /// Clamps the value to the limits
     void SetCameraLens( Camera& camera, CameraLensField field, F32 value );
+    /// For undo: the value may be outside the limits, but is clamped if the other clip plane has moved past it
+    void RestoreCameraLens( Camera& camera, CameraLensField field, F32 value );
+    /// Ignores a rectangle without a width or height
+    void SetCameraOrthoRect( Camera& camera, const float4& rect );
 } //namespace Divide
 
 #endif //DVD_EDITOR_CAMERA_CONTROL_H_
