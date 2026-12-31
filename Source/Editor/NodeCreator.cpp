@@ -24,6 +24,7 @@
 #include "Utility/Headers/Localization.h"
 #include "Utility/Headers/XMLParser.h"
 
+#include <optional>
 #include <set>
 
 namespace Divide
@@ -46,20 +47,19 @@ namespace Divide
             return node.generated() || node.getNode().type() == SceneNodeType::TYPE_SUBMESH;
         }
 
-        [[nodiscard]] bool HasAddedChildren( const SceneGraphNode& node )
+        /// The node and those below it that the scene saves, without the parts of models
+        void CollectGUIDs( const SceneGraphNode& node, vector<I64>& guidsOut )
         {
+            if ( !IsModelPart( node ) && node.serialize() && !node.simulationSpawned() )
+            {
+                guidsOut.push_back( node.getGUID() );
+            }
             const SceneGraphNode::ChildContainer& children = node.getChildren();
             SharedLock<SharedMutex> r_lock( children._lock );
-            for ( U32 i = 0u; i < children._count; ++i )
+            for ( size_t i = 0u; i < children._data.size(); ++i )
             {
-                const SceneGraphNode* child = children._data[i];
-                const bool ownPart = IsModelPart( *child ) || !child->serialize();
-                if ( !ownPart || HasAddedChildren( *child ) )
-                {
-                    return true;
-                }
+                CollectGUIDs( *children.authoredAt( i ), guidsOut ); // Stop brings back what gameplay removed
             }
-            return false;
         }
 
         /// True for what models, skies and terrains add themselves, unless it was moved to another node
@@ -227,6 +227,55 @@ namespace Divide
                 return LOCALE_TEXT( "EDITOR_SE_TIP_REMOVE_GENERATED" );
             }
             return simulationPlaying ? LOCALE_TEXT( "EDITOR_SE_TIP_REMOVE_SIM_PLAYING" ) : nullptr;
+        }
+
+        [[nodiscard]] const char* DuplicationBlockedReason( const SceneGraphNode& node, const bool simulationPlaying )
+        {
+            if ( node.parent() == nullptr )
+            {
+                return LOCALE_TEXT( "EDITOR_SE_TIP_DUPLICATE_ROOT" );
+            }
+            if ( IsModelPart( node ) )
+            {
+                return LOCALE_TEXT( "EDITOR_SE_TIP_DUPLICATE_GENERATED" );
+            }
+            if ( !node.savedWithScene() )
+            {
+                return LOCALE_TEXT( "EDITOR_SE_TIP_DUPLICATE_UNSAVED" );
+            }
+            return simulationPlaying ? LOCALE_TEXT( "EDITOR_ADD_NODE_BLOCKED_PLAYING" ) : nullptr;
+        }
+
+        /// Null if the scene has room for a copy of everything in the nodes.
+        /// Looks from below: the caller may be drawing the hierarchy, which holds the locks of the children
+        [[nodiscard]] const char* CopyLimitReason( const SceneGraph& sceneGraph, const std::span<const I64> nodeGUIDs, NodeAddContext context )
+        {
+            const vector<const SceneGraphNode*> nodes = sceneGraph.authoredNodes();
+            for ( U8 i = 0u; i < to_base( NodeKind::COUNT ); ++i )
+            {
+                const NodeKind      kind = static_cast<NodeKind>( i );
+                const NodeKindInfo& info = GetNodeKindInfo( kind );
+                if ( info._limit == NodeKindLimit::NONE )
+                {
+                    continue;
+                }
+                for ( const SceneGraphNode* node : nodes )
+                {
+                    const bool isCopied = node->getNode().type() == info._type &&
+                                          ( IsBelowOneOf( *node, nodeGUIDs ) ||
+                                            std::ranges::find( nodeGUIDs, node->getGUID() ) != nodeGUIDs.end() );
+                    if ( !isCopied )
+                    {
+                        continue;
+                    }
+                    if ( const char* reason = NodeKindBlockedReason( kind, context ) )
+                    {
+                        return reason;
+                    }
+                    context._waterBodies += info._type == SceneNodeType::TYPE_WATER ? 1u : 0u;
+                }
+            }
+            return nullptr;
         }
     }
 
@@ -399,6 +448,7 @@ namespace Divide
         {
             XML::SceneNode _captured; ///< Only while the node is out of the scene
             Str<64>        _name;
+            vector<I64>    _addedGUIDs; ///< The node and those below it when it was added
             I64            _nodeGUID   = -1;
             I64            _parentGUID = -1;
             bool           _inScene    = true;
@@ -444,13 +494,18 @@ namespace Divide
 
     NodeAddContext NodeCreator::addContext( const SceneGraphNode& parent ) const
     {
-        const SceneGraph& sceneGraph = *parent.sceneGraph();
+        const vector<const SceneGraphNode*> nodes = parent.sceneGraph()->authoredNodes();
+        const auto typeOf = []( const SceneGraphNode* node ) { return node->getNode().type(); };
+        const auto count  = [&nodes, &typeOf]( const SceneNodeType type )
+        {
+            return to_size( std::ranges::count( nodes, type, typeOf ) );
+        };
         return NodeAddContext
         {
-            ._skies = sceneGraph.getNodesByType( SceneNodeType::TYPE_SKY ).size(),
-            ._terrains = sceneGraph.getNodesByType( SceneNodeType::TYPE_TERRAIN ).size(),
-            ._infinitePlanes = sceneGraph.getNodesByType( SceneNodeType::TYPE_INFINITEPLANE ).size(),
-            ._waterBodies = sceneGraph.getNodesByType( SceneNodeType::TYPE_WATER ).size(),
+            ._skies = count( SceneNodeType::TYPE_SKY ),
+            ._terrains = count( SceneNodeType::TYPE_TERRAIN ),
+            ._infinitePlanes = count( SceneNodeType::TYPE_INFINITEPLANE ),
+            ._waterBodies = count( SceneNodeType::TYPE_WATER ),
             ._parentType = parent.getNode().type(),
             ._parentIsRoot = parent.parent() == nullptr,
             ._parentIsSaved = parent.savedWithScene(),
@@ -610,6 +665,11 @@ namespace Divide
 
     void NodeCreator::applyRequest( Scene& scene, const RequestQueue::Request& request )
     {
+        if ( !request._node._copiedGUIDs.empty() )
+        {
+            copyNodes( scene, request._node._copiedGUIDs );
+            return;
+        }
         if ( request._node._group != nullptr )
         {
             if ( request._add )
@@ -709,16 +769,40 @@ namespace Divide
         showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_ADDED" ), name, parent->name() ), false );
     }
 
-    NodeCreator::Removal NodeCreator::checkRemoval( const std::span<const I64> nodeGUIDs ) const
+    NodeCreator::NodeSet NodeCreator::checkRemoval( const std::span<const I64> nodeGUIDs ) const
     {
-        Removal ret;
+        const bool simulationPlaying = _parent.simulationState() == SimulationState::PLAYING;
+        return collectNodes( nodeGUIDs, [simulationPlaying]( const SceneGraphNode& node )
+        {
+            return RemovalBlockedReason( node, simulationPlaying );
+        } );
+    }
+
+    NodeCreator::NodeSet NodeCreator::checkDuplication( const std::span<const I64> nodeGUIDs ) const
+    {
+        const bool simulationPlaying = _parent.simulationState() == SimulationState::PLAYING;
+        NodeSet ret = collectNodes( nodeGUIDs, [simulationPlaying]( const SceneGraphNode& node )
+        {
+            return DuplicationBlockedReason( node, simulationPlaying );
+        } );
+        if ( ret._blockedReason == nullptr && !ret._nodeGUIDs.empty() )
+        {
+            const SceneGraph& sceneGraph = *Attorney::EditorNodeCreator::activeScene( _parent )->sceneGraph();
+            ret._blockedReason = CopyLimitReason( sceneGraph, ret._nodeGUIDs, addContext( *sceneGraph.getRoot() ) );
+        }
+        return ret;
+    }
+
+    NodeCreator::NodeSet NodeCreator::collectNodes( const std::span<const I64> nodeGUIDs,
+                                                    const DELEGATE<const char*, const SceneGraphNode&>& blockedReason ) const
+    {
+        NodeSet ret;
         const Scene* scene = Attorney::EditorNodeCreator::activeScene( _parent );
         if ( scene == nullptr )
         {
             return ret;
         }
 
-        const bool simulationPlaying = _parent.simulationState() == SimulationState::PLAYING;
         for ( const I64 guid : nodeGUIDs )
         {
             const SceneGraphNode* node = scene->sceneGraph()->findNodeByGUID( guid );
@@ -738,7 +822,7 @@ namespace Divide
             ret._nodeGUIDs.push_back( guid );
             if ( ret._blockedReason == nullptr )
             {
-                ret._blockedReason = RemovalBlockedReason( *node, simulationPlaying );
+                ret._blockedReason = blockedReason( *node );
             }
         }
         return ret;
@@ -756,20 +840,28 @@ namespace Divide
         return ret;
     }
 
-    void NodeCreator::remove( const Removal& removal )
+    void NodeCreator::remove( const NodeSet& nodes )
     {
-        if ( removal._blockedReason != nullptr || removal._nodeGUIDs.empty() )
+        if ( nodes._blockedReason != nullptr || nodes._nodeGUIDs.empty() )
         {
             return;
         }
 
         const auto group = std::make_shared<NodeGroup>();
-        group->_lostGUIDs = removal._lostGUIDs;
-        for ( const I64 guid : removal._nodeGUIDs )
+        group->_lostGUIDs = nodes._lostGUIDs;
+        for ( const I64 guid : nodes._nodeGUIDs )
         {
             group->_entries.push_back( { ._nodeGUID = guid } );
         }
         queueGroup( group, false );
+    }
+
+    void NodeCreator::duplicate( const NodeSet& nodes )
+    {
+        if ( nodes._blockedReason == nullptr && !nodes._nodeGUIDs.empty() )
+        {
+            _requests.push( { ._node = { ._copiedGUIDs = nodes._nodeGUIDs }, ._inOrder = true } );
+        }
     }
 
     void NodeCreator::removeNodes( Scene& scene, const std::shared_ptr<NodeGroup>& group )
@@ -853,10 +945,58 @@ namespace Divide
         }
     }
 
+    void NodeCreator::copyNodes( Scene& scene, const vector<I64>& nodeGUIDs )
+    {
+        const SceneGraph& sceneGraph = *scene.sceneGraph();
+        vector<I64> currentGUIDs = nodeGUIDs;
+        for ( I64& guid : currentGUIDs )
+        {
+            guid = currentGUID( guid );
+        }
+        // The scene can have changed since the request
+        const NodeSet nodes = checkDuplication( currentGUIDs );
+        if ( nodes._blockedReason != nullptr )
+        {
+            showMessage( nodes._blockedReason, true );
+            return;
+        }
+
+        const auto group = std::make_shared<NodeGroup>();
+        NodeNames  names{ sceneGraph };
+        string     copiedName;
+        for ( const I64 guid : nodes._nodeGUIDs )
+        {
+            const SceneGraphNode* node   = sceneGraph.findNodeByGUID( guid );
+            const SceneGraphNode* parent = node->parent();
+            XML::SceneNode copy = SceneGraph::CaptureNode( *node );
+            names.takeForCopy( copy, parent->saveLocation() );
+            const Str<64> name = copy.name;
+            group->_entries.push_back( { ._captured = MOV( copy ), ._name = name, ._parentGUID = parent->getGUID(), ._inScene = false } );
+            copiedName = node->name().c_str();
+        }
+        restoreNodes( scene, *group );
+        dvd_erase_if( group->_entries, []( const NodeGroup::Entry& entry ) { return !entry._inScene; } );
+        if ( group->_entries.empty() )
+        {
+            return;
+        }
+
+        if ( group->_entries.size() > 1u )
+        {
+            copiedName = Util::StringFormat( LOCALE_TEXT( "EDITOR_SE_NODE_COUNT" ), group->_entries.size() );
+        }
+        registerUndo( scene, group, Util::StringFormat( LOCALE_TEXT( "EDITOR_DUPLICATE_NODE_UNDO" ), copiedName ), true );
+        showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_DUPLICATE_NODE_DONE" ), copiedName ), false );
+    }
+
     void NodeCreator::restoreNodes( Scene& scene, NodeGroup& group )
     {
         const SceneGraph& sceneGraph = *scene.sceneGraph();
-        NodeNames names{ sceneGraph }; // Other nodes can have taken them in the meantime
+        std::optional<NodeNames> names;
+        if ( group._inHistory )
+        {
+            names.emplace( sceneGraph ); // Other nodes can have taken theirs in the meantime
+        }
         NodeGroup missing;
         vector<SceneGraphNode*> restored;
         for ( NodeGroup::Entry& entry : group._entries )
@@ -878,7 +1018,10 @@ namespace Divide
                 continue;
             }
 
-            names.take( entry._captured, parent->saveLocation() );
+            if ( names )
+            {
+                names->take( entry._captured, parent->saveLocation() );
+            }
             entry._name = entry._captured.name;
             SceneGraphNode* node = scene.addCapturedNode( entry._captured, *parent, XMLChildLoadPath( ADDED_NODE_LOAD_PATH, _addedCount++ ) );
             if ( node == nullptr )
@@ -886,9 +1029,11 @@ namespace Divide
                 showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_ERR_ADD" ), entry._name ), true );
                 continue;
             }
-            if ( !onRestored( entry._captured, *node, missing ) )
+            if ( !onRestored( entry._captured, *node, !group._inHistory, missing ) )
             {
-                showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_ERR_RESTORED_PARTLY" ), entry._name ), true );
+                const char* text = group._inHistory ? LOCALE_TEXT( "EDITOR_ADD_NODE_ERR_RESTORED_PARTLY" )
+                                                    : LOCALE_TEXT( "EDITOR_DUPLICATE_NODE_ERR_PARTLY" );
+                showMessage( Util::StringFormat( text, entry._name ), true );
             }
             entry._captured = {};
             entry._nodeGUID = node->getGUID();
@@ -914,9 +1059,17 @@ namespace Divide
         Attorney::EditorNodeCreator::registerUnsavedSceneChanges( _parent );
     }
 
-    bool NodeCreator::onRestored( const XML::SceneNode& captured, const SceneGraphNode& node, NodeGroup& missingOut )
+    bool NodeCreator::onRestored( const XML::SceneNode& captured, const SceneGraphNode& node, const bool isCopy, NodeGroup& missingOut )
     {
-        _replacedGUIDs.emplace_back( captured.snapshot->_nodeGUID, node.getGUID() );
+        if ( !isCopy )
+        {
+            _replacedGUIDs.emplace_back( captured.snapshot->_nodeGUID, node.getGUID() );
+        }
+        DirectionalLightComponent* copiedLight = isCopy ? node.get<DirectionalLightComponent>() : nullptr;
+        if ( copiedLight != nullptr && copiedLight->tag() == Scene::SUN_LIGHT_TAG )
+        {
+            copiedLight->tag( 0u ); // The original stays the sun
+        }
         Attorney::EditorNodeCreator::onNodeTransformEdited( _parent, node );
 
         bool complete = true;
@@ -927,7 +1080,7 @@ namespace Divide
             {
                 missingOut._entries.push_back( { ._captured = child, ._name = child.name, ._parentGUID = node.getGUID(), ._inScene = false } );
             }
-            const bool restored = restoredChild != nullptr && onRestored( child, *restoredChild, missingOut );
+            const bool restored = restoredChild != nullptr && onRestored( child, *restoredChild, isCopy, missingOut );
             complete = complete && restored;
         }
         return complete;
@@ -978,6 +1131,13 @@ namespace Divide
         {
             queueGroup( group, inScene );
         };
+        if ( added )
+        {
+            for ( NodeGroup::Entry& entry : group->_entries )
+            {
+                CollectGUIDs( *scene.sceneGraph()->findNodeByGUID( entry._nodeGUID ), entry._addedGUIDs );
+            }
+        }
         undo._blockedReason = [this, group]()
         {
             return removalBlockedReason( *group );
@@ -987,7 +1147,7 @@ namespace Divide
 
     string NodeCreator::newRemovalBlockedReason( const SceneGraph& sceneGraph, const std::span<const I64> nodeGUIDs, const std::span<const I64> knownLostGUIDs ) const
     {
-        const Removal removal = checkRemoval( nodeGUIDs );
+        const NodeSet removal = checkRemoval( nodeGUIDs );
         if ( removal._blockedReason != nullptr )
         {
             return removal._blockedReason;
@@ -1034,9 +1194,21 @@ namespace Divide
             {
                 return Util::StringFormat( LOCALE_TEXT( "EDITOR_REMOVE_NODE_NOT_SAVED" ), lostNodes.front()->name() );
             }
-            if ( group._added && HasAddedChildren( *node ) )
+            if ( !group._added )
             {
-                return Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_UNDO_BLOCKED_CHILDREN" ), node->name() );
+                continue;
+            }
+
+            vector<I64> addedGUIDs = entry._addedGUIDs;
+            for ( I64& addedGUID : addedGUIDs )
+            {
+                addedGUID = currentGUID( addedGUID );
+            }
+            vector<I64> guids;
+            CollectGUIDs( *node, guids );
+            if ( !std::ranges::is_permutation( guids, addedGUIDs ) )
+            {
+                return Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_UNDO_BLOCKED_MOVED" ), node->name() );
             }
         }
         return {};

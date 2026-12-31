@@ -112,6 +112,8 @@ class SceneGraph final : NonCopyable,
     [[nodiscard]] SceneGraphNode* findNodeByGUID(I64 guid) const;
     /// Also finds a node that gameplay removed: Stop brings it back
     [[nodiscard]] SceneGraphNode* findAuthoredNode(I64 guid) const;
+    /// All nodes, with those that gameplay removed
+    [[nodiscard]] vector<const SceneGraphNode*> authoredNodes() const;
 
     /// Update all nodes. Called from "updateSceneState" from class Scene
     void sceneUpdate(U64 deltaTimeUS, SceneState& sceneState);

@@ -399,6 +399,26 @@ namespace Divide
             body( context, *manager.activeProject() );
         }
 
+        /// Runs body( nodeCreator, editor, scene ) with an empty scene that the editor can change
+        template<typename Body>
+        void WithEditedScene( Body&& body )
+        {
+            WithProject( [&body]( PlatformContext& context, Project& project )
+            {
+                context.networking()._client = std::make_unique<Networking::Client>();
+                EditedScene scene{ context, project };
+                Attorney::ProjectManagerTestAccess::SetActiveScene( *context.kernel().projectManager(), scene );
+
+                Editor& editor = context.editor();
+                EditorTestAccess::SetRunning( editor, true );
+                SCOPE_EXIT
+                {
+                    EditorTestAccess::SetRunning( editor, false );
+                };
+                body( EditorTestAccess::GetNodeCreator( editor ), editor, scene );
+            } );
+        }
+
         class PlaybackScene final : public Scene
         {
           public:
@@ -1893,24 +1913,14 @@ namespace Divide
         {
             SKIP( "Requires an editor build" );
         }
-        WithProject( []( PlatformContext& context, Project& project )
+        WithEditedScene( []( NodeCreator& nodeCreator, const Editor& editor, EditedScene& scene )
         {
-            context.networking()._client = std::make_unique<Networking::Client>();
-            EditedScene scene{ context, project };
-            Attorney::ProjectManagerTestAccess::SetActiveScene( *context.kernel().projectManager(), scene );
             SceneGraphNode& box    = scene.addNode( "Box", true );
             SceneGraphNode& player = scene.addNode( "Player", false );
             SceneGraphNode& guest  = scene.addNode( "Guest", false );
             const I64 boxGUID = box.getGUID();
 
-            Editor& editor = context.editor();
-            EditorTestAccess::SetRunning( editor, true );
-            SCOPE_EXIT
-            {
-                EditorTestAccess::SetRunning( editor, false );
-            };
-            NodeCreator& nodeCreator = EditorTestAccess::GetNodeCreator( editor );
-            NodeCreator::Removal removal = nodeCreator.checkRemoval( std::array{ boxGUID } );
+            NodeCreator::NodeSet removal = nodeCreator.checkRemoval( std::array{ boxGUID } );
             REQUIRE( removal._blockedReason == nullptr );
 
             bool leaves = true;
@@ -1960,6 +1970,29 @@ namespace Divide
             REQUIRE( Attorney::SceneGraphTestAccess::FrameEnded( *scene.sceneGraph() ) );
             CHECK( ( scene.sceneGraph()->findNodeByGUID( boxGUID ) == nullptr ) == leaves );
             CHECK( EditorTestAccess::UndoStackSize( editor ) == ( leaves ? 1u : 0u ) );
+        } );
+    }
+
+    TEST_CASE( "Undo waits for a copy that is still to come", "[scene_graph][editor][undo]" )
+    {
+        if constexpr ( !Config::Build::ENABLE_EDITOR )
+        {
+            SKIP( "Requires an editor build" );
+        }
+        WithEditedScene( []( NodeCreator& nodeCreator, const Editor& editor, EditedScene& scene )
+        {
+            const SceneGraphNode& box = scene.addNode( "Box", true );
+            const NodeCreator::NodeSet nodes = nodeCreator.checkDuplication( std::array{ box.getGUID() } );
+            REQUIRE( nodes._blockedReason == nullptr );
+
+            nodeCreator.duplicate( nodes );
+            CHECK( nodeCreator.undoBlockedReason() != nullptr );
+            nodeCreator.processRequests();
+            CHECK( nodeCreator.undoBlockedReason() == nullptr );
+            CHECK( EditorTestAccess::UndoStackSize( editor ) == 1u );
+            const SceneGraphNode* copy = scene.sceneGraph()->findNode( "Box 2" );
+            REQUIRE( copy != nullptr );
+            CHECK( copy->parent() == box.parent() );
         } );
     }
 

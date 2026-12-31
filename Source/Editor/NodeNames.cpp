@@ -72,9 +72,19 @@ namespace Divide
 
     void NodeNames::take( XML::SceneNode& nodeInOut, const NodeSaveLocation& parentLocation )
     {
-        if ( !IsModelPart( nodeInOut ) && isFileTaken( nodeInOut, parentLocation ) )
+        take( nodeInOut, parentLocation, false );
+    }
+
+    void NodeNames::takeForCopy( XML::SceneNode& copyInOut, const NodeSaveLocation& parentLocation )
+    {
+        take( copyInOut, parentLocation, true );
+    }
+
+    void NodeNames::take( XML::SceneNode& nodeInOut, const NodeSaveLocation& parentLocation, const bool isCopy )
+    {
+        if ( !IsModelPart( nodeInOut ) && ( isCopy || isFileTaken( nodeInOut, parentLocation ) ) )
         {
-            const Str<64> name = UniqueNodeName( nodeInOut.name.c_str(), [this, &nodeInOut, &parentLocation]( const std::string_view candidate )
+            const Str<64> name = UniqueCopyName( nodeInOut.name.c_str(), [this, &nodeInOut, &parentLocation]( const std::string_view candidate )
             {
                 const XML::SceneNode renamed = Renamed( nodeInOut, candidate );
                 return isNameTaken( renamed ) || isFileTaken( renamed, parentLocation );
@@ -87,7 +97,7 @@ namespace Divide
         _files.insert( location.fileName() );
         for ( XML::SceneNode& child : nodeInOut.children )
         {
-            take( child, location );
+            take( child, location, isCopy );
         }
     }
 
