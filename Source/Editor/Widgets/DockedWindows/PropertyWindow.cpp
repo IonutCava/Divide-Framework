@@ -1141,8 +1141,8 @@ namespace Divide
                     {
                         Attorney::EditorPropertyWindow::saveNode( _parent, sgnNode );
                     }
+                    ImGui::PopID();
                 }
-                ImGui::PopID();
             }
 
             //ToDo: Speed this up. Also, how do we handle adding stuff like RenderingComponents and creating materials and the like?
