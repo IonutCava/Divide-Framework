@@ -72,8 +72,6 @@ class SingleShadowMapGenerator final : public ShadowMapGenerator {
     };
     std::array<StaticCacheLayer, Config::Lighting::MAX_SHADOW_CASTING_SPOT_LIGHTS> _staticLayers{};
 
-    void blurTarget(U16 layerOffset, GFX::CommandBuffer& bufferInOut );
-
   protected:
     Pipeline* _blurPipeline = nullptr;
     Handle<ShaderProgram> _blurDepthMapShader = INVALID_HANDLE<ShaderProgram>;

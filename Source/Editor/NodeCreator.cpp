@@ -237,11 +237,12 @@ namespace Divide
         }
 
         Scene* scene = Attorney::EditorNodeCreator::activeScene( _parent );
-        // Nodes wait while the editor is hidden
+        // Nodes wait while the editor is hidden or a dialog needs the selected node
         const bool canApply = scene != nullptr &&
                               _parent.running() &&
                               scene->getState() == ResourceState::RES_LOADED &&
-                              _parent.simulationState() != SimulationState::PLAYING;
+                              _parent.simulationState() != SimulationState::PLAYING &&
+                              !Attorney::EditorNodeCreator::needsSelection( _parent );
 
         const auto load = [this]( const std::shared_ptr<AddedNode>& added ) -> NodeAsset
         {
