@@ -15,6 +15,7 @@
 #include "Geometry/Material/Headers/Material.h"
 #include "UnitTests/Test-Engine/ConsoleScope.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
+#include "UnitTests/Test-Platform/TemporaryDirectory.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/OcclusionCullDispatch.h"
@@ -130,26 +131,6 @@ namespace Attorney
 
 namespace
 {
-    /// A uniquely named folder under the system temp directory, removed with everything in it
-    struct ScopedTempDirectory
-    {
-        explicit ScopedTempDirectory( const std::string_view prefix )
-            : _path( getTemporaryDirectory() / Util::StringFormat( "{}{}", prefix, std::chrono::steady_clock::now().time_since_epoch().count() ) )
-        {
-            REQUIRE( createDirectory( _path ) == FileError::NONE );
-        }
-
-        ~ScopedTempDirectory()
-        {
-            CHECK( removeDirectory( _path ) == FileError::NONE );
-        }
-
-        ScopedTempDirectory( const ScopedTempDirectory& ) = delete;
-        ScopedTempDirectory& operator=( const ScopedTempDirectory& ) = delete;
-
-        ResourcePath _path;
-    };
-
     struct NonInteractiveAssertions
     {
 #if defined(IS_WINDOWS_BUILD) && defined(_MSC_VER) && defined(_DEBUG)
@@ -219,6 +200,99 @@ namespace
         }
 
         bool _ownsInitialization;
+    };
+
+    /// Preprocesses and compiles engine shaders without a device and reports the errors they log. Restores every shared shader table.
+    /// The platform must be initialised first.
+    class ShaderCompileScope final : NonCopyable, NonMovable
+    {
+    public:
+        ShaderCompileScope()
+        {
+            using Access = Attorney::ShaderProgramTestAccess;
+
+            REQUIRE( _nonInteractive._ready );
+            REQUIRE( glswGetCurrentContext() == nullptr );
+            _callbackID = Console::BindConsoleOutput( [this]( const Console::OutputEntry& entry )
+            {
+                if ( entry._type == Console::EntryType::ERR )
+                {
+                    _diagnostics.append( entry._text );
+                }
+            } );
+
+            Access::InitAtomLocations();
+            for ( U8 set = 0u; set < to_base( DescriptorSetUsage::COUNT ); ++set )
+            {
+                for ( U8 slot = 0u; slot < MAX_BINDINGS_PER_DESCRIPTOR_SET; ++slot )
+                {
+                    Access::Bindings()[set][slot]._glBinding = to_U8( set * MAX_BINDINGS_PER_DESCRIPTOR_SET + slot );
+                }
+            }
+        }
+
+        ~ShaderCompileScope()
+        {
+            if ( glswGetCurrentContext() != nullptr )
+            {
+                glswShutdown();
+            }
+            Attorney::ShaderProgramTestAccess::ClearAtoms();
+            Attorney::ShaderProgramTestAccess::Bindings() = _oldBindings;
+            CHECK( Console::UnbindConsoleOutput( _callbackID ) );
+        }
+
+        /// Needed before parse(). Can be called again to switch to another backend
+        void selectAPI( const RenderAPI api, const Configuration& config )
+        {
+            if ( glswGetCurrentContext() == nullptr )
+            {
+                REQUIRE( Attorney::ShaderProgramTestAccess::InitThread( api, config ) );
+            }
+            else
+            {
+                REQUIRE( glswShutdown() == 1 );
+                REQUIRE( Attorney::ShaderProgramTestAccess::InitGLSW( api, config ) );
+            }
+            const string shaderPath = Paths::Shaders::GLSL::g_GLSLShaderLoc.string() + Paths::g_pathSeparator;
+            REQUIRE( glswSetPath( shaderPath.c_str(), ".glsl" ) == 1 );
+        }
+
+        void parse( const RenderAPI api, const ModuleDefines& defines, ShaderProgram::LoadData& dataInOut, eastl::vector_set<U64>& atomsOut )
+        {
+            _diagnostics.clear();
+            Attorney::ShaderProgramTestAccess::Parse( api, defines, dataInOut, atomsOut );
+            INFO( _diagnostics.c_str() );
+            REQUIRE_FALSE( dataInOut._sourceCodeGLSL.empty() );
+        }
+
+        void expandIncludes( string& sourceInOut, eastl::vector_set<U64>& atomsOut )
+        {
+            _diagnostics.clear();
+            Attorney::ShaderProgramTestAccess::ExpandIncludes( sourceInOut, atomsOut );
+            INFO( _diagnostics.c_str() );
+            REQUIRE_FALSE( sourceInOut.empty() );
+        }
+
+        [[nodiscard]] std::vector<unsigned int> compile( const RenderAPI api, const ShaderType type, const string& source )
+        {
+            std::vector<unsigned int> spirv;
+            _diagnostics.clear();
+            const bool compiled = SpirvHelper::GLSLtoSPV( type, source.c_str(), spirv, api );
+            INFO( _diagnostics.c_str() );
+            REQUIRE( compiled );
+            REQUIRE_FALSE( spirv.empty() );
+            return spirv;
+        }
+
+    private:
+        const NonInteractiveAssertions _nonInteractive{};
+        const platformInitRunListener::LocalizationScope _localization{};
+        const ShaderCompilerLifetime _compilerLifetime{};
+        const ConsoleScope _console{};
+        const ShaderProgram::BindingSetData _oldBindings = Attorney::ShaderProgramTestAccess::Bindings();
+        string _diagnostics;
+        size_t _callbackID = 0u;
     };
 }
 
@@ -303,6 +377,7 @@ namespace
         constexpr F32 PLANAR_FILTER_MIN_ROUGHNESS = Config::PlanarFilter::MIN_ROUGHNESS;
         constexpr F32 PLANAR_FILTER_MAX_ROUGHNESS = Config::PlanarFilter::MAX_ROUGHNESS;
         constexpr F32 PLANAR_FILTER_FADE_START = Config::PlanarFilter::FADE_START;
+        constexpr F32 PLANAR_FILTER_MAX_SHARPNESS = Config::PlanarFilter::MAX_CONTACT_SHARPNESS;
         constexpr F32 PLANAR_REFLECTION_SHIFT_SCALE = Config::PlanarFilter::SHIFT_SCALE;
         constexpr F32 PLANAR_REFLECTION_MAX_SHIFT = Config::PlanarFilter::MAX_SHIFT;
 
@@ -557,6 +632,25 @@ TEST_CASE( "Probe lighting conserves energy and keeps occlusion off reflected ra
         for ( U8 level = 0u; level <= Config::PlanarFilter::LEVEL_COUNT; ++level )
         {
             CHECK( getPlanarReflectionLevel( getPlanarReflectionLevelRoughness( to_F32( level ) ) ) == Catch::Approx( to_F32( level ) ).margin( 0.001 ) );
+        }
+    }
+    SECTION( "Objects that touch a rough mirror reflect sharply and distant ones keep the full blur" )
+    {
+        CHECK( getPlanarContactSharpness( 4.f, 4.f ) == PLANAR_FILTER_MAX_SHARPNESS );
+        // Depth precision can place a touching object just in front of the mirror
+        CHECK( getPlanarContactSharpness( 4.f, 3.99f ) == PLANAR_FILTER_MAX_SHARPNESS );
+        CHECK( getPlanarContactSharpness( 4.f, 1.e6f ) == Catch::Approx( 1.f ).margin( 0.001 ) );
+        // Half of the ray lies beyond the mirror, so the lobe looks half as wide: that is the roughness squared, halved
+        CHECK( getPlanarContactSharpness( 4.f, 8.f ) == Catch::Approx( sqrt( 2.f ) ) );
+
+        CHECK( getPlanarContactRoughness( 0.5f, 1.f ) == 0.5f );
+        CHECK( getPlanarContactRoughness( 0.5f, PLANAR_FILTER_MAX_SHARPNESS ) == Catch::Approx( 0.05f ) );
+        F32 previous = 0.5f;
+        for ( const F32 imageDistance : { 40.f, 8.f, 5.f, 4.1f } )
+        {
+            const F32 roughness = getPlanarContactRoughness( 0.5f, getPlanarContactSharpness( 4.f, imageDistance ) );
+            CHECK( roughness < previous );
+            previous = roughness;
         }
     }
     SECTION( "Rough planar reflections outlast the sharp ones and end where their filter does" )
@@ -1300,7 +1394,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         CHECK( atoms.contains( _ID( "missing-shader-test-atom.cmn" ) ) );
     }
 
-    const ScopedTempDirectory tempDir{ "divide-shader-includes-" };
+    const TemporaryDirectory tempDir{ "divide-shader-includes" };
     const ResourcePath oldLocation = Attorney::ShaderProgramTestAccess::CommonAtomLocation();
     SCOPE_EXIT
     {
@@ -1409,47 +1503,8 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
 
     TEST_CASE( "Half-resolution SSAO resampling shaders compile for both rendering backends", "[shader][ssao][render_smoke]" )
     {
-        const NonInteractiveAssertions nonInteractive{};
-        REQUIRE( nonInteractive._ready );
         platformInitRunListener::PlatformInit();
-        const platformInitRunListener::LocalizationScope localization{};
-        const ShaderCompilerLifetime compilerLifetime{};
-        const ConsoleScope console{};
-        REQUIRE( glswGetCurrentContext() == nullptr );
-
-        string diagnostics;
-        size_t callbackID = Console::BindConsoleOutput( [&]( const Console::OutputEntry& entry )
-        {
-            if ( entry._type == Console::EntryType::ERR )
-            {
-                diagnostics.append( entry._text );
-            }
-        } );
-        SCOPE_EXIT
-        {
-            [[maybe_unused]] const bool unbound = Console::UnbindConsoleOutput( callbackID );
-            CHECK( unbound );
-        };
-
-        const auto oldBindings = Attorney::ShaderProgramTestAccess::Bindings();
-        SCOPE_EXIT
-        {
-            if ( glswGetCurrentContext() != nullptr )
-            {
-                glswShutdown();
-            }
-            Attorney::ShaderProgramTestAccess::ClearAtoms();
-            Attorney::ShaderProgramTestAccess::Bindings() = oldBindings;
-        };
-
-        Attorney::ShaderProgramTestAccess::InitAtomLocations();
-        for ( U8 set = 0u; set < to_base( DescriptorSetUsage::COUNT ); ++set )
-        {
-            for ( U8 slot = 0u; slot < MAX_BINDINGS_PER_DESCRIPTOR_SET; ++slot )
-            {
-                Attorney::ShaderProgramTestAccess::Bindings()[set][slot]._glBinding = to_U8( set * MAX_BINDINGS_PER_DESCRIPTOR_SET + slot );
-            }
-        }
+        ShaderCompileScope compiler{};
 
         struct Variant
         {
@@ -1466,21 +1521,9 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         };
 
         Configuration config{};
-        bool firstAPI = true;
         for ( const RenderAPI api : { RenderAPI::Vulkan, RenderAPI::OpenGL } )
         {
-            if ( firstAPI )
-            {
-                REQUIRE( Attorney::ShaderProgramTestAccess::InitThread( api, config ) );
-                firstAPI = false;
-            }
-            else
-            {
-                REQUIRE( glswShutdown() == 1 );
-                REQUIRE( Attorney::ShaderProgramTestAccess::InitGLSW( api, config ) );
-            }
-            const string shaderPath = Paths::Shaders::GLSL::g_GLSLShaderLoc.string() + Paths::g_pathSeparator;
-            REQUIRE( glswSetPath( shaderPath.c_str(), ".glsl" ) == 1 );
+            compiler.selectAPI( api, config );
 
             for ( const Variant& variant : variants )
             {
@@ -1491,22 +1534,15 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                 data._sourceName = variant._name;
                 data._shaderName = data._sourceName;
                 eastl::vector_set<U64> atoms{};
-                diagnostics.clear();
                 ModuleDefines defines{ { "SSAO_SAMPLE_COUNT 8" } };
                 if ( variant._halfGeneration )
                 {
                     defines.emplace_back( "COMPUTE_HALF_RES" );
                 }
-                Attorney::ShaderProgramTestAccess::Parse( api, defines, data, atoms );
-                INFO( diagnostics.c_str() );
-                REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
+                compiler.parse( api, defines, data, atoms );
                 CHECK( atoms.contains( _ID( "ssaoResampling.cmn" ) ) );
 
-                std::vector<unsigned int> spirv;
-                diagnostics.clear();
-                const bool compiled = SpirvHelper::GLSLtoSPV( ShaderType::FRAGMENT, data._sourceCodeGLSL.c_str(), spirv, api );
-                INFO( diagnostics.c_str() );
-                REQUIRE( compiled );
+                const std::vector<unsigned int> spirv = compiler.compile( api, ShaderType::FRAGMENT, data._sourceCodeGLSL );
 
                 if ( api == RenderAPI::Vulkan )
                 {
@@ -1530,47 +1566,8 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
 
     TEST_CASE( "Volumetric scattering shaders compile for both rendering backends", "[shader][volumetric][render_smoke]" )
     {
-        const NonInteractiveAssertions nonInteractive{};
-        REQUIRE( nonInteractive._ready );
         platformInitRunListener::PlatformInit();
-        const platformInitRunListener::LocalizationScope localization{};
-        const ShaderCompilerLifetime compilerLifetime{};
-        const ConsoleScope console{};
-        REQUIRE( glswGetCurrentContext() == nullptr );
-
-        string diagnostics;
-        size_t callbackID = Console::BindConsoleOutput( [&]( const Console::OutputEntry& entry )
-        {
-            if ( entry._type == Console::EntryType::ERR )
-            {
-                diagnostics.append( entry._text );
-            }
-        } );
-        SCOPE_EXIT
-        {
-            [[maybe_unused]] const bool unbound = Console::UnbindConsoleOutput( callbackID );
-            CHECK( unbound );
-        };
-
-        const auto oldBindings = Attorney::ShaderProgramTestAccess::Bindings();
-        SCOPE_EXIT
-        {
-            if ( glswGetCurrentContext() != nullptr )
-            {
-                glswShutdown();
-            }
-            Attorney::ShaderProgramTestAccess::ClearAtoms();
-            Attorney::ShaderProgramTestAccess::Bindings() = oldBindings;
-        };
-
-        Attorney::ShaderProgramTestAccess::InitAtomLocations();
-        for ( U8 set = 0u; set < to_base( DescriptorSetUsage::COUNT ); ++set )
-        {
-            for ( U8 slot = 0u; slot < MAX_BINDINGS_PER_DESCRIPTOR_SET; ++slot )
-            {
-                Attorney::ShaderProgramTestAccess::Bindings()[set][slot]._glBinding = to_U8( set * MAX_BINDINGS_PER_DESCRIPTOR_SET + slot );
-            }
-        }
+        ShaderCompileScope compiler{};
 
         struct Variant
         {
@@ -1586,21 +1583,9 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         };
 
         Configuration config{};
-        bool firstAPI = true;
         for ( const RenderAPI api : { RenderAPI::Vulkan, RenderAPI::OpenGL } )
         {
-            if ( firstAPI )
-            {
-                REQUIRE( Attorney::ShaderProgramTestAccess::InitThread( api, config ) );
-                firstAPI = false;
-            }
-            else
-            {
-                REQUIRE( glswShutdown() == 1 );
-                REQUIRE( Attorney::ShaderProgramTestAccess::InitGLSW( api, config ) );
-            }
-            const string shaderPath = Paths::Shaders::GLSL::g_GLSLShaderLoc.string() + Paths::g_pathSeparator;
-            REQUIRE( glswSetPath( shaderPath.c_str(), ".glsl" ) == 1 );
+            compiler.selectAPI( api, config );
 
             for ( const Variant& variant : variants )
             {
@@ -1611,7 +1596,6 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                 data._sourceName = variant._name;
                 data._shaderName = data._sourceName;
                 eastl::vector_set<U64> atoms{};
-                diagnostics.clear();
                 CAPTURE( variant._disableSpots );
                 ModuleDefines defines{};
                 const bool march = data._sourceName == "volumetricScatter.Fragment.March";
@@ -1623,15 +1607,9 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                         defines.emplace_back( "DISABLE_SHADOW_MAPPING_SPOT" );
                     }
                 }
-                Attorney::ShaderProgramTestAccess::Parse( api, defines, data, atoms );
-                INFO( diagnostics.c_str() );
-                REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
+                compiler.parse( api, defines, data, atoms );
 
-                std::vector<unsigned int> spirv;
-                diagnostics.clear();
-                const bool compiled = SpirvHelper::GLSLtoSPV( ShaderType::FRAGMENT, data._sourceCodeGLSL.c_str(), spirv, api );
-                INFO( diagnostics.c_str() );
-                REQUIRE( compiled );
+                const std::vector<unsigned int> spirv = compiler.compile( api, ShaderType::FRAGMENT, data._sourceCodeGLSL );
 
                 if ( api == RenderAPI::Vulkan )
                 {
@@ -1682,47 +1660,8 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
 
     TEST_CASE( "Heat haze shaders compile for both rendering backends", "[shader][heat_haze][render_smoke]" )
     {
-        const NonInteractiveAssertions nonInteractive{};
-        REQUIRE( nonInteractive._ready );
         platformInitRunListener::PlatformInit();
-        const platformInitRunListener::LocalizationScope localization{};
-        const ShaderCompilerLifetime compilerLifetime{};
-        const ConsoleScope console{};
-        REQUIRE( glswGetCurrentContext() == nullptr );
-
-        string diagnostics;
-        size_t callbackID = Console::BindConsoleOutput( [&]( const Console::OutputEntry& entry )
-        {
-            if ( entry._type == Console::EntryType::ERR )
-            {
-                diagnostics.append( entry._text );
-            }
-        } );
-        SCOPE_EXIT
-        {
-            [[maybe_unused]] const bool unbound = Console::UnbindConsoleOutput( callbackID );
-            CHECK( unbound );
-        };
-
-        const auto oldBindings = Attorney::ShaderProgramTestAccess::Bindings();
-        SCOPE_EXIT
-        {
-            if ( glswGetCurrentContext() != nullptr )
-            {
-                glswShutdown();
-            }
-            Attorney::ShaderProgramTestAccess::ClearAtoms();
-            Attorney::ShaderProgramTestAccess::Bindings() = oldBindings;
-        };
-
-        Attorney::ShaderProgramTestAccess::InitAtomLocations();
-        for ( U8 set = 0u; set < to_base( DescriptorSetUsage::COUNT ); ++set )
-        {
-            for ( U8 slot = 0u; slot < MAX_BINDINGS_PER_DESCRIPTOR_SET; ++slot )
-            {
-                Attorney::ShaderProgramTestAccess::Bindings()[set][slot]._glBinding = to_U8( set * MAX_BINDINGS_PER_DESCRIPTOR_SET + slot );
-            }
-        }
+        ShaderCompileScope compiler{};
 
         struct Variant
         {
@@ -1738,21 +1677,9 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         };
 
         Configuration config{};
-        bool firstAPI = true;
         for ( const RenderAPI api : { RenderAPI::Vulkan, RenderAPI::OpenGL } )
         {
-            if ( firstAPI )
-            {
-                REQUIRE( Attorney::ShaderProgramTestAccess::InitThread( api, config ) );
-                firstAPI = false;
-            }
-            else
-            {
-                REQUIRE( glswShutdown() == 1 );
-                REQUIRE( Attorney::ShaderProgramTestAccess::InitGLSW( api, config ) );
-            }
-            const string shaderPath = Paths::Shaders::GLSL::g_GLSLShaderLoc.string() + Paths::g_pathSeparator;
-            REQUIRE( glswSetPath( shaderPath.c_str(), ".glsl" ) == 1 );
+            compiler.selectAPI( api, config );
 
             for ( const Variant& variant : variants )
             {
@@ -1763,17 +1690,10 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                 data._sourceName = variant._name;
                 data._shaderName = data._sourceName;
                 eastl::vector_set<U64> atoms{};
-                diagnostics.clear();
                 ModuleDefines defines = variant._defines;
-                Attorney::ShaderProgramTestAccess::Parse( api, defines, data, atoms );
-                INFO( diagnostics.c_str() );
-                REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
+                compiler.parse( api, defines, data, atoms );
 
-                std::vector<unsigned int> spirv;
-                diagnostics.clear();
-                const bool compiled = SpirvHelper::GLSLtoSPV( ShaderType::FRAGMENT, data._sourceCodeGLSL.c_str(), spirv, api );
-                INFO( diagnostics.c_str() );
-                REQUIRE( compiled );
+                const std::vector<unsigned int> spirv = compiler.compile( api, ShaderType::FRAGMENT, data._sourceCodeGLSL );
 
                 if ( api == RenderAPI::Vulkan )
                 {
@@ -1792,67 +1712,16 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
 
     TEST_CASE( "Screen-space reflection shader compiles for both rendering backends", "[shader][ssr][render_smoke]" )
     {
-        const NonInteractiveAssertions nonInteractive{};
-        REQUIRE( nonInteractive._ready );
         platformInitRunListener::PlatformInit();
-        const platformInitRunListener::LocalizationScope localization{};
-        const ShaderCompilerLifetime compilerLifetime{};
-        const ConsoleScope console{};
-        REQUIRE( glswGetCurrentContext() == nullptr );
-
-        string diagnostics;
-        size_t callbackID = Console::BindConsoleOutput( [&]( const Console::OutputEntry& entry )
-        {
-            if ( entry._type == Console::EntryType::ERR )
-            {
-                diagnostics.append( entry._text );
-            }
-        } );
-        SCOPE_EXIT
-        {
-            [[maybe_unused]] const bool unbound = Console::UnbindConsoleOutput( callbackID );
-            CHECK( unbound );
-        };
-
-        const auto oldBindings = Attorney::ShaderProgramTestAccess::Bindings();
-        SCOPE_EXIT
-        {
-            if ( glswGetCurrentContext() != nullptr )
-            {
-                glswShutdown();
-            }
-            Attorney::ShaderProgramTestAccess::ClearAtoms();
-            Attorney::ShaderProgramTestAccess::Bindings() = oldBindings;
-        };
-
-        Attorney::ShaderProgramTestAccess::InitAtomLocations();
-        for ( U8 set = 0u; set < to_base( DescriptorSetUsage::COUNT ); ++set )
-        {
-            for ( U8 slot = 0u; slot < MAX_BINDINGS_PER_DESCRIPTOR_SET; ++slot )
-            {
-                Attorney::ShaderProgramTestAccess::Bindings()[set][slot]._glBinding = to_U8( set * MAX_BINDINGS_PER_DESCRIPTOR_SET + slot );
-            }
-        }
+        ShaderCompileScope compiler{};
 
         // Screen colour, depth, normals and previous-frame depth.
         constexpr size_t PerDrawImageCount = 4u;
 
         Configuration config{};
-        bool firstAPI = true;
         for ( const RenderAPI api : { RenderAPI::Vulkan, RenderAPI::OpenGL } )
         {
-            if ( firstAPI )
-            {
-                REQUIRE( Attorney::ShaderProgramTestAccess::InitThread( api, config ) );
-                firstAPI = false;
-            }
-            else
-            {
-                REQUIRE( glswShutdown() == 1 );
-                REQUIRE( Attorney::ShaderProgramTestAccess::InitGLSW( api, config ) );
-            }
-            const string shaderPath = Paths::Shaders::GLSL::g_GLSLShaderLoc.string() + Paths::g_pathSeparator;
-            REQUIRE( glswSetPath( shaderPath.c_str(), ".glsl" ) == 1 );
+            compiler.selectAPI( api, config );
 
             CAPTURE( api );
             ShaderProgram::LoadData data{};
@@ -1861,16 +1730,9 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
             data._sourceName = "ScreenSpaceReflections.Fragment";
             data._shaderName = data._sourceName;
             eastl::vector_set<U64> atoms{};
-            diagnostics.clear();
-            Attorney::ShaderProgramTestAccess::Parse( api, {}, data, atoms );
-            INFO( diagnostics.c_str() );
-            REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
+            compiler.parse( api, {}, data, atoms );
 
-            std::vector<unsigned int> spirv;
-            diagnostics.clear();
-            const bool compiled = SpirvHelper::GLSLtoSPV( ShaderType::FRAGMENT, data._sourceCodeGLSL.c_str(), spirv, api );
-            INFO( diagnostics.c_str() );
-            REQUIRE( compiled );
+            const std::vector<unsigned int> spirv = compiler.compile( api, ShaderType::FRAGMENT, data._sourceCodeGLSL );
 
             if ( api == RenderAPI::Vulkan )
             {
@@ -1888,40 +1750,8 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
 
     TEST_CASE( "Light and decal cluster cull shaders compile for both rendering backends", "[shader][decals][render_smoke]" )
     {
-        const NonInteractiveAssertions nonInteractive{};
-        REQUIRE( nonInteractive._ready );
         platformInitRunListener::PlatformInit();
-        const platformInitRunListener::LocalizationScope localization{};
-        const ShaderCompilerLifetime compilerLifetime{};
-        const ConsoleScope console{};
-        REQUIRE( glswGetCurrentContext() == nullptr );
-
-        string diagnostics;
-        size_t callbackID = Console::BindConsoleOutput( [&]( const Console::OutputEntry& entry )
-        {
-            if ( entry._type == Console::EntryType::ERR )
-            {
-                diagnostics.append( entry._text );
-            }
-        } );
-        SCOPE_EXIT
-        {
-            [[maybe_unused]] const bool unbound = Console::UnbindConsoleOutput( callbackID );
-            CHECK( unbound );
-        };
-
-        const auto oldBindings = Attorney::ShaderProgramTestAccess::Bindings();
-        SCOPE_EXIT
-        {
-            if ( glswGetCurrentContext() != nullptr )
-            {
-                glswShutdown();
-            }
-            Attorney::ShaderProgramTestAccess::ClearAtoms();
-            Attorney::ShaderProgramTestAccess::Bindings() = oldBindings;
-        };
-
-        Attorney::ShaderProgramTestAccess::InitAtomLocations();
+        ShaderCompileScope compiler{};
         const auto oldSlots = Attorney::ShaderProgramTestAccess::BindingSlots();
         SCOPE_EXIT
         {
@@ -1934,22 +1764,10 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         Configuration config{};
         config.rendering.numLightsPerCluster = ClusteredLighting::ResolveLightsPerCluster( config.rendering.numLightsPerCluster );
         REQUIRE( config.rendering.decals.enabled );
-        bool firstAPI = true;
         for ( const RenderAPI api : { RenderAPI::Vulkan, RenderAPI::OpenGL } )
         {
             CAPTURE( api );
-            if ( firstAPI )
-            {
-                REQUIRE( Attorney::ShaderProgramTestAccess::InitThread( api, config ) );
-                firstAPI = false;
-            }
-            else
-            {
-                REQUIRE( glswShutdown() == 1 );
-                REQUIRE( Attorney::ShaderProgramTestAccess::InitGLSW( api, config ) );
-            }
-            const string shaderPath = Paths::Shaders::GLSL::g_GLSLShaderLoc.string() + Paths::g_pathSeparator;
-            REQUIRE( glswSetPath( shaderPath.c_str(), ".glsl" ) == 1 );
+            compiler.selectAPI( api, config );
 
             for ( const char* variant : { "lightCull.Compute", "lightCull.Compute.Decals" } )
             {
@@ -1961,32 +1779,19 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                 data._sourceName = variant;
                 data._shaderName = data._sourceName;
                 eastl::vector_set<U64> atoms{};
-                diagnostics.clear();
-                Attorney::ShaderProgramTestAccess::Parse( api, defines, data, atoms );
-                INFO( diagnostics.c_str() );
-                REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
+                compiler.parse( api, defines, data, atoms );
                 CHECK( atoms.contains( _ID( "lightInput.cmn" ) ) );
 
-                std::vector<unsigned int> spirv;
-                diagnostics.clear();
-                const bool compiled = SpirvHelper::GLSLtoSPV( ShaderType::COMPUTE, data._sourceCodeGLSL.c_str(), spirv, api );
-                INFO( diagnostics.c_str() );
-                REQUIRE( compiled );
-                CHECK_FALSE( spirv.empty() );
+                const auto spirv = compiler.compile( api, ShaderType::COMPUTE, data._sourceCodeGLSL );
+                DIVIDE_UNUSED( spirv );
             }
         }
     }
 
     TEST_CASE( "Local shadow samplers can be disabled independently on both backends", "[shader][lighting][shadows][render_smoke]" )
     {
-        const NonInteractiveAssertions nonInteractive{};
-        REQUIRE( nonInteractive._ready );
         platformInitRunListener::PlatformInit();
-        const platformInitRunListener::LocalizationScope localization{};
-        const ShaderCompilerLifetime compilerLifetime{};
-        const ConsoleScope console{};
-        Attorney::ShaderProgramTestAccess::InitAtomLocations();
-        SCOPE_EXIT { Attorney::ShaderProgramTestAccess::ClearAtoms(); };
+        ShaderCompileScope compiler{};
 
         constexpr auto normalsSlot = to_base( PerPassSlot::SCENE_NORMALS );
         string bindingDefines = Util::StringFormat( "#define PER_PASS_{} {}\n", Names::perPassSlot[normalsSlot], to_U32( normalsSlot ) );
@@ -2032,7 +1837,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         )";
         string expanded = host;
         eastl::vector_set<U64> atoms;
-        Attorney::ShaderProgramTestAccess::ExpandIncludes( expanded, atoms );
+        compiler.expandIncludes( expanded, atoms );
         REQUIRE( atoms.contains( _ID( "shadowMapping.frag" ) ) );
         for ( const RenderAPI api : { RenderAPI::Vulkan, RenderAPI::OpenGL } )
         {
@@ -2042,37 +1847,16 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
             {
                 CAPTURE( api, defines );
                 const string source = string{ "#version 460 core\n" } + defines + bindingDefines + expanded;
-                std::vector<unsigned int> spirv;
-                REQUIRE( SpirvHelper::GLSLtoSPV( ShaderType::FRAGMENT, source.c_str(), spirv, api ) );
+                const auto spirv = compiler.compile( api, ShaderType::FRAGMENT, source );
+                DIVIDE_UNUSED( spirv );
             }
         }
     }
 
     TEST_CASE( "Decal math and parallax atoms compile in fragment and compute shaders for both rendering backends", "[shader][decals][render_smoke]" )
     {
-        const NonInteractiveAssertions nonInteractive{};
-        REQUIRE( nonInteractive._ready );
         platformInitRunListener::PlatformInit();
-        const platformInitRunListener::LocalizationScope localization{};
-        const ShaderCompilerLifetime compilerLifetime{};
-        const ConsoleScope console{};
-
-        string diagnostics;
-        size_t callbackID = Console::BindConsoleOutput( [&]( const Console::OutputEntry& entry )
-        {
-            if ( entry._type == Console::EntryType::ERR )
-            {
-                diagnostics.append( entry._text );
-            }
-        } );
-        SCOPE_EXIT
-        {
-            [[maybe_unused]] const bool unbound = Console::UnbindConsoleOutput( callbackID );
-            CHECK( unbound );
-            Attorney::ShaderProgramTestAccess::ClearAtoms();
-        };
-
-        Attorney::ShaderProgramTestAccess::InitAtomLocations();
+        ShaderCompileScope compiler{};
 
         // Host shaders that call every function in both atoms, so none of them can be compiled away unchecked.
         constexpr char fragmentHost[] = R"(
@@ -2155,49 +1939,21 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                 CAPTURE( to_base( stage ) );
                 string source = host;
                 eastl::vector_set<U64> atoms;
-                diagnostics.clear();
-                Attorney::ShaderProgramTestAccess::ExpandIncludes( source, atoms );
-                INFO( diagnostics.c_str() );
-                REQUIRE_FALSE( source.empty() );
+                compiler.expandIncludes( source, atoms );
                 CHECK( atoms.contains( _ID( "decalMath.cmn" ) ) );
                 CHECK( atoms.contains( _ID( "parallax.frag" ) ) == ( stage == ShaderType::FRAGMENT ) );
 
                 source.insert( 0, "#version 460 core\n" );
-                std::vector<unsigned int> spirv;
-                diagnostics.clear();
-                const bool compiled = SpirvHelper::GLSLtoSPV( stage, source.c_str(), spirv, api );
-                INFO( diagnostics.c_str() );
-                REQUIRE( compiled );
-                CHECK_FALSE( spirv.empty() );
+                const auto spirv = compiler.compile( api, stage, source );
+                DIVIDE_UNUSED( spirv );
             }
         }
     }
 
     TEST_CASE( "The parallax march template include instantiates twice with different hooks for both rendering backends", "[shader][parallax][render_smoke]" )
     {
-        const NonInteractiveAssertions nonInteractive{};
-        REQUIRE( nonInteractive._ready );
         platformInitRunListener::PlatformInit();
-        const platformInitRunListener::LocalizationScope localization{};
-        const ShaderCompilerLifetime compilerLifetime{};
-        const ConsoleScope console{};
-
-        string diagnostics;
-        size_t callbackID = Console::BindConsoleOutput( [&]( const Console::OutputEntry& entry )
-        {
-            if ( entry._type == Console::EntryType::ERR )
-            {
-                diagnostics.append( entry._text );
-            }
-        } );
-        SCOPE_EXIT
-        {
-            [[maybe_unused]] const bool unbound = Console::UnbindConsoleOutput( callbackID );
-            CHECK( unbound );
-            Attorney::ShaderProgramTestAccess::ClearAtoms();
-        };
-
-        Attorney::ShaderProgramTestAccess::InitAtomLocations();
+        ShaderCompileScope compiler{};
 
         // The standard instantiation reads one array layer. The second reads a procedural field blended with a plain
         // texture, the shape a terrain hook takes, and keeps its state in file-scope variables.
@@ -2250,22 +2006,15 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
             CAPTURE( api );
             string source = fragmentHost;
             eastl::vector_set<U64> atoms;
-            diagnostics.clear();
-            Attorney::ShaderProgramTestAccess::ExpandIncludes( source, atoms );
-            INFO( diagnostics.c_str() );
-            REQUIRE_FALSE( source.empty() );
+            compiler.expandIncludes( source, atoms );
             CHECK( atoms.contains( _ID( "meshParallax.frag" ) ) );
             CHECK( atoms.contains( _ID( "parallax.frag" ) ) );
             CHECK( atoms.contains( _ID( "parallaxMarch.cmn" ) ) );
             CHECK( atoms.contains( _ID( "parallaxMath.cmn" ) ) );
 
             source.insert( 0, "#version 460 core\n" );
-            std::vector<unsigned int> spirv;
-            diagnostics.clear();
-            const bool compiled = SpirvHelper::GLSLtoSPV( ShaderType::FRAGMENT, source.c_str(), spirv, api );
-            INFO( diagnostics.c_str() );
-            REQUIRE( compiled );
-            CHECK_FALSE( spirv.empty() );
+            const auto spirv = compiler.compile( api, ShaderType::FRAGMENT, source );
+            DIVIDE_UNUSED( spirv );
         }
     }
 
@@ -2348,64 +2097,13 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
 
     TEST_CASE( "OIT composition shader variants match their output and sampler contracts", "[shader][render_smoke][oit]" )
     {
-        const NonInteractiveAssertions nonInteractive{};
-        REQUIRE( nonInteractive._ready );
         platformInitRunListener::PlatformInit();
-        const platformInitRunListener::LocalizationScope localization{};
-        const ShaderCompilerLifetime compilerLifetime{};
-        const ConsoleScope console{};
-        REQUIRE( glswGetCurrentContext() == nullptr );
-
-        string diagnostics;
-        size_t callbackID = Console::BindConsoleOutput( [&]( const Console::OutputEntry& entry )
-        {
-            if ( entry._type == Console::EntryType::ERR )
-            {
-                diagnostics.append( entry._text );
-            }
-        } );
-        SCOPE_EXIT
-        {
-            [[maybe_unused]] const bool unbound = Console::UnbindConsoleOutput( callbackID );
-            CHECK( unbound );
-        };
-
-        const auto oldBindings = Attorney::ShaderProgramTestAccess::Bindings();
-        SCOPE_EXIT
-        {
-            if ( glswGetCurrentContext() != nullptr )
-            {
-                glswShutdown();
-            }
-            Attorney::ShaderProgramTestAccess::ClearAtoms();
-            Attorney::ShaderProgramTestAccess::Bindings() = oldBindings;
-        };
-
-        Attorney::ShaderProgramTestAccess::InitAtomLocations();
-        for ( U8 set = 0u; set < to_base( DescriptorSetUsage::COUNT ); ++set )
-        {
-            for ( U8 slot = 0u; slot < MAX_BINDINGS_PER_DESCRIPTOR_SET; ++slot )
-            {
-                Attorney::ShaderProgramTestAccess::Bindings()[set][slot]._glBinding = to_U8( set * MAX_BINDINGS_PER_DESCRIPTOR_SET + slot );
-            }
-        }
+        ShaderCompileScope compiler{};
 
         Configuration config{};
-        bool firstAPI = true;
         for ( const RenderAPI api : { RenderAPI::Vulkan, RenderAPI::OpenGL } )
         {
-            if ( firstAPI )
-            {
-                REQUIRE( Attorney::ShaderProgramTestAccess::InitThread( api, config ) );
-                firstAPI = false;
-            }
-            else
-            {
-                REQUIRE( glswShutdown() == 1 );
-                REQUIRE( Attorney::ShaderProgramTestAccess::InitGLSW( api, config ) );
-            }
-            const string shaderPath = Paths::Shaders::GLSL::g_GLSLShaderLoc.string() + Paths::g_pathSeparator;
-            REQUIRE( glswSetPath( shaderPath.c_str(), ".glsl" ) == 1 );
+            compiler.selectAPI( api, config );
 
             for ( const bool writeNormals : { false, true } )
             {
@@ -2422,17 +2120,10 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                     data._sourceName = "OITComposition.Fragment";
                     data._shaderName = data._sourceName;
                     eastl::vector_set<U64> atoms{};
-                    diagnostics.clear();
-                    Attorney::ShaderProgramTestAccess::Parse( api, defines, data, atoms );
-                    INFO( diagnostics.c_str() );
-                    REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
+                    compiler.parse( api, defines, data, atoms );
                     CHECK( atoms.contains( _ID( "utility.frag" ) ) );
 
-                    std::vector<unsigned int> spirv;
-                    diagnostics.clear();
-                    const bool compiled = SpirvHelper::GLSLtoSPV( ShaderType::FRAGMENT, data._sourceCodeGLSL.c_str(), spirv, api );
-                    INFO( diagnostics.c_str() );
-                    REQUIRE( compiled );
+                    const std::vector<unsigned int> spirv = compiler.compile( api, ShaderType::FRAGMENT, data._sourceCodeGLSL );
 
                     if ( api == RenderAPI::Vulkan )
                     {
@@ -2590,7 +2281,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
     {
         using Access = Attorney::ShaderProgramTestAccess;
 
-        const ScopedTempDirectory tempDir{ "divide-shader-hashes-" };
+        const TemporaryDirectory tempDir{ "divide-shader-hashes" };
         const ResourcePath& directory = tempDir._path;
         Access::ClearSourceHashes();
         SCOPE_EXIT
@@ -2896,7 +2587,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         constexpr U64 content = 0x5555666677778888ull;
         constexpr U32 payloadFormat = 0x8740u;
 
-        const ScopedTempDirectory tempDir{ "divide-shader-binaries-" };
+        const TemporaryDirectory tempDir{ "divide-shader-binaries" };
 
         vector<Byte> payload( 1027u );
         for ( size_t i = 0u; i < payload.size(); ++i )
@@ -3018,7 +2709,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
 
     TEST_CASE( "Cache pruning deletes only stale variant folders", "[shader][cache]" )
     {
-        const ScopedTempDirectory tempDir{ "divide-shader-variants-" };
+        const TemporaryDirectory tempDir{ "divide-shader-variants" };
         const ResourcePath& directory = tempDir._path;
 
         constexpr I64 hour = 60 * 60;
