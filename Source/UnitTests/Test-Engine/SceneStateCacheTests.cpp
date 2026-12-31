@@ -343,7 +343,7 @@ namespace Divide
             }
         };
 
-        AnimationComponent* AddAnimatedPart( SceneGraphNode& nodeInOut, SceneAnimator& animator, const char* const name )
+        AnimationComponent* AddAnimatedPart( SceneGraphNode& nodeInOut, SceneAnimator* const animator, const char* const name )
         {
             SceneGraphNodeDescriptor child{};
             child._name           = name;
@@ -354,7 +354,7 @@ namespace Divide
             REQUIRE( added != nullptr );
             AnimationComponent* const part = added->get<AnimationComponent>();
             REQUIRE( part != nullptr );
-            part->setAnimator( &animator );
+            part->setAnimator( animator );
             return part;
         }
 
@@ -391,8 +391,8 @@ namespace Divide
                 root->animationSpeed( 1.5f );
                 root->timeOffset( 0.25f );
 
-                AnimationComponent* const part = AddAnimatedPart( *node, animator, "Body" );
-                AnimationComponent* const other = AddAnimatedPart( *node, animator, "Arm" );
+                AnimationComponent* const part = AddAnimatedPart( *node, &animator, "Body" );
+                AnimationComponent* const other = AddAnimatedPart( *node, &animator, "Arm" );
                 AnimationComponent saved{ nullptr, context };
                 saved.playAnimations( false );
                 saved.playInReverse( true );
@@ -2598,7 +2598,7 @@ namespace Divide
 
             SECTION( "A persistent part that joins the running scene keeps its settings" )
             {
-                AnimationComponent* const late = AddAnimatedPart( *root->parentSGN(), *part->animator(), "Hand" );
+                AnimationComponent* const late = AddAnimatedPart( *root->parentSGN(), part->animator(), "Hand" );
                 SceneGraphNode* const added = late->parentSGN();
                 AnimationComponent saved{ nullptr, scene.context() };
                 saved.animationSpeed( 2.5f );
@@ -2666,6 +2666,30 @@ namespace Divide
         } );
     }
 
+    TEST_CASE( "A part that receives its animator after Play keeps its inherited settings on Stop", "[animation][simulation_reset]" )
+    {
+        WithAnimatedCharacter( []( PlaybackScene& scene, AnimationComponent* root, AnimationComponent* part, AnimationComponent* )
+        {
+            AnimationComponent* const late = AddAnimatedPart( *root->parentSGN(), nullptr, "Hand" );
+            AnimationComponent* const standalone = AddAnimatedPart( *scene.sceneGraph()->getRoot(), nullptr, "Standalone" );
+            standalone->animationSpeed( 2.f );
+            scene.beginSimulation();
+            AnimationComponent::SetCharacterSpeed( standalone->parentSGN(), 6.f );
+            standalone->setAnimator( part->animator() );
+            late->setAnimator( part->animator() );
+            AnimationSystem* const animation = scene.sceneGraph()->GetECSEngine().GetSystemManager()->GetSystem<AnimationSystem>();
+            REQUIRE( animation != nullptr );
+            animation->PreUpdate( 16.f );
+            REQUIRE( late->animationSpeed() == 1.5f );
+            REQUIRE( late->timeOffset() == 0.25f );
+            AnimationComponent::SetCharacterSpeed( root->parentSGN(), 8.f );
+            scene.stop();
+            CHECK( late->animationSpeed() == 1.5f );
+            CHECK( late->timeOffset() == 0.25f );
+            CHECK( standalone->animationSpeed() == 2.f );
+        } );
+    }
+
     TEST_CASE( "Only paused playback edits change the defaults restored by Stop", "[animation][editor][undo][simulation_reset]" )
     {
         if constexpr ( !Config::Build::ENABLE_EDITOR )
@@ -2712,7 +2736,7 @@ namespace Divide
             SECTION( "A part added while paused inherits authored settings after a script changed the root" )
             {
                 EditorTestAccess::SetSimulationState( editor, SimulationState::PAUSED );
-                AnimationComponent* const late = AddAnimatedPart( *root->parentSGN(), *part->animator(), "Hand" );
+                AnimationComponent* const late = AddAnimatedPart( *root->parentSGN(), part->animator(), "Hand" );
                 ECS::ECSEngine& engine = scene.sceneGraph()->GetECSEngine();
                 engine.OnFrameStart();
                 AnimationSystem* const animation = engine.GetSystemManager()->GetSystem<AnimationSystem>();
@@ -2737,19 +2761,38 @@ namespace Divide
                 edit( &original );
                 checkStopped( 1.5f, 1.f );
             }
-            SECTION( "A clip edit while paused survives Stop without rebasing the scripted speed" )
+            SECTION( "Choosing a clip while paused" )
             {
-                EditorTestAccess::SetSimulationState( editor, SimulationState::PAUSED );
                 auto& partFields = part->editorComponent().fields();
                 const auto clip = std::ranges::find_if( partFields, []( const EditorComponentField& field )
                 {
                     return field._name == "Animation";
                 } );
                 REQUIRE( clip != partFields.end() );
-                clip->set( 1u );
-                checkStopped( 1.5f, 1.f );
-                CHECK( part->animationIndex() == 1u );
-                CHECK( other->animationIndex() == 1u );
+                SECTION( "A different clip survives Stop without rebasing the scripted speed" )
+                {
+                    EditorTestAccess::SetSimulationState( editor, SimulationState::PAUSED );
+                    clip->set( 1u );
+                    checkStopped( 1.5f, 1.f );
+                    CHECK( part->animationIndex() == 1u );
+                    CHECK( other->animationIndex() == 1u );
+                }
+                SECTION( "Reselecting the scripted clip leaves mixed siblings and the saved clips alone" )
+                {
+                    SceneScriptBindings bindings( scene.sceneGraph().get() );
+                    Script script( R"(assert(playAnimation(findNode("Actor"), "greybox_clip_1")))" );
+                    REQUIRE( bindings.registerWith( script ) );
+                    REQUIRE( bindings.evaluateBody( script ) );
+                    REQUIRE( other->playAnimation( 0u ) );
+                    REQUIRE( part->applyAnimationChangeToAllMeshes() );
+                    REQUIRE( clip->get<U32>() == 1u );
+                    EditorTestAccess::SetSimulationState( editor, SimulationState::PAUSED );
+                    clip->set( 1u );
+                    CHECK( other->animationIndex() == 0u );
+                    checkStopped( 1.5f, 1.f );
+                    CHECK( part->animationIndex() == 0u );
+                    CHECK( other->animationIndex() == 0u );
+                }
                 CHECK( part->playInReverse() );
                 CHECK_FALSE( other->playInReverse() );
             }

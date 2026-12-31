@@ -53,6 +53,12 @@ namespace
         }
     }
 
+    [[nodiscard]] const AnimationComponent* InheritedPlaybackSource( SceneGraphNode* const node )
+    {
+        SceneGraphNode* const root = AnimationComponent::CharacterRoot( node );
+        const AnimationComponent* const settings = root != node ? root->get<AnimationComponent>() : nullptr;
+        return settings != nullptr && settings->animator() == nullptr ? settings : nullptr;
+    }
 }
 
 void AnimationComponent::capturePlayback()
@@ -123,12 +129,17 @@ void AnimationComponent::bindPlaybackField( EditorComponentField& fieldInOut,
     };
 
     fieldInOut._data = &( this->*member );
-    fieldInOut._dataSetter = [this, member, savedMember, set, visit]( const void* const data, void* )
+    fieldInOut._dataSetter = [this, member, savedMember, set, visit, scope]( const void* const data, void* )
     {
         const T value = *static_cast<const T*>( data );
         if ( _editorComponent.loading() )
         {
             set( *this, value );
+            return;
+        }
+        // Reselecting the highlighted clip creates no undo entry, even when siblings use other clips.
+        if ( scope == PlaybackScope::CLIP_SELECTION && value == this->*member )
+        {
             return;
         }
         visit( [&]( AnimationComponent& partInOut )
@@ -314,6 +325,12 @@ AnimationComponent::AnimationComponent(SceneGraphNode* parentSGN, PlatformContex
 
 void AnimationComponent::setAnimator(SceneAnimator* animator)
 {
+    if ( _simulationStart && _animator == nullptr && animator != nullptr &&
+         !_characterSettingsApplied && InheritedPlaybackSource( _parentSGN ) != nullptr )
+    {
+        // Play captured the part before it could inherit the mesh settings. Capture again after loading its overrides.
+        _simulationStart.reset();
+    }
     _animator = animator;
     if ( _animator != nullptr )
     {
@@ -442,9 +459,8 @@ void AnimationComponent::applyCharacterRootSettings()
 
     _characterSettingsApplied = true;
 
-    SceneGraphNode* const           root     = CharacterRoot( _parentSGN );
-    const AnimationComponent* const rootComp = root != _parentSGN ? root->get<AnimationComponent>() : nullptr;
-    if ( rootComp == nullptr || rootComp->_animator != nullptr )
+    const AnimationComponent* const rootComp = InheritedPlaybackSource( _parentSGN );
+    if ( rootComp == nullptr )
     {
         return;
     }
