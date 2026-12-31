@@ -69,6 +69,12 @@ namespace Divide {
 
         void loadDataInternal([[maybe_unused]] const ImageTools::ImageData& imageData, [[maybe_unused]] const PixelAlignment& pixelUnpackAlignment ) override { }
         void loadDataInternal([[maybe_unused]] const std::span<const Byte> data, [[maybe_unused]] U16 targetMip, [[maybe_unused]] const vec3<U16>& offset, [[maybe_unused]] const vec3<U16>& dimensions, [[maybe_unused]] const PixelAlignment& pixelUnpackAlignment ) override {}
+
+    protected:
+        /// Nothing samples the texels, so image files are neither read nor cooked. Every image counts as one opaque texel
+        bool loadInternal() override;
+
+        void submitTextureData( ImageUsage& crtUsageInOut ) override { crtUsageInOut = ImageUsage::SHADER_READ; }
     };
 
     class noShaderProgram final : public ShaderProgram {
@@ -77,13 +83,19 @@ namespace Divide {
             : ShaderProgram(context, descriptor)
         {
         }
+
+    protected:
+        /// Nothing runs the program, so its source is neither read nor compiled
+        bool loadInternal( [[maybe_unused]] hashMap<U64, PerFileShaderData>& fileData, [[maybe_unused]] const bool overwrite ) override { return true; }
     };
 
     class noUniformBuffer final : public ShaderBuffer {
     public:
         noUniformBuffer(GFXDevice& context, const ShaderBufferDescriptor& descriptor)
             : ShaderBuffer(context, descriptor)
-        {}
+        {
+            _alignedBufferSize = Util::GetAlignmentCorrected( _params._elementCount * _params._elementSize, _alignmentRequirement );
+        }
 
         BufferLock writeBytesInternal([[maybe_unused]] BufferRange<> range, [[maybe_unused]] const bufferPtr data) noexcept override { return {}; }
         void readBytesInternal([[maybe_unused]] BufferRange<> range, [[maybe_unused]] std::pair<bufferPtr, size_t> outData) noexcept override {}

@@ -8,6 +8,7 @@
 #include "Geometry/Shapes/Headers/Object3D.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Managers/Headers/ProjectManager.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -85,7 +86,7 @@ AnimationComponent::AnimationComponent(SceneGraphNode* parentSGN, PlatformContex
     EditorComponentField playAnimationsField = {};
     playAnimationsField._name = "Play Animations";
     playAnimationsField._data = &_playAnimations;
-    playAnimationsField._type = EditorComponentFieldType::SWITCH_TYPE;
+    playAnimationsField._type = EditorComponentFieldType::PUSH_TYPE;
     playAnimationsField._basicType = PushConstantType::BOOL;
     playAnimationsField._readOnly = false;
     _editorComponent.registerField(MOV(playAnimationsField));
@@ -93,13 +94,14 @@ AnimationComponent::AnimationComponent(SceneGraphNode* parentSGN, PlatformContex
     EditorComponentField playAnimationsReverseField = {};
     playAnimationsReverseField._name = "Play Animations In Reverse";
     playAnimationsReverseField._data = &_playInReverse;
-    playAnimationsReverseField._type = EditorComponentFieldType::SWITCH_TYPE;
+    playAnimationsReverseField._type = EditorComponentFieldType::PUSH_TYPE;
     playAnimationsReverseField._basicType = PushConstantType::BOOL;
     playAnimationsReverseField._readOnly = false;
     _editorComponent.registerField(MOV(playAnimationsReverseField));
 
     EditorComponentField animationSpeedField = {};
     animationSpeedField._name                  = "Animation Speed";
+    animationSpeedField._labelKey              = _ID( "EDITOR_ANIMATION_SPEED" );
     animationSpeedField._dataGetter            = [this]( void* const dataOut, void* ) noexcept
     {
         *static_cast<F32*>( dataOut ) = _animationSpeed;
@@ -122,7 +124,8 @@ AnimationComponent::AnimationComponent(SceneGraphNode* parentSGN, PlatformContex
 
     EditorComponentField timeOffsetField = {};
     timeOffsetField._name        = "Time Offset";
-    timeOffsetField._tooltip     = "Seconds added to the clip time of the whole character";
+    timeOffsetField._labelKey    = _ID( "EDITOR_ANIMATION_TIME_OFFSET" );
+    timeOffsetField._tooltip     = Locale::Get( _ID( "EDITOR_ANIMATION_TIME_OFFSET_TIP" ), false, "" );
     timeOffsetField._dataGetter  = [this]( void* const dataOut, void* ) noexcept
     {
         *static_cast<F32*>( dataOut ) = _timeOffset;
@@ -274,6 +277,26 @@ void AnimationComponent::resetTimers(const D64 parentTimeStamp) noexcept
     _parentTimeStamp = parentTimeStamp;
     _frameIndex = {};
     _frameTicked = false;
+}
+
+void AnimationComponent::holdAnimationAt( const F32 seconds ) noexcept
+{
+    if ( !_characterSettingsApplied )
+    {
+        applyCharacterRootSettings();
+    }
+    // Neither a pending reversal nor the first tick should resample the held frame.
+    _playAnimations   = false;
+    _sampledReverse   = _playInReverse;
+    _currentTimeStamp = _parentTimeStamp;
+
+    if ( _animator == nullptr || _animationIndex >= _animator->animations().size() )
+    {
+        return;
+    }
+
+    const I32 frame = to_I32( _animator->bakedFrameNear( _animationIndex, seconds ) );
+    _frameIndex     = { ._curr = frame, ._prev = frame, ._next = frame };
 }
 
 bool AnimationComponent::playAnimation( const std::string_view name )
@@ -450,6 +473,56 @@ void AnimationComponent::SetCharacterReverse( SceneGraphNode* const node, const 
     } );
 }
 
+void AnimationComponent::markLocalChange() noexcept
+{
+    // The character walk already visits every part. Replaying each part's clip on its
+    // siblings would overwrite independent selections in event delivery order.
+    _clipChanged      = false;
+    _localPoseChanged = true;
+}
+
+bool AnimationComponent::PendingClips::select( SceneGraphNode* const node, const std::string_view name )
+{
+    bool changed = false;
+    ForEachCharacterComponent( node, [this, name, &changed]( AnimationComponent& part )
+    {
+        const SceneAnimator* const animator = part.animator();
+        const U32                  index    = animator != nullptr ? animator->animationID( name ) : U32_MAX;
+        if ( index == U32_MAX )
+        {
+            return;
+        }
+
+        for ( auto& [component, pending] : _parts )
+        {
+            if ( component == &part )
+            {
+                changed |= std::exchange( pending, index ) != index;
+                return;
+            }
+        }
+
+        if ( part.animationIndex() != index )
+        {
+            _parts.emplace_back( &part, index );
+            changed = true;
+        }
+    } );
+    return changed;
+}
+
+void AnimationComponent::PendingClips::apply()
+{
+    for ( const auto& [part, index] : _parts )
+    {
+        if ( part->playAnimation( index ) )
+        {
+            part->markLocalChange();
+        }
+    }
+    _parts.clear();
+}
+
 template<typename SelectClip>
 bool AnimationComponent::ChangeCharacterClips( SceneGraphNode* const node, const SelectClip& selectClip )
 {
@@ -458,11 +531,8 @@ bool AnimationComponent::ChangeCharacterClips( SceneGraphNode* const node, const
     {
         if ( selectClip( partInOut ) )
         {
-            // The character walk already visits every part. Replaying each part's clip on its
-            // siblings would overwrite independent selections in event delivery order.
-            partInOut._clipChanged      = false;
-            partInOut._localPoseChanged = true;
-            changed                     = true;
+            partInOut.markLocalChange();
+            changed = true;
         }
     } );
     return changed;

@@ -4,6 +4,7 @@
 
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
+#include "Geometry/Shapes/Headers/SubMesh.h"
 
 namespace Divide {
     AnimationSystem::AnimationSystem(ECS::ECSEngine& parentEngine, PlatformContext& context)
@@ -124,6 +125,55 @@ namespace Divide {
         }
 
         return false;
+    }
+
+    void AnimationSystem::onSimulationBegin() noexcept
+    {
+        refreshComponentCache();
+        for ( AnimationComponent* comp : _componentCache )
+        {
+            comp->_simulationStartAnimationIndex = comp->animationIndex();
+        }
+    }
+
+    void AnimationSystem::onSimulationReset()
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+        refreshComponentCache();
+        for ( AnimationComponent* comp : _componentCache )
+        {
+            if ( comp->parentSGN()->isDetached() )
+            {
+                continue;
+            }
+
+            // A component that had not started playing starts with the first animation, as PreUpdate does
+            const U32 startIndex =
+                comp->_simulationStartAnimationIndex == U32_MAX ? 0u : comp->_simulationStartAnimationIndex;
+            if ( comp->animationIndex() != U32_MAX && comp->animationIndex() != startIndex )
+            {
+                comp->playAnimation( startIndex );
+            }
+
+            // Every sibling is switched back by this loop, so a pending change must not fan out again
+            comp->_resyncAllSiblings = false;
+            comp->resetTimers( 0.0 );
+
+            // Bounds follow the restored clip now; the queued AnimationChanged would otherwise wait for a later tick
+            if ( comp->takeAnimationChange() )
+            {
+                SceneGraphNode* node = comp->parentSGN();
+                if ( node != nullptr && node->getNode().type() == SceneNodeType::TYPE_SUBMESH )
+                {
+                    Attorney::SubMeshMeshSceneGraphNode::onAnimationChange( node->getNode<SubMesh>(),
+                                                                            node,
+                                                                            comp->_animationIndex,
+                                                                            false,
+                                                                            comp->_playInReverse );
+                }
+            }
+        }
     }
 
     void AnimationSystem::toggleAnimationState(const bool state) noexcept

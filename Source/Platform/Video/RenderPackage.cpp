@@ -4,6 +4,8 @@
 
 #include "Headers/CommandBufferPool.h"
 #include "Headers/GFXDevice.h"
+#include "Headers/UniformDataSnapshots.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide {
 
@@ -166,7 +168,7 @@ namespace
             }
             if ( !ValidComputeBarriers( *source, before, after ) )
             {
-                Console::errorfn( "Independent render-package compute has unsupported commands or barriers; preserving order" );
+                Console::errorfn( LOCALE_STR( "ERROR_GFX_INDEPENDENT_RENDER_PACKAGE_COMPUTE_HAS_UNSUPPORTED" ) );
                 flush();
                 buffer.add( *source );
                 continue;
@@ -240,6 +242,23 @@ void Clear(RenderPackage& pkg) noexcept
     {
         GFX::DeallocateCommandBuffer( pkg._preparationCommands );
     }
+}
+
+GFX::SendPushConstantsCommand RecordPushConstants( const RenderPackage& pkg, UniformDataSnapshots& uniformSnapshots, const U64 frame )
+{
+    GFX::SendPushConstantsCommand pushConstants = pkg.pushConstantsCmd();
+    if ( pushConstants._uniformData != nullptr && pushConstants._uniformData->entries().empty() )
+    {
+        pushConstants._uniformData = nullptr;
+    }
+    else if ( pushConstants._uniformData != nullptr )
+    {
+        uniformSnapshots.record( frame, *pushConstants._uniformData, [&pushConstants]( UniformData& snapshot )
+        {
+            pushConstants._uniformData = &snapshot;
+        } );
+    }
+    return pushConstants;
 }
 
 Handle<GFX::CommandBuffer> GetCommandBuffer( RenderPackage& pkg )

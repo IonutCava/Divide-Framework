@@ -96,6 +96,17 @@ inline void RegisterFieldUndo(Editor& editor, const EditorComponentField& field,
     undo._newVal = newValue;
     undo._onChangedCbk = field._onUndoRedo;
     undo._ownerGUID = field._undoOwnerGUID;
+    if ( field._labelKey != 0u )
+    {
+        undo._name = Locale::Get( field._labelKey, false );
+        if ( field._onUndoRedo )
+        {
+            undo._onChangedCbk = [notify = field._onUndoRedo, fieldName = field._name]( std::string_view )
+            {
+                notify( fieldName.c_str() );
+            };
+        }
+    }
     if ( field._activeNumericEdit )
     {
         undo._dataSetter = [setter = field._activeNumericEdit]( const T& value )
@@ -141,7 +152,8 @@ inline DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
                                         const ImVec4 buttonColourHovered,
                                         const ImVec4 buttonColourActive,
                                         ImGuiInputTextFlags flags,
-                                        const char* format)
+                                        const char* format,
+                                        const bool boldLabel)
 {
     bool ret = false;
 
@@ -157,7 +169,7 @@ inline DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
         ImGui::BeginDisabled();
     }
 
-    PushButtonStyle(true, buttonColour, buttonColourHovered, buttonColourActive);
+    PushButtonStyle(boldLabel, buttonColour, buttonColourHovered, buttonColourActive);
     const bool wasReset = ImGui::Button(label, buttonSize);
     if (wasReset) {
         value = resetValue;
@@ -166,7 +178,7 @@ inline DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
     PopButtonStyle();
 
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ImGui::SetTooltip("Reset to {}", Util::StringFormat(format, resetValue).c_str());
+        ImGui::SetTooltip( LOCALE_TEXT( "EDITOR_TOOLTIP_RESET_TO" ), FormatFieldValue( data_type, &resetValue, format ).c_str() );
     }
 
     ImGui::SameLine();
@@ -175,11 +187,11 @@ inline DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
     const U32 item = ImGui::GetID(fieldName.c_str());
     if constexpr(isSlider)
     {
-        ret = ImGui::DragScalar( fieldName.c_str(), data_type, &value, 0.1f, &minValue, &maxValue, format, readOnly ? ImGuiSliderFlags_NoInput : 0u ) || ret;
+        ret = Util::DragScalar( fieldName.c_str(), data_type, &value, 0.1f, &minValue, &maxValue, format, readOnly ? ImGuiSliderFlags_NoInput : 0u ) || ret;
     }
     else
     {
-        ret = ImGui::InputScalar( fieldName.c_str(), data_type, &value, step_ptr, step_fast_ptr, format, flags) || ret;
+        ret = Util::InputScalar( fieldName.c_str(), data_type, &value, step_ptr, step_fast_ptr, format, flags) || ret;
     }
 
     const bool wasActivated = ImGui::IsItemActivated();
@@ -188,13 +200,13 @@ inline DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
     // Non-slider InputScalar +/- step buttons can change the value without activating the text
     // field, so IsItemDeactivatedAfterEdit never fires. Treat those presses as immediate commits
     // (same RecordPropertyEdits path as the component reset button). Do not do this while the
-    // item is still active — that would spam undo entries during DragScalar drags.
+    // item is still active â€” that would spam undo entries during DragScalar drags.
     const bool immediateStepCommit = !isSlider && ret && !wasActivated && !wasDeactivated &&
                                      !wasDeactivatedAfterEdit && !ImGui::IsItemActive();
 
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     {
-        ImGui::SetTooltip(format, value);
+        ImGui::SetTooltip("%s", FormatFieldValue(data_type, &value, format).c_str());
     }
 
     if (readOnly)
@@ -207,23 +219,37 @@ inline DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
 }
 
 template<typename T, size_t N, bool isSlider>
-inline DrawReturnValue DrawVec(ImGuiDataType data_type,
-                                const char* label,
-                                const char* const compLabels[],
-                                T* values,
-                                const ImGuiInputTextFlags flags,
-                                const T resetValue,
-                                const T minValue,
-                                const T maxValue,
-                                const T step,
-                                const T stepFast,
-                                const char* format)
+inline DrawReturnValue DrawVec( ImGuiDataType data_type,
+                                 const char* label,
+                                 const char* const compLabels[],
+                                 T* values,
+                                 const ImGuiInputTextFlags flags,
+                                 const T resetValue,
+                                 const T minValue,
+                                 const T maxValue,
+                                 const T step,
+                                 const T stepFast,
+                                 const char* format,
+                                 const U64 labelKey )
 {
     DrawReturnValue result;
-    BeginPropertyTable(N, label);
+    BeginPropertyTable( N, label, labelKey );
     for (size_t i = 0; i < N; ++i)
     {
-        const DrawReturnValue temp = DrawVecComponent<T, isSlider>(data_type, compLabels[i], values[i], resetValue, minValue, maxValue, step, stepFast, Colours[i % 3], ColoursHovered[i % 3], Colours[i % 3], flags, format);
+        const DrawReturnValue temp = DrawVecComponent<T, isSlider>(data_type,                                                                         //data_type
+                                                                   N == 1 ? ICON_FK_UNDO : compLabels[i],                                             //label
+                                                                   values[i],                                                                         //value
+                                                                   resetValue,                                                                        //resetValue
+                                                                   minValue,                                                                          //minValue
+                                                                   maxValue,                                                                          //maxValue
+                                                                   step,                                                                              //step
+                                                                   stepFast,                                                                          //stepFast
+                                                                   N == 1 ? ImGui::GetStyleColorVec4(ImGuiCol_Button) : Colours[i % 3],               //buttonColour
+                                                                   N == 1 ? ImGui::GetStyleColorVec4(ImGuiCol_ButtonHovered) : ColoursHovered[i % 3], //buttonColourHovered
+                                                                   N == 1 ? ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive) : Colours[i % 3],         //buttonColourActive
+                                                                   flags,                                                                             //flags
+                                                                   format,                                                                            //format
+                                                                   N != 1);                                                                           //boldLabel
         result.wasChanged = temp.wasChanged || result.wasChanged;
         result.wasDeactivated = temp.wasDeactivated || result.wasDeactivated;
         result.wasDeactivatedAfterEdit = temp.wasDeactivatedAfterEdit || result.wasDeactivatedAfterEdit;
@@ -261,7 +287,7 @@ inline bool colourInput4(Editor& parent, const char* name, FColour4& col, const 
     ImGui::PushID(name);
     const U32 item = ImGui::GetID( "" );
     const FColour4 previous = col;
-    const bool ret = ImGui::ColorEdit4("", col._v, ImGuiColorEditFlags_DefaultOptions_);
+    const bool ret = ColorEdit4("", col);
     // Capture before EndPropertyTable; Dummy/table close would make IsItem* miss this widget.
     const bool activated = ImGui::IsItemActivated();
     const bool deactivated = ImGui::IsItemDeactivated();
@@ -326,7 +352,7 @@ inline bool colourInput3(Editor& parent, const char* name, FColour3& col, const 
     ImGui::PushID(name);
     const U32 item = ImGui::GetID( "" );
     const FColour3 previous = col;
-    const bool ret = ImGui::ColorEdit3("", col._v, flags);
+    const bool ret = ColorEdit3("", col, flags);
     // Capture before EndPropertyTable; Dummy/table close would make IsItem* miss this widget.
     const bool activated = ImGui::IsItemActivated();
     const bool deactivated = ImGui::IsItemDeactivated();
@@ -422,7 +448,8 @@ inline bool inputOrSlider(Editor& parent, const char* label, const F32 stepIn, c
                                                           max,                                              //maxValue
                                                           static_cast<ComponentType>( stepIn ),             //step
                                                           cStep,                                            //stepFast
-                                                          parsedFormat );                                   //format
+                                                          parsedFormat,                                     //format
+                                                          field._labelKey );                                //labelKey
     ClampPropertyEdit<num_comp>( val, min, max, ret.wasDeactivatedAfterEdit, ret.wasReset );
 
     if ( field._readOnly )
@@ -491,13 +518,16 @@ inline bool inputOrSlider(Editor& parent, const char* label, const F32 stepIn, c
 template<typename T, size_t num_rows>
 inline bool inputMatrix(Editor & parent, const char* label, const F32 stepIn, const ImGuiDataType data_type, EditorComponentField& field, const ImGuiInputTextFlags flags, const char* format)
 {
-    ImGui::Separator();
-    ImGui::Text("[ %s ]", label);
-
+    const bool open = ImGui::TreeNode(label);
     if (Util::IsPushedTooltip() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     {
-        ImGui::SetTooltip(Util::PushedToolTip());
+        ImGui::SetTooltip("%s", Util::PushedToolTip());
     }
+    if (!open)
+    {
+        return false;
+    }
+
     const T cStep = static_cast<T>(stepIn * 100);
     const void* step = IS_ZERO(stepIn) ? nullptr : (void*)&stepIn;
     const void* step_fast = step == nullptr ? nullptr : (void*)&cStep;
@@ -519,7 +549,7 @@ inline bool inputMatrix(Editor & parent, const char* label, const F32 stepIn, co
     {
         const string rowName = Util::StringFormat("##{}_{}", label, row);
         const U32 item = ImGui::GetID(rowName.c_str());
-        ret = ImGui::InputScalarN(rowName.c_str(), data_type, (void*)mat._vec[row]._v, num_rows, step, step_fast, parsedFormat, flags) || ret;
+        ret = Util::InputScalarN(rowName.c_str(), data_type, (void*)mat._vec[row]._v, num_rows, step, step_fast, parsedFormat, flags) || ret;
         if (ImGui::IsItemActivated()) edit.activatedItem = item;
         if (ImGui::IsItemDeactivated()) edit.deactivatedItem = item;
         edit.wasDeactivatedAfterEdit = ImGui::IsItemDeactivatedAfterEdit() || edit.wasDeactivatedAfterEdit;
@@ -535,7 +565,7 @@ inline bool inputMatrix(Editor & parent, const char* label, const F32 stepIn, co
 
     if (showTooltip && field._readOnly)
     {
-        const char* tooltip = "\n\nClick to copy values to clipboard.";
+        const char* tooltip = LOCALE_TEXT( "EDITOR_TOOLTIP_CLICK_COPY_CLIPBOARD" );
         string matrixText = "";
 
         for (size_t i = 0; i < num_rows; ++i)
@@ -548,7 +578,7 @@ inline bool inputMatrix(Editor & parent, const char* label, const F32 stepIn, co
                     matrixText.append(" ");
                 }
 
-                matrixText.append(Util::StringFormat(parsedFormat, row[j]));
+                matrixText.append(FormatFieldValue(data_type, &row[j], parsedFormat));
                 if (j < num_rows - 1)
                 {
                     matrixText.append("  ");
@@ -561,11 +591,11 @@ inline bool inputMatrix(Editor & parent, const char* label, const F32 stepIn, co
             }
         }
 
-        ImGui::SetTooltip((matrixText + tooltip).c_str());
+        ImGui::SetTooltip("%s", (matrixText + tooltip).c_str());
         if (copyToClipboard)
         {
             SetClipboardText(matrixText.c_str());
-            parent.showStatusMessage("Copied values to clipboard!", Time::SecondsToMilliseconds<F32>(3.f), false);
+            parent.showStatusMessage( LOCALE_TEXT( "EDITOR_STATUS_COPIED_CLIPBOARD" ), Time::SecondsToMilliseconds<F32>(3.f), false);
         }
     }
 
@@ -601,7 +631,7 @@ inline bool inputMatrix(Editor & parent, const char* label, const F32 stepIn, co
         field.set<>(mat);
     }
 
-    ImGui::Separator();
+    ImGui::TreePop();
 
     return ret;
 }

@@ -75,7 +75,8 @@ namespace XML
         ENVIRONMENT_PROBE = toBit(16),
         CHARACTER_CONTROLLER = toBit(17),
         DECAL = toBit(18),
-        COUNT = 18
+        HEAT_HAZE = toBit(19),
+        COUNT = 19
     };
 
     namespace Names {
@@ -99,6 +100,7 @@ namespace XML
             "ENVIRONMENT_PROBE",
             "CHARACTER_CONTROLLER",
             "DECAL",
+            "HEAT_HAZE",
             "NONE",
         };
     };
@@ -148,6 +150,7 @@ namespace XML
         void* _data = nullptr;
         float2 _range = { 0.0f, 0.0f }; ///< Used by slider_type as a min / max range or dropdown as selected_index / count
         Str<32>  _name = "";
+        U64 _labelKey = 0u; ///< Optional numeric field label. XML, callbacks and widget IDs use _name.
         F32 _step = 0.0f; ///< 0.0f == no +- buttons
         F32 _resetValue = 0.f;
         const char* _format = "";
@@ -165,6 +168,7 @@ namespace XML
         bool _serialise   = true;
         bool _clampOnLoad = true;
         bool _hexadecimal = false;
+        bool _hidden = false; ///< From the property panel only
 
         template<typename T>
         T* getPtr() const;
@@ -180,6 +184,13 @@ namespace XML
         [[nodiscard]] const char* getDisplayName(const U32 index) const;
         [[nodiscard]] bool supportsByteCount() const noexcept;
         [[nodiscard]] bool isMatrix() const noexcept;
+
+        /// Dispatches numeric PushConstantType/PushConstantSize fields to the matching typed visitor.
+        /// Returns false for non-numeric types (BOOL, FCOLOUR3, FCOLOUR4, COUNT).
+        template<typename ScalarVisitor, typename VectorVisitor, typename MatrixVisitor>
+        [[nodiscard]] bool visitNumericType( ScalarVisitor&& onScalar,
+                                             VectorVisitor&& onVector,
+                                             MatrixVisitor&& onMatrix ) const;
     };
 
     class EditorComponent final : public PlatformContextComponent, public GUIDWrapper
@@ -212,6 +223,7 @@ namespace XML
 
         PROPERTY_RW(Str<128>, name, "");
         PROPERTY_R( ComponentType, componentType, ComponentType::COUNT );
+        PROPERTY_R( bool, loading, false ); ///< True while the fields get their values from a scene file
 
       protected:
         void onChanged(const EditorComponentField& field) const;
@@ -220,6 +232,7 @@ namespace XML
 
         bool saveCache(ByteBuffer& outputBuffer) const;
         bool loadCache(ByteBuffer& inputBuffer);
+        static void SkipSaved(ByteBuffer& inputBuffer);
 
         void saveFieldToXML(const EditorComponentField& field, const XML::Node& pt) const;
         void loadFieldFromXML(EditorComponentField& field, const XML::Node& pt);
@@ -265,6 +278,11 @@ namespace XML
             static bool loadCache( EditorComponent& comp, ByteBuffer& inputBuffer )
             {
                 return comp.loadCache(inputBuffer);
+            }
+
+            static void SkipSaved( ByteBuffer& inputBuffer )
+            {
+                EditorComponent::SkipSaved( inputBuffer );
             }
 
             friend class Divide::SceneNode;
