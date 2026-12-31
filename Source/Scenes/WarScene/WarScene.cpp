@@ -24,6 +24,7 @@
 
 #include "Dynamics/Entities/Units/Headers/NPC.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Rendering/Camera/Headers/CameraTrack.h"
 #include "Dynamics/Entities/Units/Headers/Player.h"
 #include "Managers/Headers/ProjectManager.h"
 #include "Managers/Headers/RenderPassManager.h"
@@ -119,7 +120,7 @@ namespace {
     {
         TransformComponent* tComp = light.get<TransformComponent>();
         tComp->setPosition( camera.snapshot()._eye );
-        tComp->setRotationEuler( camera.euler() );
+        tComp->setRotation( camera.snapshot()._orientation.inverse() ); // The camera holds world to view
     }
 }
 
@@ -514,7 +515,7 @@ void WarScene::postLoadMainThread() {
                      }
 
                      float3 eyePos = cam->snapshot()._eye;
-                     const float3& euler = cam->euler();
+                     const vec3<Angle::DEGREES_F> euler = CameraEuler( cam->snapshot()._orientation );
                      static Str<512> line;
      
                      Util::StringFormatTo(line, LOCALE_TEXT("WAR_HUD_RENDER_BIN_COUNT_UPDATED"),
