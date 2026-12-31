@@ -1408,9 +1408,15 @@ namespace Divide
                 graph.unload();
             };
 
-            const auto addNode = []( SceneGraphNode& parent, const char* name, const NodeUsageContext usage = NodeUsageContext::NODE_STATIC )
+            const auto addNode = []( SceneGraphNode& parent,
+                                     const char* name,
+                                     const NodeUsageContext usage = NodeUsageContext::NODE_STATIC,
+                                     const bool serialize = true,
+                                     const bool generated = false )
             {
                 SceneGraphNodeDescriptor descriptor{};
+                descriptor._serialize     = serialize;
+                descriptor._generated     = generated;
                 descriptor._name          = name;
                 descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
                 descriptor._componentMask = to_base( ComponentType::TRANSFORM );
@@ -1430,6 +1436,58 @@ namespace Divide
                 CHECK( NodeCreator::IsNameTaken( graph, *parent, "b_c" ) );
                 CHECK_FALSE( NodeCreator::IsNameTaken( graph, *parent, "B_C 2" ) );
                 CHECK_FALSE( NodeCreator::IsNameTaken( graph, *otherParent, "B_C" ) );
+            }
+
+            SECTION( "A node can't move to where another node has its saved file" )
+            {
+                const SceneGraphNode* parent = addNode( root, "A" );
+                SceneGraphNode* otherParent = addNode( root, "A_B" );
+                addNode( *otherParent, "C" );
+                const SceneGraphNode* moved = addNode( root, "b_c" );
+                const SceneGraphNode* unsaved = addNode( root, "B_C", NodeUsageContext::NODE_STATIC, false );
+
+                CHECK( NodeCreator::MoveTakesSavedFile( graph, *moved, *parent ) );
+                CHECK_FALSE( NodeCreator::MoveTakesSavedFile( graph, *moved, *otherParent ) );
+                CHECK_FALSE( NodeCreator::MoveTakesSavedFile( graph, *moved, root ) );
+                CHECK_FALSE( NodeCreator::MoveTakesSavedFile( graph, *unsaved, *parent ) );
+                CHECK_FALSE( NodeCreator::MoveTakesSavedFile( graph, *moved, *unsaved ) );
+            }
+
+            SECTION( "Nodes that are generated or not saved don't block a move" )
+            {
+                const SceneGraphNode* parent = addNode( root, "A" );
+                SceneGraphNode* otherParent = addNode( root, "A_B" );
+                addNode( *otherParent, "C", NodeUsageContext::NODE_STATIC, false );
+                addNode( *otherParent, "D", NodeUsageContext::NODE_STATIC, true, true );
+                SceneGraphNode* unsaved = addNode( root, "A_E", NodeUsageContext::NODE_STATIC, false );
+                addNode( *unsaved, "F" );
+                const SceneGraphNode* movedC = addNode( root, "B_C" );
+                const SceneGraphNode* movedD = addNode( root, "B_D" );
+                const SceneGraphNode* movedF = addNode( root, "E_F" );
+
+                CHECK_FALSE( NodeCreator::MoveTakesSavedFile( graph, *movedC, *parent ) );
+                CHECK_FALSE( NodeCreator::MoveTakesSavedFile( graph, *movedD, *parent ) );
+                CHECK_FALSE( NodeCreator::MoveTakesSavedFile( graph, *movedF, *parent ) );
+            }
+
+            SECTION( "Nodes below the moved one only count if their files change" )
+            {
+                SceneGraphNode* robot = addNode( root, "Robot" );
+                SceneGraphNode* arm = addNode( *robot, "Arm", NodeUsageContext::NODE_STATIC, true, true );
+                SceneGraphNode* torch = addNode( *arm, "Torch" );
+                addNode( *torch, "Flame_1" );
+                SceneGraphNode* torchFlame = addNode( root, "Torch_Flame" );
+                addNode( *torchFlame, "1" );
+                CHECK( NodeCreator::MoveTakesSavedFile( graph, *torch, root ) );
+                CHECK_FALSE( NodeCreator::MoveTakesSavedFile( graph, *torch, *arm ) );
+                CHECK_FALSE( NodeCreator::MoveTakesSavedFile( graph, *arm, root ) );
+
+                SceneGraphNode* lamp = addNode( root, "Lamp" );
+                addNode( *lamp, "Light_2" );
+                SceneGraphNode* lampLight = addNode( root, "Lamp_Light" );
+                addNode( *lampLight, "2" );
+                CHECK_FALSE( NodeCreator::MoveTakesSavedFile( graph, *lamp, *robot ) );
+                CHECK_FALSE( NodeCreator::MoveTakesSavedFile( graph, *lamp, *arm ) );
             }
 
             SECTION( "A node under one that moves can't be made static" )

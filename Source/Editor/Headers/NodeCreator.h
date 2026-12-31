@@ -39,6 +39,10 @@ namespace Divide
         [[nodiscard]] I64 currentGUID( I64 nodeGUID ) const noexcept;
         /// Two nodes can share neither their name nor the file that saves them
         [[nodiscard]] static bool IsNameTaken( const SceneGraph& sceneGraph, const SceneGraphNode& parent, std::string_view name );
+        /// True if node, or one below it, would save to another node's file under newParent
+        [[nodiscard]] static bool MoveTakesSavedFile( const SceneGraph& sceneGraph,
+                                                      const SceneGraphNode& node,
+                                                      const SceneGraphNode& newParent );
 
         /// Call at the end of the frame. Nodes are only added or removed while the simulation doesn't play
         void processRequests();

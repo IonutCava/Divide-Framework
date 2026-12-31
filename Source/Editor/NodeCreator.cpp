@@ -92,6 +92,29 @@ namespace Divide
                 }
             }
         }
+
+        [[nodiscard]] bool IsFileTaken( const vector<SavedPart>& savedNodes,
+                                        const string& fileName,
+                                        const SceneGraphNode* owner )
+        {
+            // File names ignore case on some systems. Those of generated nodes are always unique
+            return std::ranges::any_of( savedNodes, [&fileName, owner]( const SavedPart& saved )
+            {
+                return saved._node != owner &&
+                       !saved._node->generated() &&
+                       Util::CompareIgnoreCase( saved._node->saveFileName(), fileName );
+            } );
+        }
+
+        /// Where node, which is moved or a node below it, is saved once newParent holds moved
+        [[nodiscard]] NodeSaveLocation LocationAfterMove( const SceneGraphNode& node,
+                                                          const SceneGraphNode& moved,
+                                                          const SceneGraphNode& newParent )
+        {
+            const NodeSaveLocation parent = &node == &moved ? newParent.saveLocation()
+                                                            : LocationAfterMove( *node.parent(), moved, newParent );
+            return parent.child( node.name().c_str(), node.generated(), node.generatedOccurrence() );
+        }
     }
 
     struct NodeCreator::AddedNode
@@ -461,22 +484,55 @@ namespace Divide
 
     bool NodeCreator::IsNameTaken( const SceneGraph& sceneGraph, const SceneGraphNode& parent, const std::string_view name )
     {
-        const string fileName = parent.saveLocation().child( name, false, 0u ).fileName();
-        // File names ignore case on some systems. Those of generated nodes are always unique
-        const auto isTakenBy = [name, &fileName]( const SceneGraphNode* node )
+        const auto hasName = [name]( const SceneGraphNode* node )
         {
-            return Util::CompareIgnoreCase( node->name().c_str(), name ) ||
-                   ( !node->generated() && Util::CompareIgnoreCase( node->saveFileName(), fileName ) );
+            return Util::CompareIgnoreCase( node->name().c_str(), name );
         };
 
         for ( U16 i = 0u; i < to_base( SceneNodeType::COUNT ); ++i )
         {
-            if ( std::ranges::any_of( sceneGraph.getNodesByType( static_cast<SceneNodeType>( i ) ), isTakenBy ) )
+            if ( std::ranges::any_of( sceneGraph.getNodesByType( static_cast<SceneNodeType>( i ) ), hasName ) )
             {
                 return true;
             }
         }
-        return false;
+
+        vector<SavedPart> savedNodes;
+        CollectSavedParts( *sceneGraph.getRoot(), 0u, savedNodes );
+        return IsFileTaken( savedNodes, parent.saveLocation().child( name, false, 0u ).fileName(), nullptr );
+    }
+
+    bool NodeCreator::MoveTakesSavedFile( const SceneGraph& sceneGraph,
+                                          const SceneGraphNode& node,
+                                          const SceneGraphNode& newParent )
+    {
+        if ( !node.serialize() || node.simulationSpawned() || !newParent.savedWithScene() )
+        {
+            return false;
+        }
+
+        vector<SavedPart> savedNodes;
+        CollectSavedParts( *sceneGraph.getRoot(), 0u, savedNodes );
+        if ( IsFileTaken( savedNodes, LocationAfterMove( node, node, newParent ).fileName(), &node ) )
+        {
+            return true;
+        }
+
+        // Nodes below it only get another file if a parent of theirs was, or becomes, generated or not saved
+        const bool wasSaved = node.savedWithScene();
+        vector<SavedPart> parts;
+        CollectSavedParts( node, 0u, parts );
+        return std::ranges::any_of( parts, [&savedNodes, &node, &newParent, wasSaved]( const SavedPart& part )
+        {
+            const NodeSaveLocation location = LocationAfterMove( *part._node, node, newParent );
+            if ( location._generatedPath )
+            {
+                return false;
+            }
+            const string fileName = location.fileName();
+            const bool keepsFile = wasSaved && part._node->saveFileName() == fileName;
+            return !keepsFile && IsFileTaken( savedNodes, fileName, part._node );
+        } );
     }
 
     I64 NodeCreator::currentGUID( I64 nodeGUID ) const noexcept
