@@ -18,7 +18,6 @@ namespace
     constexpr size_t g_validationBufferMaxSize = 64 * 1024;
     NO_DESTROY moodycamel::BlockingConcurrentQueue<ValidationEntry> g_sValidationQueue;
 
-    // Queue generation-checked handles so unloading a material can retire its request.
     NO_DESTROY moodycamel::ConcurrentQueue<Handle<ShaderProgram>> g_prelinks;
     NO_DESTROY fixed_vector<Handle<ShaderProgram>, Config::Shaders::MAX_ACTIVE_GL_PRELINKS> g_activePrelinks;
 
@@ -50,23 +49,18 @@ void glShaderProgram::ClearPrelinks()
     }
 }
 
-void glShaderProgram::AdvancePrelinks( const Configuration& config, const bool parallel )
+void glShaderProgram::AdvancePrelinks( const Configuration& config )
 {
-    // Fill the free slots. Never poll on a worker or spin waiting for the driver.
     Handle<ShaderProgram> next{};
     while ( g_activePrelinks.size() < Config::Shaders::MAX_ACTIVE_GL_PRELINKS && g_prelinks.try_dequeue( next ) )
     {
         g_activePrelinks.push_back( next );
     }
-    // A source compile runs on this thread, so a frame starts at most one, with or without parallel compile.
-    // Binary restores, completion polls and stages the early compile queue already submitted do not count.
-    // Once a frame has compiled, other new uploads wait.
-    bool submitted = false;
-    const auto isFinished = [&config, parallel, &submitted]( const Handle<ShaderProgram> handle )
+    bool submitted = false; // At most one source compile per frame: it blocks this thread
+    const auto isFinished = [&config, &submitted]( const Handle<ShaderProgram> handle )
     {
         if ( ResourceCache::Inspect( handle )._state != ResourceState::RES_LOADED )
         {
-            // A reload resets the request too, but a dropped entry must not leave its material waiting.
             auto* const dropped = static_cast<glShaderProgram*>( Get( handle ) );
             if ( dropped != nullptr )
             {
@@ -88,7 +82,7 @@ void glShaderProgram::AdvancePrelinks( const Configuration& config, const bool p
                 return false;
             }
             bool               compiled = false;
-            const ShaderResult result   = stage._shader->advancePrelink( config, parallel, compiled );
+            const ShaderResult result   = stage._shader->advancePrelink( config, compiled );
 
             submitted = submitted || compiled;
             if ( result == ShaderResult::PENDING )
@@ -304,20 +298,23 @@ bool glShaderProgram::loadInternal(hashMap<U64, PerFileShaderData>& fileData, co
             DIVIDE_ASSERT(!loadDataPerFile._modules.empty());
 
             bool found = false;
-            U32 targetGeneration = 0u;
             for ( glShaderEntry& stage : _shaderStage )
             {
                 if ( stage._fileHash == _ID ( loadDataPerFile._programName.c_str()) )
                 {
-                    targetGeneration = overwrite ? stage._generation + 1u : stage._generation;
-                    stage = glShader::LoadShader( _context, this, loadDataPerFile._programName.c_str(), targetGeneration, loadDataPerFile._loadData );
+                    glShader* const previousShader = stage._shader;
+                    stage = glShader::LoadShader( _context, this, loadDataPerFile._programName.c_str(), overwrite, loadDataPerFile._loadData );
+                    if ( stage._shader != previousShader )
+                    {
+                        previousShader->deregisterParent( this );
+                    }
                     found = true;
                     break;
                 }
             }
             if (!found )
             {
-                _shaderStage.push_back( glShader::LoadShader(_context, this, loadDataPerFile._programName.c_str(), targetGeneration, loadDataPerFile._loadData) );
+                _shaderStage.push_back( glShader::LoadShader(_context, this, loadDataPerFile._programName.c_str(), overwrite, loadDataPerFile._loadData) );
             }
         }
 

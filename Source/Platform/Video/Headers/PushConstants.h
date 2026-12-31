@@ -122,6 +122,7 @@ struct UniformData
 
     bool remove( U64 bindingHash );
 
+    [[nodiscard]] bool contains( U64 bindingHash ) const noexcept;
     [[nodiscard]] const UniformDataContainer& entries() const noexcept;
     [[nodiscard]] const Byte* data( size_t offset ) const noexcept;
 

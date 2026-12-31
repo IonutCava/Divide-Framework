@@ -69,7 +69,6 @@ struct glShaderEntry
 {
     glShader* _shader{ nullptr };
     U64 _fileHash{ 0u };
-    U32 _generation{ 0u };
 };
 
 
@@ -80,17 +79,17 @@ class glShader final : public ShaderModule
    public:
     /// The shader's name is the period-separated list of properties, type is
     /// the render stage this shader is used for
-    explicit glShader(GFXDevice& context, const std::string_view name, const U32 generation);
+    explicit glShader(GFXDevice& context, const std::string_view name);
     ~glShader() override;
 
     /// programBinary is the cached program binary file for binaryKey, when one could be read
     [[nodiscard]] bool load(const ShaderProgram::ShaderLoadData& data, U64 binaryKey, vector<Byte>&& programBinary);
 
-    /// Add or refresh a shader from the cache
+    /// Shares the module of that name, or builds a new one for a reload
     [[nodiscard]] static glShaderEntry LoadShader(GFXDevice& context,
                                                   glShaderProgram* parent,
                                                   const std::string_view name,
-                                                  U32 targetGeneration,
+                                                  bool reload,
                                                   ShaderProgram::ShaderLoadData& data);
 
     /// Render thread only, with the context current and before the state tracker owns any binding.
@@ -128,13 +127,7 @@ class glShader final : public ShaderModule
     /// thread continues. uploadToGPU collects the result. False if there is nothing to submit.
     bool submitCompile( const Configuration& config );
     void reportCompileFailure( gl46core::GLuint shader, ShaderType type ) const;
-    /// Moves a background link one step without waiting for the driver: submit, poll, then collect.
-    /// Without parallel compile, or with a cached binary, the upload runs here.
-    /// compiledOut: this call compiled from source.
-    [[nodiscard]] ShaderResult advancePrelink( const Configuration& config,
-                                               bool                 parallel,
-                                               bool&                compiledOut );
-    /// True if the next upload starts work: nothing linked, submitted or failed for this generation
+    [[nodiscard]] ShaderResult advancePrelink( const Configuration& config, bool& compiledOut ); ///< compiledOut: compiled from source
     [[nodiscard]] bool needsUpload() const noexcept;
 
     void onParentValidation();
@@ -157,7 +150,6 @@ class glShader final : public ShaderModule
     U64 _binaryKey{ 0u };
     /// Time submitCompile spent handing the stages to the driver
     D64 _submitDurationUS{ 0.0 };
-    /// When submitCompile started handing the stages to the driver
     D64 _submitStartUS{ 0.0 };
     StageCoverage _coverage{};
     bool _linked = false;
@@ -165,8 +157,7 @@ class glShader final : public ShaderModule
     bool _compileSubmitted = false;
     /// Compile or link failed for this generation. Later binds return Failed without compiling again.
     bool _uploadFailed = false;
-    /// The last uploadToGPU compiled from source instead of collecting a submission or restoring a binary
-    bool _uploadCompiled = false;
+    bool _uploadCompiled = false; ///< The last uploadToGPU compiled from source
 };
 
 };  // namespace Divide

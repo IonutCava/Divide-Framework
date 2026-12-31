@@ -66,7 +66,7 @@ class glShaderProgram final : public ShaderProgram {
     ~glShaderProgram() override;
 
     static void Idle(PlatformContext& platformContext);
-    static void AdvancePrelinks( const Configuration& config, bool parallel );
+    static void AdvancePrelinks( const Configuration& config );
     static void ClearPrelinks();
     [[nodiscard]] ShaderResult requestPrelink( Handle<ShaderProgram> handle ) override;
     [[nodiscard]] bool complete() const noexcept { return _complete; }

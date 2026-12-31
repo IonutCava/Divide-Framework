@@ -12,7 +12,9 @@
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Headers/TextureData.h"
 #include "Platform/Video/Shaders/Headers/WarmupCounters.h"
+#include "Rendering/HeatHaze/Headers/HeatHaze.h"
 #include "Rendering/Lighting/Headers/VolumetricScattering.h"
+#include "Scenes/Headers/Scene.h"
 #include "Utility/Headers/ImageToolsFwd.h"
 
 #include <cstdarg>
@@ -28,6 +30,7 @@ namespace Divide::RenderSmokeTest
 {
     std::atomic<U32> RuntimeOptions::g_options{ 0u };
     std::atomic<U8> RuntimeOptions::g_msaaSamples{ MSAA_SAMPLES_FROM_CONFIG };
+    std::atomic<U8> RuntimeOptions::g_logicalCores{ 0u };
 
     void UpdateCaptureTiming( LoopTimingData& timing, const U64 elapsedTimeUSApp, const U32 presentsBefore ) noexcept
     {
@@ -108,7 +111,13 @@ namespace Divide::RenderSmokeTest
             bool _skipCaptureFrame{ false };
             bool _frameCaptureTruncated{ false };
             bool _normalStop{ false };
+            bool _userQuit{ false };
         };
+
+        [[nodiscard]] U32 ProgressCount( const Runtime& state ) noexcept
+        {
+            return state._options._backend == Backend::NONE ? state._progress.tickCount() : state._progress.presentCount();
+        }
 
         struct LoadPresentStats
         {
@@ -259,310 +268,296 @@ namespace Divide::RenderSmokeTest
             return false;
         }
 
-        [[nodiscard]] bool ParseOnOffOption( const std::string_view argument, const std::string_view prefix, bool& seen, bool& valueOut ) noexcept
+        [[nodiscard]] bool ConsumePrefix( const std::string_view argument,
+                                          const std::string_view prefix,
+                                          std::string_view&      valueOut ) noexcept
         {
-            const std::string_view value = argument.substr( prefix.size() );
-            if ( seen || ( value != "on" && value != "off" ) )
+            if ( !argument.starts_with( prefix ) )
             {
                 return false;
             }
-            seen = true;
+            valueOut = argument.substr( prefix.size() );
+            return true;
+        }
+
+        [[nodiscard]] bool ParseOnOffValue( const std::string_view value, bool& seenInOut, bool& valueOut ) noexcept
+        {
+            if ( seenInOut || ( value != "on" && value != "off" ) )
+            {
+                return false;
+            }
+            seenInOut = true;
             valueOut = value == "on";
             return true;
         }
-    }
 
-    ParseResult ParseOptions( const std::span<const std::string_view> arguments, Options& optionsOut, std::string& errorOut,
-                              const StartupCompatibility compatibility )
-    {
-        Options options{};
-        bool mode = false;
-        bool sawOption = false;
-        bool hasOutput = false;
-        bool hasRunID = false;
-        bool hasFrames = false;
-        bool hasExpectedGPU = false;
-        bool hasProject = false;
-        bool hasScene = false;
-        bool hasMaterialView = false;
-        bool hasMidFrameAllocs = false;
-        bool hasCameraScript = false;
-        bool hasCameraStep = false;
-        bool hasCaptureEvery = false;
-        bool hasCaptureRange = false;
-        bool hasBestPractices = false;
-        bool hasSyncValidation = false;
-        bool hasSyncDebugOutput = false;
-        bool incompatible = compatibility._disableRenderAPIDebugging || compatibility._disableEditor;
-
-        for ( const std::string_view argument : arguments )
+        struct ParsedOptionState
         {
-            const bool frameworkMode = argument.starts_with( "--frameworkSmokeTest=" );
-            if ( frameworkMode || argument == "--frameworkSmokeTest" ||
-                 argument == "--vulkanSmokeTest" || argument == "--openGLSmokeTest" )
-            {
-                if ( mode )
-                {
-                    errorOut = "Only one render smoke backend can be selected";
-                    return ParseResult::ERROR;
-                }
-                if ( argument == "--frameworkSmokeTest" )
-                {
-                    errorOut = "--frameworkSmokeTest requires =Vulkan or =OpenGL";
-                    return ParseResult::ERROR;
-                }
+            bool _hasMode{ false };
+            bool _sawOption{ false };
+            bool _hasOutput{ false };
+            bool _hasRunID{ false };
+            bool _hasFrames{ false };
+            bool _hasExpectedGPU{ false };
+            bool _hasProject{ false };
+            bool _hasScene{ false };
+            bool _hasMaterialView{ false };
+            bool _hasMidFrameAllocs{ false };
+            bool _hasCameraScript{ false };
+            bool _hasCameraStep{ false };
+            bool _hasResetSimulation{ false };
+            bool _hasCaptureEvery{ false };
+            bool _hasCaptureRange{ false };
+            bool _hasBestPractices{ false };
+            bool _hasSyncValidation{ false };
+            bool _hasSyncDebugOutput{ false };
+            bool _incompatible{ false };
+        };
 
-                const std::string_view backend = frameworkMode
-                    ? argument.substr( std::string_view{ "--frameworkSmokeTest=" }.size() )
-                    : ( argument == "--vulkanSmokeTest" ? "Vulkan" : "OpenGL" );
-                if ( backend != "Vulkan" && backend != "OpenGL" )
-                {
-                    errorOut = "Invalid --frameworkSmokeTest backend";
-                    return ParseResult::ERROR;
-                }
-                mode = true;
-                options._backend = backend == "Vulkan" ? Backend::VULKAN : Backend::OPENGL;
-            }
-            else if ( argument.starts_with( "--smokeOutput=" ) )
+        struct BoolFlagSpec
+        {
+            std::string_view _name;
+            bool Options::*  _field;
+        };
+
+        constexpr std::array<BoolFlagSpec, 12u> BOOL_FLAG_SPECS
+        {{
+            { "--smokeDebugger",            &Options::_debugger            },
+            { "--smokeWindowCapture",       &Options::_windowCapture       },
+            { "--smokeSupervisorGate",      &Options::_supervisorGate      },
+            { "--smokeRenderDocCapture",    &Options::_renderDocCapture    },
+            { "--smokePipelineTrace",       &Options::_pipelineTrace       },
+            { "--smokeEditorPaused",        &Options::_pausedEditor        },
+            { "--smokePerfMode",            &Options::_perfMode            },
+            { "--smokeGpuScopeTimings",     &Options::_gpuScopeTimings     },
+            { "--smokeSerialViewRecording", &Options::_serialViewRecording },
+            { "--smokeDisableBindingCache", &Options::_disableBindingCache },
+            { "--smokeMusic",               &Options::_music               },
+            { "--smokeFreezeSimulation",    &Options::_freezeSimulation    }
+        }};
+
+        [[nodiscard]] bool IsValidMaterialViewName( const std::string_view value )
+        {
+            return TypeUtil::StringToMaterialDebugFlag( value ) != MaterialDebugFlag::COUNT;
+        }
+
+        [[nodiscard]] bool ParseCountOption( const std::string_view value,
+                                             bool&                  seenInOut,
+                                             U32&                   valueOut,
+                                             const char*            error,
+                                             std::string&           errorOut )
+        {
+            U32 parsed = 0u;
+            if ( seenInOut || !ParseCount( value, parsed ) )
             {
-                sawOption = true;
-                if ( hasOutput )
-                {
-                    errorOut = "Duplicate --smokeOutput option";
-                    return ParseResult::ERROR;
-                }
-                options._outputDirectory = argument.substr( std::string_view{ "--smokeOutput=" }.size() );
-                hasOutput = true;
+                errorOut = error;
+                return false;
             }
-            else if ( argument.starts_with( "--smokeRun=" ) )
+            valueOut  = parsed;
+            seenInOut = true;
+            return true;
+        }
+
+        using ValidateStringFn = bool (*)( std::string_view );
+
+        struct StringOptionSpec
+        {
+            std::string_view          _prefix;
+            bool ParsedOptionState::* _seen;
+            std::string Options::*    _field;
+            ValidateStringFn          _validate;
+            const char*               _error;
+        };
+
+        constexpr std::array<StringOptionSpec, 6u> STRING_OPTION_SPECS
+        {{
+            { "--smokeOutput=",       &ParsedOptionState::_hasOutput,       &Options::_outputDirectory, nullptr,                 "Duplicate --smokeOutput option"                  },
+            { "--smokeRun=",          &ParsedOptionState::_hasRunID,        &Options::_runID,           nullptr,                 "Duplicate --smokeRun option"                     },
+            { "--smokeExpectedGPU=",  &ParsedOptionState::_hasExpectedGPU,  &Options::_expectedGPU,     IsValidGPUUUID,          "Invalid or duplicate --smokeExpectedGPU option"  },
+            { "--smokeProject=",      &ParsedOptionState::_hasProject,      &Options::_project,         IsValidContentName,      "Invalid or duplicate --smokeProject option"      },
+            { "--smokeScene=",        &ParsedOptionState::_hasScene,        &Options::_scene,           IsValidContentName,      "Invalid or duplicate --smokeScene option"        },
+            { "--smokeMaterialView=", &ParsedOptionState::_hasMaterialView, &Options::_materialView,    IsValidMaterialViewName, "Invalid or duplicate --smokeMaterialView option" }
+        }};
+
+        struct OnOffOptionSpec
+        {
+            std::string_view          _prefix;
+            bool ParsedOptionState::* _seen;
+            bool Options::*           _field;
+            const char*               _error;
+        };
+
+        constexpr std::array<OnOffOptionSpec, 3u> ON_OFF_OPTION_SPECS
+        {{
+            { "--smokeBestPractices=",   &ParsedOptionState::_hasBestPractices,   &Options::_apiBestPractices,   "Invalid or duplicate --smokeBestPractices option (expected on or off)"   },
+            { "--smokeSyncValidation=",  &ParsedOptionState::_hasSyncValidation,  &Options::_apiSyncValidation,  "Invalid or duplicate --smokeSyncValidation option (expected on or off)"  },
+            { "--smokeSyncDebugOutput=", &ParsedOptionState::_hasSyncDebugOutput, &Options::_apiSyncDebugOutput, "Invalid or duplicate --smokeSyncDebugOutput option (expected on or off)" }
+        }};
+
+        [[nodiscard]] bool ParseBackendArgument( const std::string_view argument,
+                                                 Options&               options,
+                                                 ParsedOptionState&     state,
+                                                 std::string&           errorOut,
+                                                 bool&                  matchedOut )
+        {
+            std::string_view backend{};
+            const bool frameworkMode = ConsumePrefix( argument, "--frameworkSmokeTest=", backend );
+            if ( !frameworkMode &&
+                 argument != "--frameworkSmokeTest" &&
+                 argument != "--vulkanSmokeTest" &&
+                 argument != "--openGLSmokeTest" )
             {
-                sawOption = true;
-                if ( hasRunID )
-                {
-                    errorOut = "Duplicate --smokeRun option";
-                    return ParseResult::ERROR;
-                }
-                options._runID = argument.substr( std::string_view{ "--smokeRun=" }.size() );
-                hasRunID = true;
+                matchedOut = false;
+                return true;
             }
-            else if ( argument.starts_with( "--smokeFrames=" ) )
+
+            matchedOut = true;
+            if ( state._hasMode )
             {
-                sawOption = true;
-                if ( hasFrames || !ParseCount( argument.substr( std::string_view{ "--smokeFrames=" }.size() ), options._targetPresents ) )
-                {
-                    errorOut = "Invalid or duplicate --smokeFrames option";
-                    return ParseResult::ERROR;
-                }
-                hasFrames = true;
+                errorOut = "Only one render smoke backend can be selected";
+                return false;
             }
-            else if ( argument.starts_with( "--smokeExpectedGPU=" ) )
+            if ( argument == "--frameworkSmokeTest" )
             {
-                sawOption = true;
-                const std::string_view uuid = argument.substr( std::string_view{ "--smokeExpectedGPU=" }.size() );
-                if ( hasExpectedGPU || !IsValidGPUUUID( uuid ) )
-                {
-                    errorOut = "Invalid or duplicate --smokeExpectedGPU option";
-                    return ParseResult::ERROR;
-                }
-                options._expectedGPU = uuid;
-                hasExpectedGPU = true;
+                errorOut = "--frameworkSmokeTest requires =Vulkan, =OpenGL or =None";
+                return false;
             }
-            else if ( argument.starts_with( "--smokeProject=" ) )
+
+            if ( !frameworkMode )
             {
-                sawOption = true;
-                const std::string_view name = argument.substr( std::string_view{ "--smokeProject=" }.size() );
-                if ( hasProject || !IsValidContentName( name ) )
-                {
-                    errorOut = "Invalid or duplicate --smokeProject option";
-                    return ParseResult::ERROR;
-                }
-                options._project = name;
-                hasProject = true;
+                backend = argument == "--vulkanSmokeTest" ? "Vulkan" : "OpenGL";
             }
-            else if ( argument.starts_with( "--smokeScene=" ) )
+
+            if ( backend == "Vulkan" )
             {
-                sawOption = true;
-                const std::string_view name = argument.substr( std::string_view{ "--smokeScene=" }.size() );
-                if ( hasScene || !IsValidContentName( name ) )
-                {
-                    errorOut = "Invalid or duplicate --smokeScene option";
-                    return ParseResult::ERROR;
-                }
-                options._scene = name;
-                hasScene = true;
+                options._backend = Backend::VULKAN;
             }
-            else if ( argument.starts_with( "--smokeMaterialView=" ) )
+            else if ( backend == "OpenGL" )
             {
-                sawOption = true;
-                const std::string_view name = argument.substr( std::string_view{ "--smokeMaterialView=" }.size() );
-                if ( hasMaterialView || TypeUtil::StringToMaterialDebugFlag( name ) == MaterialDebugFlag::COUNT )
-                {
-                    errorOut = "Invalid or duplicate --smokeMaterialView option";
-                    return ParseResult::ERROR;
-                }
-                options._materialView = name;
-                hasMaterialView = true;
+                options._backend = Backend::OPENGL;
             }
-            else if ( argument == "--smokeDebugger" )
+            else if ( backend == "None" )
             {
-                sawOption = true;
-                if ( options._debugger )
-                {
-                    errorOut = "Duplicate --smokeDebugger option";
-                    return ParseResult::ERROR;
-                }
-                options._debugger = true;
+                options._backend = Backend::NONE;
             }
-            else if ( argument == "--smokeWindowCapture" )
+            else
             {
-                sawOption = true;
-                if ( options._windowCapture )
-                {
-                    errorOut = "Duplicate --smokeWindowCapture option";
-                    return ParseResult::ERROR;
-                }
-                options._windowCapture = true;
+                errorOut = "Invalid --frameworkSmokeTest backend";
+                return false;
             }
-            else if ( argument == "--smokeSupervisorGate" )
+
+            state._hasMode = true;
+            return true;
+        }
+
+        [[nodiscard]] bool ParseSingleArgument( const std::string_view argument,
+                                                Options&               options,
+                                                ParsedOptionState&     state,
+                                                std::string&           errorOut )
+        {
+            bool matchedBackend = false;
+            if ( !ParseBackendArgument( argument, options, state, errorOut, matchedBackend ) )
             {
-                sawOption = true;
-                if ( options._supervisorGate )
-                {
-                    errorOut = "Duplicate --smokeSupervisorGate option";
-                    return ParseResult::ERROR;
-                }
-                options._supervisorGate = true;
+                return false;
             }
-            else if ( argument == "--smokeRenderDocCapture" )
+            if ( matchedBackend )
             {
-                sawOption = true;
-                if ( options._renderDocCapture )
-                {
-                    errorOut = "Duplicate --smokeRenderDocCapture option";
-                    return ParseResult::ERROR;
-                }
-                options._renderDocCapture = true;
+                return true;
             }
-            else if ( argument == "--smokePipelineTrace" )
+
+            for ( const BoolFlagSpec& spec : BOOL_FLAG_SPECS )
             {
-                sawOption = true;
-                if ( options._pipelineTrace )
+                if ( argument == spec._name )
                 {
-                    errorOut = "Duplicate --smokePipelineTrace option";
-                    return ParseResult::ERROR;
+                    state._sawOption = true;
+                    bool& field = options.*( spec._field );
+                    if ( field )
+                    {
+                        errorOut = "Duplicate " + std::string{ spec._name } + " option";
+                        return false;
+                    }
+                    field = true;
+                    return true;
                 }
-                options._pipelineTrace = true;
             }
-            else if ( argument == "--smokeEditorPaused" )
+
+            std::string_view value{};
+            for ( const StringOptionSpec& spec : STRING_OPTION_SPECS )
             {
-                sawOption = true;
-                if ( options._pausedEditor )
+                if ( ConsumePrefix( argument, spec._prefix, value ) )
                 {
-                    errorOut = "Duplicate --smokeEditorPaused option";
-                    return ParseResult::ERROR;
+                    state._sawOption = true;
+                    bool& seen = state.*( spec._seen );
+                    if ( seen || ( spec._validate != nullptr && !spec._validate( value ) ) )
+                    {
+                        errorOut = spec._error;
+                        return false;
+                    }
+                    options.*( spec._field ) = value;
+                    seen = true;
+                    return true;
                 }
-                options._pausedEditor = true;
             }
-            else if ( argument == "--smokePerfMode" )
+
+            for ( const OnOffOptionSpec& spec : ON_OFF_OPTION_SPECS )
             {
-                sawOption = true;
-                if ( options._perfMode )
+                if ( ConsumePrefix( argument, spec._prefix, value ) )
                 {
-                    errorOut = "Duplicate --smokePerfMode option";
-                    return ParseResult::ERROR;
+                    state._sawOption = true;
+                    if ( !ParseOnOffValue( value, state.*( spec._seen ), options.*( spec._field ) ) )
+                    {
+                        errorOut = spec._error;
+                        return false;
+                    }
+                    return true;
                 }
-                options._perfMode = true;
             }
-            else if ( argument == "--smokeGpuScopeTimings" )
+
+            if ( ConsumePrefix( argument, "--smokeFrames=", value ) )
             {
-                sawOption = true;
-                if ( options._gpuScopeTimings )
-                {
-                    errorOut = "Duplicate --smokeGpuScopeTimings option";
-                    return ParseResult::ERROR;
-                }
-                options._gpuScopeTimings = true;
+                state._sawOption = true;
+                return ParseCountOption( value,
+                                         state._hasFrames,
+                                         options._targetPresents,
+                                         "Invalid or duplicate --smokeFrames option",
+                                         errorOut );
             }
-            else if ( argument == "--smokeSerialViewRecording" )
+            if ( ConsumePrefix( argument, "--smokeMSAASamples=", value ) )
             {
-                sawOption = true;
-                if ( options._serialViewRecording )
-                {
-                    errorOut = "Duplicate --smokeSerialViewRecording option";
-                    return ParseResult::ERROR;
-                }
-                options._serialViewRecording = true;
-            }
-            else if ( argument == "--smokeDisableBindingCache" )
-            {
-                sawOption = true;
-                if ( options._disableBindingCache )
-                {
-                    errorOut = "Duplicate --smokeDisableBindingCache option";
-                    return ParseResult::ERROR;
-                }
-                options._disableBindingCache = true;
-            }
-            else if ( argument.starts_with( "--smokeMSAASamples=" ) )
-            {
-                sawOption = true;
-                const std::string_view samplesText = argument.substr( std::string_view{ "--smokeMSAASamples=" }.size() );
+                state._sawOption = true;
                 U32 samples = 0u;
                 if ( options._msaaSamples != MSAA_SAMPLES_FROM_CONFIG ||
-                     ( samplesText != "0" && !ParseCount( samplesText, samples ) ) ||
+                     ( value != "0" && !ParseCount( value, samples ) ) ||
                      !IsValidMSAASampleCount( samples ) )
                 {
                     errorOut = "Invalid or duplicate --smokeMSAASamples option (expected 0, 2, 4, 8 or 16)";
-                    return ParseResult::ERROR;
+                    return false;
                 }
                 options._msaaSamples = to_U8( samples );
+                return true;
             }
-            else if ( argument == "--smokeMusic" )
+            if ( ConsumePrefix( argument, "--smokeLogicalCores=", value ) )
             {
-                sawOption = true;
-                if ( options._music )
+                state._sawOption = true;
+                U32 logicalCores = 0u;
+                if ( options._logicalCores != 0u ||
+                     !ParseCount( value, logicalCores ) ||
+                     logicalCores == 0u || logicalCores > MAX_LOGICAL_CORES )
                 {
-                    errorOut = "Duplicate --smokeMusic option";
-                    return ParseResult::ERROR;
+                    errorOut = "Invalid or duplicate --smokeLogicalCores option (expected 1 to 64)";
+                    return false;
                 }
-                options._music = true;
+                options._logicalCores = to_U8( logicalCores );
+                return true;
             }
-            else if ( argument.starts_with( "--smokeBestPractices=" ) )
+            if ( argument == "--smokeMidFrameAllocs" || ConsumePrefix( argument, "--smokeMidFrameAllocs=", value ) )
             {
-                sawOption = true;
-                if ( !ParseOnOffOption( argument, "--smokeBestPractices=", hasBestPractices, options._apiBestPractices ) )
-                {
-                    errorOut = "Invalid or duplicate --smokeBestPractices option (expected on or off)";
-                    return ParseResult::ERROR;
-                }
-            }
-            else if ( argument.starts_with( "--smokeSyncValidation=" ) )
-            {
-                sawOption = true;
-                if ( !ParseOnOffOption( argument, "--smokeSyncValidation=", hasSyncValidation, options._apiSyncValidation ) )
-                {
-                    errorOut = "Invalid or duplicate --smokeSyncValidation option (expected on or off)";
-                    return ParseResult::ERROR;
-                }
-            }
-            else if ( argument.starts_with( "--smokeSyncDebugOutput=" ) )
-            {
-                sawOption = true;
-                if ( !ParseOnOffOption( argument, "--smokeSyncDebugOutput=", hasSyncDebugOutput, options._apiSyncDebugOutput ) )
-                {
-                    errorOut = "Invalid or duplicate --smokeSyncDebugOutput option (expected on or off)";
-                    return ParseResult::ERROR;
-                }
-            }
-            else if ( argument == "--smokeMidFrameAllocs" || argument.starts_with( "--smokeMidFrameAllocs=" ) )
-            {
-                sawOption = true;
-                if ( hasMidFrameAllocs || argument == "--smokeMidFrameAllocs" )
+                state._sawOption = true;
+                if ( state._hasMidFrameAllocs || argument == "--smokeMidFrameAllocs" )
                 {
                     errorOut = "Invalid or duplicate --smokeMidFrameAllocs option";
-                    return ParseResult::ERROR;
+                    return false;
                 }
-                const std::string_view value = argument.substr( std::string_view{ "--smokeMidFrameAllocs=" }.size() );
                 if ( value == "report" )
                 {
                     options._midFrameAllocs = MidFrameAllocMode::REPORT;
@@ -574,92 +569,372 @@ namespace Divide::RenderSmokeTest
                 else
                 {
                     errorOut = "Invalid --smokeMidFrameAllocs mode; expected report or gate";
-                    return ParseResult::ERROR;
+                    return false;
                 }
-                hasMidFrameAllocs = true;
+                state._hasMidFrameAllocs = true;
+                return true;
             }
-            else if ( argument.starts_with( "--smokeCameraScript=" ) )
+            if ( ConsumePrefix( argument, "--smokeCameraScript=", value ) )
             {
-                sawOption = true;
-                const std::string_view value = argument.substr( std::string_view{ "--smokeCameraScript=" }.size() );
-                if ( hasCameraScript )
+                state._sawOption = true;
+                if ( state._hasCameraScript )
                 {
                     errorOut = "Duplicate --smokeCameraScript option";
-                    return ParseResult::ERROR;
+                    return false;
                 }
                 if ( !ValidateCameraScriptName( value, errorOut ) )
                 {
-                    return ParseResult::ERROR;
+                    return false;
                 }
                 options._cameraScript = value;
-                hasCameraScript = true;
+                state._hasCameraScript = true;
+                return true;
             }
-            else if ( argument.starts_with( "--smokeCameraStepUS=" ) )
+            if ( ConsumePrefix( argument, "--smokeCameraStepUS=", value ) )
             {
-                sawOption = true;
+                state._sawOption = true;
                 U32 stepUS = 0u;
-                if ( hasCameraStep ||
-                     !ParseCount( argument.substr( std::string_view{ "--smokeCameraStepUS=" }.size() ), stepUS ) ||
+                if ( state._hasCameraStep ||
+                     !ParseCount( value, stepUS ) ||
                      stepUS > Config::SmokeCapture::MAX_CAMERA_STEP_US )
                 {
                     errorOut = "Invalid or duplicate --smokeCameraStepUS option";
-                    return ParseResult::ERROR;
+                    return false;
                 }
                 options._cameraStepUS = stepUS;
-                hasCameraStep = true;
+                state._hasCameraStep = true;
+                return true;
             }
-            else if ( argument.starts_with( "--smokeFixedCaptureStep" ) )
+            if ( ConsumePrefix( argument, "--smokeResetSimulationAt=", value ) )
             {
-                sawOption = true;
+                state._sawOption = true;
+                return ParseCountOption( value,
+                                         state._hasResetSimulation,
+                                         options._resetSimulationAtPresent,
+                                         "Invalid or duplicate --smokeResetSimulationAt option",
+                                         errorOut );
+            }
+            if ( argument.starts_with( "--smokeFixedCaptureStep" ) )
+            {
+                state._sawOption = true;
                 if ( options._fixedCaptureStep || argument != "--smokeFixedCaptureStep" )
                 {
                     errorOut = "Invalid or duplicate --smokeFixedCaptureStep flag";
-                    return ParseResult::ERROR;
+                    return false;
                 }
                 options._fixedCaptureStep = true;
+                return true;
             }
-            else if ( argument == "--smokeFreezeSimulation" )
+            if ( ConsumePrefix( argument, "--smokeCaptureEvery=", value ) )
             {
-                sawOption = true;
-                if ( options._freezeSimulation )
-                {
-                    errorOut = "Duplicate --smokeFreezeSimulation option";
-                    return ParseResult::ERROR;
-                }
-                options._freezeSimulation = true;
+                state._sawOption = true;
+                return ParseCountOption( value,
+                                         state._hasCaptureEvery,
+                                         options._frameCapture._every,
+                                         "Invalid or duplicate --smokeCaptureEvery option",
+                                         errorOut );
             }
-            else if ( argument.starts_with( "--smokeCaptureEvery=" ) )
+            if ( ConsumePrefix( argument, "--smokeCaptureRange=", value ) )
             {
-                sawOption = true;
-                if ( hasCaptureEvery ||
-                     !ParseCount( argument.substr( std::string_view{ "--smokeCaptureEvery=" }.size() ), options._frameCapture._every ) )
-                {
-                    errorOut = "Invalid or duplicate --smokeCaptureEvery option";
-                    return ParseResult::ERROR;
-                }
-                hasCaptureEvery = true;
-            }
-            else if ( argument.starts_with( "--smokeCaptureRange=" ) )
-            {
-                sawOption = true;
-                if ( hasCaptureRange ||
-                     !ParseCaptureRange( argument.substr( std::string_view{ "--smokeCaptureRange=" }.size() ), options._frameCapture ) )
+                state._sawOption = true;
+                if ( state._hasCaptureRange || !ParseCaptureRange( value, options._frameCapture ) )
                 {
                     errorOut = "Invalid or duplicate --smokeCaptureRange option; expected <first>-<last>";
-                    return ParseResult::ERROR;
+                    return false;
                 }
-                hasCaptureRange = true;
+                state._hasCaptureRange = true;
+                return true;
             }
-            else if ( Util::MatchCommandLineArgument( argument, "disableRenderAPIDebugging" )._kind == Util::CommandLineArgumentKind::FLAG ||
-                      Util::MatchCommandLineArgument( argument, "disableEditor" )._kind == Util::CommandLineArgumentKind::FLAG )
+
+            if ( Util::MatchCommandLineArgument( argument, "disableRenderAPIDebugging" )._kind == Util::CommandLineArgumentKind::FLAG ||
+                 Util::MatchCommandLineArgument( argument, "disableEditor" )._kind == Util::CommandLineArgumentKind::FLAG )
             {
-                incompatible = true;
+                state._incompatible = true;
+            }
+            return true;
+        }
+
+        [[nodiscard]] bool ValidateNoneBackendOptions( Options& options, const ParsedOptionState& state, std::string& errorOut )
+        {
+            const std::array<std::pair<bool, const char*>, 21u> needsPictures
+            {{
+                { options._windowCapture,                            "--smokeWindowCapture"       },
+                { options._renderDocCapture,                         "--smokeRenderDocCapture"    },
+                { options._pipelineTrace,                            "--smokePipelineTrace"       },
+                { options._perfMode,                                 "--smokePerfMode"            },
+                { options._gpuScopeTimings,                          "--smokeGpuScopeTimings"     },
+                { options._serialViewRecording,                      "--smokeSerialViewRecording" },
+                { options._disableBindingCache,                      "--smokeDisableBindingCache" },
+                { options._pausedEditor,                             "--smokeEditorPaused"        },
+                { options._freezeSimulation,                         "--smokeFreezeSimulation"    },
+                { options._fixedCaptureStep,                         "--smokeFixedCaptureStep"    },
+                { options._resetSimulationAtPresent != 0u,           "--smokeResetSimulationAt"   },
+                { options._msaaSamples != MSAA_SAMPLES_FROM_CONFIG,  "--smokeMSAASamples"         },
+                { options._midFrameAllocs != MidFrameAllocMode::OFF, "--smokeMidFrameAllocs"      },
+                { state._hasExpectedGPU,                             "--smokeExpectedGPU"         },
+                { state._hasMaterialView,                            "--smokeMaterialView"        },
+                { state._hasCameraScript || state._hasCameraStep,    "--smokeCameraScript"        },
+                { state._hasCaptureEvery,                            "--smokeCaptureEvery"        },
+                { state._hasCaptureRange,                            "--smokeCaptureRange"        },
+                { state._hasBestPractices,                           "--smokeBestPractices"       },
+                { state._hasSyncValidation,                          "--smokeSyncValidation"      },
+                { state._hasSyncDebugOutput,                         "--smokeSyncDebugOutput"     }
+            }};
+            for ( const auto& [requested, name] : needsPictures )
+            {
+                if ( requested )
+                {
+                    errorOut = std::string{ name } + " needs pictures, a graphics card or a paused simulation; the None backend only runs simulation ticks";
+                    return false;
+                }
+            }
+            options._apiBestPractices = false;
+            return true;
+        }
+
+        [[nodiscard]] bool ValidateCaptureOptions( Options& options, const ParsedOptionState& state, std::string& errorOut )
+        {
+            if ( options._fixedCaptureStep )
+            {
+                if ( !state._hasCaptureEvery && !state._hasCaptureRange )
+                {
+                    errorOut = "--smokeFixedCaptureStep requires --smokeCaptureEvery or --smokeCaptureRange";
+                    return false;
+                }
+                if ( options._freezeSimulation || options._pausedEditor || state._hasCameraStep )
+                {
+                    errorOut = "--smokeFixedCaptureStep sets the camera step to one simulation tick and cannot be combined with "
+                               "--smokeCameraStepUS, --smokeFreezeSimulation or --smokeEditorPaused";
+                    return false;
+                }
+                options._cameraStepUS = FIXED_UPDATE_RATE_US;
+            }
+
+            if ( state._hasCameraStep && !state._hasCameraScript )
+            {
+                errorOut = "--smokeCameraStepUS requires --smokeCameraScript";
+                return false;
+            }
+
+            if ( state._hasCameraScript && options._midFrameAllocs == MidFrameAllocMode::GATE )
+            {
+                errorOut = "--smokeCameraScript cannot be combined with --smokeMidFrameAllocs=gate";
+                return false;
+            }
+
+            if ( state._hasResetSimulation )
+            {
+                if ( options._resetSimulationAtPresent == 0u ||
+                     options._resetSimulationAtPresent >= options._targetPresents )
+                {
+                    errorOut = "--smokeResetSimulationAt must be greater than 0 and less than --smokeFrames";
+                    return false;
+                }
+                if ( options._pausedEditor )
+                {
+                    errorOut = "--smokeResetSimulationAt cannot be combined with --smokeEditorPaused";
+                    return false;
+                }
+                // The reset restores the player camera, so the script's timeline and the capture metadata would stop matching the image
+                if ( state._hasCameraScript )
+                {
+                    errorOut = "--smokeResetSimulationAt cannot be combined with --smokeCameraScript";
+                    return false;
+                }
+                // Reset zeroes scene time, while the fixed capture clock still follows the present count
+                if ( options._fixedCaptureStep )
+                {
+                    errorOut = "--smokeResetSimulationAt cannot be combined with --smokeFixedCaptureStep";
+                    return false;
+                }
+            }
+
+            if ( state._hasCaptureEvery || state._hasCaptureRange )
+            {
+                FrameCaptureRange& range = options._frameCapture;
+                if ( !state._hasCaptureEvery )
+                {
+                    range._every = 1u;
+                }
+                if ( !state._hasCaptureRange )
+                {
+                    range._first = 1u;
+                    range._last = options._targetPresents;
+                }
+                if ( range._last > options._targetPresents )
+                {
+                    errorOut = "--smokeCaptureRange must end at or before --smokeFrames";
+                    return false;
+                }
+                const U32 captureCount = FrameCaptureCount( range );
+                if ( captureCount == 0u || captureCount > Config::SmokeCapture::MAX_FRAMES )
+                {
+                    errorOut = "Frame capture options must select between 1 and " + std::to_string( Config::SmokeCapture::MAX_FRAMES ) + " presents";
+                    return false;
+                }
+                if ( options._backend != Backend::VULKAN || options._perfMode || options._midFrameAllocs != MidFrameAllocMode::OFF )
+                {
+                    errorOut = "Frame captures require Vulkan and cannot be combined with --smokePerfMode or --smokeMidFrameAllocs";
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        [[nodiscard]] bool ValidateParsedOptions( Options& options, const ParsedOptionState& state, std::string& errorOut )
+        {
+            if ( state._hasScene && !state._hasProject )
+            {
+                errorOut = "--smokeScene requires --smokeProject";
+                return false;
+            }
+
+            if ( options._backend == Backend::NONE && !ValidateNoneBackendOptions( options, state, errorOut ) )
+            {
+                return false;
+            }
+
+            if ( options._renderDocCapture && ( options._backend != Backend::VULKAN || !options._supervisorGate ) )
+            {
+                errorOut = "--smokeRenderDocCapture requires Vulkan and the supervisor gate";
+                return false;
+            }
+
+            if ( options._pipelineTrace && options._backend != Backend::VULKAN )
+            {
+                errorOut = "--smokePipelineTrace requires Vulkan";
+                return false;
+            }
+
+            if ( options._perfMode && ( options._pipelineTrace || options._renderDocCapture || options._debugger ) )
+            {
+                errorOut = "--smokePerfMode cannot be combined with pipeline tracing, RenderDoc capture or the debugger";
+                return false;
+            }
+
+            if ( options._gpuScopeTimings && !options._perfMode )
+            {
+                errorOut = "--smokeGpuScopeTimings requires --smokePerfMode";
+                return false;
+            }
+
+            if ( options._disableBindingCache && !options._perfMode )
+            {
+                errorOut = "--smokeDisableBindingCache requires --smokePerfMode";
+                return false;
+            }
+
+            if ( options._logicalCores != 0u && !options._perfMode )
+            {
+                errorOut = "--smokeLogicalCores requires --smokePerfMode";
+                return false;
+            }
+
+            if ( options._perfMode && ( state._hasBestPractices || state._hasSyncValidation || state._hasSyncDebugOutput ) )
+            {
+                errorOut = "--smokePerfMode disables render API validation and cannot be combined with "
+                           "--smokeBestPractices, --smokeSyncValidation or --smokeSyncDebugOutput";
+                return false;
+            }
+
+            if ( state._hasSyncValidation && options._backend != Backend::VULKAN )
+            {
+                errorOut = "--smokeSyncValidation requires Vulkan";
+                return false;
+            }
+
+            if ( state._hasSyncDebugOutput && options._backend != Backend::OPENGL )
+            {
+                errorOut = "--smokeSyncDebugOutput requires OpenGL";
+                return false;
+            }
+
+            if ( options._perfMode )
+            {
+                options._apiBestPractices = false;
+                options._apiSyncValidation = false;
+                options._apiSyncDebugOutput = false;
+            }
+            if ( options._backend != Backend::VULKAN )
+            {
+                options._apiSyncValidation = false;
+            }
+            if ( options._backend != Backend::OPENGL )
+            {
+                options._apiSyncDebugOutput = false;
+            }
+
+            if ( options._midFrameAllocs != MidFrameAllocMode::OFF )
+            {
+#if !DVD_ALLOCATION_TRACKING
+                errorOut = "--smokeMidFrameAllocs requires an instrumented (Debug or Profile) build";
+                return false;
+#else
+                if ( options._targetPresents <= Config::AllocationTracking::SMOKE_WARMUP_PRESENTS )
+                {
+                    errorOut = "--smokeMidFrameAllocs requires --smokeFrames greater than the warmup present count";
+                    return false;
+                }
+
+                if ( options._midFrameAllocs == MidFrameAllocMode::GATE )
+                {
+                    if ( !Memory::HasGlobalNewObserver() )
+                    {
+                        errorOut = "--smokeMidFrameAllocs=gate requires the global operator new observer";
+                        return false;
+                    }
+
+                    if ( options._renderDocCapture ||
+                         options._pipelineTrace ||
+                         options._perfMode ||
+                         options._pausedEditor ||
+                         !options._materialView.empty() ||
+                         options._serialViewRecording )
+                    {
+                        errorOut = "--smokeMidFrameAllocs=gate cannot be combined with RenderDoc capture, pipeline tracing, "
+                                   "perf mode, paused editor, material view, or serial view recording";
+                        return false;
+                    }
+                }
+#endif
+            }
+
+            if ( !ValidateCaptureOptions( options, state, errorOut ) )
+            {
+                return false;
+            }
+
+            if ( state._incompatible || !state._hasOutput || options._outputDirectory.empty() || !state._hasRunID || !IsValidRunID( options._runID ) ||
+                 ( options._backend == Backend::OPENGL ) != state._hasExpectedGPU )
+            {
+                errorOut = "The render smoke test requires an output directory, a valid run ID, API debugging, the editor, "
+                           "and an expected GPU UUID for OpenGL";
+                return false;
+            }
+
+            return true;
+        }
+    }
+
+    ParseResult ParseOptions( const std::span<const std::string_view> arguments, Options& optionsOut, std::string& errorOut,
+                              const StartupCompatibility compatibility )
+    {
+        Options options{};
+        ParsedOptionState state{};
+        state._incompatible = compatibility._disableRenderAPIDebugging || compatibility._disableEditor;
+
+        for ( const std::string_view argument : arguments )
+        {
+            if ( !ParseSingleArgument( argument, options, state, errorOut ) )
+            {
+                return ParseResult::ERROR;
             }
         }
 
-        if ( !mode )
+        if ( !state._hasMode )
         {
-            if ( sawOption )
+            if ( state._sawOption )
             {
                 errorOut = "Smoke options require a render smoke backend";
                 return ParseResult::ERROR;
@@ -667,178 +942,12 @@ namespace Divide::RenderSmokeTest
             return ParseResult::DISABLED;
         }
 
-        if ( hasScene && !hasProject )
+        if ( !ValidateParsedOptions( options, state, errorOut ) )
         {
-            errorOut = "--smokeScene requires --smokeProject";
             return ParseResult::ERROR;
         }
 
-        if ( options._renderDocCapture && ( options._backend != Backend::VULKAN || !options._supervisorGate ) )
-        {
-            errorOut = "--smokeRenderDocCapture requires Vulkan and the supervisor gate";
-            return ParseResult::ERROR;
-        }
-
-        if ( options._pipelineTrace && options._backend != Backend::VULKAN )
-        {
-            errorOut = "--smokePipelineTrace requires Vulkan";
-            return ParseResult::ERROR;
-        }
-
-        if ( options._perfMode && ( options._pipelineTrace || options._renderDocCapture || options._debugger ) )
-        {
-            errorOut = "--smokePerfMode cannot be combined with pipeline tracing, RenderDoc capture or the debugger";
-            return ParseResult::ERROR;
-        }
-
-        if ( options._gpuScopeTimings && !options._perfMode )
-        {
-            errorOut = "--smokeGpuScopeTimings requires --smokePerfMode";
-            return ParseResult::ERROR;
-        }
-
-        if ( options._disableBindingCache && !options._perfMode )
-        {
-            errorOut = "--smokeDisableBindingCache requires --smokePerfMode";
-            return ParseResult::ERROR;
-        }
-
-        if ( options._perfMode && ( hasBestPractices || hasSyncValidation || hasSyncDebugOutput ) )
-        {
-            errorOut = "--smokePerfMode disables render API validation and cannot be combined with "
-                       "--smokeBestPractices, --smokeSyncValidation or --smokeSyncDebugOutput";
-            return ParseResult::ERROR;
-        }
-
-        if ( hasSyncValidation && options._backend != Backend::VULKAN )
-        {
-            errorOut = "--smokeSyncValidation requires Vulkan";
-            return ParseResult::ERROR;
-        }
-
-        if ( hasSyncDebugOutput && options._backend != Backend::OPENGL )
-        {
-            errorOut = "--smokeSyncDebugOutput requires OpenGL";
-            return ParseResult::ERROR;
-        }
-
-        if ( options._perfMode )
-        {
-            options._apiBestPractices = false;
-            options._apiSyncValidation = false;
-            options._apiSyncDebugOutput = false;
-        }
-        if ( options._backend != Backend::VULKAN )
-        {
-            options._apiSyncValidation = false;
-        }
-        if ( options._backend != Backend::OPENGL )
-        {
-            options._apiSyncDebugOutput = false;
-        }
-
-        if ( options._midFrameAllocs != MidFrameAllocMode::OFF )
-        {
-#if !DVD_ALLOCATION_TRACKING
-            errorOut = "--smokeMidFrameAllocs requires an instrumented (Debug or Profile) build";
-            return ParseResult::ERROR;
-#else
-            if ( options._targetPresents <= Config::AllocationTracking::SMOKE_WARMUP_PRESENTS )
-            {
-                errorOut = "--smokeMidFrameAllocs requires --smokeFrames greater than the warmup present count";
-                return ParseResult::ERROR;
-            }
-
-            if ( options._midFrameAllocs == MidFrameAllocMode::GATE )
-            {
-                if ( !Memory::HasGlobalNewObserver() )
-                {
-                    errorOut = "--smokeMidFrameAllocs=gate requires the global operator new observer";
-                    return ParseResult::ERROR;
-                }
-
-                if ( options._renderDocCapture ||
-                     options._pipelineTrace ||
-                     options._perfMode ||
-                     options._pausedEditor ||
-                     !options._materialView.empty() ||
-                     options._serialViewRecording )
-                {
-                    errorOut = "--smokeMidFrameAllocs=gate cannot be combined with RenderDoc capture, pipeline tracing, "
-                               "perf mode, paused editor, material view, or serial view recording";
-                    return ParseResult::ERROR;
-                }
-            }
-#endif
-        }
-
-        if ( options._fixedCaptureStep )
-        {
-            if ( !hasCaptureEvery && !hasCaptureRange )
-            {
-                errorOut = "--smokeFixedCaptureStep requires --smokeCaptureEvery or --smokeCaptureRange";
-                return ParseResult::ERROR;
-            }
-            if ( options._freezeSimulation || options._pausedEditor || hasCameraStep )
-            {
-                errorOut = "--smokeFixedCaptureStep sets the camera step to one simulation tick and cannot be combined with "
-                           "--smokeCameraStepUS, --smokeFreezeSimulation or --smokeEditorPaused";
-                return ParseResult::ERROR;
-            }
-            options._cameraStepUS = FIXED_UPDATE_RATE_US;
-        }
-
-        if ( hasCameraStep && !hasCameraScript )
-        {
-            errorOut = "--smokeCameraStepUS requires --smokeCameraScript";
-            return ParseResult::ERROR;
-        }
-
-        if ( hasCameraScript && options._midFrameAllocs == MidFrameAllocMode::GATE )
-        {
-            errorOut = "--smokeCameraScript cannot be combined with --smokeMidFrameAllocs=gate";
-            return ParseResult::ERROR;
-        }
-
-        if ( hasCaptureEvery || hasCaptureRange )
-        {
-            FrameCaptureRange& range = options._frameCapture;
-            if ( !hasCaptureEvery )
-            {
-                range._every = 1u;
-            }
-            if ( !hasCaptureRange )
-            {
-                range._first = 1u;
-                range._last = options._targetPresents;
-            }
-            if ( range._last > options._targetPresents )
-            {
-                errorOut = "--smokeCaptureRange must end at or before --smokeFrames";
-                return ParseResult::ERROR;
-            }
-            const U32 captureCount = FrameCaptureCount( range );
-            if ( captureCount == 0u || captureCount > Config::SmokeCapture::MAX_FRAMES )
-            {
-                errorOut = "Frame capture options must select between 1 and " + std::to_string( Config::SmokeCapture::MAX_FRAMES ) + " presents";
-                return ParseResult::ERROR;
-            }
-            if ( options._backend != Backend::VULKAN || options._perfMode || options._midFrameAllocs != MidFrameAllocMode::OFF )
-            {
-                errorOut = "Frame captures require Vulkan and cannot be combined with --smokePerfMode or --smokeMidFrameAllocs";
-                return ParseResult::ERROR;
-            }
-        }
-
-        if ( incompatible || !hasOutput || options._outputDirectory.empty() || !hasRunID || !IsValidRunID( options._runID ) ||
-             ( options._backend == Backend::OPENGL ) != hasExpectedGPU )
-        {
-            errorOut = "The render smoke test requires an output directory, a valid run ID, API debugging, the editor, "
-                       "and an expected GPU UUID for OpenGL";
-            return ParseResult::ERROR;
-        }
-
-        optionsOut = std::move( options );
+        optionsOut = MOV( options );
         errorOut.clear();
         return ParseResult::ENABLED;
     }
@@ -875,9 +984,12 @@ namespace Divide::RenderSmokeTest
 
     void Progress::reset( const U32 targetPresents, const bool requireWindowCapture ) noexcept
     {
-        _targetPresents = targetPresents;
-        _requireWindowCapture = requireWindowCapture;
+        _targetPresents          = targetPresents;
+        _requireWindowCapture    = requireWindowCapture;
+        _simulationResetConsumed = false;
+        _countTicks              = false;
         _presentCount.store( 0u );
+        _tickCount.store( 0u );
         _sceneReady.store( false );
         _sceneFrame.store( false );
         _viewPending.store( false );
@@ -885,6 +997,23 @@ namespace Divide::RenderSmokeTest
         _captureComplete.store( false );
         _windowCaptureComplete.store( false );
         _failed.store( false );
+    }
+
+    void Progress::resetForTicks( const U32 targetTicks ) noexcept
+    {
+        reset( targetTicks );
+        _countTicks = true;
+    }
+
+    bool Progress::consumeSimulationReset( const U32 atPresent ) noexcept
+    {
+        if ( atPresent == 0u || _simulationResetConsumed || presentCount() < atPresent )
+        {
+            return false;
+        }
+
+        _simulationResetConsumed = true;
+        return true;
     }
 
     void Progress::markSceneReady() noexcept
@@ -924,6 +1053,16 @@ namespace Divide::RenderSmokeTest
             return false;
         }
         _presentCount.fetch_add( 1u, std::memory_order_relaxed );
+        return true;
+    }
+
+    bool Progress::recordTick( const bool simulationFrozen ) noexcept
+    {
+        if ( !_countTicks || simulationFrozen || _failed.load( std::memory_order_acquire ) || !_sceneReady.load( std::memory_order_acquire ) )
+        {
+            return false;
+        }
+        _tickCount.fetch_add( 1u, std::memory_order_relaxed );
         return true;
     }
 
@@ -982,6 +1121,11 @@ namespace Divide::RenderSmokeTest
     U32 Progress::presentCount() const noexcept
     {
         return _presentCount.load( std::memory_order_relaxed );
+    }
+
+    U32 Progress::tickCount() const noexcept
+    {
+        return _tickCount.load( std::memory_order_relaxed );
     }
 
     bool Progress::sceneReady() const noexcept
@@ -1461,6 +1605,11 @@ namespace Divide::RenderSmokeTest
 
     bool Progress::readyToStop() const noexcept
     {
+        if ( _countTicks )
+        {
+            return !_failed.load( std::memory_order_acquire ) && tickCount() >= _targetPresents;
+        }
+
         return !_failed.load( std::memory_order_acquire ) &&
                _sceneReady.load( std::memory_order_acquire ) &&
                presentCount() >= _targetPresents &&
@@ -1524,7 +1673,14 @@ namespace Divide::RenderSmokeTest
             return false;
         }
 
-        state._progress.reset( state._options._targetPresents, state._options._windowCapture );
+        if ( state._options._backend == Backend::NONE )
+        {
+            state._progress.resetForTicks( state._options._targetPresents );
+        }
+        else
+        {
+            state._progress.reset( state._options._targetPresents, state._options._windowCapture );
+        }
         state._midFrameAllocReducer.reset( state._options._midFrameAllocs,
                                            Config::AllocationTracking::SMOKE_WARMUP_PRESENTS,
                                            state._options._targetPresents );
@@ -1553,22 +1709,24 @@ namespace Divide::RenderSmokeTest
                                      bit( options._frameCapture._every != 0u, OptionBit::FRAME_CAPTURE ),
                                      std::memory_order_relaxed );
             RuntimeOptions::g_msaaSamples.store( options._msaaSamples, std::memory_order_relaxed );
+            RuntimeOptions::g_logicalCores.store( options._logicalCores, std::memory_order_relaxed );
         }
         char msaaText[8]{ "config" };
         if ( state._options._msaaSamples != MSAA_SAMPLES_FROM_CONFIG )
         {
             std::snprintf( msaaText, sizeof( msaaText ), "%u", to_U32( state._options._msaaSamples ) );
         }
-        Emit( "START run=%s target=%u backend=%s project=%s scene=%s music=%u msaa=%s bestPractices=%u syncValidation=%u syncDebugOutput=%u",
+        Emit( "START run=%s target=%u backend=%s project=%s scene=%s music=%u msaa=%s bestPractices=%u syncValidation=%u syncDebugOutput=%u depth=%s",
               state._options._runID.c_str(), state._options._targetPresents,
-              state._options._backend == Backend::VULKAN ? "Vulkan" : "OpenGL",
+              BackendName( state._options._backend ),
               state._options._project.empty() ? "<default>" : state._options._project.c_str(),
               state._options._scene.empty() ? "<first>" : state._options._scene.c_str(),
               state._options._music ? 1u : 0u,
               msaaText,
               state._options._apiBestPractices ? 1u : 0u,
               state._options._apiSyncValidation ? 1u : 0u,
-              state._options._apiSyncDebugOutput ? 1u : 0u );
+              state._options._apiSyncDebugOutput ? 1u : 0u,
+              Config::Depth::REVERSE_Z ? "reversed" : "forward" );
         if ( state._options._fixedCaptureStep )
         {
             Emit( "FIXED_CAPTURE_STEP step_us=%" PRIu64, FIXED_UPDATE_RATE_US );
@@ -1913,6 +2071,15 @@ namespace Divide::RenderSmokeTest
         return true;
     }
 
+    void RecordTick( const bool simulationFrozen ) noexcept
+    {
+        Runtime& state = State();
+        if ( Enabled() && state._progress.recordTick( simulationFrozen ) )
+        {
+            Emit( "TICK count=%u", state._progress.tickCount() );
+        }
+    }
+
     bool InMidFrameAllocMeasurementWindow( const U32 presentsBefore ) noexcept
     {
         if ( !MidFrameAllocsActive() )
@@ -2023,6 +2190,32 @@ namespace Divide::RenderSmokeTest
         return State()._options._cameraStepUS;
     }
 
+    void ReportSimulationReset( const Divide::Scene& scene )
+    {
+        if ( Enabled() )
+        {
+            constexpr std::string_view FORMAT =
+                "[SimulationReset] captured={} rebased={} restored={} memoryBytes={} captureMs={} resetMs={}";
+            const auto& stats = scene.simulationBaseline().stats();
+            Console::printfn( FORMAT,                    //format
+                              stats._capturedTransforms, //args
+                              stats._rebasedTransforms,  //args
+                              stats._restoredTransforms, //args
+                              stats._memoryBytes,        //args
+                              stats._captureMS,          //args
+                              stats._resetMS );          //args
+        }
+    }
+
+    void OnSceneFrameStart( Divide::Scene& scene )
+    {
+        Runtime& state = State();
+        if ( state._progress.consumeSimulationReset( state._options._resetSimulationAtPresent ) )
+        {
+            scene.requestSimulationReset();
+        }
+    }
+
     void ReportCameraScriptStart( const size_t keyCount, const U64 durationUS ) noexcept
     {
         if ( !CameraScriptRequested() )
@@ -2111,6 +2304,29 @@ namespace Divide::RenderSmokeTest
         }
     }
 
+    std::string FormatResultRecord( const Options& options, const std::string_view status, const U32 progress )
+    {
+        const bool pictures = options._backend != Backend::NONE;
+        return fmt::format( "run_id={}\nstatus={}\nbackend={}\n{}={}\ntarget={}\ncapture={}\nwindow_capture={}\n",
+                            options._runID,
+                            status,
+                            BackendName( options._backend ),
+                            ProgressUnit( options._backend ),
+                            progress,
+                            options._targetPresents,
+                            pictures ? "scene.png" : "not_applicable",
+                            !pictures ? "not_applicable" : options._windowCapture ? "editor.png" : "not_requested" );
+    }
+
+    void RecordUserQuit() noexcept
+    {
+        if ( Enabled() )
+        {
+            State()._userQuit = true;
+            Emit( "USER_QUIT %s=%u", ProgressUnit( State()._options._backend ), ProgressCount( State() ) );
+        }
+    }
+
     bool Complete( const bool engineClean ) noexcept
     {
         AllocationTrackerSmokeAccess::ScopedUntracked untracked{};
@@ -2120,7 +2336,8 @@ namespace Divide::RenderSmokeTest
             return engineClean;
         }
 
-        const bool renderSuccess = IsSuccessfulResult( engineClean, state._normalStop, state._progress.readyToStop() );
+        const RunOutcome outcome = ClassifyResult( engineClean, state._normalStop, state._progress.readyToStop(), state._userQuit );
+        const bool renderSuccess = outcome == RunOutcome::SUCCESS;
         if ( renderSuccess && state._pendingSceneChecks.load( std::memory_order_relaxed ) > 0u )
         {
             Fail( "scene_check", "a scene self-check (see the scene's log) was still pending when the run stopped", SCENE_CHECK_FAILURE_EXIT );
@@ -2146,6 +2363,12 @@ namespace Divide::RenderSmokeTest
             extraResultFields = FormatMidFrameAllocRecord( state._options, summary, true );
         }
 
+        const HeatHaze::Counters& heatHaze = HeatHaze::GetCounters();
+        Emit( "HEAT_HAZE drawn=%" PRIu64 " skipped=%" PRIu64 " peak_volumes=%u",
+              heatHaze.drawnFrames.load( std::memory_order_relaxed ),
+              heatHaze.skippedFrames.load( std::memory_order_relaxed ),
+              heatHaze.peakVolumes.load( std::memory_order_relaxed ) );
+
         const VolumetricScattering::Counters& volumetric = VolumetricScattering::GetCounters();
         Emit( "VOLUMETRIC_SCATTERING marched=%" PRIu64 " skipped=%" PRIu64 " history_resets=%" PRIu64 " march=%ux%u lights=%u",
               volumetric.marchedFrames.load( std::memory_order_relaxed ),
@@ -2159,7 +2382,8 @@ namespace Divide::RenderSmokeTest
         const std::string_view warmup = Warmup::FormatReport( Warmup::GetCounters().report(), warmupLine );
         Emit( "%.*s", to_I32( warmup.size() ), warmup.data() );
 
-        Emit( "RESULT status=%s presents=%u", success ? "success" : "failed", state._progress.presentCount() );
+        const char* const status = success ? "success" : outcome == RunOutcome::USER_CLOSED ? "user_closed" : "failed";
+        Emit( "RESULT status=%s %s=%u", status, ProgressUnit( state._options._backend ), ProgressCount( state ) );
 
         const std::filesystem::path resultPath = std::filesystem::path{ state._options._outputDirectory } / "result.txt";
         std::FILE* output = OpenSharedOutput( resultPath );
@@ -2169,13 +2393,8 @@ namespace Divide::RenderSmokeTest
             return false;
         }
 
-        const bool baseWritten = std::fprintf( output, "run_id=%s\nstatus=%s\nbackend=%s\npresents=%u\ntarget=%u\ncapture=scene.png\nwindow_capture=%s\n",
-                                               state._options._runID.c_str(),
-                                               success ? "success" : "failed",
-                                               state._options._backend == Backend::VULKAN ? "Vulkan" : "OpenGL",
-                                               state._progress.presentCount(),
-                                               state._options._targetPresents,
-                                               state._options._windowCapture ? "editor.png" : "not_requested" ) >= 0;
+        const std::string base = FormatResultRecord( state._options, status, ProgressCount( state ) );
+        const bool baseWritten = std::fwrite( base.data(), 1u, base.size(), output ) == base.size();
         if ( CameraScriptRequested() || FreezeSimulationRequested() || FrameCaptureRequested() )
         {
             std::array<char, 2048> line{};
@@ -2207,7 +2426,7 @@ namespace Divide::RenderSmokeTest
             std::fprintf( stderr, "Render smoke test could not finish its result record.\n" );
             return false;
         }
-        return success;
+        return success || outcome == RunOutcome::USER_CLOSED;
     }
 
     std::FILE* BeginFailure( const char* kind ) noexcept
@@ -2225,7 +2444,8 @@ namespace Divide::RenderSmokeTest
         const std::filesystem::path failurePath = std::filesystem::path{ state._options._outputDirectory } / "failure.txt";
         std::FILE* output = OpenSharedOutput( failurePath );
         if ( output == nullptr ||
-             std::fprintf( output, "kind=%s\nrun_id=%s\npresents=%u\n", kind, state._options._runID.c_str(), state._progress.presentCount() ) < 0 ||
+             std::fprintf( output, "kind=%s\nrun_id=%s\n%s=%u\n", kind, state._options._runID.c_str(),
+                           ProgressUnit( state._options._backend ), ProgressCount( state ) ) < 0 ||
              std::fflush( output ) != 0 )
         {
             FailOutput();

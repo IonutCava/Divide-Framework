@@ -52,17 +52,11 @@ SSRPreRenderOperator::SSRPreRenderOperator(GFXDevice& context, PreRenderBatch& p
 
 SSRPreRenderOperator::~SSRPreRenderOperator()
 {
-    WAIT_FOR_CONDITION(ready());
     DestroyResource(_ssrShader);
 }
 bool SSRPreRenderOperator::ready() const noexcept
 {
-    if (Get(_ssrShader)->getState() == ResourceState::RES_LOADED)
-    {
-        return PreRenderOperator::ready();
-    }
-
-    return false;
+    return IsLoaded(_ssrShader) && PreRenderOperator::ready();
 }
 
 void SSRPreRenderOperator::parametersChanged()
@@ -105,7 +99,6 @@ bool SSRPreRenderOperator::execute( const PlayerIndex idx, const CameraSnapshot&
     renderPassCmd->_clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = { VECTOR4_ZERO, true };
     renderPassCmd->_name                                                       = "DO_SSR_PASS";
 
-    // A reflection needs a previous depth sample. Keep the cleared result until history is valid.
     if ( !_context.previousDepthHistoryValid( idx ) )
     {
         GFX::EnqueueCommand<GFX::EndRenderPassCommand>( bufferInOut );
