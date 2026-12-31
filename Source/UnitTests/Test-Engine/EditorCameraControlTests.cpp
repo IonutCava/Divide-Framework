@@ -43,6 +43,16 @@ namespace Divide
             CAPTURE( value.x, value.y, value.z, expected.x, expected.y, expected.z );
             CHECK( value.distance( expected ) < TOLERANCE );
         }
+
+        void CheckProjection( Camera& camera )
+        {
+            const auto isFinite = []( const F32 value ) { return std::isfinite( value ); };
+            const mat4<F32> projection = camera.projectionMatrix();
+            CHECK( std::ranges::all_of( projection.mat, isFinite ) );
+            CHECK( std::ranges::all_of( camera.snapshot()._invProjectionMatrix.mat, isFinite ) );
+            CHECK( projection.m[0][0] > 0.f );
+            CHECK( projection.m[1][1] > 0.f );
+        }
     }
 
     TEST_CASE( "Mouse look turns the editor camera by the distance the mouse moved", "[editor][camera]" )
@@ -328,6 +338,86 @@ namespace Divide
         SECTION( "A scene without objects has no size" )
         {
             CHECK( OverviewBounds( {} )._sphere.radius == 0.f );
+        }
+    }
+
+    TEST_CASE( "Values typed into the camera fields keep the projection usable", "[editor][camera]" )
+    {
+        EditorView view;
+        Camera& camera = view._camera;
+        const CameraSnapshot& snapshot = camera.snapshot();
+
+        SECTION( "Aspect ratio" )
+        {
+            const F32 tooSmall = GENERATE( 0.f, -2.f );
+            SetCameraLens( camera, CameraLensField::ASPECT_RATIO, tooSmall );
+            CHECK( snapshot._aspectRatio == 0.1f );
+            CheckProjection( camera );
+
+            SetCameraLens( camera, CameraLensField::ASPECT_RATIO, 1000.f );
+            CHECK( snapshot._aspectRatio == 10.f );
+            CheckProjection( camera );
+
+            SetCameraLens( camera, CameraLensField::ASPECT_RATIO, 0.5f );
+            CHECK( snapshot._aspectRatio == 0.5f );
+        }
+
+        SECTION( "Vertical field of view" )
+        {
+            const F32 tooSmall = GENERATE( 0.f, -60.f );
+            SetCameraLens( camera, CameraLensField::VERTICAL_FOV, tooSmall );
+            CHECK( snapshot._fov.value == 1.f );
+            CheckProjection( camera );
+
+            const F32 tooLarge = GENERATE( 180.f, 360.f );
+            SetCameraLens( camera, CameraLensField::VERTICAL_FOV, tooLarge );
+            CHECK( snapshot._fov.value == 179.f );
+            CheckProjection( camera );
+
+            SetCameraLens( camera, CameraLensField::VERTICAL_FOV, 75.f );
+            CHECK( snapshot._fov.value == 75.f );
+        }
+
+        SECTION( "Near plane" )
+        {
+            const F32 tooSmall = GENERATE( 0.f, -5.f );
+            SetCameraLens( camera, CameraLensField::NEAR_PLANE, tooSmall );
+            CHECK( snapshot._zPlanes.min == Camera::s_minNearZ );
+            CheckProjection( camera );
+
+            const F32 tooLarge = GENERATE( 1000.f, 5000.f );
+            SetCameraLens( camera, CameraLensField::NEAR_PLANE, tooLarge );
+            CHECK( snapshot._zPlanes.min > 900.f );
+            CHECK( snapshot._zPlanes.min < 1000.f );
+            CHECK( snapshot._zPlanes.max == 1000.f );
+            CheckProjection( camera );
+        }
+
+        SECTION( "Far plane" )
+        {
+            const F32 nearPlane = GENERATE( 0.1f, 50.f, 5.0e8f );
+            const F32 tooSmall  = GENERATE( 0.f, -5.f, 0.1f );
+            CAPTURE( nearPlane, tooSmall );
+            camera.setProjection( float2{ nearPlane, 1.0e9f } );
+            SetCameraLens( camera, CameraLensField::FAR_PLANE, tooSmall );
+            CHECK( snapshot._zPlanes.min == nearPlane );
+            CHECK( snapshot._zPlanes.max > nearPlane );
+            CheckProjection( camera );
+
+            SetCameraLens( camera, CameraLensField::FAR_PLANE, std::numeric_limits<F32>::max() );
+            CHECK( snapshot._zPlanes.max > nearPlane );
+            CheckProjection( camera );
+        }
+
+        SECTION( "The far plane of a shadow camera changes without its near plane" )
+        {
+            constexpr F32 SHADOW_NEAR_PLANE = 0.0001f;
+            camera.setProjection( float4{ -5.f, 5.f, -5.f, 5.f }, float2{ SHADOW_NEAR_PLANE, 80.f } );
+            SetCameraLens( camera, CameraLensField::FAR_PLANE, 0.f );
+            CHECK( snapshot._isOrthoCamera );
+            CHECK( snapshot._zPlanes.min == SHADOW_NEAR_PLANE );
+            CHECK( snapshot._zPlanes.max > SHADOW_NEAR_PLANE );
+            CheckProjection( camera );
         }
     }
 } //namespace Divide

@@ -12,6 +12,7 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 
 #include "Editor/Headers/Editor.h"
+#include "Editor/Headers/EditorCameraControl.h"
 #include "Editor/Headers/FieldEditStarts.h"
 #include "Editor/Headers/NodeCreator.h"
 #include "Geometry/Material/Headers/Material.h"
@@ -214,17 +215,13 @@ namespace Divide
             return false;
         }
 
-        void SetZPlanes( Camera& camera, const float2 zPlanes )
+        /// Includes the current value, or a click on the field would change a camera outside of the limits
+        [[nodiscard]] float2 CameraLensRange( const CameraLensField field,
+                                              const float2 zPlanes,
+                                              const F32 value ) noexcept
         {
-            const CameraSnapshot& snapshot = camera.snapshot();
-            if ( snapshot._isOrthoCamera )
-            {
-                camera.setProjection( camera.orthoRect(), zPlanes );
-            }
-            else
-            {
-                camera.setProjection( snapshot._aspectRatio, snapshot._fov, zPlanes );
-            }
+            const float2 limits = CameraLensLimits( field, zPlanes );
+            return { std::min( limits.min, value ), std::max( limits.max, value ) };
         }
 
         /// A tool, not a scene edit: nothing to undo and nothing to save
@@ -437,6 +434,7 @@ namespace Divide
             {
                 F32 aspect = cam->snapshot()._aspectRatio;
                 EditorComponentField camField = {};
+                camField._range = CameraLensRange( CameraLensField::ASPECT_RATIO, cam->snapshot()._zPlanes, aspect );
                 camField._resetValue = defaultCamera->snapshot()._aspectRatio;
                 camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_ASPECT" );
                 camField._basicType = PushConstantType::FLOAT;
@@ -446,14 +444,16 @@ namespace Divide
                 camField._undoOwnerGUID = target._guid;
                 camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
                 {
-                    live.setAspectRatio( value );
+                    SetCameraLens( live, CameraLensField::ASPECT_RATIO, value );
                 } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
             {
+                const float2 zPlanes = cam->snapshot()._zPlanes;
                 F32 verticalFoV = cam->snapshot()._fov;
                 EditorComponentField camField = {};
                 camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_FOV_VERTICAL" );
+                camField._range = CameraLensRange( CameraLensField::VERTICAL_FOV, zPlanes, verticalFoV );
                 camField._resetValue = Config::EditorCamera::VERTICAL_FOV_DEGREES;
                 camField._basicType = PushConstantType::FLOAT;
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
@@ -462,7 +462,7 @@ namespace Divide
                 camField._undoOwnerGUID = target._guid;
                 camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
                 {
-                    live.setVerticalFoV( Angle::DEGREES_F{ value } );
+                    SetCameraLens( live, CameraLensField::VERTICAL_FOV, value );
                 } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
@@ -477,19 +477,21 @@ namespace Divide
 
                 camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_NEAR_PLANE" );
                 camField._data = &zPlanes.min;
+                camField._range = CameraLensRange( CameraLensField::NEAR_PLANE, zPlanes, zPlanes.min );
                 camField._resetValue = defaultZPlanes.min;
                 camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
                 {
-                    SetZPlanes( live, { value, live.snapshot()._zPlanes.max } );
+                    SetCameraLens( live, CameraLensField::NEAR_PLANE, value );
                 } );
                 sceneChanged = processField( camField ) || sceneChanged;
 
                 camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_FAR_PLANE" );
                 camField._data = &zPlanes.max;
+                camField._range = CameraLensRange( CameraLensField::FAR_PLANE, zPlanes, zPlanes.max );
                 camField._resetValue = defaultZPlanes.max;
                 camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
                 {
-                    SetZPlanes( live, { live.snapshot()._zPlanes.min, value } );
+                    SetCameraLens( live, CameraLensField::FAR_PLANE, value );
                 } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }

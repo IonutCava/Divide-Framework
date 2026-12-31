@@ -65,6 +65,20 @@ namespace Divide
 
     /// Sphere around the objects to show when a scene opens
     [[nodiscard]] BoundingSphere OverviewBounds( std::span<const BoundingBox> objects );
+
+    enum class CameraLensField : U8
+    {
+        ASPECT_RATIO = 0,
+        VERTICAL_FOV, ///< In degrees
+        NEAR_PLANE,
+        FAR_PLANE,
+        COUNT
+    };
+
+    /// Lowest and highest value that gives a camera with these clip planes a usable projection
+    [[nodiscard]] float2 CameraLensLimits( CameraLensField field, float2 zPlanes ) noexcept;
+    /// Clamps the value to the limits
+    void SetCameraLens( Camera& camera, CameraLensField field, F32 value );
 } //namespace Divide
 
 #endif //DVD_EDITOR_CAMERA_CONTROL_H_

@@ -85,6 +85,32 @@ namespace Divide
         {
             return Angle::to_RADIANS( camera.snapshot()._fov ) * 0.5f;
         }
+
+        constexpr F32 MIN_ASPECT_RATIO         = 0.1f;
+        constexpr F32 MAX_ASPECT_RATIO         = 10.f;
+        constexpr F32 MIN_VERTICAL_FOV_DEGREES = 1.f;
+        constexpr F32 MAX_VERTICAL_FOV_DEGREES = 179.f;
+        constexpr F32 MAX_FAR_PLANE            = 1.0e9f;
+        constexpr F32 MIN_CLIP_RANGE           = 0.01f;
+
+        /// Grows with the distance, or rounding would close the gap between two distant planes
+        [[nodiscard]] F32 MinClipRange( const F32 plane ) noexcept
+        {
+            return MIN_CLIP_RANGE * std::max( std::abs( plane ), 1.f );
+        }
+
+        void SetZPlanes( Camera& camera, const float2 zPlanes )
+        {
+            const CameraSnapshot& snapshot = camera.snapshot();
+            if ( snapshot._isOrthoCamera )
+            {
+                camera.setProjection( camera.orthoRect(), zPlanes );
+            }
+            else
+            {
+                camera.setProjection( snapshot._aspectRatio, snapshot._fov, zPlanes );
+            }
+        }
     }
 
     bool EditorCameraControl::IsFlyKey( const Input::KeyCode key ) noexcept
@@ -266,5 +292,47 @@ namespace Divide
         overview.fromBoundingBox( bounds );
         overview._sphere.radius = std::min( overview._sphere.radius, MAX_OVERVIEW_RADIUS );
         return overview;
+    }
+
+    float2 CameraLensLimits( const CameraLensField field, const float2 zPlanes ) noexcept
+    {
+        switch ( field )
+        {
+            case CameraLensField::ASPECT_RATIO: return { MIN_ASPECT_RATIO, MAX_ASPECT_RATIO };
+            case CameraLensField::VERTICAL_FOV: return { MIN_VERTICAL_FOV_DEGREES, MAX_VERTICAL_FOV_DEGREES };
+            case CameraLensField::NEAR_PLANE:
+            {
+                const F32 farPlane = std::min( zPlanes.max, MAX_FAR_PLANE );
+                return { Camera::s_minNearZ, std::max( farPlane - MinClipRange( farPlane ), Camera::s_minNearZ ) };
+            }
+            case CameraLensField::FAR_PLANE:
+            {
+                const F32 minFarPlane = zPlanes.min + MinClipRange( zPlanes.min );
+                return { minFarPlane, std::max( minFarPlane, MAX_FAR_PLANE ) };
+            }
+            default: break;
+        }
+
+        DIVIDE_UNEXPECTED_CALL();
+        return {};
+    }
+
+    void SetCameraLens( Camera& camera, const CameraLensField field, const F32 value )
+    {
+        const float2 zPlanes = camera.snapshot()._zPlanes;
+        const float2 limits  = CameraLensLimits( field, zPlanes );
+        const F32    clamped = CLAMPED( value, limits.min, limits.max );
+        switch ( field )
+        {
+            case CameraLensField::ASPECT_RATIO: camera.setAspectRatio( clamped ); break;
+            case CameraLensField::VERTICAL_FOV: camera.setVerticalFoV( Angle::DEGREES_F{ clamped } ); break;
+            case CameraLensField::NEAR_PLANE:
+            {
+                const F32 minFarPlane = CameraLensLimits( CameraLensField::FAR_PLANE, { clamped, zPlanes.max } ).min;
+                SetZPlanes( camera, { clamped, std::max( zPlanes.max, minFarPlane ) } );
+            } break;
+            case CameraLensField::FAR_PLANE: SetZPlanes( camera, { zPlanes.min, clamped } ); break;
+            default: DIVIDE_UNEXPECTED_CALL(); break;
+        }
     }
 } //namespace Divide
