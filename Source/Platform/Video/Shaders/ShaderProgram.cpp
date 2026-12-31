@@ -37,6 +37,7 @@ extern "C"
 }
 
 #include <vulkan/vulkan.hpp>
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -540,7 +541,7 @@ namespace Divide
             const BinaryHeader header = MakeBinaryHeader( pending->_driverHash, pending->_contentKey, pending->_format, pending->_payload );
             if ( !WriteBinary( pending->_directory, pending->_fileName, header, pending->_payload ) )
             {
-                Console::warnfn( "[ShaderCache] Unable to save driver binary [ {} ]", pending->_fileName.c_str() );
+                Console::warnfn( LOCALE_STR( "WARN_SHADER_SHADERCACHE_UNABLE_SAVE_DRIVER_BINARY" ), pending->_fileName.c_str() );
             }
         } );
         context.taskPool( TaskPoolType::LOW_PRIORITY ).enqueue( *task, TaskPriority::HIGH );
@@ -629,7 +630,7 @@ namespace Divide
                                                std::chrono::hours{ Config::Shaders::CACHE_VARIANT_GRACE_HOURS } );
             if ( removed > 0u )
             {
-                Console::printfn( "[ShaderCache] Removed {} unused folder(s) from [ {} ]", removed, parent.string() );
+                Console::printfn( LOCALE_STR( "LOG_SHADER_SHADERCACHE_REMOVED_UNUSED_FOLDER_S_FROM" ), removed, parent.string() );
             }
         } );
         context.taskPool( TaskPoolType::LOW_PRIORITY ).enqueue( *task );
@@ -758,7 +759,7 @@ namespace Divide
                 {
                     if ( !RefreshSourceHash( directory, it._name.string() ) )
                     {
-                        Console::errorfn( "Shader cache: unable to hash shader source [ {} ]. Shaders using it are rebuilt on every run.", it._name.string() );
+                        Console::errorfn( LOCALE_STR( "ERROR_SHADER_CACHE_UNABLE_HASH_SHADER_SOURCE" ), it._name.string() );
                     }
                 }
             }
@@ -827,7 +828,7 @@ namespace Divide
             { "vec2"       , "_texCoord"},       
             { "flat uvec4" , "_indirectionIDs"}, 
             { "flat uint"  , "_LoDLevel"},       
-            { "flat uint"  , "_SelectionFlag"},       
+            { "flat uint"  , "_viewAttached"},
         };
 
         constexpr const char* crossTypeGLSLHLSL = "#define float2 vec2\n"
@@ -873,6 +874,18 @@ namespace Divide
             passData.append( Util::StringFormat( baseString, "_texCoord1", "_texCoord1" ) );
             passData.append( "\n#endif //USE_SECOND_UV\n" );
 
+            passData.append( "#if defined(ENABLE_VERTEX_OCCLUSION)\n" );
+            passData.append( Util::StringFormat( baseString, "_vertexOcclusion", "_vertexOcclusion" ) );
+            passData.append( "\n#endif //ENABLE_VERTEX_OCCLUSION\n" );
+
+            passData.append( "#if defined(ENABLE_VERTEX_TRANSMISSION)\n" );
+            passData.append( Util::StringFormat( baseString, "_vertexTransmission", "_vertexTransmission" ) );
+            passData.append( "\n#endif //ENABLE_VERTEX_TRANSMISSION\n" );
+
+            passData.append( "#if defined(ENABLE_VERTEX_TINT)\n" );
+            passData.append( Util::StringFormat( baseString, "_vertexTint", "_vertexTint" ) );
+            passData.append( "\n#endif //ENABLE_VERTEX_TINT\n" );
+
             passData.append( "}\n" );
 
             return passData;
@@ -899,6 +912,18 @@ namespace Divide
             AppendToShaderHeader( type, "#if defined(USE_SECOND_UV)" );
             AppendToShaderHeader( type, "    vec2 _texCoord1;" );
             AppendToShaderHeader( type, "#endif //USE_SECOND_UV" );
+
+            AppendToShaderHeader( type, "#if defined(ENABLE_VERTEX_OCCLUSION)" );
+            AppendToShaderHeader( type, "    float _vertexOcclusion;" );
+            AppendToShaderHeader( type, "#endif //ENABLE_VERTEX_OCCLUSION" );
+
+            AppendToShaderHeader( type, "#if defined(ENABLE_VERTEX_TRANSMISSION)" );
+            AppendToShaderHeader( type, "    float _vertexTransmission;" );
+            AppendToShaderHeader( type, "#endif //ENABLE_VERTEX_TRANSMISSION" );
+
+            AppendToShaderHeader( type, "#if defined(ENABLE_VERTEX_TINT)" );
+            AppendToShaderHeader( type, "    vec3 _vertexTint;" );
+            AppendToShaderHeader( type, "#endif //ENABLE_VERTEX_TINT" );
         };
 
         // Initialize GLSW
@@ -988,8 +1013,19 @@ namespace Divide
         AppendToShaderHeader( ShaderType::COUNT, "#define MAX_SHADOW_CASTING_DIR_LIGHTS " + Util::to_string( Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define MAX_SHADOW_CASTING_POINT_LIGHTS " + Util::to_string( Config::Lighting::MAX_SHADOW_CASTING_POINT_LIGHTS ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define MAX_SHADOW_CASTING_SPOT_LIGHTS " + Util::to_string( Config::Lighting::MAX_SHADOW_CASTING_SPOT_LIGHTS ) );
+        AppendToShaderHeader( ShaderType::COUNT, "#define PLANAR_FILTER_LEVEL_COUNT float(" + Util::to_string( to_U32( Config::PlanarFilter::LEVEL_COUNT ) ) + ")" );
+        AppendToShaderHeader( ShaderType::COUNT, "#define PLANAR_FILTER_MIN_ROUGHNESS " + Util::to_string( Config::PlanarFilter::MIN_ROUGHNESS ) + "f" );
+        AppendToShaderHeader( ShaderType::COUNT, "#define PLANAR_FILTER_MAX_ROUGHNESS " + Util::to_string( Config::PlanarFilter::MAX_ROUGHNESS ) + "f" );
+        AppendToShaderHeader( ShaderType::COUNT, "#define PLANAR_FILTER_FADE_START " + Util::to_string( Config::PlanarFilter::FADE_START ) + "f" );
+        AppendToShaderHeader( ShaderType::COUNT, Util::StringFormat( "#define PLANAR_FILTER_MAX_SHARPNESS {:.3f}f", Config::PlanarFilter::MAX_CONTACT_SHARPNESS ) );
+        AppendToShaderHeader( ShaderType::COUNT, "#define PLANAR_REFLECTION_SHIFT_SCALE " + Util::to_string( Config::PlanarFilter::SHIFT_SCALE ) + "f" );
+        AppendToShaderHeader( ShaderType::COUNT, "#define PLANAR_REFLECTION_MAX_SHIFT " + Util::to_string( Config::PlanarFilter::MAX_SHIFT ) + "f" );
         AppendToShaderHeader( ShaderType::COUNT, "#define WORLD_AO_LEVEL_COUNT " + Util::to_string( Config::Lighting::WORLD_AO_LEVEL_COUNT ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define WORLD_AO_RESOLUTION " + Util::to_string( Config::Lighting::WORLD_AO_RESOLUTION ) );
+        AppendToShaderHeader( ShaderType::COUNT, Util::StringFormat( "#define CLOUD_PATTERN_PERIOD {:.1f}f", Config::Sky::CLOUD_PATTERN_PERIOD_METRES ) );
+        AppendToShaderHeader( ShaderType::COUNT, Util::StringFormat( "#define CLOUD_HORIZON_FADE_HEIGHT {:.3f}f", Config::Sky::CLOUD_HORIZON_FADE_HEIGHT ) );
+        AppendToShaderHeader( ShaderType::COUNT, Util::StringFormat( "#define CLOUD_SHADOW_FADE_METRES {:.1f}f", Config::Sky::CLOUD_SHADOW_FADE_METRES ) );
+        AppendToShaderHeader( ShaderType::COUNT, Util::StringFormat( "#define CLOUD_SHADOW_REFERENCE_METRES {:.1f}f", Config::Sky::CLOUD_SHADOW_REFERENCE_METRES ) );
         if ( !config.rendering.shadowMapping.enabled )
         {
             AppendToShaderHeader( ShaderType::FRAGMENT, "#define DISABLE_WORLD_AO" );
@@ -1061,15 +1097,15 @@ namespace Divide
         AppendToShaderHeader( ShaderType::COMPUTE, "#define COMP_ONLY_R ACCESS_R" );
         AppendToShaderHeader( ShaderType::COMPUTE, "#define COMP_ONLY_RW ACCESS_RW" );
 
-        AppendToShaderHeader( ShaderType::COUNT, "#define AND(a, b) (a * b)" );
-        AppendToShaderHeader( ShaderType::COUNT, "#define OR(a, b) min(a + b, 1.f)" );
+        AppendToShaderHeader( ShaderType::COUNT, "#define AND(a, b) ((a) * (b))" );
+        AppendToShaderHeader( ShaderType::COUNT, "#define OR(a, b) min((a) + (b), 1.f)" );
 
-        AppendToShaderHeader( ShaderType::COUNT, "#define XOR(a, b) ((a + b) % 2)" );
-        AppendToShaderHeader( ShaderType::COUNT, "#define NOT(X) (1.f - X)" );
-        AppendToShaderHeader( ShaderType::COUNT, "#define Squared(X) (X * X)" );
+        AppendToShaderHeader( ShaderType::COUNT, "#define XOR(a, b) (((a) + (b)) % 2)" );
+        AppendToShaderHeader( ShaderType::COUNT, "#define NOT(X) (1.f - (X))" );
+        AppendToShaderHeader( ShaderType::COUNT, "#define Squared(X) ((X) * (X))" );
         AppendToShaderHeader( ShaderType::COUNT, "#define Round(X) floor((X) + .5f)" );
         AppendToShaderHeader( ShaderType::COUNT, "#define Saturate(X) clamp(X, 0, 1)" );
-        AppendToShaderHeader( ShaderType::COUNT, "#define Mad(a, b, c) (a * b + c)" );
+        AppendToShaderHeader( ShaderType::COUNT, "#define Mad(a, b, c) ((a) * (b) + (c))" );
 
         AppendToShaderHeader( ShaderType::COUNT, "#define GLOBAL_WATER_BODIES_COUNT " + Util::to_string( GLOBAL_WATER_BODIES_COUNT ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define GLOBAL_PROBE_COUNT " + Util::to_string( GLOBAL_PROBE_COUNT ) );
@@ -1119,6 +1155,21 @@ namespace Divide
         AppendToShaderHeader( ShaderType::COUNT, "#if defined(COMPUTE_TBN) && !defined(ENABLE_TBN)" );
         AppendToShaderHeader( ShaderType::COUNT, "#   define ENABLE_TBN" );
         AppendToShaderHeader( ShaderType::COUNT, "#endif //COMPUTE_TBN && !ENABLE_TBN" );
+
+        // A material asks for occlusion of its indirect light from its vertex stage with USE_VERTEX_OCCLUSION. Only lit
+        // passes carry it.
+        AppendToShaderHeader( ShaderType::COUNT, "#if defined(USE_VERTEX_OCCLUSION) && !defined(DEPTH_PASS)" );
+        AppendToShaderHeader( ShaderType::COUNT, "#   define ENABLE_VERTEX_OCCLUSION" );
+        AppendToShaderHeader( ShaderType::COUNT, "#endif //USE_VERTEX_OCCLUSION && !DEPTH_PASS" );
+
+        // A material whose thin surfaces pass light through asks for it with USE_VERTEX_TRANSMISSION and gives the share
+        // from its vertex stage. Only lit passes carry it.
+        AppendToShaderHeader( ShaderType::COUNT, "#if defined(USE_VERTEX_TRANSMISSION) && !defined(DEPTH_PASS)" );
+        AppendToShaderHeader( ShaderType::COUNT, "#   define ENABLE_VERTEX_TRANSMISSION" );
+        AppendToShaderHeader( ShaderType::COUNT, "#endif //USE_VERTEX_TRANSMISSION && !DEPTH_PASS" );
+        AppendToShaderHeader( ShaderType::COUNT, "#if defined(USE_VERTEX_TINT) && !defined(DEPTH_PASS)" );
+        AppendToShaderHeader( ShaderType::COUNT, "#   define ENABLE_VERTEX_TINT" );
+        AppendToShaderHeader( ShaderType::COUNT, "#endif //USE_VERTEX_TINT && !DEPTH_PASS" );
 
         AppendToShaderHeader( ShaderType::GEOMETRY, "#if !defined(INPUT_PRIMITIVE_SIZE)" );
         AppendToShaderHeader( ShaderType::GEOMETRY, "#   define INPUT_PRIMITIVE_SIZE 1" );
@@ -1202,6 +1253,7 @@ namespace Divide
     std::atomic_bool ShaderModule::s_modulesRemoved;
     SharedMutex ShaderModule::s_shaderNameLock;
     NO_DESTROY ShaderModule::ShaderMap ShaderModule::s_shaderNameMap;
+    NO_DESTROY vector<ShaderModule_uptr> ShaderModule::s_retiredModules;
 
     void ShaderModule::Idle( const bool fast )
     {
@@ -1215,6 +1267,13 @@ namespace Divide
         if ( s_modulesRemoved.compare_exchange_strong(expected, false) )
         {
             LockGuard<SharedMutex> w_lock( s_shaderNameLock );
+            dvd_erase_if( s_retiredModules,
+                          []( const ShaderModule_uptr& module )
+                          {
+                              LockGuard<Mutex> parentLock( module->_parentLock );
+                              return module->_parents.empty();
+                          } );
+
             for ( auto it = s_shaderNameMap.begin(); it != s_shaderNameMap.end(); )
             {
                 ShaderModule* shaderModule = it->second.get();
@@ -1240,6 +1299,21 @@ namespace Divide
     {
         LockGuard<SharedMutex> w_lock( s_shaderNameLock );
         s_shaderNameMap.clear();
+        s_retiredModules.clear();
+    }
+
+    ShaderModule* ShaderModule::StoreLocked( const U64 nameHash, ShaderModule_uptr&& module )
+    {
+        ShaderModule_uptr& slot = s_shaderNameMap[nameHash];
+        if ( slot != nullptr )
+        {
+            module->_generation = slot->_generation + 1u;
+            s_retiredModules.push_back( MOV( slot ) );
+            s_modulesRemoved.store( true );
+        }
+
+        slot = MOV( module );
+        return slot.get();
     }
 
     ShaderModule* ShaderModule::GetShader( const std::string_view name )
@@ -1259,11 +1333,10 @@ namespace Divide
         return nullptr;
     }
 
-    ShaderModule::ShaderModule( GFXDevice& context, const std::string_view name, const U32 generation )
+    ShaderModule::ShaderModule( GFXDevice& context, const std::string_view name )
         : GUIDWrapper()
         , GraphicsResource( context, Type::SHADER, getGUID(), _ID( name ) )
         , _name( name )
-        , _generation( generation )
     {
     }
 
@@ -1919,7 +1992,7 @@ namespace Divide
 
                 if ( frame._output.empty() )
                 {
-                    Console::errorfn( "Empty shader include: {}", frame._name );
+                    Console::errorfn( LOCALE_STR( "ERROR_SHADER_EMPTY_SHADER_INCLUDE" ), frame._name );
                     abandon();
                     return;
                 }
@@ -1979,7 +2052,7 @@ namespace Divide
             const auto match = ctre::match<Paths::g_includePattern>( line );
             if ( !match )
             {
-                Console::errorfn( "Invalid shader include in [{}] at line {}: {}", frame._name, lineNumber, line );
+                Console::errorfn( LOCALE_STR( "ERROR_SHADER_INVALID_SHADER_INCLUDE_LINE" ), frame._name, lineNumber, line );
                 abandon();
                 return;
             }
@@ -1995,7 +2068,7 @@ namespace Divide
                  ( blockComment && ( blockEnd == string::npos ||
                                      line.find_first_not_of( " \t", blockEnd + 2u ) != string::npos ) ) )
             {
-                Console::errorfn( "Invalid shader include in [{}] at line {}: {}", frame._name, lineNumber, line );
+                Console::errorfn( LOCALE_STR( "ERROR_SHADER_INVALID_SHADER_INCLUDE_LINE" ), frame._name, lineNumber, line );
                 abandon();
                 return;
             }
@@ -2014,7 +2087,7 @@ namespace Divide
             }
             if ( !found )
             {
-                Console::errorfn( "Invalid shader include type in [{}] at line {}: {}", frame._name, lineNumber, includeFile );
+                Console::errorfn( LOCALE_STR( "ERROR_SHADER_INVALID_SHADER_INCLUDE_TYPE_LINE" ), frame._name, lineNumber, includeFile );
                 abandon();
                 return;
             }
@@ -2024,7 +2097,7 @@ namespace Divide
             {
                 if ( frames[i]->_atomID == atomID )
                 {
-                    Console::errorfn( "Cyclic shader include in [{}] at line {}: {}", frame._name, lineNumber, includeFile );
+                    Console::errorfn( LOCALE_STR( "ERROR_SHADER_CYCLIC_SHADER_INCLUDE_LINE" ), frame._name, lineNumber, includeFile );
                     abandon();
                     return;
                 }
@@ -2732,7 +2805,7 @@ namespace Divide
         }
         if ( s_useShaderCache && !SourceFingerprint( loadDataInOut._sourceFile.c_str(), atomIDs, loadDataInOut._sourceFingerprint ) )
         {
-            Console::errorfn( "Shader cache: no source hash for shader [ {} ] or one of its atoms. It is rebuilt on every run.", loadDataInOut._shaderName.c_str() );
+            Console::errorfn( LOCALE_STR( "ERROR_SHADER_CACHE_NO_SOURCE_HASH_SHADER" ), loadDataInOut._shaderName.c_str() );
         }
         SaveToCache( LoadData::ShaderCacheType::GLSL, loadDataInOut, atomIDs );
 
@@ -2833,7 +2906,7 @@ namespace Divide
             const U8 blockIndex = FindUniformBlockIndex( uniformBlocksInOut, loadDataInOut._uniforms );
             if ( blockIndex == Reflection::INVALID_BINDING_INDEX )
             {
-                Console::errorfn( "Shader program [{}] requires more than two distinct loose-uniform blocks.", programName );
+                Console::errorfn( LOCALE_STR( "ERROR_SHADER_PROGRAM_REQUIRES_MORE_THAN_TWO" ), programName );
                 glslCodeOut.clear();
                 return;
             }

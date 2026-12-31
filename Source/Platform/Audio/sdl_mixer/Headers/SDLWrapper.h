@@ -119,15 +119,13 @@ private:
     F32 _soundGain = 1.f;
     MusicMap _musicMap;
     SoundMap _soundMap;
-    /// Interleaved samples of a fixed-step frame capture, and the present that shows each of its simulation ticks
-    vector<F32> _offlineSamples;
-    vector<U32> _offlineTickPresents;
-    /// Zero unless this run mixes offline
-    SDL_AudioSpec _offlineSpec{};
+    vector<F32> _offlineSamples; // Interleaved
+    vector<U32> _offlineTickPresents; // The present that shows each tick
     MIX_Mixer* _musicMixer = nullptr;
     MIX_Mixer* _soundMixer = nullptr;
     MIX_Track* _activeSong = nullptr; 
     std::array<SoundEntry*, MAX_SOUND_BUFFERS> _activeSoundChannels{};
+    SDL_AudioSpec _offlineSpec{}; // Zero unless this run mixes offline
     SDL_PropertiesID _activeSongProperties{0};
     TrackDetails _activeSongDetails{};
 };

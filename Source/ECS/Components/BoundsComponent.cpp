@@ -120,6 +120,13 @@ void BoundsComponent::collisionsEnabled(const bool enabled)
     }
 }
 
+void BoundsComponent::onNodeReplaced() noexcept
+{
+    // The new node counts its bounds changes from zero
+    _sourceBoundsRevision = U64_MAX;
+    _boundsChanges        = {};
+}
+
 void BoundsComponent::flagBoundingBoxDirty(const U32 transformMask, const bool recursive) {
     PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
@@ -217,8 +224,7 @@ void BoundsComponent::appendChildBBs()
     _boundingSphere.fromBoundingBox(_boundingBox);
     if (BoundingSphereChanged(previous, _boundingSphere))
     {
-        _parentSGN->sceneGraph()->invalidateShadowBounds(
-            *_parentSGN, previous, _parentSGN->usageContext() == NodeUsageContext::NODE_STATIC);
+        _previousBounds.record( previous );
     }
 }
 

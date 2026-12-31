@@ -31,6 +31,8 @@ FORCE_INLINE void SDL_CHECKED(Func&& func, Args&&... args)
     }
 }
 
+constexpr SDL_AudioSpec OFFLINE_SPEC{ SDL_AUDIO_F32, 2, 48000 };
+
 static MIX_Audio* load_audio(MIX_Mixer* mixer, const char* path, const bool predecode, const bool reportErrors)
 {
     const auto reportError = [reportErrors](const char* file, const char* error)
@@ -50,7 +52,7 @@ static MIX_Audio* load_audio(MIX_Mixer* mixer, const char* path, const bool pred
         {
             if (reportErrors)
             {
-                Console::errorfn("MIDI playback requires DIVIDE_MIDI_SOUNDFONT to name a readable SoundFont: {}", path);
+                Console::errorfn(LOCALE_STR( "ERROR_SFX_MIDI_PLAYBACK_REQUIRES_DIVIDE_MIDI_SOUNDFONT" ), path);
             }
             return nullptr;
         }
@@ -117,6 +119,27 @@ ErrorCode SDL_API::initAudioAPI()
         // with fewer channels than a surround device makes positional sounds write past the end of its mix buffer.
         // Open in the device's own format, then reopen only to bring it within the Config::Audio limits.
         _soundMixer = MIX_CreateMixerDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, nullptr);
+
+        // A machine without a sound device plays in silence. SDL's dummy driver takes as long as a real device, so sounds
+        // still end when they should. A driver that was asked for by name must work, and is not replaced.
+        // SDL reads the hint when its audio subsystem starts. MIX_Init() does not start it, but MIX_CreateMixerDevice() does,
+        // and stops it again on failure. So the second call sees the new hint, unless other code keeps the subsystem running.
+        const char* requestedDriver = SDL_GetHint(SDL_HINT_AUDIO_DRIVER);
+        const bool silent = _soundMixer == nullptr && (requestedDriver == nullptr || requestedDriver[0] == '\0');
+        SCOPE_EXIT
+        {
+            if (silent)
+            {
+                SDL_ResetHint(SDL_HINT_AUDIO_DRIVER);
+            }
+        };
+        if (silent)
+        {
+            Console::warnfn(LOCALE_STR("SDL_NO_SOUND_DEVICE"), SDL_GetError());
+            SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
+            _soundMixer = MIX_CreateMixerDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, nullptr);
+        }
+
         SDL_AudioSpec spec{};
         if (_soundMixer == nullptr || !MIX_GetMixerFormat(_soundMixer, &spec))
         {
@@ -139,20 +162,19 @@ ErrorCode SDL_API::initAudioAPI()
             Console::errorfn("{}", SDL_GetError());
             return ErrorCode::SDL_AUDIO_MIX_INIT_ERROR;
         }
-        Console::printfn("SDL mixer: {} channel(s) at {} Hz (device {} channel(s) at {} Hz)", spec.channels, spec.freq, deviceChannels, deviceFrequency);
+        Console::printfn(LOCALE_STR( "LOG_SFX_SDL_MIXER_CHANNEL_S_HZ_DEVICE" ), spec.channels, spec.freq, deviceChannels, deviceFrequency);
         if (RenderSmokeTest::FixedCaptureStepRequested())
         {
-            // The capture steps the simulation slower than real time, so a device would play sounds out of step with the
-            // frames. Mix one simulation tick at a time instead and write the result beside the frames at shutdown.
+            // A fixed-step capture runs slower than real time, so sounds from a device would drift from its frames
             MIX_DestroyMixer(_soundMixer);
-            _offlineSpec = SDL_AudioSpec{ SDL_AUDIO_F32, 2, 48000 };
+            _offlineSpec = OFFLINE_SPEC;
             _soundMixer = MIX_CreateMixer(&_offlineSpec);
             if (_soundMixer == nullptr)
             {
                 Console::errorfn("{}", SDL_GetError());
                 return ErrorCode::SDL_AUDIO_MIX_INIT_ERROR;
             }
-            Console::printfn("SDL mixer: mixing sounds offline for a fixed-step capture, {} channel(s) at {} Hz", _offlineSpec.channels, _offlineSpec.freq);
+            Console::printfn(LOCALE_STR( "LOG_SFX_SDL_MIXER_OFFLINE" ), _offlineSpec.channels, _offlineSpec.freq);
         }
         _activeSongDetails._sfx = &_owner;
         _activeSongDetails._isMusic = true;
@@ -193,7 +215,7 @@ void SDL_API::advanceOfflineMix(const U64 durationUS)
     // MIX_Generate fills the whole buffer and returns how much of it any track mixed into, so only < 0 is a failure
     if (MIX_Generate(_soundMixer, _offlineSamples.data() + offset, bytes) < 0)
     {
-        Console::errorfn("SDL mixer: offline mix failed: {}", SDL_GetError());
+        Console::errorfn(LOCALE_STR( "ERROR_SFX_SDL_OFFLINE_MIX_FAILED" ), SDL_GetError());
     }
     // This tick shows in the frame that presents next
     _offlineTickPresents.push_back(RenderSmokeTest::PresentCount() + 1u);
@@ -206,10 +228,12 @@ void SDL_API::writeOfflineMix()
         return;
     }
 
-    const std::string wav = OfflineAudio::EncodeWav(_offlineSamples, to_U16(_offlineSpec.channels), to_U32(_offlineSpec.freq));
+    const U16 channels = to_U16(_offlineSpec.channels);
+    const U32 frequencyHz = to_U32(_offlineSpec.freq);
+    const std::string wav = OfflineAudio::EncodeWav(_offlineSamples, channels, frequencyHz);
     if (wav.empty())
     {
-        Console::errorfn("SDL mixer: the offline mix is too long for a WAV file");
+        Console::errorfn(LOCALE_STR( "ERROR_SFX_SDL_OFFLINE_MIX_TOO_LONG" ));
         return;
     }
 
@@ -219,14 +243,15 @@ void SDL_API::writeOfflineMix()
         ticks.append(Util::StringFormat("{} {}\n", i, _offlineTickPresents[i]));
     }
 
-    const ResourcePath directory{ RenderSmokeTest::OutputDirectory() };
+    const std::string& output = RenderSmokeTest::OutputDirectory();
+    const ResourcePath directory{ output };
     if (writeFile(directory, "audio.wav", wav.data(), wav.size(), FileType::BINARY) != FileError::NONE ||
         writeFile(directory, "audio-ticks.txt", ticks.data(), ticks.size(), FileType::TEXT) != FileError::NONE)
     {
-        Console::errorfn("SDL mixer: unable to write the offline mix to {}", RenderSmokeTest::OutputDirectory());
+        Console::errorfn(LOCALE_STR( "ERROR_SFX_SDL_OFFLINE_MIX_WRITE" ), output);
         return;
     }
-    Console::printfn("SDL mixer: wrote {} tick(s) of offline sound to {}", _offlineTickPresents.size(), RenderSmokeTest::OutputDirectory());
+    Console::printfn(LOCALE_STR( "LOG_SFX_SDL_OFFLINE_MIX_WRITTEN" ), _offlineTickPresents.size(), output);
 }
 
 void SDL_API::closeAudioAPI()

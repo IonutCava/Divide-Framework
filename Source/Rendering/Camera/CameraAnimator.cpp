@@ -8,6 +8,7 @@
 
 #include <cmath>
 #include <limits>
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -547,19 +548,19 @@ namespace Divide
 
         if ( !std::isfinite( options._speed ) || !std::isfinite( options._duration ) )
         {
-            Console::errorfn( "CameraAnimator::Play rejected: non-finite speed ({}) or duration ({})", options._speed, options._duration );
+            Console::errorfn( LOCALE_STR( "ERROR_CAMERA_CAMERAANIMATOR_PLAY_REJECTED_NON_FINITE_SPEED" ), options._speed, options._duration );
             return INVALID_CAMERA_PLAYBACK;
         }
 
         CameraPlayOptions sanitized = options;
         if ( sanitized._speed > MAX_SPEED )
         {
-            Console::warnfn( "CameraAnimator::Play clamped speed {} to {}", sanitized._speed, MAX_SPEED );
+            Console::warnfn( LOCALE_STR( "WARN_CAMERA_CAMERAANIMATOR_PLAY_CLAMPED_SPEED" ), sanitized._speed, MAX_SPEED );
             sanitized._speed = MAX_SPEED;
         }
         if ( sanitized._duration > CameraTrack::MAX_KEY_TIME )
         {
-            Console::warnfn( "CameraAnimator::Play clamped duration {} to {}", sanitized._duration, CameraTrack::MAX_KEY_TIME );
+            Console::warnfn( LOCALE_STR( "WARN_CAMERA_CAMERAANIMATOR_PLAY_CLAMPED_DURATION" ), sanitized._duration, CameraTrack::MAX_KEY_TIME );
             sanitized._duration = CameraTrack::MAX_KEY_TIME;
         }
         sanitized._speed = std::max( sanitized._speed, 0.f );
@@ -612,14 +613,14 @@ namespace Divide
     {
         if ( !std::isfinite( seconds ) )
         {
-            Console::errorfn( "CameraAnimator::Seek rejected: non-finite seconds ({})", seconds );
+            Console::errorfn( LOCALE_STR( "ERROR_CAMERA_CAMERAANIMATOR_SEEK_REJECTED_NON_FINITE_SECONDS" ), seconds );
             return;
         }
 
         F32 bounded = std::max( seconds, 0.f );
         if ( bounded > CameraTrack::MAX_KEY_TIME )
         {
-            Console::warnfn( "CameraAnimator::Seek clamped {} seconds to {}", seconds, CameraTrack::MAX_KEY_TIME );
+            Console::warnfn( LOCALE_STR( "WARN_CAMERA_CAMERAANIMATOR_SEEK_CLAMPED_SECONDS" ), seconds, CameraTrack::MAX_KEY_TIME );
             bounded = CameraTrack::MAX_KEY_TIME;
         }
 
@@ -757,6 +758,50 @@ namespace Divide
         return id;
     }
 
+    void CameraAnimator::ResetCamera( Camera& camera )
+    {
+        const I64 cameraGUID = camera.getGUID();
+
+        // Other cameras' requests are applied now, because requeueing could put them behind newer ones
+        g_requestBatch.clear();
+        {
+            Request request{};
+            while ( g_requests.try_dequeue( request ) )
+            {
+                g_requestBatch.emplace_back( MOV( request ) );
+                request = {};
+            }
+        }
+        erase_if( g_requestBatch,
+                  [cameraGUID]( const Request& request )
+                  {
+                      if ( request._type == RequestType::PLAY && request._cameraGUID == cameraGUID )
+                      {
+                          ClearPendingPlay( request._id );
+                          const bool ret = ConsumePendingStop( request._id );
+                          DIVIDE_UNUSED( ret );
+                          return true;
+                      }
+                      return request._type == RequestType::STOP_CAMERA && request._cameraGUID == cameraGUID;
+                  } );
+        ProcessRequestBatch();
+
+        erase_if( g_playbacks,
+                  [&camera, cameraGUID]( const Playback& playback )
+                  {
+                      if ( playback._cameraGUID != cameraGUID )
+                      {
+                          return false;
+                      }
+
+            if ( playback._started && camera.mode() == Camera::Mode::SCRIPTED )
+            {
+                camera.mode( playback._previousMode );
+            }
+            return true;
+        } );
+    }
+
     void CameraAnimator::Reset()
     {
         Request request{};
@@ -817,7 +862,7 @@ namespace Divide
         return true;
     }
 
-    bool CameraAnimator::GetDepthOfField( const Camera& camera, float2& focalDepthAndApertureOut ) noexcept
+    bool CameraAnimator::GetDepthOfField( const Camera& camera, float2& focalDepthAndApertureOut, std::optional<DepthOfFieldBlur>& blurOut ) noexcept
     {
         const Playback* playback = FindStarted( camera.getGUID() );
         if ( playback == nullptr || !HasChannel( playback->_track->channels(), CameraTrackChannel::DEPTH_OF_FIELD ) )
@@ -826,6 +871,7 @@ namespace Divide
         }
 
         focalDepthAndApertureOut = playback->_depthOfField;
+        blurOut = playback->_track->depthOfFieldBlur();
         return true;
     }
 
