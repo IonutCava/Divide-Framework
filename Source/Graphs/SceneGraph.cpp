@@ -186,12 +186,24 @@ namespace Divide
         _staticGeometryRevision.fetch_add( 1u, std::memory_order_relaxed );
     }
 
-    void SceneGraph::invalidateWorldAO( const SceneGraphNode& node ) noexcept
+    void SceneGraph::invalidateWorldAO( const SceneGraphNode& node, const bool previouslyStatic,
+                                        const bool previouslyCastShadows ) noexcept
     {
         const RenderingComponent* rendering = node.get<RenderingComponent>();
-        if (rendering != nullptr && rendering->worldAOContributor())
+        if (rendering != nullptr && rendering->affectsWorldAO())
         {
             invalidateWorldAO();
+        }
+        invalidateStaticShadows( node, previouslyStatic, previouslyCastShadows );
+    }
+
+    void SceneGraph::invalidateStaticShadows( const SceneGraphNode& node, const bool previouslyStatic,
+                                              const bool previouslyCastShadows ) noexcept
+    {
+        const bool isStatic = previouslyStatic || node.usageContext() == NodeUsageContext::NODE_STATIC;
+        if ( isStatic && IsShadowCaster( node, previouslyCastShadows ) )
+        {
+            _staticShadowRevision.fetch_add( 1u, std::memory_order_relaxed );
         }
     }
 
@@ -218,7 +230,7 @@ namespace Divide
         {
             return;
         }
-        invalidateWorldAO(node);
+        invalidateWorldAO( node, previousStatic, previouslyCastShadows );
         const BoundsComponent* bounds = node.get<BoundsComponent>();
         if ( bounds != nullptr && IsShadowCaster(node, previouslyCastShadows) )
         {
@@ -263,7 +275,7 @@ namespace Divide
                 BoundingBox worldBounds = localBounds;
                 if ( !ValidBounds( worldBounds ) ) [[unlikely]]
                 {
-                    Console::errorfn( "Invalid static geometry bounds for scene node {}", node->name().c_str() );
+                    Console::errorfn( LOCALE_STR( "ERROR_SCENEGRAPH_INVALID_STATIC_GEOMETRY_BOUNDS_SCENE_NODE" ), node->name().c_str() );
                     continue;
                 }
                 if ( !source.boundsInWorldSpace() )
@@ -271,14 +283,14 @@ namespace Divide
                     const TransformComponent* transform = node->get<TransformComponent>();
                     if ( transform == nullptr ) [[unlikely]]
                     {
-                        Console::errorfn( "Static scene node {} has no transform for its bounds", node->name().c_str() );
+                        Console::errorfn( LOCALE_STR( "ERROR_SCENEGRAPH_STATIC_SCENE_NODE_HAS_NO_TRANSFORM" ), node->name().c_str() );
                         continue;
                     }
                     worldBounds.transform( localBounds, transform->getWorldMatrix() );
                 }
                 if ( !ValidBounds( worldBounds ) ) [[unlikely]]
                 {
-                    Console::errorfn( "Invalid transformed static geometry bounds for scene node {}", node->name().c_str() );
+                    Console::errorfn( LOCALE_STR( "ERROR_SCENEGRAPH_INVALID_TRANSFORMED_STATIC_GEOMETRY_BOUNDS_SCEN" ), node->name().c_str() );
                     continue;
                 }
 
@@ -299,12 +311,12 @@ namespace Divide
         _computedStaticGeometryRevision = revision;
         if ( hasBounds )
         {
-            Console::d_printfn( "Scene {} static geometry height range: [{}, {}]",
+            Console::d_printfn( LOCALE_STR( "LOG_SCENEGRAPH_SCENE_STATIC_GEOMETRY_HEIGHT_RANGE" ),
                                 parentScene().resourceName().c_str(), bounds._min.y, bounds._max.y );
         }
         else
         {
-            Console::warnfn( "Scene {} has no loaded static geometry bounds; world AO will use the world origin",
+            Console::warnfn( LOCALE_STR( "WARN_SCENEGRAPH_SCENE_HAS_NO_LOADED_STATIC_GEOMETRY" ),
                              parentScene().resourceName().c_str() );
         }
     }
@@ -522,16 +534,11 @@ namespace Divide
     void SceneGraph::unregisterCollisionSubtree( const SceneGraphNode& node )
     {
         _collisionBroadphase.unregister( node.getGUID() );
-
-        const auto& children = node.getChildren();
-        SharedLock<SharedMutex> r_lock( children._lock );
-        for ( U32 i = 0u; i < children._count; ++i )
+        node.visitDescendants( [this]( const SceneGraphNode& child )
         {
-            if ( const SceneGraphNode* child = children._data[i] )
-            {
-                unregisterCollisionSubtree( *child );
-            }
-        }
+            _collisionBroadphase.unregister( child.getGUID() );
+            return SceneGraphNode::VisitResult::CONTINUE;
+        } );
     }
 
     void SceneGraph::updateCollisionListener( const I64 guid, const bool hasListener )
@@ -611,6 +618,7 @@ namespace Divide
                       } );
             _nodesByGUID.erase( guid );
             erase( _nodesDrawingViews, oldNode );
+            erase( _mirrorNodes, oldNode );
         }
         if ( !isRoot )
         {
@@ -651,7 +659,7 @@ namespace Divide
         updateCollisionRegistration( *newNode );
         if ( reparented )
         {
-            invalidateWorldAO();
+            newNode->invalidateWorldAO();
             invalidateStaticGeometryBounds();
         }
         else
@@ -893,7 +901,7 @@ namespace Divide
             Attorney::SceneGraph::onNodeAdd( &parentScene(), &node, false );
         }
         invalidateStructure();
-        invalidateWorldAO();
+        node.invalidateWorldAO();
         invalidateStaticGeometryBounds();
         _nodeListChanged = true;
 
@@ -1160,14 +1168,14 @@ namespace Divide
         {
             if ( g_processingEventGraph == this )
             {
-                Console::errorfn( "Scene graph nodes cannot be destroyed from an event callback; queue removal instead." );
+                Console::errorfn( LOCALE_STR( "ERROR_SCENEGRAPH_SCENE_GRAPH_NODES_CANNOT_BE_DESTROYED" ) );
                 return;
             }
 
             LockGuard<RecursiveMutex> lifetimeLock( _nodeEventLifetimeLock );
             if ( _processingNodeEventsActive )
             {
-                Console::errorfn( "Scene graph nodes cannot be destroyed during event dispatch; queue removal instead." );
+                Console::errorfn( LOCALE_STR( "ERROR_SCENEGRAPH_SCENE_GRAPH_NODES_CANNOT_BE_DESTROYED_2" ) );
                 return;
             }
 
@@ -1198,23 +1206,34 @@ namespace Divide
         return _nodesByType[to_base( type )];
     }
 
-    void SceneGraph::setNodeDrawsViews( SceneGraphNode* node, const bool drawsViews )
+    void SceneGraph::setNodeDrawsViews( SceneGraphNode* node, const NodeViews views )
     {
+        if ( node->isDetached() ) [[unlikely]]
+        {
+            return;
+        }
+        const auto setListed = [node]( vector<SceneGraphNode*>& nodes, const bool listed )
+        {
+            if ( !listed )
+            {
+                erase( nodes, node );
+            }
+            else if ( std::ranges::find( nodes, node ) == nodes.end() )
+            {
+                nodes.push_back( node );
+            }
+        };
+
         LockGuard<SharedMutex> w_lock( _nodesByTypeLock );
-        if ( !drawsViews )
-        {
-            erase( _nodesDrawingViews, node );
-        }
-        else if ( std::ranges::find( _nodesDrawingViews, node ) == _nodesDrawingViews.end() )
-        {
-            _nodesDrawingViews.push_back( node );
-        }
+        setListed( _nodesDrawingViews, views == NodeViews::CUSTOM );
+        setListed( _mirrorNodes, views == NodeViews::DEFAULT );
     }
 
     void SceneGraph::getNodesDrawingViews( vector<SceneGraphNode*>& nodesOut ) const
     {
         SharedLock<SharedMutex> r_lock( _nodesByTypeLock );
         nodesOut = _nodesDrawingViews;
+        nodesOut.insert( nodesOut.end(), _mirrorNodes.begin(), _mirrorNodes.end() );
         erase_if( nodesOut, []( const SceneGraphNode* node ) noexcept { return node->simulationRemoved(); } );
     }
 
@@ -1443,7 +1462,7 @@ namespace Divide
         if ( missingCount > 0u || changedCount > 0u )
         {
             // Not always an edited scene: trees, submeshes and spawned nodes can join the graph after its state is restored
-            Console::printfn( "Restored the saved state of scene '{}'. Skipped {} of {} nodes: {} are not in the scene now and {} no longer fit their state.",
+            Console::printfn( LOCALE_STR( "LOG_SCENEGRAPH_RESTORED_SAVED_STATE_SCENE_SKIPPED_NODES" ),
                               parentScene().resourceName().c_str(), missingCount + changedCount, nodeCount, missingCount, changedCount );
         }
 

@@ -26,6 +26,7 @@
 #include "ECS/Components/Headers/PointLightComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -165,7 +166,7 @@ void LightEngine::loadLightAnimationScript()
     const ResourcePath scriptPath = GetSceneFullPath(*this) / g_animationScriptFile;
     if (!fileExists(scriptPath))
     {
-        Console::errorfn("LightEngine: light animation script missing [ {} ]", scriptPath.string());
+        Console::errorfn(LOCALE_STR( "ERROR_SCENE_LIGHTENGINE_LIGHT_ANIMATION_SCRIPT_MISSING" ), scriptPath.string());
         return;
     }
 
@@ -181,17 +182,12 @@ void LightEngine::loadLightAnimationScript()
     _lightAnimationScript->setGlobal("lightGridSpacing", g_lightGridSpacing);
     _lightAnimationScript->setGlobal("lightGridHeight", g_lightGridHeight);
 
-    _lightAnimationScript->onReload([this](Script& script)
-    {
-        _animateLights = script.findFunction("animateLights");
-    });
+    _animateLights = _lightAnimationScript->followFunction("animateLights");
 
-    if (_lightAnimationScript->eval())
-    {
-        _animateLights = _lightAnimationScript->findFunction("animateLights");
-    }
+    const bool evaluated = _lightAnimationScript->eval();
+    DIVIDE_UNUSED(evaluated);
 
-    Console::printfn("LightEngine: light animation script VM uses [ {} ] bytes", _lightAnimationScript->memoryBytes());
+    Console::printfn(LOCALE_STR( "LOG_SCENE_LIGHTENGINE_LIGHT_ANIMATION_SCRIPT_VM_USES" ), _lightAnimationScript->memoryBytes());
 }
 
 void LightEngine::postLoadMainThread()
@@ -213,7 +209,7 @@ void LightEngine::postLoadMainThread()
     }
     else if (RenderSmokeTest::Enabled())
     {
-        Console::printfn("LightEngine: binding self-check skipped, the simulation starts paused");
+        Console::printfn(LOCALE_STR( "LOG_SCENE_LIGHTENGINE_BINDING_SELF_CHECK_SKIPPED_SIMULATION" ));
     }
 }
 
@@ -255,7 +251,7 @@ void LightEngine::loadBindingCheck()
 
 void LightEngine::failBindingCheck(const std::string_view detail) const
 {
-    Console::errorfn("LightEngine binding self-check failed: {}", detail);
+    Console::errorfn(LOCALE_STR( "ERROR_SCENE_LIGHTENGINE_BINDING_SELF_CHECK_FAILED" ), detail);
     const string message = Util::StringFormat("LightEngine binding self-check failed: {}", detail);
     RenderSmokeTest::Fail("scene_check", message.c_str(), RenderSmokeTest::SCENE_CHECK_FAILURE_EXIT);
 }
@@ -366,7 +362,7 @@ void LightEngine::runBindingCheckStep()
     if (_bindingCheck._stage == BindingCheckStage::DONE)
     {
         RenderSmokeTest::EndSceneCheck();
-        Console::printfn("LightEngine: binding self-check passed");
+        Console::printfn(LOCALE_STR( "LOG_SCENE_LIGHTENGINE_BINDING_SELF_CHECK_PASSED" ));
     }
 }
 

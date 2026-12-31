@@ -157,6 +157,9 @@ class LightPool final : public FrameListener, public PlatformContextComponent
     /// shadows. Returns false if there is none, for example at night.
     [[nodiscard]] bool screenSpaceShadowDirection(float3& directionToLightOut) const;
 
+    /// False for a light that is off, on its own or with all lights of its type
+    [[nodiscard]] bool isLit( const Light& light ) const noexcept;
+
     [[nodiscard]] bool addLight(Light& light);
     [[nodiscard]] bool removeLight(const Light& light);
     void toggleLightType(const LightType type)                   noexcept { toggleLightType(type, !lightTypeEnabled(type)); }
@@ -248,7 +251,7 @@ class LightPool final : public FrameListener, public PlatformContextComponent
          // x = directional light count, y = point light count, z = spot light count, w = reserved
          uint4 _globalData = { 0, 0, 0, 0 };
          // a = reserved
-         float4 _ambientColour = DefaultColours::BLACK;
+         FColour4 _ambientColour = DefaultColours::BLACK;
          mat4<F32> _padding0[3]; float4 _padding1[2];
      };
 

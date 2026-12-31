@@ -84,6 +84,8 @@ DEFINE_3D_OBJECT_TYPE(SubMesh, SceneNodeType::TYPE_SUBMESH)
     void postLoad(SceneGraphNode* sgn) override;
     using Object3D::postLoad;
 
+    [[nodiscard]] CollisionGeometry collisionGeometry() const override;
+
     PROPERTY_R_IW(ResourcePtr<Mesh>, parentMesh, nullptr);
     PROPERTY_R(U32, id, 0u);
     PROPERTY_R(U8, boneCount, 0u);

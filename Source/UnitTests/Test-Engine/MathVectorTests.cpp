@@ -190,4 +190,41 @@ TEST_CASE( "An object at rest stays in place at every blend between two ticks", 
     CHECK( farthest < 1e-4f );
 }
 
+TEST_CASE( "sRGB colour channels convert to linear light and back", "[math_vectors_test]" )
+{
+    CHECK( Util::SRGBToLinear( 0.f ) == 0.f );
+    CHECK( Util::SRGBToLinear( 1.f ) == Catch::Approx( 1.f ) );
+    CHECK( Util::SRGBToLinear( 0.5f ) == Catch::Approx( 0.21404f ).epsilon( 1e-4 ) );
+    CHECK( Util::LinearToSRGB( 0.18f ) == Catch::Approx( 0.46136f ).epsilon( 1e-4 ) );
+
+    F32 previous = -1.f;
+    for ( U32 byte = 0u; byte < 256u; ++byte )
+    {
+        CAPTURE( byte );
+        const F32 linear = Util::SRGBToLinear( to_F32( byte ) / 255.f );
+        CHECK( linear > previous );
+        CHECK( std::lround( Util::LinearToSRGB( linear ) * 255.f ) == to_I32( byte ) );
+        previous = linear;
+    }
+}
+
+TEST_CASE( "Whole colours convert between sRGB and linear light like their channels", "[math_vectors_test]" )
+{
+    const FColour4 colour{ 0.02f, 0.5f, 0.9f, 0.3f };
+
+    const FColour4 linear = Util::SRGBToLinear( colour );
+    CHECK( linear.r == Catch::Approx( Util::SRGBToLinear( colour.r ) ) );
+    CHECK( linear.g == Catch::Approx( Util::SRGBToLinear( colour.g ) ) );
+    CHECK( linear.b == Catch::Approx( Util::SRGBToLinear( colour.b ) ) );
+    CHECK( linear.a == colour.a );
+    CHECK( Util::SRGBToLinear( colour.rgb ).compare( linear.rgb, 1e-6f ) );
+
+    const FColour4 encoded = Util::LinearToSRGB( colour );
+    CHECK( encoded.r == Catch::Approx( Util::LinearToSRGB( colour.r ) ) );
+    CHECK( encoded.g == Catch::Approx( Util::LinearToSRGB( colour.g ) ) );
+    CHECK( encoded.b == Catch::Approx( Util::LinearToSRGB( colour.b ) ) );
+    CHECK( encoded.a == colour.a );
+    CHECK( Util::LinearToSRGB( colour.rgb ).compare( encoded.rgb, 1e-6f ) );
+}
+
 } //namespace Divide

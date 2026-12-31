@@ -11,6 +11,7 @@
 #include <glslang/Public/ShaderLang.h>
 
 #include <spirv-reflect/spirv_reflect.h>
+#include "Utility/Headers/Localization.h"
 
 namespace
 {
@@ -366,7 +367,7 @@ namespace
         {
             if ( variable == nullptr )
             {
-                Console::errorfn( "SPIR-V reflection returned a null vertex input." );
+                Console::errorfn( LOCALE_STR( "ERROR_SHADER_SPIR_V_REFLECTION_RETURNED_NULL_VERTEX" ) );
                 return false;
             }
             if ( variable->built_in != -1 )
@@ -378,7 +379,7 @@ namespace
             if ( variable->member_count != 0u || variable->numeric.scalar.width == 0u ||
                  variable->numeric.scalar.width > 32u || firstLocation >= inputs.size() )
             {
-                Console::errorfn( "Unsupported vertex shader input '{}' at location {}.",
+                Console::errorfn( LOCALE_STR( "ERROR_SHADER_UNSUPPORTED_VERTEX_SHADER_INPUT_LOCATION" ),
                                   variable->name != nullptr ? variable->name : "<unnamed>", variable->location );
                 return false;
             }
@@ -390,7 +391,7 @@ namespace
                 const size_t dimension = to_size( variable->array.dims[i] );
                 if ( dimension == 0u || locationCount > availableLocations / dimension )
                 {
-                    Console::errorfn( "Vertex shader input '{}' exceeds the supported attribute locations.",
+                    Console::errorfn( LOCALE_STR( "ERROR_SHADER_VERTEX_SHADER_INPUT_EXCEEDS_SUPPORTED_ATTRIBUTE" ),
                                       variable->name != nullptr ? variable->name : "<unnamed>" );
                     return false;
                 }
@@ -398,7 +399,7 @@ namespace
             }
             if ( locationCount > availableLocations )
             {
-                Console::errorfn( "Vertex shader input '{}' exceeds the supported attribute locations.",
+                Console::errorfn( LOCALE_STR( "ERROR_SHADER_VERTEX_SHADER_INPUT_EXCEEDS_SUPPORTED_ATTRIBUTE" ),
                                   variable->name != nullptr ? variable->name : "<unnamed>" );
                 return false;
             }

@@ -5,6 +5,7 @@
 #include <cerrno>
 #include <cmath>
 #include <cstdlib>
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -15,7 +16,7 @@ namespace Divide
             if (value < to_I64(minValue) || value > to_I64(maxValue))
             {
                 const U32 clamped = value < to_I64(minValue) ? minValue : maxValue;
-                Console::warnfn("PhysicsSceneSettings: {} [ {} ] is outside [ {}, {} ]; using [ {} ]", settingName, value, minValue, maxValue, clamped);
+                Console::warnfn(LOCALE_STR( "WARN_PHYSICS_PHYSICSSCENESETTINGS_OUTSIDE_USING" ), settingName, value, minValue, maxValue, clamped);
                 return clamped;
             }
             return to_U32(value);
@@ -71,7 +72,7 @@ namespace Divide
             I64 value = 0;
             if (!ParseInteger(text, value))
             {
-                Console::warnfn("PhysicsSceneSettings: {} [ '{}' ] is not an integer; using [ {} ]", name, text, defaultValue);
+                Console::warnfn(LOCALE_STR( "WARN_PHYSICS_PHYSICSSCENESETTINGS_NOT_INTEGER_USING" ), name, text, defaultValue);
                 return defaultValue;
             }
             return ClampCount(name, value, minValue, maxValue);
@@ -94,7 +95,7 @@ namespace Divide
 
         if (!std::isfinite(result._gravity.x) || !std::isfinite(result._gravity.y) || !std::isfinite(result._gravity.z))
         {
-            Console::warnfn("PhysicsSceneSettings: gravity is not finite; using the default");
+            Console::warnfn(LOCALE_STR( "WARN_PHYSICS_PHYSICSSCENESETTINGS_GRAVITY_NOT_FINITE_USING_DEFAU" ));
             result._gravity = DEFAULT_GRAVITY;
         }
 
@@ -123,7 +124,7 @@ namespace Divide
         }
         else
         {
-            Console::warnfn("PhysicsSceneSettings: gravity has a malformed component; using the default");
+            Console::warnfn(LOCALE_STR( "WARN_PHYSICS_PHYSICSSCENESETTINGS_GRAVITY_HAS_MALFORMED_COMPONEN" ));
         }
 
         result._collisionStepsPerSecond = ReadCount(physics, "collisionStepsPerSecond",
