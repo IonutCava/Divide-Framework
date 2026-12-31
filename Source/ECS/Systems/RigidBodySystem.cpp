@@ -25,14 +25,22 @@ namespace Divide {
             return;
         }
 
+        _showsCollider = false;
         PXDevice& pfx = context().pfx();
         for (RigidBodyComponent* comp : _componentCache)
         {
+            _showsCollider = _showsCollider || comp->showCollider();
+
             // A character controller owns its node's collision through its inner body
             if (comp->parentSGN()->HasComponents(ComponentType::CHARACTER_CONTROLLER))
             {
                 comp->_rigidBody.reset();
                 continue;
+            }
+
+            if ( std::exchange( comp->_rebuildBody, false ) )
+            {
+                comp->_rigidBody.reset();
             }
 
             if (comp->_rigidBody != nullptr && comp->parentSGN()->handle()._type == SceneNodeType::TYPE_SUBMESH &&
@@ -108,6 +116,20 @@ namespace Divide {
             if (comp->_rigidBody != nullptr)
             {
                 comp->_rigidBody->sceneActive(state);
+            }
+        }
+    }
+
+    void RigidBodySystem::onSimulationReset()
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Physics );
+
+        refreshComponentCache();
+        for ( RigidBodyComponent* comp : _componentCache )
+        {
+            if ( comp->_rigidBody != nullptr )
+            {
+                comp->_rigidBody->resetSimulationState();
             }
         }
     }

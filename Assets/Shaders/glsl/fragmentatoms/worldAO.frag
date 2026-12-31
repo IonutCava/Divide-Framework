@@ -19,7 +19,7 @@ float sampleWorldAOLevel(in int level, in vec2 uv, in float depth)
     const vec2 base = floor(texel);
     const vec2 f = texel - base;
     // Gathered at the corner the four texels share, so the footprint always matches the weights. Order: (0,1) (1,1) (1,0) (0,0).
-    const vec4 depths = textureGather(worldAODepthMaps, vec3((base + 1.f) / WORLD_AO_RESOLUTION, level));
+    const vec4 depths = LIGHT_DEPTH_FROM_DEVICE(textureGather(worldAODepthMaps, vec3((base + 1.f) / WORLD_AO_RESOLUTION, level)));
     const vec4 visible = step(vec4(depth), depths);
     const vec2 rows = visible.wx + (visible.zy - visible.wx) * f.x;
     return rows.x + (rows.y - rows.x) * f.y;
@@ -27,7 +27,7 @@ float sampleWorldAOLevel(in int level, in vec2 uv, in float depth)
 
 // 1 where nothing static stands between probe and the sky straight above it, 0 where something does.
 // depthBias is in metres: positive values let a surface see past geometry that sits just above it.
-float worldAOSkyVisibility(in vec3 probe, in float depthBias)
+float worldAOSkyVisibility( in vec3 probe, in float depthBias )
 {
     // Coarsest level first, each finer one laid over it. Every level is sampled and nothing branches: in the alpha-tested
     // tree pass a branch per level cost several times what the fetch it skipped did.
@@ -64,10 +64,11 @@ float getWorldAO(in vec4 positionDx, in vec4 positionDy)
     const vec3 toViewer = dvd_ProjectionMatrix[2][3] == 0.f ? dvd_InverseViewMatrix[2].xyz : dvd_CameraPosition - VAR._vertexW.xyz;
     const vec3 faceNormal = dot(faceCross, toViewer) < 0.f ? -faceCross : faceCross;
     const vec3 normalW = faceNormal / max(length(faceNormal), 1e-20f);
-    const vec3 probe = VAR._vertexW.xyz + vec3(normalW.x, 0.f, normalW.z) * WORLD_AO_PROBE_DISTANCE;
-    return worldAOSkyVisibility(probe, WORLD_AO_DEPTH_BIAS_FOR_FACING(normalW.y));
+    const vec3 probe = VAR._vertexW.xyz + vec3( normalW.x, 0.f, normalW.z ) * WORLD_AO_PROBE_DISTANCE;
+    return worldAOSkyVisibility( probe, WORLD_AO_DEPTH_BIAS_FOR_FACING( normalW.y ) );
 }
 #else //DISABLE_WORLD_AO
+#define worldAOSkyVisibility(PROBE, BIAS) 1.f
 #define getWorldAO(DX, DY) 1.f
 #endif //DISABLE_WORLD_AO
 

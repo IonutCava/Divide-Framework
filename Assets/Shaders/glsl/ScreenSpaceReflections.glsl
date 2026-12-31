@@ -43,6 +43,12 @@ uniform float eyeFadeEnd;
 
 layout(location = 0) out vec4 _colourOut;
 
+// An attached node covers whatever is behind it, however close that is
+float HistoryDistance(in float depth)
+{
+    return IsViewAttached(depth, previousProjectionMatrix) ? 0.f : ViewDistanceFromDepth(depth, previousProjectionMatrix);
+}
+
 bool SamplePreviousFrame(in vec2 uv, in float expectedDepth, in float lod, out vec3 colour, inout float confidence)
 {
     if (previousDepthValid == 0u) {
@@ -52,7 +58,7 @@ bool SamplePreviousFrame(in vec2 uv, in float expectedDepth, in float lod, out v
     const ivec2 size = textureSize(texPreviousDepth, 0);
     const ivec2 texel = clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1);
     const float previousDepth = texelFetch(texPreviousDepth, texel, 0).r;
-    if (IS_SKY_DEPTH(previousDepth)) {
+    if (IS_SKY_DEPTH(previousDepth) || IsViewAttached(previousDepth, previousProjectionMatrix)) {
         return false;
     }
 
@@ -64,35 +70,44 @@ bool SamplePreviousFrame(in vec2 uv, in float expectedDepth, in float lod, out v
         return false;
     }
 
+    const vec4 hitColour = texelFetch(texScreen, texel, 0);
+    if (IsDebugPixel(hitColour.a))
+    {
+        return false;
+    }
+
     colour = textureLod(texScreen, uv, lod).rgb;
     if (lod > 1.f)
     {
         // Use the exact texel that passed the depth test. Even there, MSAA can resolve a background
         // depth with a mix of background and foreground colour, so check for a nearer silhouette.
-        const vec3 hitColour = texelFetch(texScreen, texel, 0).rgb;
-        const vec4 neighbourDepths = vec4(
-            textureLodOffset(texPreviousDepth, uv, 0.f, ivec2(-1, 0)).r,
-            textureLodOffset(texPreviousDepth, uv, 0.f, ivec2( 1, 0)).r,
-            textureLodOffset(texPreviousDepth, uv, 0.f, ivec2(0, -1)).r,
-            textureLodOffset(texPreviousDepth, uv, 0.f, ivec2(0,  1)).r);
-        const vec4 distances = ViewDistanceFromDepth(neighbourDepths, previousProjectionMatrix);
+        const vec4 distances = vec4(
+            HistoryDistance(textureLodOffset(texPreviousDepth, uv, 0.f, ivec2(-1, 0)).r),
+            HistoryDistance(textureLodOffset(texPreviousDepth, uv, 0.f, ivec2( 1, 0)).r),
+            HistoryDistance(textureLodOffset(texPreviousDepth, uv, 0.f, ivec2(0, -1)).r),
+            HistoryDistance(textureLodOffset(texPreviousDepth, uv, 0.f, ivec2(0,  1)).r));
         const float foregroundGap = getSSRForegroundGap(storedViewDepth, distances, texel, size);
-        confidence *= getSSRHistoryConfidence(Luminance(hitColour), Luminance(colour), lod, foregroundGap / depthTolerance);
+        confidence *= getSSRHistoryConfidence(Luminance(hitColour.rgb), Luminance(colour), lod, foregroundGap / depthTolerance);
     }
     return true;
 }
 
 #define DistanceSquared(A, B) dot((A-B),(A-B))
 
+float SceneDepth(in vec4 pqk, in bool permute)
+{
+    const vec2 uv = clamp((permute ? pqk.yx : pqk.xy) / screenDimensions, 0.f, 1.f);
+    return textureLod(texDepth, uv, 0.f).r;
+}
+
+const float DEPTH_PRECISION_BIAS = 1.0001f; // Keeps a ray that skims its own surface from counting as behind it
+
 // pqk holds the ray's pixel position (possibly permuted), its homogeneous camera-space z and 1/w.
-// The relative bias keeps depth precision from putting a ray that skims its own surface behind it.
 bool IsBehindScene(in vec4 pqk, in bool permute, out float sceneZ)
 {
-    const float depthPrecisionBias = 1.0001f;
-    const vec2 uv = clamp((permute ? pqk.yx : pqk.xy) / screenDimensions, 0.f, 1.f);
-    const float sceneDepth = textureLod(texDepth, uv, 0.f).r;
+    const float sceneDepth = SceneDepth(pqk, permute);
     sceneZ = -ViewDistanceFromDepth(sceneDepth, projectionMatrix);
-    return !IS_SKY_DEPTH(sceneDepth) && pqk.z / pqk.w <= sceneZ * depthPrecisionBias;
+    return !IS_SKY_DEPTH(sceneDepth) && !IsViewAttached(sceneDepth, projectionMatrix) && pqk.z / pqk.w <= sceneZ * DEPTH_PRECISION_BIAS;
 }
 
 float PixelWorldSize(in float viewDistance)
@@ -101,15 +116,51 @@ float PixelWorldSize(in float viewDistance)
     return projectionMatrix[3][3] == 0.f ? viewDistance * unitsPerPixel : unitsPerPixel;
 }
 
-// A ray that really reaches a surface is behind it by no more than the ray and the surface move in depth across
-// the refined bracket. A ray that passes behind a surface is much deeper than that. zThickness caps the result:
-// it is the most any surface is assumed to extend behind the depth buffer.
-// The surface term allows for a slope of this many pixel widths of depth per pixel.
-float HitConfidence(in float bracketStartZ, in float bracketEndZ, in float sceneZAtEnd)
+float NeighbourDistance(in ivec2 texel, in ivec2 size, in float centreDistance)
 {
-    const float maxSurfaceSlope = 8.f;
-    const float tolerance = min(zThickness, abs(bracketEndZ - bracketStartZ) + PixelWorldSize(-sceneZAtEnd) * maxSurfaceSlope);
-    return 1.f - smoothstep(0.5f * tolerance, tolerance, sceneZAtEnd - bracketEndZ);
+    const float depth = texelFetch(texDepth, clamp(texel, ivec2(0), size - 1), 0).r;
+    // An attached node is no part of the surface, so it adds no step
+    return IsViewAttached(depth, projectionMatrix) ? centreDistance : ViewDistanceFromDepth(depth, projectionMatrix);
+}
+
+// The change in view distance across the depth texel at an unpermuted pixel position
+float SurfaceStep(in vec2 pixel, in float centreDistance)
+{
+    const ivec2 size = textureSize(texDepth, 0);
+    const ivec2 texel = clamp(ivec2(pixel / screenDimensions * vec2(size)), ivec2(0), size - 1);
+    return getSSRSurfaceStep(centreDistance, vec4(NeighbourDistance(texel + ivec2(-1,  0), size, centreDistance),
+                                                  NeighbourDistance(texel + ivec2( 1,  0), size, centreDistance),
+                                                  NeighbourDistance(texel + ivec2( 0, -1), size, centreDistance),
+                                                  NeighbourDistance(texel + ivec2( 0,  1), size, centreDistance)));
+}
+
+float HitConfidence(in float bracketStartZ, in float bracketEndZ, in float sceneZAtEnd, in float surfaceStep)
+{
+    const float minSurfaceSlope = 8.f; // Pixel widths of depth per pixel, for surfaces that SurfaceStep understates
+    return getSSRHitConfidence(sceneZAtEnd - bracketEndZ,
+                               abs(bracketEndZ - bracketStartZ),
+                               surfaceStep,
+                               PixelWorldSize(-sceneZAtEnd) * minSurfaceSlope,
+                               zThickness);
+}
+
+// Fades a hit on a feature thinner than one stride: whether a stride finds it depends on the jitter, which leaves teeth.
+float StrideCoverage(in vec4 hitPQK, in vec4 dPQK, in float maxStrides, in float surfaceStep, in bool permute)
+{
+    const float sampleCount = 4.f;
+    const float stepAllowance = min(surfaceStep, 0.5f * zThickness); // As in getSSRHitConfidence
+
+    float covered = 0.f;
+    for (float i = 1.f; i <= sampleCount; ++i) {
+        const vec4 pqk = hitPQK + dPQK * min(i / sampleCount, maxStrides);
+        const float sceneDepth = SceneDepth(pqk, permute);
+        const float viewDistance = ViewDistanceFromDepth(sceneDepth, projectionMatrix);
+        // The step allows for the depth buffer's staircase
+        const bool behind = !IS_SKY_DEPTH(sceneDepth) && pqk.z / pqk.w <= stepAllowance - viewDistance * DEPTH_PRECISION_BIAS;
+        // An attached node hides the feature there, which is no sign of its end
+        covered += behind || IsViewAttached(sceneDepth, projectionMatrix) ? 1.f : 0.f;
+    }
+    return smoothstep(0.5f, 1.f, covered / sampleCount);
 }
 
 //ref: http://casual-effects.blogspot.com/2014/08/screen-space-ray-tracing.html
@@ -247,7 +298,11 @@ bool FindSSRHit(in vec3 csOrig,       // Camera-space ray origin, which must be 
             progress = upperProgress;
         }
 
-        hitConfidence = HitConfidence(lower.z / lower.w, pqk.z / pqk.w, upperSceneZ);
+        const float surfaceStep = SurfaceStep(permute ? pqk.yx : pqk.xy, -upperSceneZ);
+        hitConfidence = HitConfidence(lower.z / lower.w, pqk.z / pqk.w, upperSceneZ, surfaceStep);
+        if (hitConfidence > 0.f) {
+            hitConfidence *= StrideCoverage(pqk, dPQK, progressLimit - progress, surfaceStep, permute);
+        }
         intersect = hitConfidence > 0.f;
     }
 
@@ -316,7 +371,7 @@ void main() {
         dvd_MaterialDebugFlag == DEBUG_SSR_BLEND)
     {
         const float depth = textureLod(texDepth, VAR._texCoord, 0.f).r;
-        if (!IS_SKY_DEPTH(depth)) {
+        if (!IS_SKY_DEPTH(depth) && !IsViewAttached(depth, projectionMatrix)) {
             const vec3 dataIn = textureLod(texNormal, VAR._texCoord, 0.f).rgb;
             const float roughness = dataIn.b;
             // The material pass gives the hit no weight on a rough surface, so its ray is not worth marching.

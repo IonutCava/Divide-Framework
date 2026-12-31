@@ -10,11 +10,14 @@
 
 #include "Graphs/Headers/SceneGraph.h"
 #include "ECS/Systems/Headers/ECSManager.h"
+#include "ECS/Systems/Headers/TransformHierarchy.h"
 #include "Core/Debugging/Headers/DebugInterface.h"
 #include "Core/Headers/ByteBuffer.h"
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/RenderSmokeTest.h"
+#include "Core/Headers/StartupLaunch.h"
+#include "Core/Time/Headers/ApplicationTimer.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Editor/Headers/Editor.h"
 
@@ -27,6 +30,7 @@
 #include "Rendering/Lighting/Headers/LightPool.h"
 #include "Rendering/Decals/Headers/DecalPool.h"
 #include "ECS/Systems/Headers/DecalSystem.h"
+#include "ECS/Systems/Headers/HeatHazeSystem.h"
 
 #include <ECS/SystemManager.h>
 
@@ -55,7 +59,6 @@
 #include "ECS/Components/Headers/NavigationComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
 #include "ECS/Components/Headers/SelectionComponent.h"
-#include "ECS/Components/Headers/SpotLightComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "ECS/Components/Headers/BoundsComponent.h"
 
@@ -73,13 +76,48 @@
 #include "Platform/Video/Headers/RenderStateBlock.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 
+#include <SDL3/SDL_gamepad.h>
+#include "Utility/Headers/Localization.h"
+
 namespace Divide
 {
 
     namespace
     {
         constexpr U16 BYTE_BUFFER_VERSION = 1u;
+        // The stream stores an index, three position components and four quaternion components without padding.
+        constexpr size_t PLAYER_BYTES = sizeof( U8 ) + 7u * sizeof( F32 );
         constexpr const char* const g_defaultPlayerName = "Player_{}";
+        constexpr U32 WATER_SETTLE_TICKS = TICKS_PER_SECOND / 4u;
+
+        template <typename Func> void ForEachSimulationNode( SceneGraphNode& node, const Func& func )
+        {
+            func( node );
+
+            const SceneGraphNode::ChildContainer& children = node.getChildren();
+            SharedLock<SharedMutex>               r_lock( children._lock );
+            for ( U32 i = 0u; i < children._count; ++i )
+            {
+                ForEachSimulationNode( *children._data[i], func );
+            }
+        }
+
+        /// Also clears everything below the node, except for the kept nodes and what is below those
+        void ClearSelectionFlags( SceneGraphNode& node, const Selections& kept )
+        {
+            node.clearFlag( SceneGraphNode::Flags::HOVERED, false );
+            node.clearFlag( SceneGraphNode::Flags::SELECTED, false );
+
+            const SceneGraphNode::ChildContainer& children = node.getChildren();
+            SharedLock<SharedMutex>               r_lock( children._lock );
+            for ( U32 i = 0u; i < children._count; ++i )
+            {
+                if ( !kept.contains( children._data[i]->getGUID() ) )
+                {
+                    ClearSelectionFlags( *children._data[i], kept );
+                }
+            }
+        }
     }
 
     I64 Scene::DEFAULT_SCENE_GUID = 0;
@@ -91,9 +129,7 @@ namespace Divide
         , _parent( parent )
     {
         _loadingTasks.store( 0 );
-        _flashLight.fill( nullptr );
         _currentHoverTarget.fill( -1 );
-        _cameraUpdateListeners.fill( 0u );
         _sceneGraph = std::make_unique<SceneGraph>( *this );
         _selectionPicker = std::make_unique<SelectionPicker>( *_sceneGraph );
         _rectPickHits.reserve( Config::Selection::MAX_RECT_CANDIDATES );
@@ -111,7 +147,7 @@ namespace Divide
 
         PipelineDescriptor pipeDesc;
         pipeDesc._stateBlock._depthTestEnabled = false;
-        pipeDesc._shaderProgramHandle = _context.gfx().imShaders()->imShaderNoTexture();
+        pipeDesc._shaderProgramHandle = _context.gfx().imShaders()->imOverlayShaderNoTexture();
         _linesPrimitive->setPipelineDescriptor( pipeDesc );
     }
 
@@ -157,9 +193,361 @@ namespace Divide
         return Paths::g_projectsLocation / project.id()._name / Paths::g_scenesLocation;
     }
 
+    U64 Scene::GetNetworkID( const Scene& scene )
+    {
+        // _ID gives a name outside ASCII another value where char is unsigned
+        U64 hash = val_64_const;
+        const auto add = [&hash]( const char* text )
+        {
+            for ( ; *text != '\0'; ++text )
+            {
+                hash = (hash ^ static_cast<U8>( *text )) * prime_64_const;
+            }
+        };
+        add( scene.parent().id()._name.c_str() );
+        add( "/" );
+        add( scene.resourceName().c_str() );
+        return hash;
+    }
+
+    void Scene::beginSimulation()
+    {
+        if ( _simulationBaseline.active() )
+        {
+            // The defaults must come from the reset scene, so the capture waits for the queued reset
+            _simulationBeginPending = _simulationResetPending;
+            return;
+        }
+
+        _simulationBeginPending = false;
+
+        const D64 startMS = Time::App::ElapsedMilliseconds();
+
+        _simulationBaseline.begin( _sceneGraph->getTotalNodeCount() );
+        ++_simulationRun;
+
+        if ( SceneGraphNode* root = _sceneGraph->getRoot() )
+        {
+            ForEachSimulationNode( *root,
+                                   [this]( SceneGraphNode& node )
+                                   {
+                                       if ( const TransformComponent* transform = node.get<TransformComponent>() )
+                                       {
+                                           _simulationBaseline.captureTransform(
+                                               node.getGUID(),
+                                               Attorney::TransformComponentScene::PendingLocalValues( *transform ) );
+                                       }
+                                   } );
+        }
+
+        SimulationBaseline::SceneDefaults& defaults = _simulationBaseline.sceneDefaults();
+        defaults._timeOfDay                         = _dayNightData._time;
+        defaults._sunDate                           = _dayNightData._date;
+        defaults._dayNightSpeedFactor               = _dayNightData._speedFactor;
+
+        for ( const Player_ptr& player : _scenePlayers )
+        {
+            if ( player != nullptr )
+            {
+                // A playing track has already moved the camera, so capture the pose it started from
+                CameraPose pose = CaptureCameraPose( *player->camera() );
+                CameraPose prePlaybackPose{};
+                if ( CameraAnimator::GetPrePlaybackPose( *player->camera(), prePlaybackPose ) )
+                {
+                    pose = prePlaybackPose;
+                }
+                _simulationBaseline.playerCameras().emplace_back(
+                    SimulationBaseline::PlayerCameraDefault{ ._orientation = pose._orientation,
+                                                             ._eye         = pose._eye,
+                                                             ._zPlanes     = pose._zPlanes,
+                                                             ._fov         = pose._fov,
+                                                             ._playerIndex = player->index() } );
+            }
+        }
+
+        _sceneGraph->GetECSManager().onSimulationBegin();
+        onSimulationBegin();
+
+        SimulationBaseline::Stats& stats = _simulationBaseline.stats();
+        stats._capturedTransforms        = _simulationBaseline.transformCount();
+        stats._captureMS                 = to_F32( Time::App::ElapsedMilliseconds() - startMS );
+        _simulationBaseline.refreshMemoryStat();
+    }
+
+    void Scene::requestSimulationReset() noexcept
+    {
+        if ( _simulationBaseline.active() )
+        {
+            _simulationResetPending = true;
+            _simulationBeginPending = true;
+        }
+    }
+
+    void Scene::requestSimulationStop() noexcept
+    {
+        if ( _simulationBaseline.active() )
+        {
+            _simulationResetPending = true;
+            // A Play queued since the last reset is cancelled; a Play after this Stop queues it again
+            _simulationBeginPending = false;
+        }
+    }
+
+    bool Scene::simulationResetPending() const noexcept
+    {
+        return _simulationResetPending;
+    }
+
+    SimulationBaseline& Scene::simulationBaseline() noexcept
+    {
+        return _simulationBaseline;
+    }
+
+    const SimulationBaseline& Scene::simulationBaseline() const noexcept
+    {
+        return _simulationBaseline;
+    }
+
+    void Scene::rebaseSimulationDefault( const SceneGraphNode& node, const U32 transformPartsMask )
+    {
+        if ( const TransformComponent* transform = node.get<TransformComponent>() )
+        {
+            rebaseSimulationDefault( node,
+                                     transformPartsMask,
+                                     Attorney::TransformComponentScene::PendingLocalValues( *transform ) );
+        }
+    }
+
+    void Scene::rebaseSimulationDefault( const SceneGraphNode&  node,
+                                         const U32              transformPartsMask,
+                                         const TransformValues& values )
+    {
+        if ( !_simulationBaseline.active() || !node.HasComponents( ComponentType::TRANSFORM ) )
+        {
+            return;
+        }
+
+        _simulationBaseline.rebaseTransform( node.getGUID(), transformPartsMask, values );
+        ++_simulationBaseline.stats()._rebasedTransforms;
+        _simulationBaseline.refreshMemoryStat();
+    }
+
+    TransformValues Scene::simulationDefaultTransform( const SceneGraphNode& node ) const
+    {
+        const TransformValues* defaultValues =
+            _simulationBaseline.active() ? _simulationBaseline.findTransform( node.getGUID() ) : nullptr;
+        if ( defaultValues != nullptr )
+        {
+            return *defaultValues;
+        }
+
+        const TransformComponent* transform = node.get<TransformComponent>();
+        return transform != nullptr ? Attorney::TransformComponentScene::PendingLocalValues( *transform )
+                                    : TransformValues{};
+    }
+
+    AuthoredTransform Scene::authoredTransform( const SceneGraphNode& node ) const
+    {
+        const TransformComponent* transform    = node.get<TransformComponent>();
+        const TransformValues     defaultValue = simulationDefaultTransform( node );
+        const TransformValues*    edit         =
+            transform != nullptr ? Attorney::TransformComponentScene::EditedValues( *transform ) : nullptr;
+        return { ._default = defaultValue, ._edit = edit != nullptr ? *edit : defaultValue };
+    }
+
+    bool Scene::authoredWorldTransform( const SceneGraphNode*                node,
+                                        TransformValues AuthoredTransform::* source,
+                                        TransformValues&                     worldOut ) const
+    {
+        if ( node == nullptr )
+        {
+            return false;
+        }
+
+        TransformValues           parentWorld{};
+        const bool                hasParent = authoredWorldTransform( node->parent(), source, parentWorld );
+        const TransformComponent* transform = node->get<TransformComponent>();
+        if ( transform == nullptr )
+        {
+            worldOut = parentWorld;
+            return hasParent;
+        }
+
+        const TransformValues local = authoredTransform( *node ).*source;
+        worldOut = hasParent
+                       ? ComposeWorldTransform( local,
+                                                &parentWorld,
+                                                transform->rotationMode() == TransformComponent::RotationMode::LOCAL )
+                       : local;
+        return true;
+    }
+
+    bool Scene::tryReparentAuthoredTransform( const SceneGraphNode& node,
+                                              const SceneGraphNode& newParent,
+                                              AuthoredTransform&    authoredOut ) const
+    {
+        const TransformComponent* transform = node.get<TransformComponent>();
+        if ( transform == nullptr )
+        {
+            return true;
+        }
+
+        authoredOut = authoredTransform( node );
+        const auto tryKeepPlace = [this, &node, &newParent, transform, &authoredOut]( TransformValues AuthoredTransform::* source ) -> bool
+        {
+            const TransformValues local = authoredOut.*source;
+
+            TransformValues oldParentWorld{};
+            TransformValues newParentWorld{};
+            const bool      hasOldParent = authoredWorldTransform( node.parent(), source, oldParentWorld );
+            const bool      hasNewParent = authoredWorldTransform( &newParent, source, newParentWorld );
+            return TryReparentTransform( local,
+                                         hasOldParent ? &oldParentWorld : nullptr,
+                                         hasNewParent ? &newParentWorld : nullptr,
+                                         transform->rotationMode() == TransformComponent::RotationMode::LOCAL,
+                                         authoredOut.*source );
+        };
+
+        const bool hasEdit = Attorney::TransformComponentScene::EditedValues( *transform ) != nullptr;
+        return ( !_simulationBaseline.active() || tryKeepPlace( &AuthoredTransform::_default ) ) &&
+               ( !hasEdit || tryKeepPlace( &AuthoredTransform::_edit ) );
+    }
+
+    void Scene::onNodeReparented( const SceneGraphNode& node, const AuthoredTransform& authored )
+    {
+        if ( _context.hasEditor() )
+        {
+            _context.editor().onNodeReparented( node );
+        }
+
+        rebaseSimulationDefault( node, to_base( TransformType::ALL ), authored._default );
+
+        TransformComponent* transform = node.get<TransformComponent>();
+        if ( transform != nullptr && Attorney::TransformComponentScene::EditedValues( *transform ) != nullptr )
+        {
+            Attorney::TransformComponentScene::OnEdited( *transform, authored._edit );
+        }
+    }
+
+    void Scene::rebaseSimulationSceneDefault( const SceneDefaultsField field )
+    {
+        const SimulationBaseline::SceneDefaults live{ ._timeOfDay           = _dayNightData._time,
+                                                      ._sunDate             = _dayNightData._date,
+                                                      ._dayNightSpeedFactor = _dayNightData._speedFactor };
+        _simulationBaseline.rebaseSceneDefault( field, live );
+    }
+
+    void Scene::onSimulationBegin()
+    {
+    }
+
+    bool Scene::onSimulationReset()
+    {
+        return true;
+    }
+
+    size_t Scene::restoreSimulationTransforms()
+    {
+        size_t restored = 0u;
+        if ( SceneGraphNode* root = _sceneGraph->getRoot() )
+        {
+            ForEachSimulationNode( *root, [this, &restored]( SceneGraphNode& node )
+            {
+                TransformComponent* transform = node.get<TransformComponent>();
+                const TransformValues* defaultValues = transform != nullptr ? _simulationBaseline.findTransform( node.getGUID() ) : nullptr;
+                if ( defaultValues != nullptr && Attorney::TransformComponentScene::PendingLocalValues( *transform ) != *defaultValues )
+                {
+                    transform->setTransform( *defaultValues );
+                    ++restored;
+                }
+            } );
+        }
+
+        return restored;
+    }
+
+    void Scene::applySimulationReset()
+    {
+        _simulationResetPending = false;
+        if ( !_simulationBaseline.active() )
+        {
+            return;
+        }
+
+        const D64 startMS = Time::App::ElapsedMilliseconds();
+
+        // Before the hook, which may start its own fade
+        _context.gfx().getRenderer().postFX().clearSceneFade( getGUID() );
+        for ( U8 i = 0u; i < Config::MAX_LOCAL_PLAYER_COUNT; ++i )
+        {
+            state()->playerState( i ).viewEffects( {} );
+        }
+
+        _physicsPlayTools->onSimulationReset();
+        _sceneGraph->restoreSimulationNodes();
+
+        // Scripts can cache the restored pose, so restore before their hook and again after it
+        const size_t restored = restoreSimulationTransforms();
+        if ( !onSimulationReset() )
+        {
+            Console::errorfn( LOCALE_STR( "ERROR_SCENE_RESET_HOOK_FAILED_SCENE_CONTINUES" ) );
+        }
+
+        DIVIDE_UNUSED( restoreSimulationTransforms() );
+        const SimulationBaseline::SceneDefaults& defaults = _simulationBaseline.sceneDefaults();
+        setTimeOfDay( defaults._timeOfDay );
+        setSunDate( defaults._sunDate );
+        setDayNightCycleTimeFactor( defaults._dayNightSpeedFactor );
+
+        updateDayNight( 0u );
+        _sceneGraph->GetECSManager().onSimulationReset();
+        _context.pfx().resetSimulationState();
+        _sceneGraph->GetECSManager().resolveTransformsNow();
+        _sceneGraph->invalidateStaticGeometryBounds();
+        _sceneGraph->updateStaticGeometryBounds();
+        // Water slots otherwise follow node notifications in the next scene update, after the underwater checks below
+        rebuildWaterBodySlots();
+        flushVegetation();
+
+        for ( const SimulationBaseline::PlayerCameraDefault& cameraDefault : _simulationBaseline.playerCameras() )
+        {
+            // Removing a player leaves its slot empty, so the player count is not an index bound
+            if ( cameraDefault._playerIndex < _scenePlayers.size() &&
+                 _scenePlayers[cameraDefault._playerIndex] != nullptr )
+            {
+                Camera* cam = _scenePlayers[cameraDefault._playerIndex]->camera();
+                // Synchronous and camera-scoped: no RESTORE end action may overwrite the pose set below
+                CameraAnimator::ResetCamera( *cam );
+                cam->setEye( cameraDefault._eye );
+                cam->setRotation( cameraDefault._orientation );
+                cam->setVerticalFoV( cameraDefault._fov );
+                cam->setZPlanes( cameraDefault._zPlanes );
+                cam->updateLookAt();
+                state()->playerState( cameraDefault._playerIndex ).cameraUnderwater( checkCameraUnderwater( *cam ) );
+            }
+        }
+
+        sceneRuntimeUS( 0ULL );
+
+        SimulationBaseline::Stats& stats = _simulationBaseline.stats();
+        stats._restoredTransforms        = restored;
+        stats._resetMS                   = to_F32( Time::App::ElapsedMilliseconds() - startMS );
+        RenderSmokeTest::ReportSimulationReset( *this );
+        _simulationBaseline.end();
+    }
+
     bool Scene::frameStarted()
     {
-        if constexpr ( Config::Build::ENABLE_EDITOR )
+        if ( _simulationResetPending )
+        {
+            applySimulationReset();
+            if ( _simulationBeginPending )
+            {
+                beginSimulation();
+            }
+        }
+
+        if ( physicsToolsAvailable() )
         {
             _physicsPlayTools->frameStarted();
         }
@@ -267,21 +655,26 @@ namespace Divide
         return sceneGraph()->saveNodeToXML( node );
     }
 
-    bool Scene::loadNodeFromXML( SceneGraphNode* node ) const
+    NodeLoadResult Scene::loadNodeFromXML( SceneGraphNode* node, const bool rebaseDefault )
     {
-        return sceneGraph()->loadNodeFromXML( ResourcePath{ "assets.xml" }, node );
+        bool transformLoaded = false;
+        const NodeLoadResult result = sceneGraph()->loadNodeFromXML( ResourcePath{ "assets.xml" }, node, transformLoaded );
+        if ( rebaseDefault && transformLoaded )
+        {
+            rebaseSimulationDefault( *node, to_U32( TransformType::ALL ) );
+        }
+        return result;
     }
 
-    bool Scene::saveXML( XML::SaveSnapshot& snapshotOut ) const
+    bool Scene::saveXML( const Str<256>& sceneName, XML::SaveSnapshot& snapshotOut ) const
     {
         const ResourcePath assetsFile{ "assets.xml" };
 
-        Console::printfn( LOCALE_STR( "XML_SAVE_SCENE_START" ), resourceName().c_str() );
+        Console::printfn( LOCALE_STR( "XML_SAVE_SCENE_START" ), sceneName.c_str() );
 
-        const Str<256>& sceneName = resourceName();
         const Str<256> sceneSaveFile = sceneName + ".xml";
         const ResourcePath scenesLocation = GetSceneRootFolder( parent() );
-        const ResourcePath sceneLocation = GetSceneFullPath( *this );
+        const ResourcePath sceneLocation = scenesLocation / sceneName;
 
         snapshotOut._directories.emplace_back( sceneLocation / Paths::g_nodesSaveLocation );
 
@@ -296,6 +689,7 @@ namespace Divide
 
             const XML::Node pt = file._document.root();
             pt.ensureChild("assets").setText(assetsFile.string());
+            StartupLaunch::WriteIconPath( pt, _icon );
             pt.ensureChild("musicPlaylist").setText("musicPlaylist.xml");
 
             pt.ensureChild("vegetation").ensureChild("grassVisibility").setValue(state()->renderState().grassVisibility());
@@ -308,19 +702,50 @@ namespace Divide
             pt.ensureChild("options").ensureChild("visibility").setValue(state()->renderState().generalVisibility());
             SaveSceneWorldAOCeiling( pt, state()->renderState().worldAOCeiling() );
 
+            const bool isDefaultScene = getGUID() == DEFAULT_SCENE_GUID; // its code turns saving off, which is not for its copies
+            SaveSavedStateEnabled( pt, isDefaultScene || !state()->saveLoadDisabled() );
             SavePhysicsSceneSettings( pt, state()->physicsSettings() );
+            pt.ensureChild("physicsPlayTools").setAttribute("enabled", state()->physicsPlayToolsEnabled());
             SaveSceneToneMapSettings( pt, state()->renderState().toneMapSettings() );
-            for ( U8 i = 0u; i < playerCount(); ++i )
+            ScreenSpaceShadows::SaveSceneScreenSpaceShadowSettings( pt, state()->renderState().screenSpaceShadowSettings() );
+            for ( U8 i = 0u; i < Config::MAX_LOCAL_PLAYER_COUNT; ++i )
             {
-                const Camera* camera = playerCamera( i, true );
+                if ( _scenePlayers[i] == nullptr )
+                {
+                    continue;
+                }
+                const Camera* camera = _scenePlayers[i]->camera();
 
-                // A camera track may be mid-flight; save the pose it had before the playback started
-                CameraPose prePlaybackPose{};
-                if ( CameraAnimator::GetPrePlaybackPose( *camera, prePlaybackPose ) )
+                CameraPose savedPose{};
+                bool       poseReplaced = false;
+                if ( _simulationBaseline.active() )
+                {
+                    for ( const SimulationBaseline::PlayerCameraDefault& cameraDefault :
+                          _simulationBaseline.playerCameras() )
+                    {
+                        if ( cameraDefault._playerIndex == i )
+                        {
+                            savedPose              = CaptureCameraPose( *camera );
+                            savedPose._orientation = cameraDefault._orientation;
+                            savedPose._eye         = cameraDefault._eye;
+                            savedPose._zPlanes     = cameraDefault._zPlanes;
+                            savedPose._fov         = cameraDefault._fov;
+                            poseReplaced           = true;
+                            break;
+                        }
+                    }
+                }
+                // Otherwise a camera track may be mid-flight; save the pose it had before the playback started
+                if ( !poseReplaced )
+                {
+                    poseReplaced = CameraAnimator::GetPrePlaybackPose( *camera, savedPose );
+                }
+
+                if ( poseReplaced )
                 {
                     Camera savedCamera{ camera->resourceName().c_str(), camera->mode() };
                     savedCamera.fromCamera( *camera );
-                    ApplyCameraPose( savedCamera, prePlaybackPose, CameraTrackChannel::ALL );
+                    ApplyCameraPose( savedCamera, savedPose, CameraTrackChannel::ALL );
                     // Avoid double-reflecting the restored eye: clear for updateLookAt, then restore the plane flag
                     const bool reflecting = savedCamera.reflectionActive();
                     savedCamera.clearReflection();
@@ -338,6 +763,7 @@ namespace Divide
             }
 
             SaveSceneFog( pt, state()->renderState().fogDetails() );
+            SaveSceneNightFogColour( pt, state()->renderState().nightFogColour() );
 
             pt.ensureChild("lod").ensureChild("lodThresholds").setAttribute("x", state()->renderState().lodThresholds().x);
             pt.ensureChild("lod").ensureChild("lodThresholds").setAttribute("y", state()->renderState().lodThresholds().y);
@@ -347,17 +773,28 @@ namespace Divide
             pt.ensureChild("shadowing").setAttribute("lightBleedBias", state()->lightBleedBias());
             pt.ensureChild("shadowing").setAttribute("minShadowVariance", state()->minShadowVariance());
 
+            const bool        savingDefaults = _simulationBaseline.active();
+            const SimpleTime& savedTime =
+                savingDefaults ? _simulationBaseline.sceneDefaults()._timeOfDay : _dayNightData._time;
+            const SimpleDate& savedDate =
+                savingDefaults ? _simulationBaseline.sceneDefaults()._sunDate : _dayNightData._date;
+
             pt.ensureChild("dayNight").setAttribute("enabled", dayNightCycleEnabled());
-            pt.ensureChild("dayNight").ensureChild("timeOfDay").setAttribute("hour", _dayNightData._time._hour);
-            pt.ensureChild("dayNight").ensureChild("timeOfDay").setAttribute("minute", _dayNightData._time._minutes);
-            pt.ensureChild("dayNight").ensureChild("timeOfDay").setAttribute("day", _dayNightData._date._day);
-            pt.ensureChild("dayNight").ensureChild("timeOfDay").setAttribute("month", _dayNightData._date._month);
+            pt.ensureChild( "dayNight" ).ensureChild( "timeOfDay" ).setAttribute( "hour", savedTime._hour );
+            pt.ensureChild( "dayNight" ).ensureChild( "timeOfDay" ).setAttribute( "minute", savedTime._minutes );
+            pt.ensureChild( "dayNight" ).ensureChild( "timeOfDay" ).setAttribute( "day", savedDate._day );
+            pt.ensureChild( "dayNight" ).ensureChild( "timeOfDay" ).setAttribute( "month", savedDate._month );
             pt.ensureChild("dayNight").ensureChild("location").setAttribute("latitude", _dayNightData._location._latitude);
             pt.ensureChild("dayNight").ensureChild("location").setAttribute("longitude", _dayNightData._location._longitude);
-            pt.ensureChild("dayNight").ensureChild("timeOfDay").setAttribute("timeFactor", _dayNightData._speedFactor);
+            pt.ensureChild( "dayNight" )
+                .ensureChild( "timeOfDay" )
+                .setAttribute( "timeFactor",
+                               savingDefaults ? _simulationBaseline.sceneDefaults()._dayNightSpeedFactor
+                                              : _dayNightData._speedFactor );
+            SaveCloudDrift( pt, _dayNightData._cloudDrift );
         }
 
-        sceneGraph()->saveToXML( assetsFile, snapshotOut );
+        sceneGraph()->saveToXML( sceneLocation, assetsFile, snapshotOut );
 
         {
             //ToDo: Save music data :)
@@ -386,9 +823,11 @@ namespace Divide
         // Data can be added in code for simple scenes
         if ( !fileExists( sceneDataFile ) )
         {
+            _icon.clear();
             state()->physicsSettings( PhysicsSceneSettings{} );
             state()->renderState().toneMapSettings( SceneToneMapSettings{} );
             state()->renderState().worldAOCeiling( F32_MAX );
+            state()->renderState().screenSpaceShadowSettings( SceneScreenSpaceShadowSettings{} );
             sceneGraph()->loadFromXML( ResourcePath{ "assets.xml" });
             loadMusicPlaylist( sceneLocation, "musicPlaylist.xml", this, config );
             return true;
@@ -398,6 +837,7 @@ namespace Divide
         const bool sceneDataRead = XML::readXML( sceneDataFile, document );
         DIVIDE_UNUSED( sceneDataRead );
         const XML::Node pt = document.root();
+        _icon = StartupLaunch::ReadIconPath( pt );
 
         state()->renderState().grassVisibility( pt.child("vegetation").child("grassVisibility").value(state()->renderState().grassVisibility()) );
         state()->renderState().treeVisibility( pt.child("vegetation").child("treeVisibility").value(state()->renderState().treeVisibility()) );
@@ -407,9 +847,12 @@ namespace Divide
         state()->windDirZ( pt.child("wind").child("windDirZ").value(state()->windDirZ()) );
         state()->windSpeed( pt.child("wind").child("windSpeed").value(state()->windSpeed()) );
 
+        state()->saveLoadDisabled( !LoadSavedStateEnabled( pt ) );
         state()->physicsSettings( LoadPhysicsSceneSettings( pt ) );
+        state()->physicsPlayToolsEnabled( pt.child("physicsPlayTools").attribute("enabled", false) );
         state()->renderState().toneMapSettings( LoadSceneToneMapSettings( pt ) );
         state()->renderState().worldAOCeiling( LoadSceneWorldAOCeiling( pt ) );
+        state()->renderState().screenSpaceShadowSettings( ScreenSpaceShadows::LoadSceneScreenSpaceShadowSettings( pt ) );
         state()->lightBleedBias( pt.child("shadowing").attribute("lightBleedBias", state()->lightBleedBias()) );
         state()->minShadowVariance( pt.child("shadowing").attribute("minShadowVariance", state()->minShadowVariance()) );
 
@@ -421,12 +864,14 @@ namespace Divide
         _dayNightData._location._latitude = pt.child("dayNight").child("location").attribute<F32>("latitude", _dayNightData._location._latitude);
         _dayNightData._location._longitude = pt.child("dayNight").child("location").attribute<F32>("longitude", _dayNightData._location._longitude);
         _dayNightData._speedFactor = pt.child("dayNight").child("timeOfDay").attribute("timeFactor", _dayNightData._speedFactor);
+        _dayNightData._cloudDrift = LoadCloudDrift( pt );
         _dayNightData._resetTime = true;
 
         FogDetails fogDefaults{};
         fogDefaults._colourAndDensity.set( config.rendering.fogColour, config.rendering.fogDensity );
         fogDefaults._colourSunScatter.a = config.rendering.fogScatter;
         state()->renderState().fogDetails( LoadSceneFog( pt, fogDefaults ) );
+        state()->renderState().nightFogColour( LoadSceneNightFogColour( pt ) );
 
         vec4<U16> lodThresholds( config.rendering.lodThresholds );
 
@@ -454,6 +899,7 @@ namespace Divide
         nodeDescriptor._componentMask = componentMask;
         nodeDescriptor._nodeHandle = FromHandle(handle);
         nodeDescriptor._usageContext = nodeStatic ? NodeUsageContext::NODE_STATIC : NodeUsageContext::NODE_DYNAMIC;
+        nodeDescriptor._persistOnReset = true;
 
         for ( auto i = 1u; i < to_base( ComponentType::COUNT ) + 1; ++i )
         {
@@ -470,6 +916,201 @@ namespace Divide
         crtNode->loadFromXML( nodeTree );
 
         return crtNode;
+    }
+
+    SceneGraphNode* Scene::addNodeFromXML( const XML::SceneNode& sceneNode, SceneGraphNode* parent, const XML::Node& nodeTree, const U64 xmlLoadPath )
+    {
+        DIVIDE_ASSERT( parent != nullptr );
+
+        U32 normalMask = to_base( ComponentType::TRANSFORM ) |
+                         to_base( ComponentType::BOUNDS ) |
+                         to_base( ComponentType::NETWORKING );
+
+        SceneGraphNode* addedNode = nullptr;
+
+        const auto IsPrimitive = []( const U64 nameHash )
+        {
+            constexpr U64 primitiveNames[3]
+            {
+                _ID( "BOX_3D" ),
+                _ID( "QUAD_3D" ),
+                _ID( "SPHERE_3D" )
+            };
+
+            for ( const U64 it : primitiveNames )
+            {
+                if ( nameHash == it )
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        };
+
+        const std::string modelName{ nodeTree.child( "model" ).text() };
+
+        bool nodeStatic = true;
+
+        if ( IsPrimitive( sceneNode.typeHash ) )
+        {// Primitive types (only top level)
+            normalMask |= to_base( ComponentType::RENDERING ) |
+                          to_base( ComponentType::RIGID_BODY );
+
+            Object3D* ret = nullptr;
+            if ( !modelName.empty() )
+            {
+                if ( Util::CompareIgnoreCase( modelName, "BOX_3D" ) )
+                {
+                    const auto item = XMLPrimitiveDescriptor<Box3D>( sceneNode.name, modelName.c_str(), getGUID(), xmlLoadPath );
+                    const Handle<Box3D> handle = CreateResource( item, _loadingTasks );
+                    ret = Get<Box3D>(handle);
+
+                    addedNode = addSGN( parent,         // parent
+                                        sceneNode.name, // name
+                                        normalMask,     // componentMask
+                                        handle,         // handle
+                                        nodeStatic,     // nodeStatic
+                                        nodeTree );     // nodeTree
+                }
+                else if ( Util::CompareIgnoreCase( modelName, "SPHERE_3D" ) )
+                {
+                    const auto item = XMLPrimitiveDescriptor<Sphere3D>( sceneNode.name, modelName.c_str(), getGUID(), xmlLoadPath );
+                    const Handle<Sphere3D> handle = CreateResource( item, _loadingTasks );
+                    ret = Get<Sphere3D>(handle);
+
+                    addedNode = addSGN( parent,         // parent
+                                        sceneNode.name, // name
+                                        normalMask,     // componentMask
+                                        handle,         // handle
+                                        nodeStatic,     // nodeStatic
+                                        nodeTree );     // nodeTree
+                }
+                else if ( Util::CompareIgnoreCase( modelName, "QUAD_3D" ) )
+                {
+                    auto item = XMLPrimitiveDescriptor<Quad3D>( sceneNode.name, modelName.c_str(), getGUID(), xmlLoadPath );
+
+                    P32 quadMask;
+                    quadMask.i = 0;
+                    quadMask.b[0] = 1;
+                    item.mask( quadMask );
+                    Handle<Quad3D> handle = CreateResource( item, _loadingTasks );
+                    ret = Get<Quad3D>(handle);
+
+                    Quad3D* quad = static_cast<Quad3D*>(ret);
+                    quad->setCorner( Quad3D::CornerLocation::TOP_LEFT, float3( 0, 1, 0 ) );
+                    quad->setCorner( Quad3D::CornerLocation::TOP_RIGHT, float3( 1, 1, 0 ) );
+                    quad->setCorner( Quad3D::CornerLocation::BOTTOM_LEFT, float3( 0, 0, 0 ) );
+                    quad->setCorner( Quad3D::CornerLocation::BOTTOM_RIGHT, float3( 1, 0, 0 ) );
+
+                    addedNode = addSGN( parent,         // parent
+                                        sceneNode.name, // name
+                                        normalMask,     // componentMask
+                                        handle,         // handle
+                                        nodeStatic,     // nodeStatic
+                                        nodeTree );     // nodeTree
+                }
+                else
+                {
+                    Console::errorfn( LOCALE_STR( "ERROR_SCENE_UNSUPPORTED_GEOM" ), sceneNode.name );
+                }
+            }
+            if ( ret != nullptr )
+            {
+                ret->loadFromXML( nodeTree );
+            }
+        }
+        else
+        {
+            switch ( sceneNode.typeHash )
+            {
+                case _ID( "ROOT" ):
+                {
+                    // Nothing to do with the root. This hasn't been used for a while
+                } break;
+                case _ID( "TERRAIN" ):
+                {
+                    addedNode = addTerrain( parent, nodeTree, sceneNode.name );
+                } break;
+                case _ID( "VEGETATION_GRASS" ):
+                {
+                    NOP(); //we rebuild grass every time
+                } break;
+                case _ID( "INFINITE_PLANE" ):
+                {
+                    addedNode = addInfPlane( parent, nodeTree, sceneNode.name );
+                } break;
+                case _ID( "WATER" ):
+                {
+                    addedNode = addWater( parent, nodeTree, sceneNode.name );
+                } break;
+                case _ID( "PARTICLE_EMITTER" ):
+                {
+                    ParticleEmitterSettings settings;
+                    if (!LoadParticleEmitterSettings(nodeTree, settings))
+                    {
+                        Console::errorfn( LOCALE_STR( "ERROR_SCENE_INVALID_PARTICLE_XML_USING_DEFAULTS" ), sceneNode.name );
+                    }
+                    SceneGraphNodeDescriptor emitterDescriptor;
+                    emitterDescriptor._usageContext = NodeUsageContext::NODE_DYNAMIC;
+                    emitterDescriptor._persistOnReset = true;
+                    addedNode = addParticleEmitter(sceneNode.name, settings, parent, &emitterDescriptor, xmlLoadPath);
+                    if (addedNode != nullptr)
+                    {
+                        addedNode->loadFromXML(nodeTree);
+                    }
+                } break;
+                case _ID( "MESH" ):
+                {
+                    if ( !modelName.empty() )
+                    {
+                        const Handle<Mesh> handle = CreateResource( XMLModelDescriptor<Mesh>( modelName ), _loadingTasks );
+                        ResourcePtr<Mesh> meshPtr = Get(handle);
+                        if ( meshPtr == nullptr )
+                        {
+                            // A failed load releases the handle and has already reported why. The scene loads without this node.
+                            Console::errorfn( LOCALE_STR( "ERROR_SCENE_MODEL_NOT_LOADED" ), sceneNode.name, modelName );
+                            break;
+                        }
+                        nodeStatic = meshPtr->animationCount() == 0u;
+                        meshPtr->loadFromXML( nodeTree );
+
+                        addedNode = addSGN( parent,         // parent
+                                            sceneNode.name, // name
+                                            normalMask,     // componentMask
+                                            handle,         // handle
+                                            nodeStatic,     // nodeStatic
+                                            nodeTree );     // nodeTree
+                    }
+                } break;
+                case _ID( "SUBMESH" ):
+                {
+                    NOP();
+                } break;
+                case _ID( "SKY" ):
+                {
+                    //ToDo: Change this - Currently, just load the default sky.
+                    addedNode = addSky( parent, nodeTree, sceneNode.name );
+                } break;
+                // Everything else
+                default:
+                case _ID( "TRANSFORM" ):
+                {
+                    ResourceDescriptor<TransformNode> transform(sceneNode.name);
+                    Handle<TransformNode> handle = CreateResource(transform);
+
+                    normalMask &= ~to_base( ComponentType::BOUNDS );
+                    addedNode = addSGN( parent,         // parent
+                                        sceneNode.name, // name
+                                        normalMask,     // componentMask
+                                        handle,         // handle
+                                        nodeStatic,     // nodeStatic
+                                        nodeTree );     // nodeTree
+                } break;
+            }
+        }
+
+        return addedNode;
     }
 
     void Scene::loadAsset( const XML::SceneNode& sceneNode, SceneGraphNode* parent, const NodeSaveLocation& parentLocation, const U64 xmlLoadPath )
@@ -524,183 +1165,27 @@ namespace Divide
         }
         else if ( fileExists( nodePath ) )
         {
-
-            U32 normalMask = to_base( ComponentType::TRANSFORM ) |
-                             to_base( ComponentType::BOUNDS ) |
-                             to_base( ComponentType::NETWORKING );
-
-
             XML::Document nodeDocument;
             const bool nodeRead = XML::readXML( nodePath, nodeDocument );
             DIVIDE_UNUSED( nodeRead );
-            const XML::Node nodeTree = nodeDocument.root();
 
-            const auto IsPrimitive = []( const U64 nameHash )
+            if ( sceneNode.typeHash == _ID( "SUBMESH" ) )
             {
-                constexpr U64 primitiveNames[3]
+                // SubMesh (change component properties, as the meshes should already be loaded)
+                SceneGraphNode* subMesh = parent->findChild( _ID( sceneNode.name.c_str() ), false, true );
+                if ( subMesh != nullptr )
                 {
-                    _ID( "BOX_3D" ),
-                    _ID( "QUAD_3D" ),
-                    _ID( "SPHERE_3D" )
-                };
-
-                for ( const U64 it : primitiveNames )
-                {
-                    if ( nameHash == it )
-                    {
-                        return true;
-                    }
-                }
-
-                return false;
-            };
-
-            const std::string modelName{ nodeTree.child( "model" ).text() };
-
-            bool nodeStatic = true;
-
-            if ( IsPrimitive( sceneNode.typeHash ) )
-            {// Primitive types (only top level)
-                normalMask |= to_base( ComponentType::RENDERING ) |
-                              to_base( ComponentType::RIGID_BODY );
-
-                Object3D* ret = nullptr;
-                if ( !modelName.empty() )
-                {
-                    if ( Util::CompareIgnoreCase( modelName, "BOX_3D" ) )
-                    {
-                        const auto item = XMLPrimitiveDescriptor<Box3D>( sceneNode.name, modelName.c_str(), getGUID(), xmlLoadPath );
-                        const Handle<Box3D> handle = CreateResource( item, _loadingTasks );
-                        ret = Get<Box3D>(handle);
-
-                        crtNode = addSGN( parent, sceneNode.name, normalMask, handle, nodeStatic, nodeTree );
-                    }
-                    else if ( Util::CompareIgnoreCase( modelName, "SPHERE_3D" ) )
-                    {
-                        const auto item = XMLPrimitiveDescriptor<Sphere3D>( sceneNode.name, modelName.c_str(), getGUID(), xmlLoadPath );
-                        const Handle<Sphere3D> handle = CreateResource( item, _loadingTasks );
-                        ret = Get<Sphere3D>(handle);
-
-                        crtNode = addSGN( parent, sceneNode.name, normalMask, handle, nodeStatic, nodeTree );
-                    }
-                    else if ( Util::CompareIgnoreCase( modelName, "QUAD_3D" ) )
-                    {
-                        auto item = XMLPrimitiveDescriptor<Quad3D>( sceneNode.name, modelName.c_str(), getGUID(), xmlLoadPath );
-
-                        P32 quadMask;
-                        quadMask.i = 0;
-                        quadMask.b[0] = 1;
-                        item.mask( quadMask );
-                        Handle<Quad3D> handle = CreateResource( item, _loadingTasks );
-                        ret = Get<Quad3D>(handle);
-
-                        Quad3D* quad = static_cast<Quad3D*>(ret);
-                        quad->setCorner( Quad3D::CornerLocation::TOP_LEFT, float3( 0, 1, 0 ) );
-                        quad->setCorner( Quad3D::CornerLocation::TOP_RIGHT, float3( 1, 1, 0 ) );
-                        quad->setCorner( Quad3D::CornerLocation::BOTTOM_LEFT, float3( 0, 0, 0 ) );
-                        quad->setCorner( Quad3D::CornerLocation::BOTTOM_RIGHT, float3( 1, 0, 0 ) );
-
-                        crtNode = addSGN( parent, sceneNode.name, normalMask, handle, nodeStatic, nodeTree );
-                    }
-                    else
-                    {
-                        Console::errorfn( LOCALE_STR( "ERROR_SCENE_UNSUPPORTED_GEOM" ), sceneNode.name );
-                    }
-                }
-                if ( ret != nullptr )
-                {
-                    ret->loadFromXML( nodeTree );
+                    subMesh->loadFromXML( nodeDocument.root() );
+                    crtNode = subMesh;
                 }
             }
             else
             {
-                switch ( sceneNode.typeHash )
+                SceneGraphNode* addedNode = addNodeFromXML( sceneNode, parent, nodeDocument.root(), xmlLoadPath );
+                // Older scenes saved the sky's own geometry node
+                if ( addedNode != nullptr && sceneNode.typeHash != _ID( "SKY" ) )
                 {
-                    case _ID( "ROOT" ):
-                    {
-                        // Nothing to do with the root. This hasn't been used for a while
-                    } break;
-                    case _ID( "TERRAIN" ):
-                    {
-                        normalMask |= to_base( ComponentType::RENDERING );
-                        addTerrain( parent, nodeTree, sceneNode.name );
-                    } break;
-                    case _ID( "VEGETATION_GRASS" ):
-                    {
-                        normalMask |= to_base( ComponentType::RENDERING );
-                        NOP(); //we rebuild grass every time
-                    } break;
-                    case _ID( "INFINITE_PLANE" ):
-                    {
-                        normalMask |= to_base( ComponentType::RENDERING );
-                        DIVIDE_EXPECTED_CALL ( addInfPlane( parent, nodeTree, sceneNode.name ) );
-                    } break;
-                    case _ID( "WATER" ):
-                    {
-                        normalMask |= to_base( ComponentType::RENDERING );
-                        DIVIDE_UNUSED( addWater( parent, nodeTree, sceneNode.name ) );
-                    } break;
-                    case _ID( "PARTICLE_EMITTER" ):
-                    {
-                        ParticleEmitterSettings settings;
-                        if (!LoadParticleEmitterSettings(nodeTree, settings))
-                        {
-                            Console::errorfn("Invalid particle XML for [{}]; using defaults", sceneNode.name);
-                        }
-                        if (SceneGraphNode* emitter = addParticleEmitter(sceneNode.name, settings, parent, nullptr, xmlLoadPath))
-                        {
-                            crtNode = emitter;
-                            crtNode->loadFromXML(nodeTree);
-                        }
-                    } break;
-                    case _ID( "MESH" ):
-                    {
-                        if ( !modelName.empty() )
-                        {
-                            ResourceDescriptor<Mesh> model( modelName );
-                            model.assetLocation( Paths::g_modelsLocation );
-                            model.assetName( modelName.c_str() );
-                            model.flag( true );
-                            const Handle<Mesh> handle = CreateResource( model, _loadingTasks );
-                            ResourcePtr<Mesh> meshPtr = Get(handle);
-                            if ( meshPtr == nullptr )
-                            {
-                                // A failed load releases the handle and has already reported why. The scene loads without this node.
-                                Console::errorfn( LOCALE_STR( "ERROR_SCENE_MODEL_NOT_LOADED" ), sceneNode.name, modelName );
-                                break;
-                            }
-                            nodeStatic = meshPtr->animationCount() == 0u;
-                            meshPtr->loadFromXML( nodeTree );
-
-                            crtNode = addSGN( parent, sceneNode.name, normalMask, handle, nodeStatic, nodeTree );
-                        }
-                    } break;
-                    // SubMesh (change component properties, as the meshes should already be loaded)
-                    case _ID( "SUBMESH" ):
-                    {
-                        SceneGraphNode* subMesh = parent->findChild( _ID( sceneNode.name.c_str() ), false, true );
-                        if ( subMesh != nullptr )
-                        {
-                            subMesh->loadFromXML( nodeTree );
-                        }
-                    } break;
-                    case _ID( "SKY" ):
-                    {
-                        //ToDo: Change this - Currently, just load the default sky.
-                        normalMask |= to_base( ComponentType::RENDERING );
-                        DIVIDE_EXPECTED_CALL( addSky( parent, nodeTree, sceneNode.name ) );
-
-                    } break;
-                    // Everything else
-                    default:
-                    case _ID( "TRANSFORM" ):
-                    {
-                        ResourceDescriptor<TransformNode> transform(sceneNode.name);
-                        Handle<TransformNode> handle = CreateResource(transform);
-
-                        normalMask &= ~to_base( ComponentType::BOUNDS );
-                        crtNode = addSGN( parent, sceneNode.name, normalMask, handle, nodeStatic, nodeTree );
-                    } break;
+                    crtNode = addedNode;
                 }
             }
         }
@@ -779,7 +1264,7 @@ namespace Divide
 
         if ( resourceName.empty() || emitter == INVALID_HANDLE<ParticleEmitter> )
         {
-            Console::errorfn( "Scene::addParticleEmitter: no free resource name for [{}]", name );
+            Console::errorfn( LOCALE_STR( "ERROR_SCENE_ADDPARTICLEEMITTER_NO_FREE_RESOURCE_NAME" ), name );
             return nullptr;
         }
 
@@ -836,33 +1321,27 @@ namespace Divide
     {
         if (!ValidateParticleEmitterSettings(settings))
         {
-            Console::errorfn("Invalid particle settings for [{}]", name);
+            Console::errorfn(LOCALE_STR( "ERROR_SCENE_INVALID_PARTICLE_SETTINGS" ), name);
             return nullptr;
         }
         return addParticleEmitter(name, std::shared_ptr<ParticleData>{}, parentNode, &settings, nodeDescriptor, xmlLoadPath);
     }
 
-    void Scene::addTerrain( SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName )
+    SceneGraphNode* Scene::addTerrain( SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName )
     {
         Console::printfn( LOCALE_STR( "XML_LOAD_TERRAIN" ), nodeName.c_str() );
 
-        // Load the rest of the terrain
-        TerrainDescriptor ter{};
-        Init(ter, nodeName + "_descriptor" );
-
-        if ( !LoadFromXML( ter, pt, nodeName.c_str() ) )
+        const auto descriptor = TerrainResourceDescriptor( pt, nodeName.c_str(), 0u );
+        if ( !descriptor )
         {
-            return;
+            return nullptr;
         }
 
-        ResourceDescriptor<Terrain> descriptor( GetVariable( ter, "terrainName" ), ter );
-        descriptor.flag( ter._active );
-
-        Handle<Terrain> terrain = CreateResource( descriptor, _loadingTasks );
+        Handle<Terrain> terrain = CreateResource( *descriptor, _loadingTasks );
         Terrain* terrainResource = Get( terrain );
         if ( terrainResource == nullptr )
         {
-            return;
+            return nullptr;
         }
         terrainResource->loadFromXML( pt );
 
@@ -870,6 +1349,7 @@ namespace Divide
         terrainNodeDescriptor._name = nodeName;
         terrainNodeDescriptor._nodeHandle = FromHandle( terrain );
         terrainNodeDescriptor._usageContext = NodeUsageContext::NODE_STATIC;
+        terrainNodeDescriptor._persistOnReset = true;
         terrainNodeDescriptor._componentMask = to_base( ComponentType::NAVIGATION ) |
                                                to_base( ComponentType::TRANSFORM ) |
                                                to_base( ComponentType::RIGID_BODY ) |
@@ -884,57 +1364,22 @@ namespace Divide
 
         terrainTemp->loadFromXML( pt );
 
+        return terrainTemp;
     }
 
-    void Scene::toggleFlashlight( const PlayerIndex idx )
+    ResourceDescriptor<Sky> Scene::makeSkyDescriptor( const SceneGraphNode& parentNode, const Str<64>& nodeName ) const
     {
-        SceneGraphNode*& flashLight = _flashLight[idx];
-        if ( !flashLight )
-        {
-            ResourceDescriptor<TransformNode> descriptor( Util::StringFormat( "Flashlight_{}", idx ) );
-
-            SceneGraphNodeDescriptor lightNodeDescriptor;
-            lightNodeDescriptor._serialize = false;
-            lightNodeDescriptor._nodeHandle = FromHandle( CreateResource(descriptor) );
-            lightNodeDescriptor._name = descriptor.resourceName().c_str();
-            lightNodeDescriptor._usageContext = NodeUsageContext::NODE_DYNAMIC;
-            lightNodeDescriptor._componentMask = to_base( ComponentType::TRANSFORM ) |
-                                                 to_base( ComponentType::BOUNDS ) |
-                                                 to_base( ComponentType::NETWORKING ) |
-                                                 to_base( ComponentType::SPOT_LIGHT );
-            flashLight = _sceneGraph->getRoot()->addChildNode( lightNodeDescriptor );
-            SpotLightComponent* spotLight = flashLight->get<SpotLightComponent>();
-            spotLight->castsShadows( true );
-            spotLight->setDiffuseColour( DefaultColours::WHITE.rgb );
-            flashLight->get<BoundsComponent>()->collisionsEnabled(false);
-
-            _flashLight[idx] = flashLight;
-
-            _cameraUpdateListeners[idx] = getPlayerForIndex( idx )->camera()->addUpdateListener( [this, idx]( const Camera& cam )
-            {
-                if ( idx < Config::MAX_LOCAL_PLAYER_COUNT && idx < _flashLight.size() && _flashLight[idx] )
-                {
-                    if ( cam.getGUID() == playerCamera( idx )->getGUID() )
-                    {
-                        TransformComponent* tComp = _flashLight[idx]->get<TransformComponent>();
-                        tComp->setPosition( cam.snapshot()._eye );
-                        tComp->setRotationEuler( cam.euler() );
-                    }
-                }
-            } );
-        }
-
-        flashLight->get<SpotLightComponent>()->toggleEnabled();
-    }
-
-    SceneGraphNode* Scene::addSky( SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName )
-    {
-        ResourceDescriptor<Sky> skyDescriptor( ("DefaultSky_" + nodeName).c_str() );
+        ResourceDescriptor<Sky> skyDescriptor( Util::StringFormat( "Sky_{}_{}_{}", resourceName().c_str(), parentNode.getGUID(), nodeName.c_str() ) );
 
         //ToDo: Double check that this diameter is correct, otherwise fall back to default of "2"
         skyDescriptor.ID( to_U32( std::floor( _loadCameraFarPlane * 2 ) ) );
 
-        const Handle<Sky> handle = CreateResource( skyDescriptor, _loadingTasks );
+        return skyDescriptor;
+    }
+
+    SceneGraphNode* Scene::addSky( SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName )
+    {
+        const Handle<Sky> handle = CreateResource( makeSkyDescriptor( *parentNode, nodeName ), _loadingTasks );
         ResourcePtr<Sky> skyItem = Get(handle);
         skyItem->loadFromXML( pt );
 
@@ -942,6 +1387,7 @@ namespace Divide
         skyNodeDescriptor._nodeHandle = FromHandle( handle );
         skyNodeDescriptor._name = nodeName;
         skyNodeDescriptor._usageContext = NodeUsageContext::NODE_STATIC;
+        skyNodeDescriptor._persistOnReset = true;
         skyNodeDescriptor._componentMask = to_base( ComponentType::TRANSFORM ) |
                                            to_base( ComponentType::BOUNDS ) |
                                            to_base( ComponentType::RENDERING ) |
@@ -966,6 +1412,7 @@ namespace Divide
         waterNodeDescriptor._name = nodeName;
         waterNodeDescriptor._nodeHandle = FromHandle( water );
         waterNodeDescriptor._usageContext = NodeUsageContext::NODE_STATIC;
+        waterNodeDescriptor._persistOnReset = true;
         waterNodeDescriptor._componentMask = to_base( ComponentType::NAVIGATION ) |
                                              to_base( ComponentType::TRANSFORM ) |
                                              to_base( ComponentType::RIGID_BODY ) |
@@ -994,6 +1441,7 @@ namespace Divide
         planeNodeDescriptor._nodeHandle = FromHandle( planeItem );
         planeNodeDescriptor._name = nodeName;
         planeNodeDescriptor._usageContext = NodeUsageContext::NODE_STATIC;
+        planeNodeDescriptor._persistOnReset = true;
         planeNodeDescriptor._componentMask = to_base( ComponentType::TRANSFORM ) |
                                              to_base( ComponentType::BOUNDS ) |
                                              to_base( ComponentType::RENDERING );
@@ -1022,9 +1470,10 @@ namespace Divide
 
         const auto increaseCameraSpeed = [this]( const InputParams params )
         {
-            Camera* cam = cameraForInput( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) );
-            if ( cam->mode() != Camera::Mode::STATIC &&
-                cam->mode() != Camera::Mode::SCRIPTED )
+            Camera* cam = displayCamera( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) );
+            if ( cam != nullptr &&
+                 cam->mode() != Camera::Mode::STATIC &&
+                 cam->mode() != Camera::Mode::SCRIPTED )
             {
                 if ( cam->speedFactor().move < Camera::MAX_CAMERA_MOVE_SPEED )
                 {
@@ -1039,8 +1488,9 @@ namespace Divide
 
         const auto decreaseCameraSpeed = [this]( const InputParams params )
         {
-            Camera* cam = cameraForInput( getPlayerIndexForDevice(params._deviceType, params._deviceIndex ) );
-            if ( cam->mode() != Camera::Mode::STATIC &&
+            Camera* cam = displayCamera( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) );
+            if ( cam != nullptr &&
+                 cam->mode() != Camera::Mode::STATIC &&
                  cam->mode() != Camera::Mode::SCRIPTED )
             {
                 if ( cam->speedFactor().move > 1.f )
@@ -1138,9 +1588,9 @@ namespace Divide
             state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._angleUD.push( {255u, MoveDirection::NONE} );
         };
 
-        const auto togglePauseState = [this]( [[maybe_unused]] const InputParams params ) noexcept
+        const auto togglePauseState = [this]( [[maybe_unused]] const InputParams params )
         {
-            _context.kernel().timingData().freezeGameTime( !_context.kernel().timingData().freezeGameTime() );
+            _context.kernel().togglePause();
         };
 
         const auto takeScreenShot = [this]( [[maybe_unused]] const InputParams params )
@@ -1151,11 +1601,6 @@ namespace Divide
         const auto toggleFullScreen = [this]( [[maybe_unused]] const InputParams params )
         {
             _context.app().windowManager().toggleFullScreen();
-        };
-
-        const auto toggleFlashLight = [this]( const InputParams params )
-        {
-            toggleFlashlight( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) );
         };
 
         const auto lockCameraToMouse = [this]( const InputParams  params )
@@ -1214,78 +1659,18 @@ namespace Divide
 
         const auto axisNavigation = [this]( const InputParams params )
         {
-            const U8 axis = params._elementIndex;
-
-            const I16 axisABS  = params._signedData[0];
+            const I16 value    = params._signedData[0];
             const I16 deadZone = params._signedData[1];
+            SceneStatePerPlayer& player = state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) );
 
-            const U8 axisPercentage = to_U8((axisABS / to_F32(I16_MAX)) * 255.f);
-
-            switch ( axis )
+            // A stick reports right and down as positive
+            switch ( params._elementIndex )
             {
-                case 0:
-                {
-                    if ( axisABS > deadZone )
-                    {
-                        state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._angleUD.push( { axisPercentage, MoveDirection::POSITIVE } );
-                    }
-                    else if ( axisABS < -deadZone )
-                    {
-                        state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._angleUD.push( { axisPercentage, MoveDirection::NEGATIVE } );
-                    }
-                    else
-                    {
-                        state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._angleUD.push( { 255u, MoveDirection::NONE} );
-                    }
-                } break;
-                case 1:
-                {
-                    if ( axisABS > deadZone )
-                    {
-                        state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._angleLR.push( { axisPercentage, MoveDirection::POSITIVE } );
-                    }
-                    else if ( axisABS < -deadZone )
-                    {
-                        state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._angleLR.push( { axisPercentage, MoveDirection::NEGATIVE } );
-                    }
-                    else
-                    {
-                        state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._angleLR.push( { 255u, MoveDirection::NONE} );
-                    }
-                } break;
-
-                case 2:
-                {
-                    if ( axisABS < -deadZone )
-                    {
-                        state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._moveFB.push( { axisPercentage, MoveDirection::POSITIVE} );
-                    }
-                    else if ( axisABS > deadZone )
-                    {
-                        state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._moveFB.push( { axisPercentage, MoveDirection::NEGATIVE} );
-                    }
-                    else
-                    {
-                        state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._moveFB.push( { 255u, MoveDirection::NONE} );
-                    }
-                } break;
-                case 3:
-                {
-                    if ( axisABS < -deadZone )
-                    {
-                        state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._moveLR.push( { axisPercentage, MoveDirection::NEGATIVE} );
-                    }
-                    else if ( axisABS > deadZone )
-                    {
-                        state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._moveLR.push( { axisPercentage, MoveDirection::POSITIVE} );
-                    }
-                    else
-                    {
-                        state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._moveLR.push( { 255u, MoveDirection::NONE} );
-                    }
-                } break;
-                default:
-                    DIVIDE_UNEXPECTED_CALL();
+                case SDL_GAMEPAD_AXIS_LEFTX:  player._moveLR.push( AxisMoveRequest( value, deadZone, MoveDirection::POSITIVE ) );  break;
+                case SDL_GAMEPAD_AXIS_LEFTY:  player._moveFB.push( AxisMoveRequest( value, deadZone, MoveDirection::NEGATIVE ) );  break;
+                case SDL_GAMEPAD_AXIS_RIGHTX: player._angleLR.push( AxisMoveRequest( value, deadZone, MoveDirection::POSITIVE ) ); break;
+                case SDL_GAMEPAD_AXIS_RIGHTY: player._angleUD.push( AxisMoveRequest( value, deadZone, MoveDirection::POSITIVE ) ); break;
+                default: break; // Triggers do not navigate
             }
         };
 
@@ -1294,7 +1679,7 @@ namespace Divide
             const U8 axis = params._elementIndex;
             const I16 relX = params._signedData[0];
             const I16 relY = params._signedData[1];
-            Console::d_printfn("Joystick ball moved Axis: [ {} ] X: [ {} ] Y: [ {} ]", axis, relX, relY ); 
+            Console::d_printfn(LOCALE_STR( "LOG_SCENE_JOYSTICK_BALL_MOVED_AXIS_X_Y" ), axis, relX, relY ); 
         };
         const auto toggleDebugInterface = [this]( [[maybe_unused]] const InputParams params ) noexcept
         {
@@ -1313,7 +1698,8 @@ namespace Divide
         {
             if constexpr( Config::Build::ENABLE_EDITOR )
             {
-                _context.gui().getConsole().setVisible( !_context.gui().getConsole().isVisible() );
+                const bool isKey = params._deviceType == Input::InputDeviceType::KEYBOARD;
+                _context.gui().getConsole().toggle( isKey ? static_cast<Input::KeyCode>( params._elementIndex ) : Input::KeyCode::KC_UNASSIGNED );
             }
         };
 
@@ -1343,7 +1729,7 @@ namespace Divide
 
         const auto physicsToolsToggle = [this]( const InputParams params )
         {
-            if constexpr ( Config::Build::ENABLE_EDITOR )
+            if ( physicsToolsAvailable() )
             {
                 const PlayerIndex idx = getPlayerIndexForDevice( params._deviceType, params._deviceIndex );
                 PhysicsPlayTools::PlayerState& player = _physicsPlayTools->player( idx );
@@ -1356,7 +1742,10 @@ namespace Divide
         };
         const auto physicsToolsToggleMode = [this]( const InputParams params )
         {
-            _physicsPlayTools->player( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) ).toggleMode();
+            if ( physicsToolsAvailable() )
+            {
+                _physicsPlayTools->player( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) ).toggleMode();
+            }
         };
         const auto physicsToolsSpawn = [this]( const InputParams params, const PhysicsPlayTools::SpawnShape shape )
         {
@@ -1405,7 +1794,7 @@ namespace Divide
         ret = actions.registerInputAction( actionID++, togglePauseState ) && ret;       // 21
         ret = actions.registerInputAction( actionID++, takeScreenShot ) && ret;         // 22
         ret = actions.registerInputAction( actionID++, toggleFullScreen ) && ret;       // 23
-        ret = actions.registerInputAction( actionID++, toggleFlashLight ) && ret;       // 24
+        ret = actions.registerInputAction( actionID++, none ) && ret;                   // 24
         ret = actions.registerInputAction( actionID++, lockCameraToMouse ) && ret;      // 25
         ret = actions.registerInputAction( actionID++, releaseCameraFromMouse ) && ret; // 26
         ret = actions.registerInputAction( actionID++, shutdown ) && ret;               // 27
@@ -1513,6 +1902,14 @@ namespace Divide
             }
         });
 
+        // A node without its file is left out of the scene. Skies with the same name share their settings, so use a name that no other node has
+        const bool namesSky = std::ranges::any_of( rootChildren, []( const XML::SceneNode& entry ) { return entry.typeHash == _ID( "SKY" ); } );
+        if ( namesSky && sceneGraph()->getNodesByType( SceneNodeType::TYPE_SKY ).empty() )
+        {
+            Console::warnfn( LOCALE_STR( "WARN_SCENE_NO_SKY" ), resourceName().c_str() );
+            addSky( rootNode, {}, Util::StringFormat<Str<64>>( "Sky_{:016x}", _ID( resourceName().c_str() ) ) )->changeUsageContext( NodeUsageContext::NODE_STATIC );
+        }
+
         // A loader thread runs queued tasks while it waits. The main thread services task completion callbacks instead.
         TaskPool& assetLoaderPool = _context.taskPool( TaskPoolType::ASSET_LOADER );
         while ( _loadingTasks.load() != 0u )
@@ -1525,27 +1922,7 @@ namespace Divide
             std::this_thread::yield();
         }
 
-        // We always add a sky
-        const auto& skies = sceneGraph()->getNodesByType( SceneNodeType::TYPE_SKY );
-        DIVIDE_ASSERT( !skies.empty() );
-        Sky& currentSky = skies[0]->getNode<Sky>();
-        DirectionalLightComponent* sun = nullptr;
-        _lightPool->forEachLight( LightType::DIRECTIONAL, [&sun]( Light* light )
-        {
-            if ( sun == nullptr )
-            {
-                DirectionalLightComponent* dirLight = light->sgn()->get<DirectionalLightComponent>();
-                if ( dirLight->tag() == SUN_LIGHT_TAG )
-                {
-                    sun = dirLight;
-                }
-            }
-        });
-        if ( sun != nullptr )
-        {
-            sun->castsShadows( true );
-            initDayNightCycle( currentSky, *sun );
-        }
+        linkSkyAndSun();
 
         if ( errorState )
         {
@@ -1563,6 +1940,10 @@ namespace Divide
 
     bool Scene::unload()
     {
+        _simulationBaseline.releaseMemory();
+        _simulationResetPending = false;
+        _simulationBeginPending = false;
+
         _aiManager->stop();
         WAIT_FOR_CONDITION( !_aiManager->running() );
         _aiManager->destroy();
@@ -1592,7 +1973,6 @@ namespace Divide
         _context.pfx().destroyPhysicsScene( *this );
 
         _xmlSceneGraphRootNode = {};
-        _flashLight.fill( nullptr );
         _sceneGraph->unload();
 
         {
@@ -1648,6 +2028,11 @@ namespace Divide
     void Scene::postLoadMainThread()
     {
         DIVIDE_ASSERT( Runtime::isMainThread() );
+        if constexpr ( Config::Build::ENABLE_EDITOR )
+        {
+            // Reserve while loading, so Play and Stop do not allocate
+            _simulationBaseline.reserve( _sceneGraph->getTotalNodeCount() + 64u );
+        }
         setState( ResourceState::RES_LOADED );
     }
 
@@ -1664,27 +2049,23 @@ namespace Divide
         updateCameraControls( idx );
         state()->renderState().renderPass( idx );
         state()->playerPass( idx );
+        updatePlayerCamera( idx );
 
-        Camera* activeCamera = playerCamera( idx );
-        activeCamera->updateLookAt();
-        state()->playerState( idx ).cameraUnderwater( checkCameraUnderwater( *activeCamera ) );
+        Camera* view = displayCamera( idx );
+        view->updateLookAt();
+        state()->playerState( idx ).cameraUnderwater( checkCameraUnderwater( *view ) );
 
         if constexpr ( Config::Build::ENABLE_EDITOR )
         {
-            const Editor& editor = _context.editor();
+            Editor& editor = _context.editor();
+            if ( idx == _parent.parent().playerSlot( 0u ) )
+            {
+                editor.syncLinkedCameras( *view );
+            }
             if ( editor.inEditMode() && editor.stepQueue() == 0u && editor.nodePreviewWindowVisible() )
             {
                 editor.nodePreviewCamera()->updateLookAt();
             }
-        }
-
-        if ( state()->playerState().cameraUnderwater() )
-        {
-            _context.gfx().getRenderer().postFX().pushFilter( FilterType::FILTER_UNDERWATER );
-        }
-        else
-        {
-            _context.gfx().getRenderer().postFX().popFilter( FilterType::FILTER_UNDERWATER );
         }
     }
 
@@ -1731,11 +2112,30 @@ namespace Divide
         return _context.gfx().getRenderer().postFX().setSceneFade( getGUID(), toBlack, durationMS );
     }
 
+    ViewEffects* Scene::playerViewEffects( const PlayerIndex idx ) noexcept
+    {
+        for ( const Player_ptr& player : _scenePlayers )
+        {
+            if ( player != nullptr && player->index() == idx )
+            {
+                return &state()->playerState( idx ).viewEffects();
+            }
+        }
+        return nullptr;
+    }
+
     void Scene::onRemoveActive()
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
 
+        _simulationBeginPending = false;
+        if ( _simulationBaseline.active() )
+        {
+            applySimulationReset();
+        }
+
         _context.gfx().getRenderer().postFX().clearSceneFade( getGUID() );
+        _lightPool->releaseShadowMaps();
         _aiManager->pauseUpdate( true );
         sceneGraph()->GetECSManager().sceneActive( false );
 
@@ -1747,10 +2147,15 @@ namespace Divide
         {
             if ( player != nullptr )
             {
+                // The editor's gizmo points at the selected nodes, and this scene may be unloaded next
+                Attorney::ProjectManagerScene::clearSelection( _parent.parent(), this, player->index() );
                 Attorney::ProjectManagerScene::removePlayer( _parent.parent(), this, player->getBoundNode(), false );
                 player = nullptr;
             }
         }
+        // A reactivated scene starts its players from slot 0, so the adds still queued must not land later
+        Attorney::ProjectManagerScene::dropQueuedPlayerAdds( _parent.parent(), this );
+        _reservedPlayerSlots = 0u;
 
         input()->onRemoveActive();
     }
@@ -1759,23 +2164,32 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
 
-        if ( playerCount() == Config::MAX_LOCAL_PLAYER_COUNT )
+        // The lowest slot that holds no player and no queued add: the player count can't name it, because queued adds
+        // don't count yet and a removed player leaves a gap below the players that remain
+        PlayerIndex slot = 0u;
+        while ( slot < Config::MAX_LOCAL_PLAYER_COUNT && ( _scenePlayers[slot] != nullptr || ( _reservedPlayerSlots & ( 1u << slot ) ) != 0u ) )
+        {
+            ++slot;
+        }
+        if ( slot == Config::MAX_LOCAL_PLAYER_COUNT )
         {
             return;
         }
 
-        const string playerName = GetPlayerSGNName( static_cast<PlayerIndex>(playerCount()) );
+        const string playerName = GetPlayerSGNName( slot );
 
         SceneGraphNode* playerSGN( _sceneGraph->findNode( playerName.c_str() ) );
-        if ( !playerSGN )
+        // The slot is free, so a node that still holds a unit is the previous player's: it stays in the graph until the end of the frame
+        if ( !playerSGN || playerSGN->get<UnitComponent>()->getUnit() != nullptr )
         {
             ResourceDescriptor<TransformNode> playerDescriptor{ playerName };
-            playerDescriptor.ID(playerCount());
+            playerDescriptor.ID( slot );
 
             SceneGraphNode* root = _sceneGraph->getRoot();
 
             SceneGraphNodeDescriptor playerNodeDescriptor;
-            playerNodeDescriptor._serialize = false;
+            playerNodeDescriptor._persistOnReset = true;
+            playerNodeDescriptor._serialize      = false;
             playerNodeDescriptor._nodeHandle = FromHandle( CreateResource( playerDescriptor ) );
             playerNodeDescriptor._name = playerName.c_str();
             playerNodeDescriptor._usageContext = NodeUsageContext::NODE_DYNAMIC;
@@ -1787,8 +2201,11 @@ namespace Divide
             playerSGN = root->addChildNode( playerNodeDescriptor );
         }
 
-        Attorney::ProjectManagerScene::addPlayer( _parent.parent(), this, playerSGN, queue );
-        DIVIDE_ASSERT( playerSGN->get<UnitComponent>()->getUnit() != nullptr );
+        if ( queue )
+        {
+            _reservedPlayerSlots |= to_U8( 1u << slot );
+        }
+        Attorney::ProjectManagerScene::addPlayer( _parent.parent(), this, playerSGN, slot, queue );
     }
 
     void Scene::removePlayerInternal( const PlayerIndex idx )
@@ -1807,7 +2224,14 @@ namespace Divide
         DIVIDE_ASSERT( player != nullptr );
         state()->onPlayerAdd( player->index() );
         input()->onPlayerAdd( player->index() );
+        // Mask in 8 bits: the complement of a wider mask doesn't fit the checked conversion
+        const U8 slotBit = to_U8( 1u << player->index() );
+        _reservedPlayerSlots &= static_cast<U8>( ~slotBit );
         ++_playerCount;
+        if constexpr ( Config::Build::ENABLE_EDITOR )
+        {
+            _context.editor().onPlayerAdded( player->index() );
+        }
     }
 
     void Scene::onPlayerRemove( const Player_ptr& player )
@@ -1820,20 +2244,14 @@ namespace Divide
         _physicsPlayTools->player( idx ).enable( false );
         _physicsPlayTools->endPlayer( idx );
 
+        if constexpr ( Config::Build::ENABLE_EDITOR )
+        {
+            _context.editor().onPlayerRemoved( idx, player->getBoundNode()->getGUID() );
+        }
+
         input()->onPlayerRemove( idx );
         state()->onPlayerRemove( idx );
-        if ( _cameraUpdateListeners[idx] != 0u )
-        {
-            const bool removed = player->camera()->removeUpdateListener( _cameraUpdateListeners[idx] );
-            DIVIDE_UNUSED( removed );
-            _cameraUpdateListeners[idx] = 0u;
-        }
-        if ( _flashLight[idx] != nullptr )
-        {
-            _sceneGraph->getRoot()->removeChildNode( _flashLight[idx] );
-            _flashLight[idx] = nullptr;
-        }
-        _sceneGraph->getRoot()->removeChildNode( player->getBoundNode() );
+        _sceneGraph->removeNode( player->getBoundNode()->getGUID(), true );
 
         DIVIDE_ASSERT( idx < Config::MAX_LOCAL_PLAYER_COUNT);
         _scenePlayers[getSceneIndexForPlayer( idx )] = nullptr;
@@ -1855,7 +2273,14 @@ namespace Divide
 
     Player* Scene::getPlayerForIndex( const PlayerIndex idx ) const
     {
-        return _scenePlayers[getSceneIndexForPlayer( idx )].get();
+        for ( const Player_ptr& player : _scenePlayers )
+        {
+            if ( player != nullptr && player->index() == idx )
+            {
+                return player.get();
+            }
+        }
+        return nullptr;
     }
 
     U8 Scene::getPlayerIndexForDevice( const Input::InputDeviceType deviceType, const U32 deviceIndex ) const
@@ -1893,31 +2318,16 @@ namespace Divide
         return false;
     }
 
-    Camera* Scene::cameraForInput( const PlayerIndex idx ) const
-    {
-        if constexpr ( Config::Build::ENABLE_EDITOR )
-        {
-            const Editor& editor = _context.editor();
-            if ( editor.inEditMode() && editor.stepQueue() == 0u && editor.nodePreviewWindowVisible() &&
-                 editor.windowFocusState()._focusedNodePreview )
-            {
-                return editor.nodePreviewCamera();
-            }
-        }
-        return playerCamera( idx );
-    }
-
     bool Scene::updateCameraControls( const PlayerIndex idx ) const
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
 
         SceneStatePerPlayer& playerState = state()->playerState( idx );
-        Camera* activeCamera = playerCamera( idx );
-        Camera* inputCamera = cameraForInput( idx );
-        const bool canMove = inputCamera->mode() != Camera::Mode::STATIC &&
-                             inputCamera->mode() != Camera::Mode::SCRIPTED;
-        const bool updated = canMove && inputCamera->moveFromPlayerState( playerState );
-        playerState.cameraUpdated( updated && inputCamera == activeCamera );
+        Camera*              camera      = displayCamera( idx );
+        const bool           canMove     = camera->mode() != Camera::Mode::STATIC &&
+                             camera->mode() != Camera::Mode::SCRIPTED;
+        const bool updated = canMove && camera->moveFromPlayerState( playerState );
+        playerState.cameraUpdated( updated && camera == playerCamera( idx ) );
 
         if ( updated )
         {
@@ -1927,7 +2337,7 @@ namespace Divide
         return updated;
     }
 
-    void Scene::queueDirtyNodeEvent( const SceneGraphNode& node, const U8 eventMask, const bool destroyed )
+    void Scene::queueDirtyNodeEvent( const SceneGraphNode& node, const U8 eventMask )
     {
         const U8 dirtyMask = node.getNode().dirtyFlushMaskForEvent( eventMask );
         if ( dirtyMask == to_base( SceneNode::DirtyFlushType::NONE ) )
@@ -1943,7 +2353,6 @@ namespace Divide
             {
                 event._eventMask |= eventMask;
                 event._dirtyMask |= dirtyMask;
-                event._destroyed = event._destroyed || destroyed;
                 return;
             }
         }
@@ -1952,8 +2361,7 @@ namespace Divide
         {
             ._guid = guid,
             ._eventMask = eventMask,
-            ._dirtyMask = dirtyMask,
-            ._destroyed = destroyed
+            ._dirtyMask = dirtyMask
         } );
     }
 
@@ -1965,6 +2373,18 @@ namespace Divide
         for ( U8 i = 0u; i < GLOBAL_WATER_BODIES_COUNT; ++i )
         {
             _freeWaterBodySlots.emplace_back( i );
+        }
+    }
+
+    void Scene::rebuildWaterBodySlots()
+    {
+        resetWaterBodySlots();
+        for ( const SceneGraphNode* node : _sceneGraph->getNodesByType( SceneNodeType::TYPE_WATER ) )
+        {
+            if ( node != nullptr )
+            {
+                upsertWaterBodySlot( *node );
+            }
         }
     }
 
@@ -2017,6 +2437,28 @@ namespace Divide
         _state->waterBodies()[slot] = waterData;
     }
 
+    bool Scene::waterBodiesSettled()
+    {
+        if ( _state->waterBodies() != _lastWaterBodies )
+        {
+            _lastWaterBodies  = _state->waterBodies();
+            _waterSettleTicks = WATER_SETTLE_TICKS;
+            return false;
+        }
+        return _waterSettleTicks > 0u && --_waterSettleTicks == 0u;
+    }
+
+    void Scene::flushVegetation()
+    {
+        for ( SceneGraphNode* node : _sceneGraph->getNodesByType( SceneNodeType::TYPE_VEGETATION ) )
+        {
+            node->getNode().flushSceneData( node, *_state );
+        }
+        _vegetationFinalizeDirty = false;
+        _lastWaterBodies         = _state->waterBodies();
+        _waterSettleTicks        = 0u;
+    }
+
     void Scene::flushDirtySceneData()
     {
         _dirtyNodeEventsPending.clear();
@@ -2029,19 +2471,11 @@ namespace Divide
             _dirtyNodeEvents.clear();
         }
 
-        bool finalizeAllVegetation = _vegetationFinalizeDirty;
         fixed_vector<I64, 256u, true> dirtyFinalizeNodes;
 
         if ( _waterBodiesDirty )
         {
-            resetWaterBodySlots();
-            for ( const SceneGraphNode* node : _sceneGraph->getNodesByType( SceneNodeType::TYPE_WATER ) )
-            {
-                if ( node != nullptr )
-                {
-                    upsertWaterBodySlot( *node );
-                }
-            }
+            rebuildWaterBodySlots();
             _waterBodiesDirty = false;
         }
 
@@ -2049,38 +2483,27 @@ namespace Divide
         {
             if ( event._dirtyMask & to_base( SceneNode::DirtyFlushType::REBUILD_WATER_BODIES ) )
             {
-                if ( event._destroyed )
+                // A removed node can be back by now, so only its presence counts
+                if ( const SceneGraphNode* node = _sceneGraph->findNode( event._guid ) )
                 {
-                    removeWaterBodySlot( event._guid );
+                    upsertWaterBodySlot( *node );
                 }
                 else
                 {
-                    SceneGraphNode* node = _sceneGraph->findNode( event._guid );
-                    if ( node != nullptr )
-                    {
-                        upsertWaterBodySlot( *node );
-                    }
-                    else
-                    {
-                        removeWaterBodySlot( event._guid );
-                    }
+                    removeWaterBodySlot( event._guid );
                 }
             }
 
-            if ( !event._destroyed && (event._dirtyMask & to_base( SceneNode::DirtyFlushType::FINALIZE_NODE )) &&
+            if ( (event._dirtyMask & to_base( SceneNode::DirtyFlushType::FINALIZE_NODE )) &&
                  std::find( cbegin( dirtyFinalizeNodes ), cend( dirtyFinalizeNodes ), event._guid ) == cend( dirtyFinalizeNodes ) )
             {
                 dirtyFinalizeNodes.emplace_back( event._guid );
             }
         }
 
-        if ( finalizeAllVegetation )
+        if ( _vegetationFinalizeDirty || waterBodiesSettled() )
         {
-            for ( SceneGraphNode* node : _sceneGraph->getNodesByType( SceneNodeType::TYPE_VEGETATION ) )
-            {
-                node->getNode().flushSceneData( node, *_state );
-            }
-            _vegetationFinalizeDirty = false;
+            flushVegetation();
         }
         else
         {
@@ -2105,7 +2528,7 @@ namespace Divide
 
         _lightPool->onSimulationTick();
         updateSceneStateInternal( deltaTimeUS );
-        if constexpr ( Config::Build::ENABLE_EDITOR )
+        if ( physicsToolsAvailable() )
         {
             // After game logic, so a drag overrides the velocity the game wrote for a held character
             _physicsPlayTools->fixedUpdate( deltaTimeUS );
@@ -2120,12 +2543,20 @@ namespace Divide
         {
             decals->syncToPool( *_decalPool );
         }
+        if ( HeatHazeSystem* heatHaze = _sceneGraph->GetECSEngine().GetSystemManager()->GetSystem<HeatHazeSystem>() )
+        {
+            heatHaze->gatherVolumes( _heatHazeVolumes );
+        }
 
         _sceneGraph->updateStaticGeometryBounds();
         _aiManager->update( deltaTimeUS );
     }
 
     void Scene::updateSceneStateInternal( [[maybe_unused]] const U64 deltaTimeUS )
+    {
+    }
+
+    void Scene::updatePlayerCamera( [[maybe_unused]] const PlayerIndex idx )
     {
     }
 
@@ -2251,6 +2682,11 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         processInternalTimers( appDeltaTimeUS, gameDeltaTimeUS, _taskTimers );
+        updateDayNight( gameDeltaTimeUS );
+    }
+
+    void Scene::updateDayNight( const U64 gameDeltaTimeUS )
+    {
 
         if ( _dayNightData._skyInstance != nullptr )
         {
@@ -2262,10 +2698,9 @@ namespace Divide
                 updateSun = true;
 
                 _dayNightData._resetTime = false;
-                _dayNightData._timeAccumulatorSec = 0.f;
                 _dayNightData._timeAccumulatorHour = 0.f;
 
-                _dayNightData._timeOfDay = MakeSunDateTime( _dayNightData._date, _dayNightData._time );
+                _dayNightData._sunClock.set( _dayNightData._date, _dayNightData._time );
             }
 
             if (!updateSun && !updateProbes)
@@ -2274,58 +2709,35 @@ namespace Divide
                 const F32 deltaSeconds = Time::MicrosecondsToSeconds<F32>( gameDeltaTimeUS );
                 const F32 addTime = speedFactor * deltaSeconds;
                 // Negative factors are supported (see setDayNightCycleTimeFactor).
-                if ( !IS_ZERO( addTime ) )
-                {
-                    _dayNightData._timeAccumulatorSec += addTime;
-                    _dayNightData._timeAccumulatorHour += addTime;
-                }
+                _dayNightData._timeAccumulatorHour += addTime;
+                updateSun = _dayNightData._sunClock.advance( addTime );
 
-                // Real-time cloud drift (independent of the day/night speed factor).
-                // ~0.01 coverage/s => 0.1↔0.9 sweep in about 80 s: visible, not flicker.
-                constexpr F32 cloudDriftPerSecond = 0.01f;
-                Atmosphere atmosphere = _dayNightData._skyInstance->atmosphere();
-                if ( atmosphere._cloudCoverage > 0.9f && _dayNightData._increaseWeatherScale )
+                // Real-time cloud drift, independent of the day/night speed factor
+                if ( _dayNightData._cloudDrift._coveragePerSecond > 0.f )
                 {
-                    _dayNightData._increaseWeatherScale = false;
+                    Atmosphere atmosphere = _dayNightData._skyInstance->atmosphere();
+                    atmosphere._cloudCoverage = DriftCloudCoverage( atmosphere._cloudCoverage, _dayNightData._cloudDrift, _dayNightData._increaseWeatherScale, deltaSeconds );
+                    _dayNightData._skyInstance->setAtmosphere( atmosphere );
                 }
-                else if ( atmosphere._cloudCoverage < 0.1f && !_dayNightData._increaseWeatherScale )
-                {
-                    _dayNightData._increaseWeatherScale = true;
-                }
-                atmosphere._cloudCoverage += deltaSeconds * (_dayNightData._increaseWeatherScale ? cloudDriftPerSecond : -cloudDriftPerSecond);
-
-                _dayNightData._skyInstance->setAtmosphere( atmosphere );
             }
 
-            if ( std::abs( _dayNightData._timeAccumulatorSec ) > Time::Seconds<F32>( 1.f ) )
+            if ( updateSun )
             {
-                // Apply whole simulated seconds, keep the fractional remainder for the next tick.
-                const F32 elapsedSec = _dayNightData._timeAccumulatorSec;
-                const F32 wholeSeconds = std::trunc( elapsedSec );
-                _dayNightData._timeAccumulatorSec = elapsedSec - wholeSeconds;
-                updateSun = true;
-
-                _dayNightData._timeOfDay.tm_sec += to_I32( wholeSeconds );
-
-                // Probe refresh once per simulated hour (not once per second).
+                // Probe refresh once per simulated hour, not whenever the sun moves.
                 constexpr F32 secondsPerHour = Time::Seconds<F32>( 3600.f );
                 if ( std::abs( _dayNightData._timeAccumulatorHour ) >= secondsPerHour )
                 {
                     _dayNightData._timeAccumulatorHour = std::fmod( _dayNightData._timeAccumulatorHour, secondsPerHour );
                     updateProbes = true;
                 }
-            }
 
-            if (updateSun)
-            {
-                // Normalize first so hour/minute reflect carried seconds (and negative factors).
-                const time_t now = NormalizeSunDateTime( _dayNightData._timeOfDay );
-                _dayNightData._time._hour = to_U8( _dayNightData._timeOfDay.tm_hour );
-                _dayNightData._time._minutes = to_U8( _dayNightData._timeOfDay.tm_min );
-                _dayNightData._date._day = to_U8( _dayNightData._timeOfDay.tm_mday );
-                _dayNightData._date._month = to_U8( _dayNightData._timeOfDay.tm_mon + 1 );
+                std::tm timeOfDay = _dayNightData._sunClock.dateTime();
+                _dayNightData._time._hour = to_U8( timeOfDay.tm_hour );
+                _dayNightData._time._minutes = to_U8( timeOfDay.tm_min );
+                _dayNightData._date._day = to_U8( timeOfDay.tm_mday );
+                _dayNightData._date._month = to_U8( timeOfDay.tm_mon + 1 );
 
-                const SunInfo details = _dayNightData._skyInstance->setDateTimeAndLocation( localtime( &now ), _dayNightData._location );
+                const SunInfo details = _dayNightData._skyInstance->setDateTimeAndLocation( &timeOfDay, _dayNightData._location, _dayNightData._sunClock.secondFraction() );
 
                 const Angle::DEGREES_F sunAltitude = Angle::to_DEGREES( details.altitude );
                 const Angle::DEGREES_F sunAzimuth  = Angle::to_DEGREES( details.azimuth );
@@ -2372,6 +2784,14 @@ namespace Divide
                 _dayNightData._sunLight->sgn()->get<TransformComponent>()->setDirection( sunDirection );
             }
 
+            // The direction the sky is drawn with, which a rotated parent changes too
+            const float3 toSun = -getSunDirection();
+            if ( updateProbes || SkyLightOutdated( _dayNightData._skyLightSunDirection, toSun ) )
+            {
+                _dayNightData._skyLightSunDirection = toSun;
+                SceneEnvironmentProbePool::SkyLightNeedsRefresh( true );
+            }
+
             if ( updateProbes && _envProbePool != nullptr )
             {
                 SceneEnvironmentProbePool::OnTimeOfDayChange( *_envProbePool );
@@ -2397,14 +2817,6 @@ namespace Divide
         // Show NavMeshes
         _aiManager->debugDraw( bufferInOut, memCmdInOut, false );
         _lightPool->drawLightImpostors( bufferInOut );
-    }
-
-    bool Scene::checkCameraUnderwater( const PlayerIndex idx ) const
-    {
-        PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
-
-        const Camera* crtCamera = Attorney::ProjectManagerCameraAccessor::playerCamera( _parent.parent(), idx );
-        return checkCameraUnderwater( *crtCamera );
     }
 
     bool Scene::checkCameraUnderwater( const Camera& camera ) const noexcept
@@ -2441,7 +2853,12 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
-        const Camera* crtCamera = playerCamera( idx );
+        const Camera* crtCamera = displayCamera( idx );
+        if ( crtCamera == nullptr )
+        {
+            clearHoverTarget( idx );
+            return;
+        }
         const vec2<U16> resolution = _context.gfx().renderingResolution();
         const Rect<I32> viewport{ 0, 0, resolution.width, resolution.height };
 
@@ -2485,18 +2902,18 @@ namespace Divide
     {
         if ( node != nullptr )
         {
-            queueDirtyNodeEvent( *node, to_base( SceneNode::DirtyEventType::NODE_ADDED ), false );
+            queueDirtyNodeEvent( *node, to_base( SceneNode::DirtyEventType::NODE_ADDED ) );
         }
     }
 
     void Scene::onNodeMoved( const SceneGraphNode& node )
     {
-        queueDirtyNodeEvent( node, to_base( SceneNode::DirtyEventType::NODE_MOVED ), false );
+        queueDirtyNodeEvent( node, to_base( SceneNode::DirtyEventType::NODE_MOVED ) );
     }
 
     void Scene::onNodeSpatialChange(const SceneGraphNode& node)
     {
-        queueDirtyNodeEvent( node, to_base( SceneNode::DirtyEventType::SPATIAL_CHANGE ), false );
+        queueDirtyNodeEvent( node, to_base( SceneNode::DirtyEventType::SPATIAL_CHANGE ) );
 
         if constexpr (Config::Build::ENABLE_EDITOR)
         {
@@ -2518,10 +2935,21 @@ namespace Divide
             return;
         }
 
+        onSunRemoved( *node );
+        if ( _dayNightData._skyInstance != nullptr && _dayNightData._skyInstance == &node->getNode() )
+        {
+            unlinkSkyAndSun();
+        }
         onNodeDestroyInternal( *node );
-        queueDirtyNodeEvent( *node, to_base( SceneNode::DirtyEventType::NODE_DESTROYED ), true );
+        _simulationBaseline.forgetTransform( node->getGUID() );
+        onNodeRemoved( node );
+    }
 
+    void Scene::onNodeRemoved( SceneGraphNode* node )
+    {
+        queueDirtyNodeEvent( *node, to_base( SceneNode::DirtyEventType::NODE_DESTROYED ) );
         const I64 guid = node->getGUID();
+
         for ( I64& target : _currentHoverTarget )
         {
             if ( target == guid )
@@ -2530,12 +2958,16 @@ namespace Divide
             }
         }
 
-        for ( Selections& playerSelections : _currentSelection )
+        for ( PlayerIndex idx = 0u; idx < _currentSelection.size(); ++idx )
         {
-            playerSelections.remove( guid );
+            Selections& selection     = _currentSelection[idx];
+            const U8    previousCount = selection._selectionCount;
+            selection.remove( guid );
+            if ( previousCount != selection._selectionCount )
+            {
+                _parent.parent().onSelectionPruned( *this, idx );
+            }
         }
-
-        _parent.parent().onNodeDestroy( this, node );
     }
 
     bool Scene::resetSelection( const PlayerIndex idx, const bool resetIfLocked )
@@ -2546,18 +2978,30 @@ namespace Divide
 
         tempSelections = {};
 
-        for ( U8 i = 0; i < selectionCount; ++i )
+        std::array<SceneGraphNode*, Selections::MAX_SELECTIONS> clearedNodes{};
+        U8 clearedCount = 0u;
+
+        for ( U8 i = 0u; i < selectionCount; ++i )
         {
             SceneGraphNode* node = sceneGraph()->findNode( playerSelections._selections[i] );
-            if ( node != nullptr && (!node->hasFlag( SceneGraphNode::Flags::SELECTION_LOCKED ) || resetIfLocked) )
+            if ( node == nullptr )
             {
-                node->clearFlag( SceneGraphNode::Flags::HOVERED, true );
-                node->clearFlag( SceneGraphNode::Flags::SELECTED, true );
+                continue;
             }
-            else if ( node != nullptr )
+
+            if ( node->hasFlag( SceneGraphNode::Flags::SELECTION_LOCKED ) && !resetIfLocked )
             {
                 tempSelections._selections[tempSelections._selectionCount++] = node->getGUID();
             }
+            else
+            {
+                clearedNodes[clearedCount++] = node;
+            }
+        }
+
+        for ( U8 i = 0u; i < clearedCount; ++i )
+        {
+            ClearSelectionFlags( *clearedNodes[i], tempSelections );
         }
 
         playerSelections = tempSelections;
@@ -2650,6 +3094,11 @@ namespace Divide
         return false;
     }
 
+    bool Scene::physicsToolsAvailable() const
+    {
+        return Config::Build::ENABLE_EDITOR && state()->physicsPlayToolsEnabled();
+    }
+
     bool Scene::physicsToolsOwnMouse( const PlayerIndex idx ) const
     {
         if constexpr( Config::Build::ENABLE_EDITOR )
@@ -2659,7 +3108,7 @@ namespace Divide
                 return false;
             }
             const Editor& editor = _context.editor();
-            return !editor.running() || !editor.isHovered();
+            return physicsGrabActive( idx ) || !editor.running() || !editor.isHovered();
         }
         else
         {
@@ -2667,10 +3116,19 @@ namespace Divide
         }
     }
 
+    bool Scene::physicsGrabActive( const PlayerIndex idx ) const
+    {
+        return _physicsPlayTools->player( idx ).grabActive();
+    }
+
     bool Scene::physicsToolsCanSpawn() const
     {
         if constexpr( Config::Build::ENABLE_EDITOR )
         {
+            if ( !physicsToolsAvailable() )
+            {
+                return false;
+            }
             const Editor& editor = _context.editor();
             return !editor.running() || editor.windowFocusState()._hoveredScenePreview;
         }
@@ -2692,7 +3150,11 @@ namespace Divide
                     return;
                 }
 
-                simulationPaused  = _context.editor().simulationPaused();
+                simulationPaused = _context.editor().simulationPaused();
+                if ( !_context.editor().hasFocus() )
+                {
+                    _context.kernel().lockInputToConsumer( Kernel::InputConsumerType::Scene );
+                }
             }
         }
 
@@ -2803,9 +3265,14 @@ namespace Divide
             return;
         }
 
+        Camera* camera = displayCamera( idx );
+        if ( camera == nullptr )
+        {
+            return;
+        }
         const vec2<U16> resolution = _context.gfx().renderingResolution();
         const Rect<I32> viewport{ 0, 0, resolution.width, resolution.height };
-        _selectionPicker->pickRect( *playerCamera( idx ), viewport, DragSelectionRect( data, resolution ), selectionQuery(), _rectPickHits );
+        _selectionPicker->pickRect( *camera, viewport, DragSelectionRect( data, resolution ), selectionQuery(), _rectPickHits );
 
         _rectPickNodes.resize( 0 );
         for ( const PickHit& hit : _rectPickHits )
@@ -2848,9 +3315,77 @@ namespace Divide
         if ( const Light* sun = _dayNightData._sunLight )
         {
             frame._modulatedLightGUID = sun->getGUID();
-            frame._intensityScale = Sun::LightVisibility( getCurrentSunDetails().altitude, sun->directionCache() );
+            const Angle::RADIANS_F altitude = getCurrentSunDetails().altitude;
+            frame._intensityScale = Sun::LightVisibility( altitude, sun->directionCache() );
+            frame._ambientScale   = Sun::AmbientShare( altitude, sun->directionCache() );
         }
         return frame;
+    }
+
+    void Scene::linkSkyAndSun()
+    {
+        if ( _dayNightData._skyInstance != nullptr && _dayNightData._sunLight != nullptr )
+        {
+            return;
+        }
+
+        const auto& skies = sceneGraph()->getNodesByType( SceneNodeType::TYPE_SKY );
+        DirectionalLightComponent* sun = findSun();
+
+        if ( !skies.empty() && sun != nullptr )
+        {
+            sun->castsShadows( true );
+            _dayNightData._resetTime = true;
+            initDayNightCycle( skies[0]->getNode<Sky>(), *sun );
+        }
+    }
+
+    DirectionalLightComponent* Scene::findSun() const
+    {
+        DirectionalLightComponent* sun = nullptr;
+        _lightPool->forEachLight( LightType::DIRECTIONAL, [&sun]( Light* light )
+        {
+            if ( sun == nullptr && light->tag() == SUN_LIGHT_TAG )
+            {
+                sun = light->sgn()->get<DirectionalLightComponent>();
+            }
+        });
+        return sun;
+    }
+
+    void Scene::setSun( DirectionalLightComponent* const sun )
+    {
+        _lightPool->forEachLight( LightType::DIRECTIONAL, []( Light* light )
+        {
+            if ( light->tag() == SUN_LIGHT_TAG )
+            {
+                light->tag( 0u );
+            }
+        });
+        if ( sun != nullptr )
+        {
+            sun->tag( SUN_LIGHT_TAG );
+        }
+        unlinkSkyAndSun();
+        linkSkyAndSun();
+    }
+
+    void Scene::onSunRemoved( const SceneGraphNode& node ) noexcept
+    {
+        if ( _dayNightData._sunLight != nullptr && _dayNightData._sunLight->sgn() == &node )
+        {
+            unlinkSkyAndSun();
+        }
+    }
+
+    void Scene::unlinkSkyAndSun() noexcept
+    {
+        if ( _dayNightData._sunLight != nullptr )
+        {
+            _dayNightData._sunLight->lockDirection( false );
+        }
+        _dayNightData._sunLight = nullptr;
+        _dayNightData._skyInstance = nullptr;
     }
 
     void Scene::initDayNightCycle( Sky& skyInstance, DirectionalLightComponent& sunLight ) noexcept
@@ -2863,7 +3398,6 @@ namespace Divide
             _dayNightData._time = skyInstance.GetTimeOfDay();
             _dayNightData._resetTime = true;
         }
-        _dayNightData._timeAccumulatorSec = Time::Seconds<F32>( 1.1f );
         _dayNightData._timeAccumulatorHour = 0.f;
         sunLight.lockDirection( true );
 
@@ -2927,7 +3461,7 @@ namespace Divide
     {
         if ( _dayNightData._sunLight != nullptr )
         {
-            return _dayNightData._sunLight->sgn()->get<TransformComponent>()->getLocalDirection();
+            return _dayNightData._sunLight->sgn()->get<TransformComponent>()->getWorldDirection();
         }
 
         return float3(WORLD_Y_NEG_AXIS);
@@ -2941,6 +3475,11 @@ namespace Divide
         }
 
         return {};
+    }
+
+    F32 Scene::getHazeDarkness() const noexcept
+    {
+        return _dayNightData._skyInstance != nullptr ? Sun::HazeDarkness( getCurrentSunDetails().altitude ) : 0.f;
     }
 
     Atmosphere Scene::getCurrentAtmosphere() const noexcept
@@ -2988,21 +3527,18 @@ namespace Divide
         U16 version = 0u;
         U8 previousPlayerCount = 0u;
         inputBuffer >> version >> previousPlayerCount;
-        // The stream stores an index, three position components and four quaternion components without padding.
-        constexpr size_t PLAYER_BYTES = sizeof( U8 ) + 7u * sizeof( F32 );
         if ( version != BYTE_BUFFER_VERSION || inputBuffer.bufferSize() <= previousPlayerCount * PLAYER_BYTES )
         {
             return false;
         }
 
-        const U8 currentPlayerCount = playerCount();
         for ( U8 i = 0; i < previousPlayerCount; ++i )
         {
             U8 currentPlayerIndex = 0u;
             float3 camPos{};
             quatf camOrientation{};
             inputBuffer >> currentPlayerIndex >> camPos >> camOrientation;
-            if ( currentPlayerIndex < currentPlayerCount )
+            if ( currentPlayerIndex < _scenePlayers.size() && _scenePlayers[currentPlayerIndex] != nullptr )
             {
                 Camera* cam = _scenePlayers[currentPlayerIndex]->camera();
                 cam->setEye( camPos );
@@ -3012,6 +3548,29 @@ namespace Divide
         }
 
         return _sceneGraph->loadCache( inputBuffer );
+    }
+
+    bool Scene::dropSavedTransformEdits( ByteBuffer& bufferInOut ) const
+    {
+        U16 version = 0u;
+        U8 savedPlayerCount = 0u;
+        bufferInOut >> version >> savedPlayerCount;
+        if ( version != BYTE_BUFFER_VERSION || bufferInOut.bufferSize() <= savedPlayerCount * PLAYER_BYTES )
+        {
+            return false;
+        }
+        bufferInOut.readSkip( savedPlayerCount * PLAYER_BYTES );
+        return _sceneGraph->dropSavedTransformEdits( bufferInOut );
+    }
+
+    Camera* Scene::displayCamera() const noexcept
+    {
+        return displayCamera( _parent.parent().playerPass() );
+    }
+
+    Camera* Scene::displayCamera( const PlayerIndex index ) const noexcept
+    {
+        return Attorney::ProjectManagerCameraAccessor::DisplayCamera( _parent.parent(), index );
     }
 
     Camera* Scene::playerCamera( const bool skipOverride ) const

@@ -121,7 +121,7 @@ namespace
         U16 width = 0u, height = 0u;
         if ( !ImageTools::LoadRGBA8( Paths::g_iconsPath, iconName, pixels, width, height ) )
         {
-            Console::warnfn( "Window icon [ {} ] could not be loaded. Windows keep the default icon", (Paths::g_iconsPath / iconName).string() );
+            Console::warnfn( LOCALE_STR( "WARN_WINDOW_ICON_COULD_NOT_BE_LOADED" ), (Paths::g_iconsPath / iconName).string() );
             return nullptr;
         }
 
@@ -785,10 +785,10 @@ ErrorCode WindowManager::applyAPISettingsPostCreate( const PlatformContext& cont
         if ( SDL_GL_GetSwapInterval( &swapInterval ) )
         {
             const bool vsyncRequested = ( targetWindow->flags() & to_base( WindowFlags::VSYNC ) ) != 0u;
-            Console::printfn( "OpenGL swap interval: {} (VSync requested: {})", swapInterval, vsyncRequested );
+            Console::printfn( LOCALE_STR( "LOG_WINDOW_OPENGL_SWAP_INTERVAL_VSYNC_REQUESTED" ), swapInterval, vsyncRequested );
             if ( !vsyncRequested && swapInterval != 0 )
             {
-                Console::warnfn( "OpenGL swap interval is {} although VSync is disabled: presentation is synchronised to the display refresh rate", swapInterval );
+                Console::warnfn( LOCALE_STR( "WARN_WINDOW_OPENGL_SWAP_INTERVAL_ALTHOUGH_VSYNC_DISABLED" ), swapInterval );
             }
         }
     }
@@ -987,6 +987,41 @@ bool WindowManager::IsRelativeMouseMode(const DisplayWindow* window) noexcept
     return SDL_GetWindowRelativeMouseMode(window->getRawWindow());
 }
 
+void WindowManager::requestTextInput(const InputConsumerType consumer, const bool state)
+{
+    U32 windowID = 0u;
+    if (state)
+    {
+        const DisplayWindow* focusedWindow = getFocusedWindow();
+        windowID = (focusedWindow != nullptr ? focusedWindow : mainWindow())->windowID();
+    }
+
+    _textInputRequests.update(consumer, windowID, [this](const U32 targetID, const bool targetState, const bool logFailure)
+    {
+        return SetTextInput(getWindowByID(targetID), targetState, logFailure);
+    });
+}
+
+bool WindowManager::SetTextInput(const DisplayWindow* window, const bool state, const bool logFailure) noexcept
+{
+    SDL_Window* rawWindow = window != nullptr ? window->getRawWindow() : nullptr;
+    if (rawWindow == nullptr)
+    {
+        return !state;
+    }
+
+    if (SDL_TextInputActive(rawWindow) == state || (state ? SDL_StartTextInput(rawWindow) : SDL_StopTextInput(rawWindow)))
+    {
+        return true;
+    }
+
+    if (logFailure)
+    {
+        Console::errorfn(LOCALE_STR( "ERROR_WINDOW_WINDOWMANAGER_COULD_NOT_TEXT_INPUT" ), state ? "start" : "stop", SDL_GetError());
+    }
+    return false;
+}
+
 float2 WindowManager::GetGlobalCursorPosition() noexcept
 {
     float2 ret(-1.f);
@@ -1009,6 +1044,11 @@ U32 WindowManager::GetMouseState(float2& pos, const bool global) noexcept
     }
     
     return to_U32(SDL_GetMouseState(&pos.x, &pos.y));
+}
+
+bool WindowManager::HasKeyboardFocus() noexcept
+{
+    return SDL_GetKeyboardFocus() != nullptr;
 }
 
 void WindowManager::SetCaptureMouse(const bool state) noexcept

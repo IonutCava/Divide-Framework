@@ -23,14 +23,12 @@ namespace Divide
                        "World AO depth is either 16-bit unsigned normalised or 32-bit float." );
         static_assert( Config::Lighting::WORLD_AO_LEVEL_COUNT >= 2u, "World AO needs a fine and a coarse level." );
 
-        // Casters whose bounds are smaller than this, in metres, along every axis stay out of the mask.
-        constexpr F32 g_minCasterExtents = 1.75f;
         constexpr F32 g_verticalMargin = 50.f;
     }
 
-    WorldAOGenerator::WorldAOGenerator( GFXDevice& context )
+    WorldAOGenerator::WorldAOGenerator( GFXDevice& context, const PlayerIndex playerPass )
         : _context( context )
-        , _camera( Camera::CreateCamera( "WorldAOCamera", Camera::Mode::STATIC ) )
+        , _camera( Camera::CreateCamera( Util::StringFormat( "WorldAOCamera_{}", playerPass ).c_str(), Camera::Mode::STATIC ) )
     {
         // Shaders read single texels and filter the comparison themselves.
         SamplerDescriptor sampler{};
@@ -56,7 +54,7 @@ namespace Divide
             InternalRTAttachmentDescriptor{ depthDescriptor, sampler, RTAttachmentType::DEPTH, RTColourAttachmentSlot::SLOT_0 }
         };
         desc._resolution.set( Config::Lighting::WORLD_AO_RESOLUTION );
-        desc._name = "WorldAO_DepthMap";
+        Util::StringFormatTo( desc._name, "WorldAO_DepthMap_{}", playerPass );
 
         _target = _context.renderTargetPool().allocateRT( desc );
     }
@@ -115,7 +113,7 @@ namespace Divide
         params._passName = "WorldAOPass";
         params._pendingShaderOut = &state._pendingCasters;
         params._cullFlags = ShadowMap::WorldAOCullFlags();
-        params._minExtents.set( g_minCasterExtents );
+        params._minExtents.set( Config::Lighting::WORLD_AO_MIN_CASTER_EXTENT );
         params._clearDescriptorMainPass[RT_DEPTH_ATTACHMENT_IDX] = DEFAULT_DEPTH_CLEAR_ENTRY;
         params._targetDescriptorMainPass._writeLayers[RT_DEPTH_ATTACHMENT_IDX]._layer = { level, 1u };
 

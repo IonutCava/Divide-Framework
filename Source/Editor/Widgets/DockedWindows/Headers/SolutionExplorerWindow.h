@@ -49,7 +49,8 @@ class SolutionExplorerWindow final : public DockedWindow, public PlatformContext
       enum class Content : U8
       {
           Hierarchy,
-          Diagnostics
+          Diagnostics,
+          DayNight
       };
 
       struct FrameRateLimitState
@@ -100,14 +101,13 @@ class SolutionExplorerWindow final : public DockedWindow, public PlatformContext
   protected:
       void backgroundUpdateInternal() override;
       void drawHierarchy(ProjectManager* projectManager, Scene* activeScene, bool sceneValid);
-      void drawDiagnostics(Scene* activeScene);
+      void drawDiagnostics();
+      void drawDayNight(Scene* activeScene);
       void drawFrameRateLimit();
       void sampleFrameTime();
       void releasePerformanceQueries();
       void drawRemoveNodeDialog();
       void drawReparentNodeDialog();
-      void drawAddNodeDialog();
-      void drawNodeParametersChildWindow();
       void drawChangeParentWindow();
       void drawContextMenu(SceneGraphNode* sgn);
 
@@ -118,8 +118,6 @@ class SolutionExplorerWindow final : public DockedWindow, public PlatformContext
       void saveNode(const SceneGraphNode* sgn) const;
       void loadNode(SceneGraphNode* sgn) const;
       [[nodiscard]] bool nodeHasChildrenInView(const SceneGraphNode* sgn) const;
-
-      [[nodiscard]] bool createNode();
   private:
       static constexpr I32 FRAME_TIME_HISTORY_SIZE = 32;
 
@@ -138,13 +136,14 @@ class SolutionExplorerWindow final : public DockedWindow, public PlatformContext
 
       ImGuiTextFilter _filter;
       I64 _nodeToRemove = -1;
-      /// Used for adding child nodes
-      SceneGraphNode* _parentNode = nullptr;
+      I64 _lastAddedGUID = -1;
+      const SceneGraphNode* _nodeToReveal = nullptr; ///< Only while drawing the hierarchy
       /// Used when changing parents
       bool _reparentSelectRequested = false;
       bool _reparentConfirmRequested = false;
-      SceneGraphNode* _childNode = nullptr;
-      SceneGraphNode* _tempParent = nullptr;
+      I64                           _childNodeGUID            = -1;
+      I64                           _tempParentGUID           = -1;
+      [[nodiscard]] SceneGraphNode* resolveNode( I64 guid ) const;
 };
 } //namespace Divide
 

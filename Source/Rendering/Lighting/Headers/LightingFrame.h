@@ -27,6 +27,7 @@ namespace Divide
         /// See SceneRenderState::worldAOCeiling
         F32 _worldAOCeiling = F32_MAX;
         F32 _intensityScale = 1.f;
+        F32 _ambientScale = 1.f; ///< For the flat ambient light that comes from the modulated light
         bool _renderGeometry = false;
         bool _renderWireframe = false;
 
@@ -35,6 +36,11 @@ namespace Divide
             // An authored zero-intensity light can still own a shadow slot.
             const F32 scale = lightGUID == _modulatedLightGUID ? _intensityScale : 1.f;
             return { authoredIntensity * scale, scale > 0.f };
+        }
+
+        [[nodiscard]] constexpr F32 ambientScale( const I64 lightGUID ) const noexcept
+        {
+            return lightGUID == _modulatedLightGUID ? _ambientScale : 1.f;
         }
     };
 } // namespace Divide
