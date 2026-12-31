@@ -16,6 +16,7 @@ Refresh each [cascade](../../Source/Rendering/Lighting/ShadowMapping/CascadedSha
 - A moved dynamic caster redraws the cascades that its bounds overlap across the light and that draw casters of its size. Its old shadow can be in any cascade whose last refresh drew a dynamic caster, so those are redrawn too.
 - A caster still waiting for its shader asks again for its own cascade only.
 - A static base is written to the cache only after the same base is requested twice in a row with nothing invalidating it in between. Until then the cascade draws every caster in one pass.
+- A change to a static caster, or to whether a caster is static, invalidates every cached static base. A change to a dynamic caster invalidates none. World AO also draws dynamic casters, so it tracks its changes separately.
 
 Spot and point lights keep their whole-light refresh.
 
