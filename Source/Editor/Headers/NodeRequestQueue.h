@@ -48,6 +48,11 @@ namespace Divide
         void cancel() noexcept;
 
         [[nodiscard]] bool empty() const noexcept { return _requests.empty(); }
+        /// Some request makes every later one wait
+        [[nodiscard]] bool waitsInOrder() const noexcept
+        {
+            return std::ranges::any_of( _requests, []( const Request& request ) { return request._inOrder && !request._cancelled; } );
+        }
 
         /// Starts loads, applies the requests that are ready and releases their assets. Without canApply, requests keep their place.
         template<typename Load, typename Inspect, typename Apply, typename Release>

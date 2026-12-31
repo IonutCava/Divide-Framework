@@ -59,6 +59,8 @@ namespace Divide
         /// Assets that still load are released later, by processRequests()
         void cancel() noexcept;
         [[nodiscard]] bool busy() const noexcept { return !_requests.empty(); }
+        /// Undo and Redo of anything have to wait while nodes still leave the scene or come back. Null if they can run
+        [[nodiscard]] const char* undoBlockedReason() const;
 
     private:
         struct NewNode;

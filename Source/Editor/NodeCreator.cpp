@@ -393,6 +393,11 @@ namespace Divide
         _requests.process( canApply, load, inspect, apply, release );
     }
 
+    const char* NodeCreator::undoBlockedReason() const
+    {
+        return _requests.waitsInOrder() ? LOCALE_TEXT( "EDITOR_NODES_BLOCKED_BUSY" ) : nullptr;
+    }
+
     void NodeCreator::applyRequest( Scene& scene, const RequestQueue::Request& request )
     {
         if ( request._node._group != nullptr )
@@ -539,7 +544,7 @@ namespace Divide
 
     void NodeCreator::removeNodes( Scene& scene, const std::shared_ptr<NodeGroup>& group )
     {
-        // Nodes that were still loading can have come back below these since the request
+        // A new model can have finished loading below these since the request
         const string blockedReason = group->_inHistory ? removalBlockedReason( *group ) : string{};
         if ( !blockedReason.empty() )
         {

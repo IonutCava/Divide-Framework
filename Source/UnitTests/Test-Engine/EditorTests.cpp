@@ -1011,8 +1011,11 @@ namespace Divide
         queue.push( { ._node = "new box" } );
         process();
         CHECK( applied == vector<string>{ "undo child" } );
+        CHECK( queue.waitsInOrder() );
         process();
         CHECK( applied == vector<string>{ "undo parent" } );
+        CHECK_FALSE( queue.waitsInOrder() );
+        CHECK_FALSE( queue.empty() );
         process();
         CHECK( applied == vector<string>{ "new box" } );
 
@@ -1022,10 +1025,12 @@ namespace Divide
         queue.push( { ._node = "new sky" } );
         process();
         CHECK( applied.empty() );
+        CHECK( queue.waitsInOrder() );
         modelState = AssetState::READY;
         process();
         CHECK( applied == vector<string>{ "redo parent", "redo child", "new sky" } );
         CHECK( queue.empty() );
+        CHECK_FALSE( queue.waitsInOrder() );
 
         // Until Undo has taken a node out, nobody knows what Redo has to load
         queue.push( { ._node = "undo model", ._add = false, ._inOrder = true } );
@@ -1037,6 +1042,10 @@ namespace Divide
         process();
         CHECK( requested == vector<string>{ "redo model" } );
         CHECK( applied == vector<string>{ "redo model" } );
+
+        queue.push( { ._node = "undo box", ._add = false, ._inOrder = true } );
+        queue.cancel();
+        CHECK_FALSE( queue.waitsInOrder() );
     }
 
     TEST_CASE( "Node Preview orbit and wheel zoom drive the preview camera on their own", "[editor][input][camera]" )

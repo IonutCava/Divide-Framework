@@ -540,6 +540,7 @@ namespace Divide
         [[nodiscard]] MaterialWindow* materialWindow() const;
         [[nodiscard]] SolutionExplorerWindow& solutionExplorer() const;
         [[nodiscard]] bool readyForHistory();
+        [[nodiscard]] const char* historyBlockedReason() const;
         void onRemoveComponent( const EditorComponent& comp ) const;
         void clearUndoForOwner( I64 ownerGUID ) const;
 

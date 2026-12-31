@@ -2816,6 +2816,12 @@ namespace Divide
         return materials == nullptr || materials->readyForHistory();
     }
 
+    const char* Editor::historyBlockedReason() const
+    {
+        const char* reason = _nodeCreator->undoBlockedReason();
+        return reason != nullptr ? reason : _terrainEditor->undoBlockedReason();
+    }
+
     bool Editor::Undo()
     {
         if ( !readyForHistory() )
@@ -2823,7 +2829,7 @@ namespace Divide
             return false;
         }
 
-        if ( const char* reason = _terrainEditor->undoBlockedReason(); reason != nullptr )
+        if ( const char* reason = historyBlockedReason(); reason != nullptr )
         {
             showStatusMessage( reason, Time::SecondsToMilliseconds<F32>( 2.0f ), true );
             return false;
@@ -2857,7 +2863,7 @@ namespace Divide
             return false;
         }
 
-        if ( const char* reason = _terrainEditor->undoBlockedReason(); reason != nullptr )
+        if ( const char* reason = historyBlockedReason(); reason != nullptr )
         {
             showStatusMessage( reason, Time::SecondsToMilliseconds<F32>( 2.0f ), true );
             return false;
