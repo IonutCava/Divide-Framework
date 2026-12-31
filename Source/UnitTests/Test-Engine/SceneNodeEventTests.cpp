@@ -37,6 +37,7 @@
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 #include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
+#include "UnitTests/Test-Engine/TransformTestHelpers.h"
 
 #include <limits>
 
@@ -1477,7 +1478,7 @@ namespace Divide
             };
             const auto list = []( const auto& self, const SceneGraphNode& node ) -> string
             {
-                const F32 height = node.get<TransformComponent>()->getLocalPosition().y;
+                const F32 height = Attorney::TransformComponentTestAccess::PendingLocalValues( *node.get<TransformComponent>() )._translation.y;
                 string ret = Util::StringFormat( "{}:{}", node.name(), to_I32( height ) );
                 const SceneGraphNode::ChildContainer& children = node.getChildren();
                 for ( U32 i = 0u; i < children._count; ++i )
