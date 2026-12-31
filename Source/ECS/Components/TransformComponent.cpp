@@ -87,7 +87,9 @@ namespace Divide
 
     void TransformComponent::reset()
     {
+        const U32 snapCount = _world._snapCount;
         _local = _world = {};
+        _world._snapCount = snapCount;
         _transformInterface.setTransforms( MAT4_IDENTITY );
 
         while (!_transformStack.empty())
@@ -493,6 +495,11 @@ namespace Divide
             _transformInterface.setTransforms(transform);
         }
         setTransformDirty(TransformType::ALL);
+    }
+
+    void TransformComponent::snap() noexcept
+    {
+        setTransformDirty( TransformType::SNAP );
     }
 
     TransformValues TransformComponent::getLocalValues() const

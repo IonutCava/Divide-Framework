@@ -428,11 +428,12 @@ namespace Divide
     TEST_CASE( "Vertex colours round to the nearest 16-bit value and clamp to the unit range", "[mesh_import]" )
     {
         using Colour = VertexBuffer::Colour;
-        CHECK( VertexBuffer::PackColour( float4( 1.f, 1.f, 1.f, 1.f ) ) == Colour( U16_MAX ) );
-        CHECK( VertexBuffer::PackColour( float4( 0.f, 0.5f, 0.25f, 0.75f ) ) == Colour( 0u, 32768u, 16384u, 49151u ) );
-        CHECK( VertexBuffer::PackColour( float4( -1.f, 2.f, 1.f / 65535.f, 0.499f / 65535.f ) ) == Colour( 0u, U16_MAX, 1u, 0u ) );
+        CHECK( VertexBuffer::PackColour( FColour4( 1.f, 1.f, 1.f, 1.f ) ) == Colour( U16_MAX ) );
+        CHECK( VertexBuffer::PackColour( FColour4( 0.f, 0.5f, 0.25f, 0.75f ) ) == Colour( 0u, 32768u, 16384u, 49151u ) );
+        CHECK( VertexBuffer::PackColour( FColour4( -1.f, 2.f, 1.f / 65535.f, 0.499f / 65535.f ) ) == Colour( 0u, U16_MAX, 1u, 0u ) );
         // 8-bit sources expand exactly
-        CHECK( VertexBuffer::PackColour( float4( 128.f / 255.f, 1.f / 255.f, 0.f, 1.f ) ) == Colour( 128u * 257u, 257u, 0u, U16_MAX ) );
+        CHECK( VertexBuffer::PackColour( FColour4( 128.f / 255.f, 1.f / 255.f, 0.f, 1.f ) ) == Colour( 128u * 257u, 257u, 0u, U16_MAX ) );
+        CHECK( VertexBuffer::PackColour( FColour3( 0.f, 0.5f, 0.25f ) ) == Colour( 0u, 32768u, 16384u, U16_MAX ) );
     }
 
     TEST_CASE( "Vertex colours land at their attribute offset without overwriting neighbouring attributes", "[mesh_import]" )
@@ -2648,7 +2649,7 @@ namespace Divide
 
         const DielectricSpecular specular{ ._colour = { 0.5f, 2.f, 1.f }, ._factor = 0.25f, ._ior = 1.5f };
         const F32 reflectance = IORReflectance( specular._ior );
-        const float4 expectedSpecular{ reflectance * 0.5f, reflectance * 2.f, reflectance, 0.25f };
+        const FColour4 expectedSpecular{ reflectance * 0.5f, reflectance * 2.f, reflectance, 0.25f };
 
         SECTION( "Dielectric specular terms alone make a block with an empty transform mask" )
         {
