@@ -14,25 +14,31 @@ namespace
         "Ignore"
     };
 
+    /// A node without a navigation component ends its branch
+    template<typename Callback>
+    void ForEachNavigationDescendant( const SceneGraphNode& parent, const Callback& callback )
+    {
+        parent.visitDescendants( [&callback]( const SceneGraphNode& node )
+        {
+            NavigationComponent* component = node.get<NavigationComponent>();
+            if ( component == nullptr )
+            {
+                return SceneGraphNode::VisitResult::SKIP_CHILDREN;
+            }
+
+            callback( *component );
+            return SceneGraphNode::VisitResult::CONTINUE;
+        } );
+    }
+
     template<typename Value, typename Getter>
     vector<std::pair<I64, Value>> CaptureNavigationDescendantValues(SceneGraphNode& parent, Getter&& getter)
     {
         vector<std::pair<I64, Value>> values;
-        const auto capture = [&values, &getter](auto&& self, SceneGraphNode& node) -> void
+        ForEachNavigationDescendant( parent, [&values, &getter]( const NavigationComponent& component )
         {
-            const SceneGraphNode::ChildContainer& children = node.getChildren();
-            SharedLock<SharedMutex> r_lock(children._lock);
-            for (U32 i = 0u; i < children._count; ++i)
-            {
-                SceneGraphNode* child = children._data[i];
-                if (NavigationComponent* component = child->get<NavigationComponent>())
-                {
-                    values.emplace_back(child->getGUID(), getter(*component));
-                    self(self, *child);
-                }
-            }
-        };
-        capture(capture, parent);
+            values.emplace_back( component.parentSGN()->getGUID(), getter( component ) );
+        } );
         return values;
     }
 
@@ -171,33 +177,19 @@ void NavigationComponent::navigationContext(const NavigationContext& newContext)
 {
     _navigationContext = newContext;
 
-    const SceneGraphNode::ChildContainer& children = _parentSGN->getChildren();
-    SharedLock<SharedMutex> r_lock(children._lock);
-    const U32 childCount = children._count;
-    for (U32 i = 0u; i < childCount; ++i)
+    ForEachNavigationDescendant( *_parentSGN, [newContext]( NavigationComponent& component )
     {
-        NavigationComponent* navComp = children._data[i]->get<NavigationComponent>();
-        if (navComp != nullptr)
-        {
-            navComp->navigationContext(newContext);
-        }
-    }
+        component._navigationContext = newContext;
+    } );
 }
 
 void NavigationComponent::navigationDetailOverride(const bool detailOverride)
 {
     _overrideNavMeshDetail = detailOverride;
 
-    const SceneGraphNode::ChildContainer& children = _parentSGN->getChildren();
-    SharedLock<SharedMutex> r_lock(children._lock);
-    const U32 childCount = children._count;
-    for (U32 i = 0u; i < childCount; ++i)
+    ForEachNavigationDescendant( *_parentSGN, [detailOverride]( NavigationComponent& component )
     {
-        NavigationComponent* navComp = children._data[i]->get<NavigationComponent>();
-        if (navComp != nullptr)
-        {
-            navComp->navigationDetailOverride(detailOverride);
-        }
-    }
+        component._overrideNavMeshDetail = detailOverride;
+    } );
 }
 } //namespace Divide

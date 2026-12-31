@@ -37,6 +37,7 @@
 #include "PhysicsSceneSettings.h"
 #include "Core/Headers/PlatformContextComponent.h"
 #include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
+#include "Core/Math/Headers/Ray.h"
 
 #include <concepts>
 
@@ -44,7 +45,6 @@ namespace Divide
 {
 
 struct SGNRayResult;
-struct Ray;
 struct TransformValues;
 class TransformComponent;
 
@@ -52,17 +52,6 @@ enum class PhysicsQueryStatus : U8
 {
     UNAVAILABLE,
     EXECUTED
-};
-
-enum class RigidBodyShape : U8 {
-    SHAPE_SPHERE = 0,
-    SHAPE_PLANE,
-    SHAPE_CAPSULE,
-    SHAPE_BOX,
-    SHAPE_CONVEXMESH,
-    SHAPE_TRIANGLEMESH,
-    SHAPE_HEIGHTFIELD,
-    SHAPE_COUNT
 };
 
 class Scene;
@@ -80,6 +69,34 @@ FWD_DECLARE_MANAGED_CLASS(SceneGraphNode);
 enum class ErrorCode : I8;
 enum class PhysicsGroup : U8;
 class RigidBodyComponent;
+
+/// Distances are in lengths of the ray's direction, which are metres when it is a unit vector
+struct PhysicsCast
+{
+    Ray                  _ray{};
+    std::span<const I64> _ignoredNodes{}; ///< Scene node GUIDs, borrowed for the call
+    float2               _range{ 0.f, 0.f };
+    F32                  _radius            = 0.f; ///< 0 casts a ray, more sweeps a sphere
+    bool                 _includeStatic     = true;
+    bool                 _includeKinematic  = true;
+    bool                 _includeDynamic    = true;
+    bool                 _includeCharacters = true;  ///< Characters count as no other type
+    bool                 _skipAroundOrigin  = false; ///< Skip hits at the start of the range on a body around the ray's origin
+};
+
+struct PhysicsCastHit
+{
+    I64    _nodeGUID = -1;
+    float3 _position{};     ///< World-space contact point; the start of the range for a ray that starts in the body
+    float3 _normal{};       ///< Outward surface normal; zero for a ray, approximate for a sphere, when the range starts in the body
+    F32    _distance = 0.f; ///< Travel of the ray or the sphere's centre from the ray's origin
+};
+
+struct PhysicsCastResult
+{
+    std::optional<PhysicsCastHit> _hit{};
+    PhysicsQueryStatus            _status = PhysicsQueryStatus::UNAVAILABLE;
+};
 
 /// How a play-mode drag moves its body toward the target
 enum class PhysicsDragMode : U8
@@ -106,14 +123,6 @@ enum class PhysicsDragMode : U8
         std::max(std::abs(localHalfExtent.y * worldScale.y), minHalfExtent),
         std::max(std::abs(localHalfExtent.z * worldScale.z), minHalfExtent)
     };
-}
-
-/// Local bounds for a quad collider: the quad's bounds without their +Z depth margin. The margin is in local units,
-/// so on a large quad it would lift the collider's top well above the rendered surface.
-[[nodiscard]] inline BoundingBox QuadColliderBounds(BoundingBox localBounds, const F32 depthMargin) noexcept
-{
-    localBounds._max.z = std::max(localBounds._min.z, localBounds._max.z - depthMargin);
-    return localBounds;
 }
 
 /// Collider shape offset from the body origin: the local bounds centre scaled by the (possibly mirrored) world scale,
@@ -207,7 +216,7 @@ struct PhysicsBodyCounts
     U32 _contactCap = 0u;
     U32 _tempAllocatorMiB = 0u;
     /// Buoyancy volumes that are active and have a valid box
-    U32 _waterVolumes = 0u;
+    U32 _fluidVolumes = 0u;
     /// Character controllers in the world, and how many of them stand on ground or steep ground
     U32 _characters = 0u;
     U32 _groundedCharacters = 0u;
@@ -237,6 +246,9 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
     virtual void endDrag(U8 slot);
     /// World position of the slot's grab point. False when the slot has no drag, including after its body left the world.
     [[nodiscard]] virtual bool dragGrabPoint(U8 slot, float3& pointOut) const;
+    /// Nearest body with a scene node. An empty range, a zero direction or a negative radius hits nothing.
+    /// Triangle meshes and terrain are hollow: a sphere hits back faces only at the start of the range, a ray never.
+    [[nodiscard]] virtual PhysicsCastResult castClosest( const PhysicsCast& query ) const;
 
     void noteSyncMatched() noexcept { ++_perfSyncMatched; }
     void noteSyncTeleported() noexcept { ++_perfSyncTeleported; }

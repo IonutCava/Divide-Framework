@@ -6,6 +6,7 @@
 #include "Environment/Vegetation/Headers/Vegetation.h"
 #include "Environment/Vegetation/Headers/VegetationPlacement.h"
 #include "Environment/Vegetation/Headers/VegetationPlacementRules.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -53,6 +54,7 @@ namespace Divide
 #else
                 constexpr const char* nullDevice = "/dev/null";
 #endif
+                REQUIRE( Locale::Init() == ErrorCode::NO_ERR ); // the warnings' texts
                 Console::Start( ResourcePath{}, nullDevice, nullDevice, false );
                 std::cout.rdbuf( _out );
                 std::cerr.rdbuf( _err );
@@ -75,6 +77,7 @@ namespace Divide
                 std::cout.rdbuf( _out );
                 std::cerr.rdbuf( _err );
                 Console::ToggleFlag( Console::Flags::PRINT_TO_STD_CONSOLE, _previousPrintToConsole );
+                Locale::Clear();
             }
 
             vector<string> _warnings;

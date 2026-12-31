@@ -31,6 +31,7 @@
 
 #include "Headers/SimulationBaseline.h"
 
+#include "Core/Math/Headers/SeededRandom.h"
 #include "ECS/Components/Headers/EditorComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 
@@ -77,13 +78,7 @@ SimulationResetPolicy ResetPolicyFor( const ComponentType type ) noexcept
 
 size_t SimulationBaseline::HashGUID( const I64 guid ) noexcept
 {
-    U64 x = static_cast<U64>( guid );
-    x ^= x >> 30u;
-    x *= 0xbf58476d1ce4e5b9ULL;
-    x ^= x >> 27u;
-    x *= 0x94d049bb133111ebULL;
-    x ^= x >> 31u;
-    return static_cast<size_t>( x );
+    return static_cast<size_t>( MixBits( static_cast<U64>( guid ) ) );
 }
 
 size_t SimulationBaseline::LookupTableSizeFor( const size_t expectedCount ) noexcept
