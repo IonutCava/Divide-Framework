@@ -31,6 +31,8 @@
 #include "Core/Math/BoundingVolumes/Headers/BoundingSphere.h"
 #include "Core/Math/BoundingVolumes/Headers/OBB.h"
 #include "Editor/Widgets/Headers/ImGuiExtensions.h"
+#include "Editor/Widgets/Headers/TerrainWidget.h"
+#include "Environment/Terrain/Headers/Terrain.h"
 #include "Utility/Headers/Localization.h"
 
 #include <IconsForkAwesome.h>
@@ -1056,6 +1058,10 @@ namespace Divide
                     sceneChanged = drawStaticToggle( *sgnNode ) || sceneChanged;
                     sceneChanged = drawSunToggle( *sgnNode ) || sceneChanged;
                     ImGui::Separator();
+                    if ( crtSelections._selectionCount == 1u && sgnNode->getNode().type() == SceneNodeType::TYPE_TERRAIN )
+                    {
+                        Attorney::EditorGeneralWidget::terrainWidget( _parent ).drawProperties( GetVariable( sgnNode->getNode<Terrain>().descriptor(), "descriptor" ), sgnNode->getGUID() );
+                    }
 
                     EditorComponent* nodeComp = sgnNode->node()->editorComponent();
                     if ( nodeComp != nullptr && lockedGUID != nodeComp->getGUID() && printComponent( sgnNode, nodeComp, xOffset, smallButtonWidth))
