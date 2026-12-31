@@ -120,7 +120,7 @@ namespace {
     {
         TransformComponent* tComp = light.get<TransformComponent>();
         tComp->setPosition( camera.snapshot()._eye );
-        tComp->setRotationEuler( camera.euler() );
+        tComp->setRotation( camera.snapshot()._orientation.inverse() ); // The camera holds world to view
     }
 }
 
@@ -367,6 +367,7 @@ void WarScene::toggleFlashlight( const PlayerIndex idx )
         node->get<BoundsComponent>()->collisionsEnabled( false );
         SpotLightComponent* spotLight = node->get<SpotLightComponent>();
         spotLight->castsShadows( true );
+        spotLight->Light::enabled( false ); // Toggled below
         spotLight->setDiffuseColour( DefaultColours::WHITE.rgb );
         flashlight._nodeGUID = node->getGUID();
 
@@ -516,7 +517,7 @@ void WarScene::postLoadMainThread() {
                      }
 
                      float3 eyePos = cam->snapshot()._eye;
-                     const float3& euler = cam->euler();
+                     const float3 euler = CameraEuler( cam->snapshot()._orientation );
                      static Str<512> line;
      
                      Util::StringFormatTo(line, LOCALE_TEXT("WAR_HUD_RENDER_BIN_COUNT_UPDATED"),
