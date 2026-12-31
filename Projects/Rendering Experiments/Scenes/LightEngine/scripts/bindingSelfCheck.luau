@@ -58,6 +58,7 @@ function checkLiveNodes(originalRadiance: number, targetRadiance: number)
     end
 
     setPosition(yaw, TARGET)
+    snapTransform(yaw)
     expectPosition(yaw, TARGET, "getPosition after setPosition")
 
     -- Light calls on a node without a light do nothing
@@ -138,6 +139,7 @@ function checkDestroyedNode()
     setPosition(destroyed, vector.one)
     setRotation(destroyed, 1, 2, 3)
     setScale(destroyed, vector.one)
+    snapTransform(destroyed)
     setLightColour(destroyed, vector.one)
     expectNoRectangle(destroyed)
     setEmissive(destroyed, vector.one)

@@ -251,7 +251,7 @@ class LightPool final : public FrameListener, public PlatformContextComponent
          // x = directional light count, y = point light count, z = spot light count, w = reserved
          uint4 _globalData = { 0, 0, 0, 0 };
          // a = reserved
-         float4 _ambientColour = DefaultColours::BLACK;
+         FColour4 _ambientColour = DefaultColours::BLACK;
          mat4<F32> _padding0[3]; float4 _padding1[2];
      };
 

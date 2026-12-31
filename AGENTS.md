@@ -68,7 +68,7 @@ Read the matching guide before starting a task below, even if your agent's skill
 ## Features and games
 
 - Start game policy in its project. Promote shared code to `Source/` when a second scene or game needs it. Start with clearly marked greybox assets. Keep tuning in editable, reloadable scene data or scripts where practical.
-- Advance gameplay only on the [fixed simulation tick](Source/Core/Headers/LoopTimingData.h). Rendering reads simulation state. Keep simulation headless, seed randomness, route input through the game thread and support recording and replay. Use fixed time and offline audio for deterministic runs.
+- Advance gameplay only on the [fixed simulation tick](Source/Core/Headers/LoopTimingData.h). Rendering reads simulation state. Keep simulation headless, seed randomness with [RandomStream or RandomBits](Source/Core/Math/Headers/SeededRandom.h), route input through the game thread and support recording and replay. Use fixed time and offline audio for deterministic runs.
 - Follow the [world conventions](Docs/Decisions/0001-world-conventions.md). State frame-time and memory budgets per relevant hardware tier in the task. Expose counters for smoke runs, debug visualisation and an editor view where useful. Measure against those budgets.
 
 ## Build and validation
