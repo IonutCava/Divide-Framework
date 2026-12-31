@@ -16,14 +16,14 @@ namespace Divide
     struct CameraSnapshot;
 
     /// Writes a second image of a planar reflection for rough surfaces: the sharp one in level 0, then one GGX-filtered level per
-    /// step of roughness (getPlanarReflectionLevelRoughness in iblComposition.cmn)
+    /// step of roughness (getPlanarReflectionLevelRoughness in iblComposition.cmn). Alpha holds getPlanarContactSharpness
     class PlanarReflectionFilter final : private NonCopyable, private NonMovable
     {
       public:
         struct Params
         {
             Rect<I32> _renderArea{ 0, 0, 0, 0 };       ///< Texels of the capture that hold the reflection (x, y, width, height)
-            float3 _planeNormal{ 0.f, 1.f, 0.f };      ///< World space, facing the camera
+            Plane<F32> _mirrorPlane{};                 ///< World space, its normal faces the camera
             const RenderTarget* _capture{ nullptr };
             const CameraSnapshot* _snapshot{ nullptr }; ///< Of the camera that looks at the mirror, not the mirrored one
             I32 _borderTexels{ 0 };                    ///< Inside the edges of _renderArea, already blurred with the clear colour
@@ -44,6 +44,7 @@ namespace Divide
       private:
         void resample( const Params& params,
                        const RenderTarget& target,
+                       const PushConstantsStruct& pushConstants,
                        GFX::CommandBuffer& bufferInOut ) const;
 
       private:
