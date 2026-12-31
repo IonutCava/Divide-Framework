@@ -3,6 +3,7 @@
 #include "Headers/ContentExplorerWindow.h"
 
 #include "Editor/Headers/Editor.h"
+#include "Editor/Headers/NodeCreator.h"
 #include "Editor/Headers/Utils.h"
 #include "Core/Headers/Kernel.h"
 #include "Managers/Headers/ProjectManager.h"
@@ -17,10 +18,12 @@
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Graphs/Headers/SceneNode.h"
 #include "Scenes/Headers/Scene.h"
+#include "Scenes/Headers/SceneAssetIdentity.h"
 
 #include <IconsForkAwesome.h>
 #include <imgui_internal.h>
 #include <imgui_stdlib.h>
+#include "Utility/Headers/Localization.h"
 
 namespace Divide {
     namespace {
@@ -294,7 +297,7 @@ namespace Divide {
                 if ( !_discardPendingMesh )
                 {
                     Attorney::EditorGeneralWidget::showStatusMessage( _parent,
-                                                                      "Could not load mesh preview",
+                                                                      LOCALE_TEXT( "EDITOR_CONTENT_STATUS_LOAD_PREVIEW_FAILED" ),
                                                                       Time::SecondsToMilliseconds<F32>( 3 ),
                                                                       true );
                 }
@@ -310,7 +313,7 @@ namespace Divide {
             if ( _pendingPreviewMesh == INVALID_HANDLE<Mesh> )
             {
                 Attorney::EditorGeneralWidget::showStatusMessage( _parent,
-                                                                  "Could not load mesh preview",
+                                                                  LOCALE_TEXT( "EDITOR_CONTENT_STATUS_LOAD_PREVIEW_FAILED" ),
                                                                   Time::SecondsToMilliseconds<F32>( 3 ),
                                                                   true );
             }
@@ -359,7 +362,7 @@ namespace Divide {
 
         if ( listError != FileError::NONE )
         {
-            Console::errorfn( "Content explorer: cannot fully list [ {} ]: {}", directoryPath.string().c_str(), Names::fileError[to_base( listError )] );
+            Console::errorfn( LOCALE_STR( "ERROR_EDITOR_CONTENT_EXPLORER_CANNOT_FULLY_LIST" ), directoryPath.string().c_str(), Names::fileError[to_base( listError )] );
         }
 
         directoryOut._name = getTopLevelFolderName(directoryPath);
@@ -456,7 +459,7 @@ namespace Divide {
 
             if (openFile(textEditor.string(), path, file._path.string()) != FileError::NONE)
             {
-                Attorney::EditorGeneralWidget::showStatusMessage(_parent, "ERROR: Couldn't open specified source file!", Time::SecondsToMilliseconds<F32>(3), true);
+                Attorney::EditorGeneralWidget::showStatusMessage(_parent, LOCALE_TEXT("EDITOR_CONTENT_STATUS_OPEN_FILE_FAILED"), Time::SecondsToMilliseconds<F32>(3), true);
             }
         };
 
@@ -477,7 +480,7 @@ namespace Divide {
         }
         if ( ImGui::IsItemHovered() )
         {
-            ImGui::SetTooltip( "Find files in all folders" );
+            ImGui::SetTooltip( "%s", LOCALE_TEXT( "EDITOR_CONTENT_TOOLTIP_FIND" ) );
         }
         ImGui::SameLine();
         if ( ImGui::Button( ICON_FK_REFRESH "##RefreshFiles" ) )
@@ -486,7 +489,7 @@ namespace Divide {
         }
         if ( ImGui::IsItemHovered() )
         {
-            ImGui::SetTooltip( "Read the folders from disk again" );
+            ImGui::SetTooltip( "%s", LOCALE_TEXT( "EDITOR_CONTENT_TOOLTIP_REFRESH" ) );
         }
 
         ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 5.0f);
@@ -525,11 +528,11 @@ namespace Divide {
                 const size_t fileCount = searching ? _searchResults.size() : _selectedDir->_files.size();
                 if ( folderCount + fileCount == 0u )
                 {
-                    ImGui::TextDisabled( searching ? "No files found" : "This folder is empty" );
+                    ImGui::TextDisabled( "%s", searching ? LOCALE_TEXT( "EDITOR_CONTENT_NO_FILES_FOUND" ) : LOCALE_TEXT( "EDITOR_CONTENT_FOLDER_EMPTY" ) );
                 }
                 else if ( searching && _matchCount > fileCount )
                 {
-                    ImGui::TextDisabled( "Showing the first %zu of %zu files", fileCount, _matchCount );
+                    ImGui::TextDisabled( LOCALE_TEXT( "EDITOR_CONTENT_SHOWING_FIRST" ), fileCount, _matchCount );
                 }
 
                 const I32 fittingColumns = std::max( 1, to_I32( ImGui::GetContentRegionAvail().x / (ImGui::GetFontSize() * 8.f) ) );
@@ -623,7 +626,7 @@ namespace Divide {
                         hasTooltip = true;
                         if ( ImGui::IsItemHovered() )
                         {
-                            ImGui::SetTooltip( "%s\nClick to preview\nDouble-click to zoom or pick channels", s_pathString.c_str() );
+                            ImGui::SetTooltip( LOCALE_TEXT( "EDITOR_CONTENT_TOOLTIP_IMAGE" ), s_pathString.c_str() );
                         }
                     }
                     else if (format != GeometryFormat::COUNT)
@@ -633,43 +636,28 @@ namespace Divide {
                         const U16 h = Get(icon)->height();
                         const F32 aspect = w / to_F32(h);
 
-                        const bool modifierPressed = imguiContext.IO.KeyShift;
-                        ImVec4 bgColour{ 0.f, 0.f, 0.f, 0.f };
-                        if ( modifierPressed )
-                        {
-                            bgColour = ImVec4( 1.f, 0.f, 0.f, 1.f );
-                        }
-                        else if ( _selectedMesh == &file )
-                        {
-                            bgColour = ImGui::GetStyleColorVec4( ImGuiCol_HeaderActive );
-                        }
+                        const ImVec4 bgColour = _selectedMesh == &file ? ImGui::GetStyleColorVec4( ImGuiCol_HeaderActive ) : ImVec4{ 0.f, 0.f, 0.f, 0.f };
                         const bool clicked = ImGui::ImageButton(Util::StringFormat("{}_{}", _geometryIconNames[to_base(format)], imageButtonIndex++).c_str(), to_TexID(icon), ImVec2(buttonSize, buttonSize / aspect), uv0, uv1, bgColour, ImVec4(1, 1, 1, 1));
                         const bool doubleClicked = isDoubleClick( clicked, file );
-                        if ( clicked )
+                        if ( doubleClicked )
                         {
-                            if ( doubleClicked && _parent.simulationState() == SimulationState::PLAYING )
-                            {
-                                Attorney::EditorGeneralWidget::showStatusMessage( _parent,
-                                                                                  "Pause or stop the simulation to spawn meshes",
-                                                                                  Time::SecondsToMilliseconds<F32>( 3 ),
-                                                                                  true );
-                            }
-                            else if ( doubleClicked )
-                            {
-                                Attorney::EditorGeneralWidget::requestModelSpawn( _parent, ModelAssetName( dir._path, file._path.string() ), !imguiContext.IO.KeyShift );
-                            }
-                            else if ( _selectedMesh != &file ||
-                                      ( previewMeshNode() == nullptr && _requestedPreviewDir == nullptr && _pendingPreviewMesh == INVALID_HANDLE<Mesh> ) )
-                            {
-                                clearPreview();
-                                _selectedMesh        = &file;
-                                _requestedPreviewDir = &dir;
-                            }
+                            addModel( ModelAssetName( dir._path, file._path.string() ) );
+                        }
+                        else if ( clicked &&
+                                  ( _selectedMesh != &file ||
+                                    ( previewMeshNode() == nullptr && _requestedPreviewDir == nullptr && _pendingPreviewMesh == INVALID_HANDLE<Mesh> ) ) )
+                        {
+                            clearPreview();
+                            _selectedMesh        = &file;
+                            _requestedPreviewDir = &dir;
                         }
                         hasTooltip = true;
                         if (ImGui::IsItemHovered())
                         {
-                            ImGui::SetTooltip( "Click to preview\nDouble-click to add to the scene\nHold [Shift] as well to add it at the camera position without asking" );
+                            const SceneGraphNode* target = Attorney::EditorGeneralWidget::nodeCreator( _parent ).targetParent();
+                            ImGui::SetTooltip( LOCALE_TEXT( "EDITOR_CONTENT_TOOLTIP_MESH" ),
+                                               target != nullptr && target->parent() != nullptr ? target->name().c_str()
+                                                                                                : LOCALE_TEXT( "EDITOR_ADD_NODE_THE_SCENE_ROOT" ) );
                         }
                     }
                     else if (isSoundFile(file._extension.c_str()))
@@ -739,12 +727,12 @@ namespace Divide {
             ImGui::EndChild();
         }
 
-        const bool closed = Attorney::EditorGeneralWidget::modalTextureView( _parent,            //editor
-                                                                             "Image Preview",    //modalName
-                                                                             _popupTexture,      //tex
-                                                                             float2( 512, 512 ), //dimensions
-                                                                             true,               //preserveAspect
-                                                                             true );             //useModal
+        const bool closed = Attorney::EditorGeneralWidget::modalTextureView( _parent,                                        //editor
+                                                                             LOCALE_TEXT( "EDITOR_CONTENT_IMAGE_PREVIEW" ), //modalName
+                                                                             _popupTexture,                                  //tex
+                                                                             float2( 512, 512 ),                             //dimensions
+                                                                             true,                                           //preserveAspect
+                                                                             true );                                         //useModal
         if ( closed )
         {
             _popupTexture = INVALID_HANDLE<Texture>;
@@ -771,12 +759,35 @@ namespace Divide {
 
     Handle<Mesh> ContentExplorerWindow::LoadModel( const string& assetName, std::atomic_uint& taskCounter )
     {
-        ResourceDescriptor<Mesh> model( assetName );
-        model.assetLocation( Paths::g_modelsLocation );
-        model.assetName( assetName.c_str() );
-        model.flag( true );
+        ResourceDescriptor<Mesh> model = XMLModelDescriptor<Mesh>( assetName );
         model.waitForReady( false );
 
         return CreateResource( model, taskCounter );
+    }
+
+    void ContentExplorerWindow::addModel( const string& assetName ) const
+    {
+        NodeCreator& creator = Attorney::EditorGeneralWidget::nodeCreator( _parent );
+        const SceneGraphNode* target = creator.targetParent();
+        const char* blockedReason = nullptr;
+        if ( target == nullptr )
+        {
+            blockedReason = "No scene is open";
+        }
+        else if ( assetName.empty() || assetName.starts_with( "../" ) )
+        {
+            blockedReason = "Models must be in Assets/Models to be added to a scene";
+        }
+        else
+        {
+            blockedReason = NodeKindBlockedReason( NodeKind::MODEL, creator.addContext( *target ) );
+        }
+
+        if ( blockedReason != nullptr )
+        {
+            Attorney::EditorGeneralWidget::showStatusMessage( _parent, blockedReason, Time::SecondsToMilliseconds<F32>( 3 ), true );
+            return;
+        }
+        creator.addModel( assetName, target->getGUID() );
     }
 } //namespace Divide

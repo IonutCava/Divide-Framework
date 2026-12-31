@@ -11,7 +11,7 @@
 #include "Editor/Headers/Editor.h"
 #include "Editor/Headers/FieldEditStarts.h"
 #include "Editor/Headers/GizmoSelectionRefresh.h"
-#include "Editor/Headers/ModelSpawnQueue.h"
+#include "Editor/Headers/NodeRequestQueue.h"
 #include "Editor/Headers/OutputLogQueue.h"
 #include "Editor/Headers/Utils.h"
 #include "Editor/Widgets/Headers/DockedWindow.h"
@@ -918,85 +918,109 @@ namespace Divide
         CHECK_FALSE( routing.route( MB_Left, false, false ) );
     }
 
-    TEST_CASE( "A mesh that is still loading is never added after a scene change", "[editor][resource]" )
+    TEST_CASE( "A model that is still loading is never added after a scene change", "[editor][resource]" )
     {
-        using LoadState = ModelSpawnQueue::LoadState;
-        constexpr Handle<Mesh> PENDING_MESH{ ._generation = 1u, ._index = 7u };
+        using Queue = NodeRequestQueue<string>;
+        using AssetState = Queue::AssetState;
+        static constexpr NodeAsset PENDING_MODEL{ ._model = { ._generation = 1u, ._index = 7u } };
 
-        ModelSpawnQueue queue;
-        LoadState state = LoadState::LOADING;
+        Queue queue;
+        AssetState state = AssetState::LOADING;
         U32 loads = 0u, releases = 0u;
-        const auto resolve = [&]()
+        vector<AssetState> applied;
+        const auto process = [&queue, &state, &loads, &releases, &applied]( const bool canApply = true )
         {
-            return queue.resolve( [&]( const string& ) { ++loads; return PENDING_MESH; },
-                                  [&]( const Handle<Mesh> mesh ) { CHECK( mesh == PENDING_MESH ); return state; },
-                                  [&]( Handle<Mesh>& mesh ) { CHECK( mesh == PENDING_MESH ); ++releases; mesh = INVALID_HANDLE<Mesh>; } );
+            queue.process( canApply,
+                           [&loads]( const string& ) { ++loads; return PENDING_MODEL; },
+                           [&state]( const NodeAsset& model ) { CHECK( model == PENDING_MODEL ); return state; },
+                           [&releases, &applied]( const Queue::Request& request ) { CHECK( releases == 0u ); applied.push_back( request._assetState ); },
+                           [&releases]( NodeAsset& model ) { CHECK( model == PENDING_MODEL ); ++releases; } );
         };
 
-        queue.push( ModelSpawnRequest{ ._assetName = "large.gltf" } );
-        CHECK( loads == 0u );
-        CHECK( resolve() == 0u );
-        CHECK( resolve() == 0u );
-        CHECK( loads == 1u );
-        CHECK( queue.front() == nullptr );
-        CHECK( queue.loading( "large.gltf" ) );
-        CHECK_FALSE( queue.loading( "other.gltf" ) );
+        queue.push( { ._node = "large.gltf", ._assetState = AssetState::NOT_REQUESTED } );
+
+        SECTION( "The scene changes before the load starts" )
+        {
+            queue.cancel();
+            process();
+            CHECK( loads == 0u );
+            CHECK( releases == 0u );
+            CHECK( applied.empty() );
+            CHECK( queue.empty() );
+        }
 
         SECTION( "The scene changes during the load" )
         {
+            process();
             queue.cancel();
-            CHECK_FALSE( queue.loading( "large.gltf" ) );
-            CHECK( resolve() == 0u );
+            process();
             CHECK( releases == 0u );
             CHECK_FALSE( queue.empty() );
 
-            state = GENERATE( LoadState::LOADED, LoadState::FAILED );
-            CHECK( resolve() == 0u );
-            CHECK( queue.front() == nullptr );
+            state = GENERATE( AssetState::READY, AssetState::FAILED );
+            // Also while the simulation plays or no scene is open
+            process( false );
+            CHECK( loads == 1u );
             CHECK( releases == 1u );
-            CHECK( queue.empty() );
-        }
-
-        SECTION( "The scene changes while the dialog is open" )
-        {
-            state = LoadState::LOADED;
-            CHECK( resolve() == 0u );
-            REQUIRE( queue.front() != nullptr );
-            CHECK( queue.front()->_showModal );
-            queue.cancel();
-            CHECK( queue.front() == nullptr );
-            CHECK( resolve() == 0u );
-            CHECK( releases == 1u );
-            CHECK( queue.empty() );
-        }
-
-        SECTION( "The load fails" )
-        {
-            state = LoadState::FAILED;
-            CHECK( resolve() == 1u );
-            CHECK( releases == 1u );
+            CHECK( applied.empty() );
             CHECK( queue.empty() );
         }
 
         SECTION( "The same scene stays open" )
         {
-            state = LoadState::LOADED;
-            CHECK( resolve() == 0u );
-            REQUIRE( queue.front() != nullptr );
-            CHECK( queue.takeFront()._mesh == PENDING_MESH );
+            process();
+            process();
+            CHECK( loads == 1u );
+            CHECK( applied.empty() );
+
+            state = GENERATE( AssetState::READY, AssetState::FAILED );
+            process( false );
+            CHECK( applied.empty() );
             CHECK( releases == 0u );
+
+            process();
+            CHECK( applied == vector<AssetState>{ state } );
+            CHECK( releases == 1u );
             CHECK( queue.empty() );
         }
     }
 
-    TEST_CASE( "A spawn request cancelled before its load starts never loads the mesh", "[editor][resource]" )
+    TEST_CASE( "Undo and Redo of added nodes run in order", "[editor][undo]" )
     {
-        ModelSpawnQueue queue;
-        queue.push( ModelSpawnRequest{ ._assetName = "large.gltf" } );
-        queue.cancel();
-        CHECK( queue.resolve( []( const string& ) { FAIL( "loaded" ); return INVALID_HANDLE<Mesh>; },
-                              []( const Handle<Mesh> ) { return ModelSpawnQueue::LoadState::LOADED; },
-                              []( Handle<Mesh>& ) { FAIL( "released" ); } ) == 0u );
+        using Queue = NodeRequestQueue<string>;
+        using AssetState = Queue::AssetState;
+        static constexpr NodeAsset MODEL{ ._model = { ._generation = 1u, ._index = 7u } };
+
+        Queue queue;
+        AssetState modelState = AssetState::LOADING;
+        vector<string> applied;
+        const auto process = [&queue, &modelState, &applied]()
+        {
+            applied.clear();
+            queue.process( true,
+                           []( const string& ) { return MODEL; },
+                           [&modelState]( const NodeAsset& ) { return modelState; },
+                           [&applied]( const Queue::Request& request ) { applied.push_back( request._node ); },
+                           []( NodeAsset& ) {} );
+        };
+
+        // A removed node only leaves the scene when the frame ends
+        queue.push( { ._node = "undo child", ._add = false, ._fromHistory = true } );
+        queue.push( { ._node = "undo parent", ._add = false, ._fromHistory = true } );
+        queue.push( { ._node = "new box" } );
+        process();
+        CHECK( applied == vector<string>{ "undo child", "new box" } );
+        process();
+        CHECK( applied == vector<string>{ "undo parent" } );
+
+        // A child can't come back before its parent has loaded
+        queue.push( { ._node = "redo parent", ._assetState = AssetState::NOT_REQUESTED, ._fromHistory = true } );
+        queue.push( { ._node = "redo child", ._fromHistory = true } );
+        process();
+        CHECK( applied.empty() );
+        modelState = AssetState::READY;
+        process();
+        CHECK( applied == vector<string>{ "redo parent", "redo child" } );
         CHECK( queue.empty() );
     }
 

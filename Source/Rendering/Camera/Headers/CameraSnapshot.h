@@ -42,12 +42,16 @@ namespace Divide
         mat4<F32> _projectionMatrix;
         mat4<F32> _invProjectionMatrix;
         quatf _orientation;
+        float4 _projectionCrop{ -1.f, -1.f, 1.f, 1.f }; ///< Min xy, max xy in the uncropped view's NDC
         std::array<Plane<F32>, 6> _frustumPlanes;
         float3 _eye;
         float2 _zPlanes;
         Angle::DEGREES_F _fov{ 0.f};
         F32 _aspectRatio{ 0.f };
         bool _isOrthoCamera{false};
+        /// True while _projectionMatrix is one that Camera::setProjection took as a matrix. The field of view, the aspect ratio
+        /// and an orthographic rectangle cannot rebuild it.
+        bool _hasCustomProjection{ false };
 
         bool operator==(const CameraSnapshot& rhs) const = default;
     };

@@ -33,7 +33,7 @@ namespace Divide
         MaterialWindow( Editor& parent, PlatformContext& context, const Descriptor& descriptor );
 
         /// The shading mode as the window shows it
-        [[nodiscard]] static const char* ShadingName( const Material& material ) noexcept;
+        [[nodiscard]] static const char* ShadingName( const Material& material );
 
         /// Gives the chosen images that finished loading to their materials
         void update();

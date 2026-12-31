@@ -65,6 +65,7 @@ namespace Divide::AI::Navigation
             HashValue(hash, config.getAgentHeight());
             HashValue(hash, config.getAgentMaxClimb());
             HashValue(hash, config.getAgentRadius());
+            HashValue(hash, config.getAgentWadingDepth());
             HashValue(hash, config.getEdgeMaxLen());
             HashValue(hash, config.getEdgeMaxError());
             HashValue(hash, config.getRegionMinSize());
@@ -97,6 +98,15 @@ namespace Divide::AI::Navigation
             for (const SamplePolyAreas area : data.getAreaTypes())
             {
                 HashValue(hash, area);
+            }
+
+            for ( const BoundingBox& volume : data._blockedVolumes )
+            {
+                for ( U8 i = 0u; i < 3u; ++i )
+                {
+                    HashValue( hash, volume._min[i] );
+                    HashValue( hash, volume._max[i] );
+                }
             }
 
             return hash;
@@ -253,7 +263,7 @@ namespace Divide::AI::Navigation
                 return value;
             }
 
-            Console::warnfn( "NavMesh config: invalid value for [{}] {}; using default.", section, key );
+            Console::warnfn( LOCALE_STR( "WARN_NAV_NAVMESH_CONFIG_INVALID_VALUE_USING_DEFAULT" ), section, key );
             return defaultValue;
         }
     }
@@ -271,7 +281,7 @@ namespace Divide::AI::Navigation
             !ini.GetSection("Polygonization") ||
             !ini.GetSection("DetailMesh"))
         {
-            Console::printfn("NavMesh config '{}' is missing or incomplete; using built-in defaults.",
+            Console::printfn(LOCALE_STR( "LOG_NAV_NAVMESH_CONFIG_MISSING_OR_INCOMPLETE_USING" ),
                              _configFile);
             _configParams = NavigationMeshConfig{};
             if (loadResult != SI_OK)
@@ -321,10 +331,12 @@ namespace Divide::AI::Navigation
         }
         else
         {
-            Console::warnfn( "NavMesh config: invalid value for [Rasterization] iTileSize; using default." );
+            Console::warnfn( LOCALE_STR( "WARN_NAV_NAVMESH_CONFIG_INVALID_VALUE_RASTERIZATION_ITILESIZE" ) );
         }
         candidate.setAgentHeight( readF32( "Agent", "fAgentHeight", defaults.getAgentHeight(), 1.0e-3f, maxF32Setting ) );
         candidate.setAgentRadius( readF32( "Agent", "fAgentRadius", defaults.getAgentRadius(), 0.f, maxF32Setting ) );
+        const F32 defaultWadingDepth = candidate.getAgentHeight() * Config::Navigation::WADING_DEPTH_FRACTION;
+        candidate.setAgentWadingDepth( readF32( "Agent", "fAgentWadingDepth", defaultWadingDepth, 0.f, maxF32Setting ) );
         candidate.setAgentMaxClimb( readF32( "Agent", "fAgentMaxClimb", defaults.getAgentMaxClimb(), 0.f, maxF32Setting ) );
         candidate.setAgentMaxSlope( readF32( "Agent", "fAgentMaxSlope", defaults.getAgentMaxSlope(), 0.f, 90.f, true ) );
         candidate.setRegionMergeSize( readI32( "Region", "fMergeSize", defaults.getRegionMergeSize(), 0, NavigationMeshConfig::MAX_REGION_SIZE, true ) );
@@ -443,6 +455,7 @@ namespace Divide::AI::Navigation
                 builtModel = NavigationMeshLoader::BuildModelData(
                     snapshot,
                     inputData,
+                    _configParams.getAgentWadingDepth(),
                     &_context.taskPool(TaskPoolType::HIGH_PRIORITY));
             }
         }
@@ -477,7 +490,7 @@ namespace Divide::AI::Navigation
             freeIntermediates( false );
             if (generationResult == GenerationResult::GENERATED && !saveCaches(_buildNodeName))
             {
-                Console::errorfn("Failed to save the navigation mesh caches for '{}'.",
+                Console::errorfn(LOCALE_STR( "ERROR_NAV_FAILED_SAVE_NAVIGATION_MESH_CACHES" ),
                                  getCacheFilePath(_buildNodeName, "nm").string());
             }
         }
@@ -543,7 +556,7 @@ namespace Divide::AI::Navigation
             rcContextDivide debugContext(true);
             if (!createPolyMesh(debugConfig, data, &debugContext))
             {
-                Console::warnfn("Failed to retain Recast debug intermediates for '{}'; using the tiled navigation mesh for debug drawing.",
+                Console::warnfn(LOCALE_STR( "WARN_NAV_FAILED_RETAIN_RECAST_DEBUG_INTERMEDIATES_USING" ),
                                 _buildNodeName.c_str());
                 freeIntermediates(true);
             }
@@ -633,7 +646,7 @@ namespace Divide::AI::Navigation
 
         if ( sgn == nullptr || sgn != _sgn || !isReady() || !_tileCache )
         {
-            Console::errorfn( "Navigation mesh region rebuild requires its original scene node and a ready tiled mesh." );
+            Console::errorfn( LOCALE_STR( "ERROR_NAV_NAVIGATION_MESH_REGION_REBUILD_REQUIRES_ITS" ) );
             return false;
         }
 
@@ -657,13 +670,13 @@ namespace Divide::AI::Navigation
 
         if ( sgn == nullptr || sgn != _sgn || !isReady() || !_tileCache )
         {
-            Console::errorfn( "Navigation mesh region rebuild requires its original scene node and a ready tiled mesh." );
+            Console::errorfn( LOCALE_STR( "ERROR_NAV_NAVIGATION_MESH_REGION_REBUILD_REQUIRES_ITS" ) );
             return false;
         }
 
         if ( isFullBuildInProgress() || _building.exchange( true, std::memory_order_acq_rel ) )
         {
-            Console::errorfn( "Navigation mesh region rebuild requested while a build is in progress." );
+            Console::errorfn( LOCALE_STR( "ERROR_NAV_NAVIGATION_MESH_REGION_REBUILD_REQUESTED_WHILE" ) );
             return false;
         }
 
@@ -698,7 +711,10 @@ namespace Divide::AI::Navigation
         data.clear();
         const Str<256>& nodeName = _buildNodeName;
         data.name( nodeName );
-        if ( !NavigationMeshLoader::BuildModelData( sceneSnapshot, data, &_context.taskPool( TaskPoolType::HIGH_PRIORITY ) ) )
+        if ( !NavigationMeshLoader::BuildModelData( sceneSnapshot,
+                                                    data,
+                                                    _configParams.getAgentWadingDepth(),
+                                                    &_context.taskPool( TaskPoolType::HIGH_PRIORITY ) ) )
         {
             Console::errorfn( LOCALE_STR( "ERROR_NAV_PARSE_FAILED" ), data.name().c_str() );
             return false;
@@ -706,7 +722,7 @@ namespace Divide::AI::Navigation
 
         if ( !data.getVertCount() || !data.getTriCount() )
         {
-            Console::errorfn( "Navigation region rebuild found no source geometry under '{}'.", data.name().c_str() );
+            Console::errorfn( LOCALE_STR( "ERROR_NAV_NAVIGATION_REGION_REBUILD_FOUND_NO_SOURCE" ), data.name().c_str() );
             return false;
         }
 
@@ -728,7 +744,7 @@ namespace Divide::AI::Navigation
             freeIntermediates(false);
             if ( generationResult == GenerationResult::GENERATED && !saveCaches(nodeName) )
             {
-                Console::errorfn( "Failed to save the navigation mesh caches for '{}'.",
+                Console::errorfn( LOCALE_STR( "ERROR_NAV_FAILED_SAVE_NAVIGATION_MESH_CACHES" ),
                                   getCacheFilePath(nodeName, "nm").string() );
             }
             return true;
@@ -736,13 +752,13 @@ namespace Divide::AI::Navigation
 
         if ( snapshot->_needsFullRebuild )
         {
-            Console::printfn( "An earlier navigation edit failed; running a full tiled rebuild." );
+            Console::printfn( LOCALE_STR( "LOG_NAV_EARLIER_NAVIGATION_EDIT_FAILED_RUNNING_FULL" ) );
             return rebuildFullMesh();
         }
 
         if ( !GridContainsBounds( _tileCache->grid(), geometryMin, geometryMax ) )
         {
-            Console::printfn( "Navigation geometry no longer fits the tile grid; running a full tiled rebuild." );
+            Console::printfn( LOCALE_STR( "LOG_NAV_NAVIGATION_GEOMETRY_NO_LONGER_FITS_TILE" ) );
             return rebuildFullMesh();
         }
 
@@ -756,7 +772,7 @@ namespace Divide::AI::Navigation
                 return true;
             }
 
-            Console::printfn( "Navigation edit did not overlap the current tile grid; running a full tiled rebuild." );
+            Console::printfn( LOCALE_STR( "LOG_NAV_NAVIGATION_EDIT_DID_NOT_OVERLAP_CURRENT" ) );
             return rebuildFullMesh();
         }
 
@@ -786,7 +802,7 @@ namespace Divide::AI::Navigation
                     _debugDrawInterface->setDirty( true );
                 }
                 // The capture holds the whole source geometry, so replace the damaged mesh now rather than at the next edit.
-                Console::errorfn( "Navigation region rebuild failed while replacing tiles; running a full tiled rebuild." );
+                Console::errorfn( LOCALE_STR( "ERROR_NAV_NAVIGATION_REGION_REBUILD_FAILED_WHILE_REPLACING" ) );
                 return rebuildFullMesh();
             }
         }
@@ -806,13 +822,13 @@ namespace Divide::AI::Navigation
         }
 
         rebuildTimer.stop();
-        Console::printfn( "Navigation region rebuild touched {} tiles in {} seconds.",
+        Console::printfn( LOCALE_STR( "LOG_NAV_NAVIGATION_REGION_REBUILD_TOUCHED_TILES_SECONDS" ),
                           range.tileCount(),
                           Time::MicrosecondsToSeconds<F32>( rebuildTimer.get() ) );
 
         if ( !saveCaches( nodeName ) )
         {
-            Console::errorfn( "Failed to save the navigation mesh caches for '{}'.",
+            Console::errorfn( LOCALE_STR( "ERROR_NAV_FAILED_SAVE_NAVIGATION_MESH_CACHES" ),
                               getCacheFilePath( nodeName, "nm" ).string() );
         }
 
@@ -959,7 +975,7 @@ namespace Divide::AI::Navigation
             return false;
         }
 
-        if ( !rcErodeWalkableArea( ctx, cfg.walkableRadius, *_compactHeightField ) )
+        if ( !ErodeWalkableArea( *ctx, data, cfg.walkableRadius, *_compactHeightField ) )
         {
             Console::errorfn( LOCALE_STR( "ERROR_NAV_WALKABLE" ), _fileName.c_str() );
             return false;
@@ -1025,7 +1041,7 @@ namespace Divide::AI::Navigation
                   _polyMesh->nverts, _polyMesh->npolys );
 
         Console::printfn(
-            "[RC_LOG_PROGRESS] Polymesh: {} vertices  {} polygons {:5.2f} ms\n",
+            LOCALE_STR( "LOG_NAV_RC_LOG_PROGRESS_POLYMESH_VERTICES_POLYGONS" ),
             _polyMesh->nverts, _polyMesh->npolys,
             to_F32( ctx->getAccumulatedTime( RC_TIMER_TOTAL ) / 1000.0f ) );
 
@@ -1225,7 +1241,7 @@ namespace Divide::AI::Navigation
             }
             else
             {
-                Console::warnfn("Navigation mesh cache '{}' is invalid; rebuilding Detour tiles from the tile cache.", sourceFile.c_str());
+                Console::warnfn(LOCALE_STR( "WARN_NAV_NAVIGATION_MESH_CACHE_INVALID_REBUILDING_DETOUR" ), sourceFile.c_str());
             }
         }
 
@@ -1234,7 +1250,7 @@ namespace Divide::AI::Navigation
             mesh = tileCache->createNavMesh();
             if (!mesh || !tileCache->buildAllNavMeshTiles(*mesh, &_cancelBuild))
             {
-                Console::errorfn("Failed to rebuild Detour tiles from '{}'.", sidecarFile.c_str());
+                Console::errorfn(LOCALE_STR( "ERROR_NAV_FAILED_REBUILD_DETOUR_TILES_FROM" ), sidecarFile.c_str());
                 return false;
             }
         }

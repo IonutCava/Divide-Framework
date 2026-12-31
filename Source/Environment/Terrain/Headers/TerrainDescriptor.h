@@ -62,9 +62,6 @@ constexpr U8 MAX_GRASS_BILLBOARD_LAYERS = MAX_GRASS_BILLBOARDS + MAX_GRASS_CLUTT
 /// Vectors that hold one value per billboard layer, four layers to a vector
 constexpr U8 GRASS_BILLBOARD_LAYER_VECTORS = (MAX_GRASS_BILLBOARD_LAYERS + 3u) / 4u;
 
-/// Blend maps a terrain can paint its layers with, four layers to a map
-constexpr U8 MAX_TERRAIN_BLEND_MAPS = 8u;
-
 /// A soft highlight a billboard layer adds where the sun grazes its blades. A layer has none until it sets a strength.
 struct GrassLayerSheen
 {
@@ -100,12 +97,12 @@ struct GrassClutterEntry
 /// Large patches of drier, lusher, darker and lighter ground, which the grass on it follows. Off by default.
 struct GroundVariationSettings
 {
-    using LayerShares = std::array<float4, MAX_TERRAIN_BLEND_MAPS>;
+    using LayerShares = std::array<float4, Config::Terrain::MAX_BLEND_MAPS>;
 
     /// Per blend map, the share of the dry and lush colours each of its four channels' layers takes, in [0, 1]
-    LayerShares _layerDryness = create_array<MAX_TERRAIN_BLEND_MAPS>( float4{ 1.f, 1.f, 1.f, 1.f } );
+    LayerShares _layerDryness = create_array<Config::Terrain::MAX_BLEND_MAPS>( float4{ 1.f, 1.f, 1.f, 1.f } );
     /// Per blend map, the share of the brightness changes each of its four channels' layers takes, in [0, 1]
-    LayerShares _layerBrightness = create_array<MAX_TERRAIN_BLEND_MAPS>( float4{ 1.f, 1.f, 1.f, 1.f } );
+    LayerShares _layerBrightness = create_array<Config::Terrain::MAX_BLEND_MAPS>( float4{ 1.f, 1.f, 1.f, 1.f } );
     F32 _patchSize{ 60.f }; ///< Size in metres of the largest patches
     F32 _dryness{ 0.f }; ///< How far patches turn towards dry or lush colours, in [0, 1]
     F32 _brightness{ 0.f }; ///< How much lighter or darker patches get, as a share of the ground's brightness, in [0, 1]
@@ -127,7 +124,7 @@ struct TerrainLayerRelief
 /// once something sets the terrain's sky openness (Terrain::skyOpenness).
 struct TerrainCoverLayer
 {
-    std::array<float4, MAX_TERRAIN_BLEND_MAPS> _layerShares = create_array<MAX_TERRAIN_BLEND_MAPS>( float4{ 1.f, 1.f, 1.f, 1.f } ); ///< How much each blend map channel's layer gives way
+    std::array<float4, Config::Terrain::MAX_BLEND_MAPS> _layerShares = create_array<Config::Terrain::MAX_BLEND_MAPS>( float4{ 1.f, 1.f, 1.f, 1.f } ); ///< How much each blend map channel's layer gives way
     string _material; ///< No layer when empty
     TerrainLayerRelief _relief{};
     float2 _tileFactors{ 1.f, 1.f };
@@ -139,8 +136,8 @@ template<>
 struct PropertyDescriptor<Terrain>
 {
     using LayerDataEntry = std::array<float2, 4>;
-    using LayerData = std::array<LayerDataEntry, MAX_TERRAIN_BLEND_MAPS>;
-    using LayerReliefs = std::array<std::array<TerrainLayerRelief, 4>, MAX_TERRAIN_BLEND_MAPS>;
+    using LayerData = std::array<LayerDataEntry, Config::Terrain::MAX_BLEND_MAPS>;
+    using LayerReliefs = std::array<std::array<TerrainLayerRelief, 4>, Config::Terrain::MAX_BLEND_MAPS>;
     using GrassMaps = fixed_vector<GrassMapEntry, MAX_GRASS_MAP_LAYERS, false>;
     using GrassClutter = fixed_vector<GrassClutterEntry, MAX_GRASS_CLUTTER_CARDS, false>;
     using GrassBillboardSheen = std::array<GrassLayerSheen, MAX_GRASS_BILLBOARDS>;
@@ -148,7 +145,6 @@ struct PropertyDescriptor<Terrain>
     hashMap<U64, string> _variables{};
     hashMap<U64, F32>    _variablesf{};
     GrassMaps            _grassMaps{};
-    LayerReliefs         _layerReliefs{};
     GrassClutter         _grassClutter{};
     /// The descriptor's `<placement>` element, or rules that are off without one
     VegetationPlacementRules _vegetationPlacement{};
@@ -157,6 +153,7 @@ struct PropertyDescriptor<Terrain>
     std::array<TreeSurfaceSettings, MAX_VEGETATION_TREE_MESHES> _treeSurfaces{};
     TreeMossSettings     _treeMoss{};
     TerrainCoverLayer    _coverLayer{};
+    LayerReliefs         _layerReliefs{};
     LayerData            _layerDataEntries{};
     GroundVariationSettings _groundVariation{};
     /// The sheen of grassBillboard1 to grassBillboard4, whether or not the descriptor names them
@@ -166,10 +163,12 @@ struct PropertyDescriptor<Terrain>
     float2            _altitudeRange{0.f, 1.f};
     vec2<U16>            _dimensions{ U16_ONE, U16_ONE };
     F32                  _startWidth{0.25f};
+    U32                  _revision{0u}; ///< Counts the editor's reloads, so a changed terrain can load next to the one it replaces
     U8                   _ringCount{4u};
     U8                   _textureLayers{1u};
     bool                 _active{false};
     bool                 _layerLookup{false}; // <alphaMaps layerLookup="true">, needed by Terrain::dominantLayer()
+    bool                 _hasVegetation{false};
 };
 
 using TerrainDescriptor = PropertyDescriptor<Terrain>;
@@ -180,6 +179,8 @@ inline size_t GetHash( const TerrainDescriptor& descriptor ) noexcept;
 void Init( TerrainDescriptor& descriptor, std::string_view name );
 
 [[nodiscard]] bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, std::string_view name );
+/// The resource of a terrain node, from the node's XML and its terrain folder. Empty if a terrain can't be made from them
+[[nodiscard]] std::optional<ResourceDescriptor<Terrain>> TerrainResourceDescriptor( const XML::Node& pt, std::string_view nodeName, U32 revision );
 /// Reads every `<grassMap channelMask="..">file</grassMap>` child of the `<vegetation>` node, in order. Needs 1 to MAX_GRASS_MAP_LAYERS entries.
 [[nodiscard]] bool ParseGrassMaps( const XML::Node& vegetationNode, TerrainDescriptor::GrassMaps& mapsOut, std::string_view terrainDescriptorName );
 /// Reads the `sheen`, `sheenRoughness` and `sheenTint` attributes of a grass billboard or clutter card. Missing ones keep
@@ -216,8 +217,6 @@ void WarnIfGrassBillboardLiesFlat( const XML::Node& billboardNode, std::string_v
 /// elements.
 /// Absent values keep their defaults and values out of range are clamped and logged against source.
 [[nodiscard]] GroundVariationSettings ReadGroundVariation( const XML::Node& descTree, std::string_view source );
-/// The number of blend maps an `<AlphaData>` element lists. More than MAX_TERRAIN_BLEND_MAPS is logged against source and cut.
-[[nodiscard]] U8 ReadBlendMapCount( const XML::Node& alphaData, std::string_view source );
 /// Logs once for a surface map that only some billboards or cards name
 [[nodiscard]] GrassBillboardLists BuildGrassBillboardLists( const TerrainDescriptor& descriptor );
 /// The number, counted from zero, of each `<treeMeshN>` that names a mesh

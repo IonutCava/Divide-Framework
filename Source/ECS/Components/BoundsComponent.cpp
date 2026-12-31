@@ -86,7 +86,6 @@ BoundsComponent::BoundsComponent(SceneGraphNode* sgn, PlatformContext& context)
 
     EditorComponentField recomputeBoundsField = {};
     recomputeBoundsField._name = "Recompute Bounds";
-    recomputeBoundsField._range = { to_F32(recomputeBoundsField._name.length()) * 10, 20.0f };//dimensions
     recomputeBoundsField._type = EditorComponentFieldType::BUTTON;
     recomputeBoundsField._readOnly = false;
     _editorComponent.registerField(MOV(recomputeBoundsField));
@@ -118,6 +117,13 @@ void BoundsComponent::collisionsEnabled(const bool enabled)
             Attorney::SceneGraphBoundsComponent::onNodeCollisionStateChanged(_parentSGN->sceneGraph(), *_parentSGN);
         }
     }
+}
+
+void BoundsComponent::onNodeReplaced() noexcept
+{
+    // The new node counts its bounds changes from zero
+    _sourceBoundsRevision = U64_MAX;
+    _boundsChanges        = {};
 }
 
 void BoundsComponent::flagBoundingBoxDirty(const U32 transformMask, const bool recursive) {

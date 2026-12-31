@@ -7,6 +7,8 @@
 #include "Physics/Jolt/Headers/JoltRayTest.h"
 #include "Physics/None/Headers/None.h"
 #include "ECS/Components/Headers/CharacterControllerComponent.h"
+#include "ECS/Components/Headers/TransformComponent.h"
+#include "Environment/Vegetation/Headers/Vegetation.h"
 #include "Graphs/Headers/SceneNodeFwd.h"
 #include "Geometry/Shapes/Predefined/Headers/Quad3D.h"
 #include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
@@ -15,7 +17,9 @@
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/LoopTimingData.h"
 #include "Core/Headers/PlatformContext.h"
+#include "Scenes/Headers/SceneState.h"
 #include "UnitTests/Test-Engine/AllocationTrackerTestAccess.h"
+#include "UnitTests/Test-Engine/BoxTestNode.h"
 #include "UnitTests/Test-Engine/XMLTestHelpers.h"
 
 namespace Divide
@@ -384,11 +388,13 @@ namespace Divide
         hits.push_back({ 42, 1.f, false, false, "stale" });
         CHECK(none.intersect(ray, float2{0.f, 10.f}, hits, scratch) == PhysicsQueryStatus::UNAVAILABLE);
         CHECK(hits.empty());
+        CHECK( none.castClosest( {} )._status == PhysicsQueryStatus::UNAVAILABLE );
 
         PhysicsJolt jolt{ context };
         hits.push_back({ 42, 1.f, false, false, "stale" });
         CHECK(jolt.intersect(ray, float2{0.f, 10.f}, hits, scratch) == PhysicsQueryStatus::UNAVAILABLE);
         CHECK(hits.empty());
+        CHECK( jolt.castClosest( {} )._status == PhysicsQueryStatus::UNAVAILABLE );
         REQUIRE(jolt.initPhysicsAPI(1.f) == ErrorCode::NO_ERR);
         SCOPE_EXIT { CHECK(jolt.closePhysicsAPI()); };
         hits.push_back({ 42, 1.f, false, false, "stale" });
@@ -397,6 +403,255 @@ namespace Divide
         hits.push_back({ 42, 1.f, false, false, "stale" });
         CHECK(jolt.intersect(ray, float2{10.f, 0.f}, hits, scratch) == PhysicsQueryStatus::EXECUTED);
         CHECK(hits.empty());
+    }
+
+    namespace
+    {
+        /// A unit box with a scene node and a body in the world
+        class CastTarget
+        {
+        public:
+            CastTarget( PhysicsJolt& jolt,
+                        const float3& position,
+                        const PhysicsGroup group,
+                        const Angle::DEGREES_F yaw = Angle::DEGREES_F{ 0.f } )
+                : _box( jolt.context() )
+            {
+                _box.node().get<TransformComponent>()->setPosition( position );
+                _box.node().get<TransformComponent>()->setRotationY( yaw );
+                _box.body().physicsCollisionGroup( group );
+                _asset.reset( jolt.createRigidActor( &_box.node(), _box.body() ) );
+                REQUIRE( _asset != nullptr );
+            }
+
+            [[nodiscard]] I64 guid() const { return _box.node().getGUID(); }
+
+        private:
+            BoxTestNode _box;
+            std::unique_ptr<PhysicsAsset> _asset;
+        };
+
+        /// A closed triangle mesh of a 2 m cube around the world origin with a scene node and a body in the world
+        class CastMeshTarget
+        {
+        public:
+            explicit CastMeshTarget( PhysicsJolt& jolt )
+                : _mesh( jolt.context(), CollisionGeometry{ ._bounds     = BoundingBox{ float3{ -1.f }, float3{ 1.f } },
+                                                            ._vertices   = &_vertices,
+                                                            ._indices    = &_indices,
+                                                            ._indexCount = _indices.size(),
+                                                            ._shape      = CollisionShape::MESH } )
+            {
+                _mesh.body().physicsCollisionGroup( PhysicsGroup::GROUP_STATIC );
+                _mesh.body().staticSubmeshCollider( StaticSubmeshCollider::TRIANGLE_MESH );
+                const ResourcePath cacheLocation    = Paths::g_collisionMeshCacheLocation;
+                Paths::g_collisionMeshCacheLocation = ResourcePath{};
+                _asset.reset( jolt.createRigidActor( &_mesh.node(), _mesh.body() ) );
+                Paths::g_collisionMeshCacheLocation = cacheLocation;
+                REQUIRE( _asset != nullptr );
+            }
+
+            [[nodiscard]] I64 guid() const { return _mesh.node().getGUID(); }
+
+        private:
+            const vector<VertexBuffer::Vertex> _vertices
+            {
+                { ._position = { -1.f, -1.f, -1.f } },
+                { ._position = {  1.f, -1.f, -1.f } },
+                { ._position = {  1.f, -1.f,  1.f } },
+                { ._position = { -1.f, -1.f,  1.f } },
+                { ._position = { -1.f,  1.f, -1.f } },
+                { ._position = {  1.f,  1.f, -1.f } },
+                { ._position = {  1.f,  1.f,  1.f } },
+                { ._position = { -1.f,  1.f,  1.f } }
+            };
+            const vector<U32> _indices
+            {
+                4u, 6u, 5u, 4u, 7u, 6u, 0u, 1u, 2u, 0u, 2u, 3u,
+                0u, 5u, 1u, 0u, 4u, 5u, 3u, 2u, 6u, 3u, 6u, 7u,
+                0u, 3u, 7u, 0u, 7u, 4u, 1u, 5u, 6u, 1u, 6u, 2u
+            };
+            BoxTestNode _mesh;
+            std::unique_ptr<PhysicsAsset> _asset;
+        };
+
+        [[nodiscard]] PhysicsCast CastAlongX( const float3& origin, const float2 range, const F32 radius )
+        {
+            PhysicsCast query{};
+            query._ray._origin    = float4{ origin, 1.f };
+            query._ray._direction = float4{ 1.f, 0.f, 0.f, 0.f };
+            query._range          = range;
+            query._radius         = radius;
+            return query;
+        }
+
+        [[nodiscard]] PhysicsCastHit RequireCastHit( const PhysicsJolt& jolt, const PhysicsCast& query )
+        {
+            const PhysicsCastResult result = jolt.castClosest( query );
+            REQUIRE( result._status == PhysicsQueryStatus::EXECUTED );
+            REQUIRE( result._hit.has_value() );
+            return *result._hit;
+        }
+    }
+
+    TEST_CASE( "A closest cast returns the nearest node that its filter accepts", "[physics][jolt][raycast]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application app;
+        PlatformContext context{ app };
+        PhysicsJolt jolt{ context };
+        REQUIRE( jolt.initPhysicsAPI( 1.f ) == ErrorCode::NO_ERR );
+        SCOPE_EXIT { CHECK( jolt.closePhysicsAPI() ); };
+
+        // Added out of order, with a box in front that has no scene node
+        const CastTarget dynamicBox( jolt, { 9.f, 0.f, 0.f }, PhysicsGroup::GROUP_DYNAMIC );
+        const CastTarget staticBox( jolt, { 3.f, 0.f, 0.f }, PhysicsGroup::GROUP_STATIC );
+        const CastTarget kinematicBox( jolt, { 6.f, 0.f, 0.f }, PhysicsGroup::GROUP_KINEMATIC );
+        PhysicsJoltRayTestAccess::CharacterProbeBox nodelessBox{};
+        nodelessBox._center = { 1.5f, 0.f, 0.f };
+        PhysicsJoltRayTestAccess::CharacterRigSetup character{};
+        character._start = { 12.f, -0.9f, 0.f };
+        const PhysicsJoltRayTestAccess::CharacterRig rig( jolt, { nodelessBox }, { character } );
+
+        for ( const F32 radius : { 0.f, 0.25f } )
+        {
+            CAPTURE( radius );
+            PhysicsCast query = CastAlongX( {}, { 0.f, 20.f }, radius );
+            const PhysicsCastHit nearest = RequireCastHit( jolt, query );
+            CHECK( nearest._nodeGUID == staticBox.guid() );
+            CHECK( nearest._distance == Catch::Approx( 2.5f - radius ).margin( 0.01f ) );
+            CHECK( nearest._position.x == Catch::Approx( 2.5f ).margin( 0.01f ) );
+            CHECK( nearest._position.y == Catch::Approx( 0.f ).margin( 0.01f ) );
+            CHECK( nearest._normal.x == Catch::Approx( -1.f ).margin( 0.01f ) );
+
+            const I64 ignored   = staticBox.guid();
+            query._ignoredNodes = std::span<const I64>{ &ignored, 1u };
+            const PhysicsCastHit behindIgnored = RequireCastHit( jolt, query );
+            CHECK( behindIgnored._nodeGUID == kinematicBox.guid() );
+            CHECK( behindIgnored._distance == Catch::Approx( 5.5f - radius ).margin( 0.01f ) );
+
+            query._ignoredNodes  = {};
+            query._includeStatic = false;
+            CHECK( RequireCastHit( jolt, query )._nodeGUID == kinematicBox.guid() );
+            query._includeKinematic = false;
+            CHECK( RequireCastHit( jolt, query )._nodeGUID == dynamicBox.guid() );
+            query._includeDynamic = false;
+            CHECK( RequireCastHit( jolt, query )._nodeGUID == rig.nodeGUID() );
+
+            query._includeCharacters = false;
+            const PhysicsCastResult none = jolt.castClosest( query );
+            CHECK( none._status == PhysicsQueryStatus::EXECUTED );
+            CHECK_FALSE( none._hit.has_value() );
+        }
+    }
+
+    TEST_CASE( "A closest cast covers its range and sphere only", "[physics][jolt][raycast]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application app;
+        PlatformContext context{ app };
+        PhysicsJolt jolt{ context };
+        REQUIRE( jolt.initPhysicsAPI( 1.f ) == ErrorCode::NO_ERR );
+        SCOPE_EXIT { CHECK( jolt.closePhysicsAPI() ); };
+
+        const CastTarget first( jolt, { 3.f, 0.f, 0.f }, PhysicsGroup::GROUP_STATIC );
+        const CastTarget second( jolt, { 6.f, 0.f, 0.f }, PhysicsGroup::GROUP_STATIC );
+
+        SECTION( "A range that starts in a body hits it there, and skips it only around the ray's origin" )
+        {
+            for ( const F32 radius : { 0.f, 0.25f } )
+            {
+                CAPTURE( radius );
+                PhysicsCast query = CastAlongX( { 3.f, 0.f, 0.f }, { 0.25f, 20.f }, radius );
+                const PhysicsCastHit around = RequireCastHit( jolt, query );
+                CHECK( around._nodeGUID == first.guid() );
+                CHECK( around._distance == 0.25f );
+                query._skipAroundOrigin = true;
+                const PhysicsCastHit next = RequireCastHit( jolt, query );
+                CHECK( next._nodeGUID == second.guid() );
+                CHECK( next._distance == Catch::Approx( 2.5f - radius ).margin( 0.01f ) );
+
+                query = CastAlongX( {}, { 3.f, 20.f }, radius );
+                query._skipAroundOrigin = true;
+                const PhysicsCastHit outside = RequireCastHit( jolt, query );
+                CHECK( outside._nodeGUID == first.guid() );
+                CHECK( outside._distance == 3.f );
+            }
+            CHECK( RequireCastHit( jolt, CastAlongX( { 3.f, 0.f, 0.f }, { 0.f, 20.f }, 0.f ) )._normal == float3{} );
+        }
+
+        SECTION( "A sphere that starts inside a box touches its closest face" )
+        {
+            const PhysicsCast query       = CastAlongX( { 3.f, 0.f, 0.f }, { 0.25f, 20.f }, 0.25f );
+            const PhysicsCastHit embedded = RequireCastHit( jolt, query );
+            CHECK( embedded._nodeGUID == first.guid() );
+            CHECK( embedded._position.x == Catch::Approx( 3.5f ).margin( 0.01f ) );
+            CHECK( embedded._position.y == Catch::Approx( 0.f ).margin( 0.02f ) );
+            CHECK( embedded._position.z == Catch::Approx( 0.f ).margin( 0.02f ) );
+            CHECK( embedded._normal.x == Catch::Approx( 1.f ).margin( 0.01f ) );
+        }
+
+        SECTION( "A ray's normal comes from the pose of the nearest body" )
+        {
+            const CastTarget behind( jolt, { 6.f, 0.f, 5.f }, PhysicsGroup::GROUP_STATIC );
+            const CastTarget turned( jolt, { 3.f, 0.f, 5.f }, PhysicsGroup::GROUP_STATIC, Angle::DEGREES_F{ 30.f } );
+            const PhysicsCastHit face = RequireCastHit( jolt, CastAlongX( { 0.f, 0.f, 5.f }, { 0.f, 20.f }, 0.f ) );
+            CHECK( face._nodeGUID == turned.guid() );
+            CHECK( face._position.x == Catch::Approx( 2.4226f ).margin( 0.01f ) );
+            CHECK( face._normal.x == Catch::Approx( -0.866f ).margin( 0.01f ) );
+            CHECK( std::abs( face._normal.z ) == Catch::Approx( 0.5f ).margin( 0.01f ) );
+        }
+
+        SECTION( "A sphere touches what a ray passes beside" )
+        {
+            const float3 beside{ 0.f, 0.f, 0.6f };
+            CHECK_FALSE( jolt.castClosest( CastAlongX( beside, { 0.f, 20.f }, 0.f ) )._hit.has_value() );
+            const PhysicsCastHit edge = RequireCastHit( jolt, CastAlongX( beside, { 0.f, 20.f }, 0.25f ) );
+            CHECK( edge._nodeGUID == first.guid() );
+            CHECK( edge._position.z == Catch::Approx( 0.5f ).margin( 0.02f ) );
+            CHECK( edge._normal.z > 0.3f );
+        }
+
+        SECTION( "A body past the range and malformed casts hit nothing" )
+        {
+            CHECK_FALSE( jolt.castClosest( CastAlongX( {}, { 0.f, 2.f }, 0.25f ) )._hit.has_value() );
+            CHECK_FALSE( jolt.castClosest( CastAlongX( {}, { 20.f, 0.f }, 0.f ) )._hit.has_value() );
+            CHECK_FALSE( jolt.castClosest( CastAlongX( {}, { 0.f, 20.f }, -1.f ) )._hit.has_value() );
+            PhysicsCast query     = CastAlongX( {}, { 0.f, 20.f }, 0.25f );
+            query._ray._direction = float4{ 0.f, 0.f, 0.f, 0.f };
+            CHECK_FALSE( jolt.castClosest( query )._hit.has_value() );
+        }
+    }
+
+    TEST_CASE( "A sphere cast hits a mesh it leaves only where it starts in contact", "[physics][jolt][raycast]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application app;
+        PlatformContext context{ app };
+        PhysicsJolt jolt{ context };
+        REQUIRE( jolt.initPhysicsAPI( 1.f ) == ErrorCode::NO_ERR );
+        SCOPE_EXIT { CHECK( jolt.closePhysicsAPI() ); };
+
+        const CastMeshTarget mesh( jolt );
+
+        const PhysicsCast    leaving  = CastAlongX( { 1.25f, 0.3f, -0.3f }, { 0.f, 20.f }, 0.5f );
+        const PhysicsCastHit touching = RequireCastHit( jolt, leaving );
+        CHECK( touching._nodeGUID == mesh.guid() );
+        CHECK( touching._distance == 0.f );
+        CHECK( touching._position.x == Catch::Approx( 1.f ).margin( 0.01f ) );
+        CHECK( touching._position.y == Catch::Approx( 0.3f ).margin( 0.01f ) );
+        CHECK( touching._normal.x == Catch::Approx( 1.f ).margin( 0.01f ) );
+
+        CHECK_FALSE( jolt.castClosest( CastAlongX( { 0.f, 0.3f, -0.3f }, { 0.f, 20.f }, 0.25f ) )._hit.has_value() );
+        CHECK_FALSE( jolt.castClosest( CastAlongX( { 1.75f, 0.3f, -0.3f }, { 0.f, 20.f }, 0.5f ) )._hit.has_value() );
+
+        const PhysicsCast    towards  = CastAlongX( { -5.f, 0.3f, -0.3f }, { 0.f, 20.f }, 0.5f );
+        const PhysicsCastHit entering = RequireCastHit( jolt, towards );
+        CHECK( entering._distance == Catch::Approx( 3.5f ).margin( 0.01f ) );
+        CHECK( entering._normal.x == Catch::Approx( -1.f ).margin( 0.01f ) );
     }
 
     TEST_CASE( "A paused game tick simulates no time", "[physics]" )
@@ -472,6 +727,7 @@ namespace Divide
     TEST_CASE( "Scene physics settings are sanitized before saving", "[physics][scene-settings]" )
     {
         platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         PhysicsSceneSettings invalid;
         invalid._gravity.x = std::numeric_limits<F32>::quiet_NaN();
         invalid._collisionStepsPerSecond = 0u;
@@ -490,6 +746,7 @@ namespace Divide
     TEST_CASE( "Scene physics settings clamp counts and reject malformed values without wrapping", "[physics][scene-settings]" )
     {
         platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         XML::Document tree;
         UnitTests::PutXML( tree.root(), "physics.collisionStepsPerSecond", -5 );
         UnitTests::PutXML( tree.root(), "physics.velocitySteps", "999999999999999999999" );
@@ -514,6 +771,7 @@ namespace Divide
     TEST_CASE( "Scene physics gravity resets to the default when malformed or non-finite", "[physics][scene-settings]" )
     {
         platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         XML::Document tree;
         UnitTests::PutXML( tree.root(), "physics.gravity@y", -2.f );
         CHECK( LoadPhysicsSceneSettings( tree.root() )._gravity == float3{ DEFAULT_GRAVITY.x, -2.f, DEFAULT_GRAVITY.z } );
@@ -625,7 +883,7 @@ namespace Divide
         SECTION( "A flat quad's collider is the thin clamp around its plane" )
         {
             const BoundingBox renderBounds{ float3{ -0.5f, -0.5f, 0.f }, float3{ 0.5f, 0.5f, margin } };
-            const BoundingBox collider = QuadColliderBounds( renderBounds, margin );
+            const BoundingBox collider = Quad3D::ColliderBounds( renderBounds );
             const float3 half = ScaledBoxHalfExtents( collider.getHalfExtent(), groundScale, minHalfExtent );
             const F32 top = collider.getCenter().z * groundScale.z + half.z;
             CHECK( top == Catch::Approx( minHalfExtent ) );
@@ -635,7 +893,7 @@ namespace Divide
         SECTION( "A quad with depth between its corners keeps that depth" )
         {
             const BoundingBox renderBounds{ float3{ -0.5f, -0.5f, -0.25f }, float3{ 0.5f, 0.5f, 0.25f + margin } };
-            const BoundingBox collider = QuadColliderBounds( renderBounds, margin );
+            const BoundingBox collider = Quad3D::ColliderBounds( renderBounds );
             CHECK( collider._min.z == Catch::Approx( -0.25f ) );
             CHECK( collider._max.z == Catch::Approx( 0.25f ) );
         }
@@ -644,7 +902,7 @@ namespace Divide
         {
             // A flat quad at local z = 0.0005 under a 400x scale renders at z = 0.2
             const BoundingBox renderBounds{ float3{ -0.5f, -0.5f, 0.0005f }, float3{ 0.5f, 0.5f, 0.0005f + margin } };
-            const BoundingBox collider = QuadColliderBounds( renderBounds, margin );
+            const BoundingBox collider = Quad3D::ColliderBounds( renderBounds );
             float3 offset;
             REQUIRE( ScaledShapeOffset( collider.getCenter(), groundScale, 0.001f, offset ) );
             CHECK( offset.z == Catch::Approx( 0.2f ).margin( 1e-4f ) );
@@ -877,9 +1135,9 @@ namespace Divide
             // The contacts alone take 15 MiB. Check the size here because the heap fallback would hide a smaller block.
             CHECK( jolt.bodyCounts()._tempAllocatorMiB > 15u );
 
-            PhysicsJoltRayTestAccess::WaterProbeSetup setup{};
+            PhysicsJoltRayTestAccess::FluidProbeSetup setup{};
             setup._ticks = 2u;
-            CHECK( PhysicsJoltRayTestAccess::probeWaterVolume( jolt, setup )._valid );
+            CHECK( PhysicsJoltRayTestAccess::probeFluidVolume( jolt, setup )._valid );
         }
     }
     namespace
@@ -1307,7 +1565,7 @@ namespace Divide
 
     TEST_CASE( "Water volume slots are reused and only usable boxes count as active", "[physics][jolt][water]" )
     {
-        JoltWaterVolumes volumes;
+        JoltFluidVolumes volumes;
         const U32 first = volumes.acquire();
         const U32 second = volumes.acquire();
         CHECK(first != second);
@@ -1338,14 +1596,14 @@ namespace Divide
         const ScopedCacheDirectory directory;
         WithJolt(directory.path(), false, [&](PhysicsJolt& jolt)
         {
-            using Setup = PhysicsJoltRayTestAccess::WaterProbeSetup;
+            using Setup = PhysicsJoltRayTestAccess::FluidProbeSetup;
 
             SECTION("A body lighter than the fluid rises and settles at its floating depth")
             {
                 Setup setup{};
                 setup._fluid._linearDrag = Config::Physics::MAX_FLUID_DRAG;
                 setup._ticks = 1200u;
-                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto result = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 REQUIRE(result._valid);
                 CHECK(result._activeVolumes == 1u);
                 CHECK(result._buoyantImpulses > 0u);
@@ -1361,7 +1619,7 @@ namespace Divide
                 setup._ticks = 1200u;
                 setup._raiseSurfaceBy = 1.f;
                 setup._ticksAfterRaise = 1200u;
-                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto result = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 REQUIRE(result._valid);
                 REQUIRE(result._asleepBeforeRaise);
                 CHECK(result._finalPosition.y == Catch::Approx(1.5f - 1.f / 1.1f).margin(0.05f));
@@ -1371,7 +1629,7 @@ namespace Divide
                 Setup setup{};
                 setup._fluid._buoyancy = 0.5f;
                 setup._ticks = 60u;
-                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto result = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 REQUIRE(result._valid);
                 CHECK(result._finalPosition.y < setup._bodyStart.y - 0.5f);
                 CHECK(result._finalVelocity.y < 0.f);
@@ -1386,9 +1644,9 @@ namespace Divide
                 setup._volumeMax.x = 100.f;
                 setup._ticks = 60u;
                 setup._fluid._linearDrag = 0.f;
-                const auto free = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto free = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 setup._fluid._linearDrag = 2.f;
-                const auto dragged = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto dragged = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 REQUIRE(free._valid);
                 REQUIRE(dragged._valid);
                 CHECK(free._finalVelocity.x == Catch::Approx(4.f).margin(0.05f));
@@ -1404,7 +1662,7 @@ namespace Divide
                 setup._volumeMin.x = -100.f;
                 setup._volumeMax.x = 100.f;
                 setup._ticks = 300u;
-                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto result = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 REQUIRE(result._valid);
                 CHECK(result._finalVelocity.x > 1.f);
                 CHECK(result._finalVelocity.x < 2.05f);
@@ -1415,7 +1673,7 @@ namespace Divide
                 Setup setup{};
                 setup._volumeActive = false;
                 setup._ticks = 60u;
-                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto result = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 REQUIRE(result._valid);
                 CHECK(result._activeVolumes == 0u);
                 CHECK(result._buoyantImpulses == 0u);
@@ -1426,12 +1684,12 @@ namespace Divide
                 Setup setup{};
                 setup._ticks = 10u;
                 setup._volumeMax.y = setup._volumeMin.y;
-                const auto flat = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto flat = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 REQUIRE(flat._valid);
                 CHECK(flat._activeVolumes == 0u);
                 CHECK(flat._buoyantImpulses == 0u);
                 setup._volumeMax = { 5.f, std::numeric_limits<F32>::quiet_NaN(), 5.f };
-                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto result = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 REQUIRE(result._valid);
                 CHECK(result._activeVolumes == 0u);
                 CHECK(result._buoyantImpulses == 0u);
@@ -1441,7 +1699,7 @@ namespace Divide
                 Setup setup{};
                 setup._bodyStart = { 20.f, -2.f, 0.f };
                 setup._ticks = 60u;
-                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto result = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 REQUIRE(result._valid);
                 CHECK(result._buoyantImpulses == 0u);
                 CHECK(result._finalVelocity.y == Catch::Approx(-9.81f).margin(0.2f));
@@ -1452,7 +1710,7 @@ namespace Divide
                 setup._kinematic = true;
                 setup._bodyVelocity = { 1.f, 0.f, 0.f };
                 setup._ticks = 30u;
-                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto result = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 REQUIRE(result._valid);
                 CHECK(result._buoyantImpulses == 0u);
                 CHECK(result._finalVelocity == float3{ 1.f, 0.f, 0.f });
@@ -1462,7 +1720,7 @@ namespace Divide
                 Setup setup{};
                 setup._tickUS = 0u;
                 setup._ticks = 10u;
-                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto result = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 REQUIRE(result._valid);
                 CHECK(result._buoyantImpulses == 0u);
                 CHECK(result._finalPosition == setup._bodyStart);
@@ -2421,9 +2679,9 @@ namespace Divide
                     CharacterSetup setup{};
                     // A 1000 kg raft floating at buoyancy 1.1 can carry about 100 kg before it sinks
                     setup._boxes = { CharacterGround(), CharacterBox{ ._center = { 0.f, 2.f, 0.f }, ._halfExtents = { 1.f, 0.25f, 1.f }, ._dynamic = true } };
-                    setup._water = true;
-                    setup._waterMin = { -5.f, 0.f, -5.f };
-                    setup._waterMax = { 5.f, 3.f, 5.f };
+                    setup._hasFluid = true;
+                    setup._fluidMin = { -5.f, 0.f, -5.f };
+                    setup._fluidMax = { 5.f, 3.f, 5.f };
                     setup._fluid._linearDrag = Config::Physics::MAX_FLUID_DRAG;
                     setup._settings._mass = mass;
                     setup._start = { 0.f, 2.3f, 0.f };
@@ -2440,15 +2698,15 @@ namespace Divide
             {
                 CharacterSetup setup{};
                 setup._boxes = { CharacterGround() };
-                setup._water = true;
-                setup._waterMin = { -5.f, -1.f, -5.f };
-                setup._waterMax = { 5.f, 0.9f, 5.f };
+                setup._hasFluid = true;
+                setup._fluidMin = { -5.f, -1.f, -5.f };
+                setup._fluidMax = { 5.f, 0.9f, 5.f };
                 setup._ticks = 10u;
                 const auto wading = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
                 REQUIRE(wading._valid);
                 CHECK(wading._submergedFraction == Catch::Approx(0.5f).margin(0.02f));
 
-                setup._waterMax.y = 5.f;
+                setup._fluidMax.y = 5.f;
                 const auto under = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
                 REQUIRE(under._valid);
                 CHECK(under._submergedFraction == 1.f);
@@ -2845,6 +3103,127 @@ namespace Divide
             CHECK(result._syncTeleported == 0u);
             CHECK(child._positionAfterRun.y - parent._positionAfterRun.y == Catch::Approx(setup._childOffset.y).margin(1e-3f));
         });
+    }
+
+    TEST_CASE( "Manual colliders form one static body in world space", "[physics][jolt][simulation_reset]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt( directory.path(), false, []( PhysicsJolt& jolt )
+        {
+            const BoxTestNode box{ jolt.context() };
+            box.node().get<TransformComponent>()->setPosition( float3{ 100.f, 0.f, 0.f } );
+            box.node().get<TransformComponent>()->setScale( float3{ 2.f } );
+            box.body().physicsCollisionGroup( PhysicsGroup::GROUP_DYNAMIC );
+            box.body().manualColliders( {
+                ManualCollider{ ._centre = { 3.f, 6.f, 5.f }, ._radius = 0.5f, ._halfCylinderHeight = 1.5f },
+                ManualCollider{ ._centre = { 3.f, 5.f, 9.f }, ._radius = 0.25f, ._halfCylinderHeight = 0.75f },
+            } );
+            REQUIRE( jolt.supportsRigidActor( &box.node() ) );
+            std::unique_ptr<PhysicsAsset> asset{ jolt.createRigidActor( &box.node(), box.body() ) };
+            REQUIRE( asset != nullptr );
+            CHECK( jolt.bodyCounts()._bodies == 1u );
+
+            PhysicsRayQueryScratch scratch;
+            vector<SGNRayResult> hits;
+            const auto distanceAlongX = [&jolt, &scratch, &hits]( const F32 y, const F32 z )
+            {
+                Ray ray{};
+                ray._origin    = float4{ 0.f, y, z, 1.f };
+                ray._direction = float4{ 1.f, 0.f, 0.f, 0.f };
+                REQUIRE( jolt.intersect( ray, { 0.f, 200.f }, hits, scratch ) == PhysicsQueryStatus::EXECUTED );
+                return hits.empty() ? -1.f : hits.front().dist;
+            };
+            const auto checkShapes = [&distanceAlongX]()
+            {
+                CHECK( distanceAlongX( 5.f, 5.f ) == Catch::Approx( 2.5f ) );
+                CHECK( distanceAlongX( 5.f, 7.f ) == -1.f );
+                CHECK( distanceAlongX( 5.f, 9.f ) == Catch::Approx( 2.75f ) );
+                CHECK( distanceAlongX( 7.f, 9.f ) == -1.f );
+                CHECK( distanceAlongX( 0.f, 0.f ) == -1.f );
+            };
+            checkShapes();
+
+            asset->syncFromSceneNode();
+            asset->resetSimulationState();
+            asset->sceneActive( false );
+            asset->sceneActive( true );
+            checkShapes();
+
+            box.body().physicsCollisionGroup( PhysicsGroup::GROUP_DYNAMIC );
+            CHECK( box.body().physicsCollisionGroup() == PhysicsGroup::GROUP_STATIC );
+            asset->physicsCollisionGroup( PhysicsGroup::GROUP_DYNAMIC );
+            CHECK( asset->dynamicBodyHandle() == U32_MAX );
+
+            asset.reset();
+            box.body().manualColliders( {} );
+            asset.reset( jolt.createRigidActor( &box.node(), box.body() ) );
+            REQUIRE( asset != nullptr );
+            CHECK( distanceAlongX( 5.f, 5.f ) == -1.f );
+            CHECK( distanceAlongX( 0.f, 0.f ) == Catch::Approx( 99.f ) );
+        } );
+    }
+
+    TEST_CASE( "Trunk colliders follow the water that is moved over their trees", "[physics][jolt][vegetation][water]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt( directory.path(), false, []( PhysicsJolt& jolt )
+        {
+            const auto trunkAt = []( const float3& base )
+            {
+                VegetationData tree{};
+                tree._positionAndScale = float4{ base, 1.f };
+                return BuildTrunkCollider( tree, { 0.5f, 10.f } ).value();
+            };
+            const std::array trunks{ trunkAt( { 3.f, -1.f, 0.f } ),    // In the lake
+                                     trunkAt( { 3.f, 1.f, 3.f } ),     // Above its surface
+                                     trunkAt( { 3.f, -1.f, 20.f } ),   // Beside it
+                                     trunkAt( { 3.f, -1.f, 100.f } ) };// In water without a size
+            std::array<WaterBodyData, 2u> water{};
+            water[0]._positionW = { 3.f, 0.f, 100.f, 0.f };
+            water[1]._positionW = { 3.f, 0.f, 0.f, 0.f };
+            water[1]._extents   = { 10.f, 4.f, 10.f, 0.f };
+
+            const BoxTestNode chunk{ jolt.context() };
+            std::unique_ptr<PhysicsAsset> asset;
+            PhysicsRayQueryScratch scratch;
+            vector<SGNRayResult> hits;
+            const auto solidTrunks = [&jolt, &trunks, &chunk, &asset, &scratch, &hits]()
+            {
+                asset.reset();
+                asset.reset( jolt.createRigidActor( &chunk.node(), chunk.body() ) );
+                REQUIRE( asset != nullptr );
+                std::array<bool, 4u> solid{};
+                for ( size_t i = 0u; i < trunks.size(); ++i )
+                {
+                    Ray ray{};
+                    ray._origin    = float4{ -5.f, 5.f, trunks[i]._centre.z, 1.f };
+                    ray._direction = float4{ 1.f, 0.f, 0.f, 0.f };
+                    REQUIRE( jolt.intersect( ray, { 0.f, 20.f }, hits, scratch ) == PhysicsQueryStatus::EXECUTED );
+                    solid[i] = !hits.empty();
+                }
+                return solid;
+            };
+
+            UpdateTrunkColliders( chunk.body(), trunks, water );
+            CHECK( solidTrunks() == std::array{ false, true, true, true } );
+
+            const ManualCollider* colliders = chunk.body().manualColliders().data();
+            water[1]._positionW.x = 4.f;
+            UpdateTrunkColliders( chunk.body(), trunks, water );
+            CHECK( chunk.body().manualColliders().data() == colliders );
+
+            water[1]._positionW.z = 20.f;
+            UpdateTrunkColliders( chunk.body(), trunks, water );
+            CHECK( solidTrunks() == std::array{ true, true, false, true } );
+
+            water[1] = {};
+            UpdateTrunkColliders( chunk.body(), trunks, water );
+            CHECK( solidTrunks() == std::array{ true, true, true, true } );
+        } );
     }
 
     TEST_CASE( "A simulation reset puts a character back on its node with no velocity or ground state", "[physics][jolt][character][simulation_reset]" )
