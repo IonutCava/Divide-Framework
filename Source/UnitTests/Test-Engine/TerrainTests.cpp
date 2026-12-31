@@ -47,6 +47,23 @@ namespace Divide
         CHECK( trunk->_halfCylinderHeight == Catch::Approx( 1.5f ) );
     }
 
+    TEST_CASE( "A point on a trunk belongs to that trunk", "[vegetation]" )
+    {
+        CHECK_FALSE( NearestTrunk( {}, { 0.f, 0.f, 0.f } ).has_value() );
+        VegetationData tree{};
+        tree._positionAndScale = float4{ 0.f, 0.f, 0.f, 1.f };
+        const auto thick = BuildTrunkCollider( tree, { 1.f, 6.f } );
+        tree._positionAndScale = float4{ 2.f, 0.f, 0.f, 1.f };
+        const auto thin = BuildTrunkCollider( tree, { 0.25f, 2.f } );
+        REQUIRE( thick.has_value() );
+        REQUIRE( thin.has_value() );
+        const std::array trunks{ *thick, *thin };
+        CHECK( NearestTrunk( trunks, { 1.f, 3.f, 0.f } ) == 0u );
+        CHECK( NearestTrunk( trunks, { 1.75f, 1.f, 0.f } ) == 1u );
+        CHECK( NearestTrunk( trunks, { 2.f, 2.f, 0.f } ) == 1u );
+        CHECK( NearestTrunk( trunks, { 0.f, 6.f, 0.f } ) == 0u );
+    }
+
     TEST_CASE("Tree wind keeps the trunk still and sways the canopy inside conservative culling bounds", "[vegetation][wind]")
     {
         using std::sin;
