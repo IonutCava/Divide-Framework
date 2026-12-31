@@ -119,6 +119,7 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Math/Headers/MathUtil.h
                          Core/Math/Headers/MathVectors.h
                          Core/Math/Headers/MathVectors.inl
+                         Core/Math/Headers/SeededRandom.h
                          Core/Math/Headers/Plane.h
                          Core/Math/Headers/Quaternion.h
                          Core/Math/Headers/Quaternion.inl
@@ -952,6 +953,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/PostFX/Headers/DepthOfFieldBlur.h
                               Rendering/PostFX/Headers/ViewEffects.h
                               Rendering/RenderPass/Headers/NodeBufferedData.h
+                              Rendering/RenderPass/Headers/PlanarReflectionFilter.h
                               Rendering/RenderPass/Headers/PlanarReflector.h
                               Rendering/RenderPass/Headers/RenderBin.h
                               Rendering/RenderPass/Headers/PassFeatures.h
@@ -997,6 +999,7 @@ set( RENDERING_SOURCE Rendering/Renderer.cpp
                       Rendering/PostFX/CustomOperators/SSRPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/VolumetricScatterPreRenderOperator.cpp
                       Rendering/RenderPass/NodeBufferedData.cpp
+                      Rendering/RenderPass/PlanarReflectionFilter.cpp
                       Rendering/RenderPass/PlanarReflector.cpp
                       Rendering/RenderPass/RenderBin.cpp
                       Rendering/RenderPass/RenderPass.cpp
@@ -1185,6 +1188,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/SimulationBaselineTests.cpp
                         UnitTests/Test-Engine/SceneNodeEventTests.cpp
                         UnitTests/Test-Engine/SceneStateCacheTests.cpp
+                        UnitTests/Test-Engine/SeededRandomTests.cpp
                         UnitTests/Test-Engine/SmokeCameraScriptTests.cpp
                         UnitTests/Test-Engine/ShaderCompilerTests.cpp
                         UnitTests/Test-Engine/ScriptingTests.cpp
@@ -1223,6 +1227,7 @@ set( TEST_PLATFORM_SOURCE UnitTests/unitTestCommon.h
                           UnitTests/Test-Platform/FileManagement.cpp
                           UnitTests/Test-Platform/FactoryTests.cpp
                           UnitTests/Test-Platform/FileTransferTests.cpp
+                          UnitTests/Test-Platform/FileWatcherTests.cpp
                           UnitTests/Test-Platform/NetworkingTests.cpp
                           UnitTests/Test-Platform/ProfilerTests.cpp
                           UnitTests/Test-Platform/ConversionTests.cpp

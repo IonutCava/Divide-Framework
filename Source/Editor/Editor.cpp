@@ -43,6 +43,7 @@
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Scenes/Headers/SceneInput.h"
+#include "Scenes/Headers/SceneShaderData.h"
 
 #include "Utility/Headers/XMLParser.h"
 
@@ -1873,6 +1874,7 @@ namespace Divide
                 };
             }
             Attorney::ProjectManagerEditor::editorPreviewNode( sMgr.get(), _previewView._nodeGUID );
+            _context.gfx().sceneData()->previewLight( _previewView._light );
 
             updateEditorCamera( Time::MicrosecondsToSeconds<F32>( deltaTimeUS ) );
 

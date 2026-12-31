@@ -262,6 +262,24 @@ namespace Divide
             executorBuffer._pendingUpdateRange.store( RenderPassExecutor::EMPTY_PACKED_UPDATE_RANGE, std::memory_order_release );
             std::ranges::fill( executorBuffer._slotUpdateRanges, RenderPassExecutor::BufferUpdateRange{} );
         }
+
+        [[nodiscard]] bool HasRenderArea( const RenderPassParams& params ) noexcept
+        {
+            return params._renderArea.z > 0 && params._renderArea.w > 0;
+        }
+
+        [[nodiscard]] Rect<I32> PassArea( const RenderPassParams& params, const RenderTarget& target ) noexcept
+        {
+            return HasRenderArea( params ) ? params._renderArea : Rect<I32>{ 0, 0, target.getWidth(), target.getHeight() };
+        }
+
+        void EnqueueRenderArea( const RenderPassParams& params, GFX::CommandBuffer& bufferInOut )
+        {
+            if ( HasRenderArea( params ) )
+            {
+                GFX::EnqueueCommand<GFX::SetViewportCommand>( bufferInOut )->_viewport = params._renderArea;
+            }
+        }
     }
 
     bool RenderPassExecutor::s_globalDataInit = false;
@@ -743,7 +761,7 @@ namespace Divide
 
         const SceneGraphNode* node = rComp->parentSGN();
 
-        transformOut._prevTransform = transformOut._transform;
+        const TransformData lastDrawn = transformOut._transform;
 
         if ( COMPARE(interpolationFactor, 1.))
         {
@@ -791,6 +809,10 @@ namespace Divide
             transformOut._transform._rotation     = placed._orientation._elements;
             transformOut._boundingSphere.xyz      = _viewCamera->_eye;
         }
+
+        const U32 snapCount = node->get<TransformComponent>()->world()._snapCount;
+        DrawnTransformHistory& history = Attorney::RenderingCompRenderPassExecutor::getDrawnTransform( rComp );
+        transformOut._prevTransform = history.advance( lastDrawn, transformOut._transform, snapCount );
 
         transformOut._data = VECTOR4_ZERO;
 
@@ -1620,6 +1642,7 @@ namespace Divide
         renderPassCmd._clearDescriptor = params._clearDescriptorPrePass;
 
         GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut, renderPassCmd );
+        EnqueueRenderArea( params, bufferInOut );
 
         prepareRenderQueues( params, cameraSnapshot, RenderBinContent::OPAQUE, RenderingOrder::COUNT, bufferInOut, memCmdInOut );
         GFX::EnqueueCommand( bufferInOut, GFX::EndRenderPassCommand{} );
@@ -1705,6 +1728,7 @@ namespace Divide
             renderPassCmd._clearDescriptor = params._clearDescriptorMainPass;
 
             GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut, renderPassCmd );
+            EnqueueRenderArea( params, bufferInOut );
 
             bindColourPassResources( params, target, prePassExecuted, hasHiZ, bufferInOut );
 
@@ -1774,6 +1798,7 @@ namespace Divide
         renderPassCmd._descriptor._autoResolveMSAA = true;
         renderPassCmd._descriptor._keepMSAADataAfterResolve = true;
         GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut, renderPassCmd );
+        EnqueueRenderArea( params, bufferInOut );
 
         prepareRenderQueues( params, cameraSnapshot, RenderBinContent::ALPHA_TESTED, RenderingOrder::COUNT, bufferInOut, memCmdInOut );
         GFX::EnqueueCommand( bufferInOut, GFX::EndRenderPassCommand{} );
@@ -1806,6 +1831,7 @@ namespace Divide
             renderPassCmd._clearDescriptor[i] = params._clearDescriptorMainPass[i];
         }
         GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut, renderPassCmd );
+        EnqueueRenderArea( params, bufferInOut );
 
         bindColourPassResources( params, target, prePassExecuted, hasHiZ, bufferInOut );
 
@@ -1851,6 +1877,7 @@ namespace Divide
         beginRenderPassOitCmd->_descriptor._drawMask[to_base( GFXDevice::ScreenTargets::MODULATE )]  = true;
         beginRenderPassOitCmd->_descriptor._autoResolveMSAA = params._targetDescriptorMainPass._autoResolveMSAA;
         beginRenderPassOitCmd->_descriptor._keepMSAADataAfterResolve = params._targetDescriptorMainPass._keepMSAADataAfterResolve;
+        EnqueueRenderArea( params, bufferInOut );
 
         prepareRenderQueues( params, cameraSnapshot, RenderBinContent::TRANSLUCENT, RenderingOrder::COUNT, bufferInOut, memCmdInOut );
         GFX::EnqueueCommand<GFX::EndRenderPassCommand>( bufferInOut )->_transitionMask[to_base( GFXDevice::ScreenTargets::MODULATE )] = false;
@@ -1873,6 +1900,7 @@ namespace Divide
         beginRenderPassCompCmd->_descriptor._drawMask[to_base( GFXDevice::ScreenTargets::NORMALS )] = writeNormals;
         beginRenderPassCompCmd->_descriptor._autoResolveMSAA = params._targetDescriptorMainPass._autoResolveMSAA;
         beginRenderPassCompCmd->_descriptor._keepMSAADataAfterResolve = params._targetDescriptorMainPass._keepMSAADataAfterResolve;
+        EnqueueRenderArea( params, bufferInOut );
 
         GFX::EnqueueCommand<GFX::SetCameraCommand>( bufferInOut )->_cameraSnapshot = Camera::GetUtilityCamera( Camera::UtilityCamera::_2D )->snapshot();
         const auto variant = SelectOITCompositionVariant( writeNormals, params._useMSAA );
@@ -1907,6 +1935,7 @@ namespace Divide
         beginRenderPassTransparentCmd._descriptor = params._targetDescriptorMainPass;
 
         GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut, beginRenderPassTransparentCmd );
+        EnqueueRenderArea( params, bufferInOut );
         prepareRenderQueues( params, cameraSnapshot, RenderBinContent::TRANSLUCENT, RenderingOrder::BACK_TO_FRONT, bufferInOut, memCmdInOut );
         GFX::EnqueueCommand<GFX::EndRenderPassCommand>( bufferInOut );
     }
@@ -1986,7 +2015,7 @@ namespace Divide
         // OIT composition leaves its own camera bound
         GFX::EnqueueCommand<GFX::SetCameraCommand>( bufferInOut )->_cameraSnapshot = cameraSnapshot;
 
-        const Rect<I32> viewport{ 0, 0, to_I32( target.getWidth() ), to_I32( target.getHeight() ) };
+        const Rect<I32> viewport = PassArea( params, target );
         for ( const bool usesMainPassTargets : { false, true } )
         {
             if ( !targetsUsed[usesMainPassTargets ? 1u : 0u] )
@@ -2002,6 +2031,7 @@ namespace Divide
             maskPassCmd->_descriptor._drawMask[to_base( GFXDevice::ScreenTargets::ALBEDO )] = usesMainPassTargets;
             maskPassCmd->_descriptor._drawMask[to_base( GFXDevice::ScreenTargets::VELOCITY )] = true;
             maskPassCmd->_descriptor._drawMask[to_base( GFXDevice::ScreenTargets::NORMALS )] = !usesMainPassTargets;
+            EnqueueRenderArea( params, bufferInOut );
 
             for ( const HighlightDraw& draw : _highlightDraws )
             {
@@ -2035,6 +2065,7 @@ namespace Divide
         fillPassCmd->_name = "HIGHLIGHT_FILL";
         fillPassCmd->_target = params._target;
         fillPassCmd->_descriptor = params._targetDescriptorMainPass;
+        EnqueueRenderArea( params, bufferInOut );
         for ( U8 channel = 0u; channel < Config::Stencil::HIGHLIGHT_CHANNEL_COUNT; ++channel )
         {
             if ( channelUsed[channel] )
@@ -2150,6 +2181,7 @@ namespace Divide
         const Memory::ScopedAllocationTag allocationTag{ Memory::AllocationPhase::VIEW_RECORDING };
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
         DIVIDE_ASSERT( params._stagePass._stage == _stage );
+        DIVIDE_ASSERT( !HasRenderArea( params ) || _stage == RenderStage::REFLECTION, "SampleScreenTexture needs a viewport that covers the target" );
         _lightDataBinding = lightData;
         const CameraSnapshot& activeCameraSnapshot =
             _parent.parent().projectManager()->activeProject()->getActiveScene()->displayCamera()->snapshot();
@@ -2370,12 +2402,12 @@ namespace Divide
 #   pragma region LIGHT_PASS
         if ( FeaturesForStage( _stage )._sceneLighting )
         {
-            _context.getRenderer().prepareLighting( _stage,                                            //stage
-                                                    { 0, 0, target->getWidth(), target->getHeight() }, //viewport
-                                                    camSnapshot,                                       //cameraSnapshot
-                                                    _lightDataBinding,                                 //lightData
-                                                    bufferInOut,                                       //bufferInOut
-                                                    independentView );                                 //independentView
+            _context.getRenderer().prepareLighting( _stage,                      //stage
+                                                    PassArea( params, *target ), //viewport
+                                                    camSnapshot,                 //cameraSnapshot
+                                                    _lightDataBinding,           //lightData
+                                                    bufferInOut,                 //bufferInOut
+                                                    independentView );           //independentView
         }
 #   pragma endregion
 

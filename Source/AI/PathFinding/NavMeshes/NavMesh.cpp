@@ -65,6 +65,7 @@ namespace Divide::AI::Navigation
             HashValue(hash, config.getAgentHeight());
             HashValue(hash, config.getAgentMaxClimb());
             HashValue(hash, config.getAgentRadius());
+            HashValue(hash, config.getAgentWadingDepth());
             HashValue(hash, config.getEdgeMaxLen());
             HashValue(hash, config.getEdgeMaxError());
             HashValue(hash, config.getRegionMinSize());
@@ -97,6 +98,15 @@ namespace Divide::AI::Navigation
             for (const SamplePolyAreas area : data.getAreaTypes())
             {
                 HashValue(hash, area);
+            }
+
+            for ( const BoundingBox& volume : data._blockedVolumes )
+            {
+                for ( U8 i = 0u; i < 3u; ++i )
+                {
+                    HashValue( hash, volume._min[i] );
+                    HashValue( hash, volume._max[i] );
+                }
             }
 
             return hash;
@@ -325,6 +335,8 @@ namespace Divide::AI::Navigation
         }
         candidate.setAgentHeight( readF32( "Agent", "fAgentHeight", defaults.getAgentHeight(), 1.0e-3f, maxF32Setting ) );
         candidate.setAgentRadius( readF32( "Agent", "fAgentRadius", defaults.getAgentRadius(), 0.f, maxF32Setting ) );
+        const F32 defaultWadingDepth = candidate.getAgentHeight() * Config::Navigation::WADING_DEPTH_FRACTION;
+        candidate.setAgentWadingDepth( readF32( "Agent", "fAgentWadingDepth", defaultWadingDepth, 0.f, maxF32Setting ) );
         candidate.setAgentMaxClimb( readF32( "Agent", "fAgentMaxClimb", defaults.getAgentMaxClimb(), 0.f, maxF32Setting ) );
         candidate.setAgentMaxSlope( readF32( "Agent", "fAgentMaxSlope", defaults.getAgentMaxSlope(), 0.f, 90.f, true ) );
         candidate.setRegionMergeSize( readI32( "Region", "fMergeSize", defaults.getRegionMergeSize(), 0, NavigationMeshConfig::MAX_REGION_SIZE, true ) );
@@ -443,6 +455,7 @@ namespace Divide::AI::Navigation
                 builtModel = NavigationMeshLoader::BuildModelData(
                     snapshot,
                     inputData,
+                    _configParams.getAgentWadingDepth(),
                     &_context.taskPool(TaskPoolType::HIGH_PRIORITY));
             }
         }
@@ -698,7 +711,10 @@ namespace Divide::AI::Navigation
         data.clear();
         const Str<256>& nodeName = _buildNodeName;
         data.name( nodeName );
-        if ( !NavigationMeshLoader::BuildModelData( sceneSnapshot, data, &_context.taskPool( TaskPoolType::HIGH_PRIORITY ) ) )
+        if ( !NavigationMeshLoader::BuildModelData( sceneSnapshot,
+                                                    data,
+                                                    _configParams.getAgentWadingDepth(),
+                                                    &_context.taskPool( TaskPoolType::HIGH_PRIORITY ) ) )
         {
             Console::errorfn( LOCALE_STR( "ERROR_NAV_PARSE_FAILED" ), data.name().c_str() );
             return false;
@@ -959,7 +975,7 @@ namespace Divide::AI::Navigation
             return false;
         }
 
-        if ( !rcErodeWalkableArea( ctx, cfg.walkableRadius, *_compactHeightField ) )
+        if ( !ErodeWalkableArea( *ctx, data, cfg.walkableRadius, *_compactHeightField ) )
         {
             Console::errorfn( LOCALE_STR( "ERROR_NAV_WALKABLE" ), _fileName.c_str() );
             return false;

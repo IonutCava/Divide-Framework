@@ -485,7 +485,7 @@ namespace Divide
         CHECK( displayData._hasDisplayGrade );
         CHECK( displayData._inverseGamma == float3{ 1.f, 1.f, 0.5f } );
 
-        const auto apply = []( const ColourGradingShaderData& data, const float3& colour )
+        const auto apply = []( const ColourGradingShaderData& data, const FColour3& colour )
         {
             return float3{ Dot( data._sceneMatrix[0], colour ), Dot( data._sceneMatrix[1], colour ), Dot( data._sceneMatrix[2], colour ) };
         };

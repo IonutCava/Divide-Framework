@@ -302,7 +302,15 @@ namespace
 
 void TessellationParams::fromDescriptor(const TerrainDescriptor& descriptor) noexcept
 {
-    WorldScale(descriptor._dimensions * 0.5f / to_F32(PATCHES_PER_TILE_EDGE));
+    WorldScale( descriptor._dimensions * 0.5f / to_F32( PATCHES_PER_TILE_EDGE ) );
+
+    // Ring zero starts at index one. Tile widths double up to the outermost ring.
+    const F32 outerTile = std::ldexp( descriptor._startWidth, to_I32( descriptor._ringCount ) - 2 );
+    SnapGridSize( WorldScale() * outerTile / PATCHES_PER_TILE_EDGE );
+
+    // Floor snapping can move the eye almost one grid interval towards either positive edge.
+    const float2 halfExtent = WorldScale() * ( 0.5f * descriptor._startWidth * descriptor._ringTileCount[1] );
+    _fineRingRadius = std::max( 0.f, ( halfExtent - SnapGridSize() ).minComponent() );
 }
 
 Terrain::Terrain( const ResourceDescriptor<Terrain>& descriptor )
@@ -507,13 +515,35 @@ bool Terrain::load( PlatformContext& context )
 
     terrainMaterial->properties().shadingMode(ShadingMode::PBR_MR);
 
-    const Terrain::ParallaxMode pMode = static_cast<Terrain::ParallaxMode>(CLAMPED(to_I32(to_U8(context.config().terrain.parallaxMode)), 0, 2));
-    if (pMode == Terrain::ParallaxMode::NORMAL) {
-        terrainMaterial->properties().bumpMethod(BumpMethod::PARALLAX);
-    } else if (pMode == Terrain::ParallaxMode::OCCLUSION) {
-        terrainMaterial->properties().bumpMethod(BumpMethod::PARALLAX_OCCLUSION);
-    } else {
-        terrainMaterial->properties().bumpMethod(BumpMethod::NONE);
+    const Configuration::Terrain terrainConfig = context.config().terrain;
+    const U8   mode        = std::min( terrainConfig.parallaxMode, to_U8( ParallaxMode::OCCLUSION ) );
+    const auto pMode       = static_cast<ParallaxMode>( mode );
+    const bool heightBlend = terrainConfig.heightBlend && GetVariableF( _descriptor, "heightBlend" ) > 0.f;
+    const bool validHeight = extraMapCount > 0u;
+    const bool useHeight   = validHeight && tessParams().fineRingRadius() > 0.f;
+    const bool useParallax = pMode == ParallaxMode::OCCLUSION && useHeight;
+    const bool useBlend    = heightBlend && useHeight;
+    if ( ( heightBlend || pMode == ParallaxMode::OCCLUSION ) && !validHeight )
+    {
+        Console::warnfn( LOCALE_STR( "WARN_TERRAIN_LACKS_HEIGHT_LAYERS" ), name.c_str() );
+    }
+    if ( useBlend || useParallax )
+    {
+        const auto radius = Util::StringFormat( "TERRAIN_FINE_RADIUS {:.9e}", tessParams().fineRingRadius() );
+        terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, radius );
+    }
+    if ( useBlend )
+    {
+        terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, "TERRAIN_HEIGHT_BLEND" );
+    }
+    if ( useParallax )
+    {
+        terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, "TERRAIN_POM" );
+        terrainMaterial->properties().bumpMethod( BumpMethod::PARALLAX_OCCLUSION );
+    }
+    else
+    {
+        terrainMaterial->properties().bumpMethod( pMode == ParallaxMode::NORMAL ? BumpMethod::PARALLAX : BumpMethod::NONE );
     }
 
     terrainMaterial->properties().baseColour(FColour4(DefaultColours::WHITE.rgb * 0.5f, 1.0f));
@@ -569,14 +599,17 @@ bool Terrain::load( PlatformContext& context )
          !terrainMaterial->setTexture( TextureSlot::NORMALMAP, textureNormalMaps, albedoSampler, TextureOperation::NONE ) ||
          !terrainMaterial->setTexture( TextureSlot::HEIGHTMAP, heightMapTexture, heightMapSampler, TextureOperation::NONE, true ) ||
          !terrainMaterial->setTexture( TextureSlot::SPECULAR, textureWaterCaustics, albedoSampler, TextureOperation::NONE, true ) ||
-         !terrainMaterial->setTexture( TextureSlot::METALNESS, textureExtraMaps, albedoSampler, TextureOperation::NONE ) ||
+         !terrainMaterial->setTexture( TextureSlot::METALNESS,
+                                       textureExtraMaps,
+                                       albedoSampler,
+                                       TextureOperation::NONE,
+                                       useParallax || useBlend ) ||
          !terrainMaterial->setTexture( TextureSlot::EMISSIVE, GetResourceRef( Texture::DefaultTexture2DArray() ), albedoSampler, TextureOperation::NONE ) )
     {
         DestroyResource( terrainMaterialHandle );
         return false;
     }
 
-    const Configuration::Terrain terrainConfig = context.config().terrain;
     const float2 WorldScale = tessParams().WorldScale();
 
     terrainMaterial->addShaderDefine("ENABLE_TBN");
@@ -1080,29 +1113,10 @@ void Terrain::createVegetation( PlatformContext& context )
     vegDetails.grassCameraPush._springFrequency = GetVariableF( _descriptor, "grassCameraPushSpringFrequency" );
     vegDetails.grassCameraPush._springDamping = GetVariableF( _descriptor, "grassCameraPushSpringDamping" );
 
-    string currentImage = GetVariable( _descriptor, "grassBillboard1" );
-    if ( !currentImage.empty() )
-    {
-        vegDetails.billboardTextureArray += currentImage;
-    }
-
-    currentImage = GetVariable( _descriptor, "grassBillboard2" );
-    if ( !currentImage.empty() )
-    {
-        vegDetails.billboardTextureArray += "," + currentImage;
-    }
-
-    currentImage = GetVariable( _descriptor, "grassBillboard3" );
-    if ( !currentImage.empty() )
-    {
-        vegDetails.billboardTextureArray += "," + currentImage;
-    }
-
-    currentImage = GetVariable( _descriptor, "grassBillboard4" );
-    if ( !currentImage.empty() )
-    {
-        vegDetails.billboardTextureArray += "," + currentImage;
-    }
+    GrassBillboardLists billboards = BuildGrassBillboardLists( _descriptor );
+    vegDetails.billboardTextureArray = MOV( billboards._albedo );
+    vegDetails.billboardNormalArray = MOV( billboards._normals );
+    vegDetails.billboardORMArray = MOV( billboards._orm );
 
     vegDetails.name = resourceName() + "_vegetation";
 
@@ -1479,14 +1493,6 @@ void Terrain::postBuild( PlatformContext& context )
             tileWidth *= 2.0f;
         }
 
-        // This is a whole fraction of the max tessellation, i.e., 64/N.  The intent is that 
-        // the height field scrolls through the terrain mesh in multiples of the polygon spacing.
-        // So polygon vertices mostly stay fixed relative to the displacement map and this reduces
-        // scintillation.  Without snapping, it scintillates badly.  Additionally, we make the
-        // snap size equal to one patch width, purely to stop the patches dancing around like crazy.
-        // The non-debug rendering works fine either way, but crazy flickering of the debug patches 
-        // makes understanding much harder.
-        _tessParams.SnapGridSize(tessParams().WorldScale() * _tileRings[ringCount - 1].tileSize() / TessellationParams::PATCHES_PER_TILE_EDGE);
         vector<U16> indices = CreateTileQuadListIB();
 
         // Create a single buffer to hold the data for all of our tile rings
