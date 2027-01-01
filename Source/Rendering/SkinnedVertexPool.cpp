@@ -55,8 +55,9 @@ namespace Divide
 
             Object3D& object = node->getNode<Object3D>();
             const VertexBuffer* const mesh = object.hasGeometryBuffer() ? object.geometryBuffer() : nullptr;
-            // Meshes that do not keep their vertices on the CPU cannot be copied, and one dispatch has to cover the whole mesh
-            return mesh != nullptr && !mesh->getVertices().empty() && GroupCount( mesh->getVertexCount() ) <= GFXDevice::GetDeviceInformation()._maxWorkgroupCount[0]
+            // The pool copies each source once. A dynamic buffer can change without changing its identity.
+            return mesh != nullptr && !mesh->allowsDynamicUpdates() && !mesh->getVertices().empty() &&
+                   GroupCount( mesh->getVertexCount() ) <= GFXDevice::GetDeviceInformation()._maxWorkgroupCount[0]
                        ? mesh
                        : nullptr;
         }

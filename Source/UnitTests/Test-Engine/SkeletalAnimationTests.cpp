@@ -718,7 +718,7 @@ namespace Divide
 
         const size_t vertexCount = character._positions.size();
         F32 padding = 0.f;
-        SkinBoundsBuilder builder( animator.skeleton().inverseBind(), useDualQuaternions );
+        SkinBoundsBuilder builder( animator.skeleton().inverseBind() );
         for ( size_t v = 0u; v < vertexCount; ++v )
         {
             builder.add( character._positions[v], character._boneIndices[v], character._boneWeights[v] );
@@ -773,20 +773,18 @@ namespace Divide
     {
         platformInitRunListener::PlatformInit();
 
-        const bool useDualQuaternions = GENERATE( false, true );
         const std::array<mat4<F32>, 1> inverseBind{ MAT4_IDENTITY };
         const vec4<U8> noInfluence{ U8_ZERO };
         const vec4<U8> fullWeight{ to_U8( 255u ), U8_ZERO, U8_ZERO, U8_ZERO };
 
-        SkinBoundsBuilder builder( inverseBind, useDualQuaternions );
+        SkinBoundsBuilder builder( inverseBind );
         builder.add( float3{ 5.f, 5.f, 5.f }, noInfluence, fullWeight );
         builder.add( float3{ -3.f, 0.f, 0.f }, noInfluence, noInfluence );
         SkinBounds bounds;
         builder.finish( 0.f, {}, bounds );
 
-        const float3 expected = useDualQuaternions ? float3{ -3.f, 0.f, 0.f } : VECTOR3_ZERO;
         const BoundingBox posed = PoseSkinBounds( bounds, inverseBind );
-        CHECK( posed._min == expected );
+        CHECK( posed._min == float3{ -3.f, 0.f, 0.f } );
         CHECK( posed._max == float3{ 5.f, 5.f, 5.f } );
     }
 
@@ -807,7 +805,7 @@ namespace Divide
             REQUIRE( BuildClip( skeleton, *character._clips[i], clips[i] ) );
         }
 
-        SkinBoundsBuilder builder( skeleton.inverseBind(), false );
+        SkinBoundsBuilder builder( skeleton.inverseBind() );
         for ( size_t v = 0u; v < character._positions.size(); ++v )
         {
             builder.add( character._positions[v], character._boneIndices[v], character._boneWeights[v] );
@@ -866,7 +864,7 @@ namespace Divide
         REQUIRE( animator.init( context, MOV( character._root ) ) );
         REQUIRE( animator.animations().size() == 2u );
 
-        SkinBoundsBuilder builder( animator.skeleton().inverseBind(), false );
+        SkinBoundsBuilder builder( animator.skeleton().inverseBind() );
         for ( size_t v = 0u; v < character._positions.size(); ++v )
         {
             builder.add( character._positions[v], character._boneIndices[v], character._boneWeights[v] );
@@ -927,7 +925,7 @@ namespace Divide
             tags[p] = p + 1u;
         }
 
-        SkinBoundsBuilder builder( skeleton.inverseBind(), false );
+        SkinBoundsBuilder builder( skeleton.inverseBind() );
         for ( size_t v = 0u; v < character._positions.size(); ++v )
         {
             builder.add( character._positions[v], character._boneIndices[v], character._boneWeights[v] );

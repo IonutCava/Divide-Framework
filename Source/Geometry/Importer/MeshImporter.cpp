@@ -4,6 +4,7 @@
 #include "Headers/DVDConverter.h"
 
 #include "Geometry/Animations/Headers/AnimationUtils.h"
+#include "Geometry/Material/Headers/SurfaceHeight.h"
 
 #include "Core/Headers/ByteBuffer.h"
 #include "Core/Headers/Configuration.h"
@@ -891,7 +892,7 @@ namespace Import
         }
 
         // Every level of detail draws with the same bounds
-        Animation::SkinBoundsBuilder builder( skeleton.inverseBind(), animator.useDualQuaternion() );
+        Animation::SkinBoundsBuilder builder( skeleton.inverseBind() );
         for ( const auto& triangles : subMeshData._triangles )
         {
             for ( const uint3& triangle : triangles )
@@ -1291,7 +1292,8 @@ namespace Import
                 textureDescriptor._textureOptions._alphaChannelTransparency = tex.alphaForTransparency();
                 textureDescriptor._textureOptions._alphaCutoff = tex.alphaForTransparency() ? importData.alphaCutoff() : Config::ALPHA_DISCARD_THRESHOLD;
 
-                ResourceDescriptor<Texture> texture(tex.textureName(), textureDescriptor );
+                const bool height = i == to_base( TextureSlot::HEIGHTMAP );
+                ResourceDescriptor<Texture> texture( tex.textureName(), height ? SurfaceHeightDescriptor() : textureDescriptor );
                 texture.assetName(tex.textureName());
                 texture.assetLocation(tex.texturePath());
                 // No need to fire off additional threads just to wait on the result immediately after

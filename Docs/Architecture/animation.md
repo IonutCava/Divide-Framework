@@ -168,7 +168,7 @@ Implemented in [SkinBounds.h](../../Source/Geometry/Animations/Headers/SkinBound
 
 - A hit volume is a palette entry's hit box posed with its joint's model transform and the character's world transform.
 - A ray query first tests the character's culling bounds and only then its hit volumes. Characters are tested on the CPU against the pose they currently show.
-- A ragdolled character is hit through its physics bodies.
+- [Ragdoll](../Decisions/0070-physics-ragdolls.md) parts cannot be hit. A ragdolled character that must stay hittable keeps its hit volumes or its capsule.
 
 ### Tag table
 
