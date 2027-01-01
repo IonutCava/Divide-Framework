@@ -710,7 +710,8 @@ namespace Divide
 
         SECTION( "Responses multiply" )
         {
-            for ( const F32 texel : BuildSuitabilityMap( responses, fields ).texels() )
+            const ScalarField suitability = BuildSuitabilityMap( responses, fields );
+            for ( const F32 texel : suitability.texels() )
             {
                 CHECK( texel == Catch::Approx( 0.5f * 0.25f * 0.5f ) );
             }
