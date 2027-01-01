@@ -652,6 +652,22 @@ TEST_CASE( "Extension Check", "[file_management]" )
     CHECK_FALSE(Divide::hasExtension(file3, ext2));
 }
 
+TEST_CASE( "Plain relative paths stay below their folder", "[file_management]" )
+{
+    using namespace std::string_view_literals;
+    for ( const std::string_view path : { "a.ogg"sv, "rain/a.ogg"sv, "rain\\b/a.ogg"sv, "..a.ogg"sv } )
+    {
+        INFO( path );
+        CHECK( isPlainRelativePath( path ) );
+    }
+    for ( const std::string_view path : { ""sv, "."sv, ".."sv, "../a.ogg"sv, "rain/../../a.ogg"sv, "rain\\..\\a.ogg"sv, "/a.ogg"sv, "\\\\host\\a.ogg"sv,
+                                          "C:/a.ogg"sv, "C:a.ogg"sv, "rain//a.ogg"sv, "rain/"sv, "a.ogg\0/../b.ogg"sv, "a.ogg\0"sv } )
+    {
+        INFO( path );
+        CHECK_FALSE( isPlainRelativePath( path ) );
+    }
+}
+
 TEST_CASE( "File path keys treat letter case like the file system", "[file_management]" )
 {
     platformInitRunListener::PlatformInit();
