@@ -4,6 +4,8 @@
 #include "Headers/Skeleton.h"
 
 #include <assimp/anim.h>
+#include "Core/Math/Headers/SeededRandom.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide::Animation
 {
@@ -12,24 +14,14 @@ namespace Divide::Animation
         constexpr F32 PI = 3.14159265358979f;
         constexpr I32 SCENE_ROOT = -1;
 
-        /// SplitMix64, so results do not depend on the standard library's distributions
         class GreyboxRandom
         {
         public:
-            explicit GreyboxRandom( const U64 seed ) noexcept : _state( seed ) {}
-
-            [[nodiscard]] U64 next() noexcept
-            {
-                U64 z = (_state += 0x9E3779B97F4A7C15ull);
-                z = (z ^ (z >> 30u)) * 0xBF58476D1CE4E5B9ull;
-                z = (z ^ (z >> 27u)) * 0x94D049BB133111EBull;
-                return z ^ (z >> 31u);
-            }
+            explicit GreyboxRandom( const U64 seed ) noexcept : _stream( seed ) {}
 
             [[nodiscard]] F32 range( const F32 min, const F32 max ) noexcept
             {
-                const F32 unit = to_F32( next() >> 40u ) / to_F32( 1u << 24u );
-                return min + (max - min) * unit;
+                return min + (max - min) * _stream.unit();
             }
 
             [[nodiscard]] float3 direction() noexcept
@@ -39,7 +31,7 @@ namespace Divide::Animation
             }
 
         private:
-            U64 _state;
+            RandomStream _stream;
         };
 
         struct BoneSpec
@@ -222,12 +214,12 @@ namespace Divide::Animation
     {
         if ( !std::isfinite( descriptor._clipDurationSeconds ) || descriptor._clipDurationSeconds <= 0.f )
         {
-            Console::errorfn( "GreyboxCharacter: clip duration must be finite and positive." );
+            Console::errorfn( LOCALE_STR( "ERROR_ANIM_GREYBOXCHARACTER_CLIP_DURATION_MUST_BE_FINITE" ) );
             return {};
         }
         if ( !std::isfinite( descriptor._keyRateHz ) || descriptor._keyRateHz <= 0.f )
         {
-            Console::errorfn( "GreyboxCharacter: key rate must be finite and positive." );
+            Console::errorfn( LOCALE_STR( "ERROR_ANIM_GREYBOXCHARACTER_KEY_RATE_MUST_BE_FINITE" ) );
             return {};
         }
 
@@ -235,7 +227,7 @@ namespace Divide::Animation
         if ( !std::isfinite( durationTicks ) ||
              durationTicks > to_D64( Config::Animation::MAX_GREYBOX_CLIP_KEY_COUNT - 1u ) )
         {
-            Console::errorfn( "GreyboxCharacter: clip duration requires more than {} keys per channel.",
+            Console::errorfn( LOCALE_STR( "ERROR_ANIM_GREYBOXCHARACTER_CLIP_DURATION_REQUIRES_MORE_THAN" ),
                               Config::Animation::MAX_GREYBOX_CLIP_KEY_COUNT );
             return {};
         }

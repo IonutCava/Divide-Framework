@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "LightingFrame.h"
 #include "Core/Math/Headers/MathVectors.h"
 #include "Platform/Video/Headers/RenderAPIEnums.h"
 
@@ -42,14 +43,39 @@ namespace Divide
     }
 
     template<typename Lights>
-    [[nodiscard]] FColour3 SceneAmbientColour(const Lights& uploadedLights) noexcept
+    [[nodiscard]] FColour3 SceneAmbientColour( const Lights& uploadedLights, const LightingFrame& frame ) noexcept
     {
         // Directional lights precede all local lights, whose order depends on the eye.
-        if (uploadedLights.empty() || uploadedLights.front()->getLightType() != LightType::DIRECTIONAL)
+        if ( uploadedLights.empty() || uploadedLights.front()->getLightType() != LightType::DIRECTIONAL )
         {
             return FColour3{ 0.f };
         }
-        return 0.05f * uploadedLights.front()->getDiffuseColour();
+        const auto* light = uploadedLights.front();
+        return 0.05f * frame.ambientScale( light->getGUID() ) * light->getDiffuseColour();
+    }
+
+    /// The directional light that is marched and that owns the screen-space shadow mask: the first that lights the scene and
+    /// casts shadows, or nullptr
+    template<typename Lights, typename ContributionOf>
+    [[nodiscard]] auto FindScreenSpaceShadowLight(const Lights& directionalLights, const bool directionalLightsEnabled, ContributionOf&& contributionOf)
+        -> typename Lights::value_type
+    {
+        if (!directionalLightsEnabled)
+        {
+            return nullptr;
+        }
+        for (const auto light : directionalLights)
+        {
+            if (light->enabled() && light->castsShadows() && light->range() > 0.f)
+            {
+                const auto output = contributionOf(*light);
+                if (output._visible && output._intensity > EPSILON_F32)
+                {
+                    return light;
+                }
+            }
+        }
+        return nullptr;
     }
 
     template<typename Properties, typename Lights>
