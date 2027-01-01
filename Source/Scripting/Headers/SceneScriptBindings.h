@@ -12,6 +12,7 @@ class Light;
 struct RectangleEmitter;
 class Script;
 class SceneGraph;
+class SceneSounds;
 class SceneGraphNode;
 class HeatHazeComponent;
 class TransformComponent;
@@ -64,6 +65,13 @@ class TransformComponent;
 ///   clearPlayerEffect(player, name)         name as in the calls above, such as "Noise"
 ///   clearPlayerEffects(player)
 ///   getLocaleString(key)                    -> localised text for key (engine + active project override), or nil if missing
+///   getCameraPosition()                     -> the first player camera's world position, zero while the script body runs
+///   preloadSound(name)                      loads assets/sounds/<name> for playSound and playSoundAt ahead of use
+///   playSound(name, volume)                 -> true if a one-shot without a position started; volume in [0, 1]
+///   playSoundAt(name, position, volume)     -> true if a one-shot at a world position started
+///   loopSound(name, volume)                 starts or updates a loop without a position
+///   loopSoundAt(name, position, volume)     starts or updates a loop at a world position
+///   stopLoop(name)                          stops and unloads it; set the volume to 0 to keep it ready
 ///
 /// Player effects replace the shared ones in one local player's view, counted from 0.
 /// Call them when a value changes; there is no need to repeat them. A value lasts until
@@ -78,6 +86,13 @@ class TransformComponent;
 /// Bursts take a positive U32 count and return false for invalid numbers, unavailable
 /// emitters and calls during load or reload. Requests combine on the next nonzero
 /// simulation step. Particles beyond the available capacity are dropped.
+///
+/// A name has one voice as a one-shot and one as a loop, so replaying a one-shot restarts it. One-shots
+/// return false while the script body runs. Loops requested there start on the scene's first tick. A hot
+/// reload keeps loops that the new body does not mention. Unknown files log one error and stay silent.
+/// A body that fails to reload has still started or stopped its loops. Non-finite volumes and positions are
+/// ignored. Positional sounds are heard from the first player's camera. A name can hold folders, but it cannot
+/// leave assets/sounds. Only the SDL_mixer backend plays these sounds.
 ///
 /// Fades take positive finite seconds of simulation time. Inactive scenes, calls
 /// during a project transition and calls while the script body runs (at load or
@@ -112,6 +127,10 @@ public:
     /// With no scene graph, findNode finds nothing and every handle is invalid. Player effects are those of the graph's
     /// scene unless `findPlayerEffects` is set.
     explicit SceneScriptBindings( SceneGraph* sceneGraph, FindPlayerEffects&& findPlayerEffects = {} );
+    ~SceneScriptBindings();
+
+    /// Call once per simulation tick of the active scene, before the script's own update
+    void onTick();
 
     /// The bindings must outlive the script they are registered with.
     bool registerWith( Script& script );
@@ -160,6 +179,8 @@ private:
     /// Unsets every value the script set, in every view
     void releasePlayerEffects();
 
+    [[nodiscard]] vec3<F32> getCameraPosition( const Script& script ) const;
+
     struct NodeEntry
     {
         I64 _guid{ -1 };
@@ -203,7 +224,9 @@ private:
     InitialWrites* _initialWrites{ nullptr };
     vector<NodeEntry> _nodes;
     FindPlayerEffects _findPlayerEffects;
+    std::unique_ptr<SceneSounds> _sounds; ///< Null without a scene graph
     SceneGraph* _sceneGraph{ nullptr };
+    bool _ticked{ false }; ///< The script body runs while the scene loads, before it has players or a camera
 };
 
 } //namespace Divide

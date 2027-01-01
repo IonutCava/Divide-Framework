@@ -3,12 +3,15 @@
 #include "Headers/SceneScriptBindings.h"
 
 #include "Headers/Script.h"
+#include "Headers/SceneSounds.h"
 #include "Rendering/Decals/Headers/DecalPool.h"
 
 #include "Core/Headers/Console.h"
+#include "Core/Headers/PlatformContext.h"
 #include "Utility/Headers/Localization.h"
 #include "Dynamics/Entities/Particles/Headers/ParticleEmitter.h"
 #include "Graphs/Headers/SceneGraph.h"
+#include "Rendering/Camera/Headers/Camera.h"
 #include "Scenes/Headers/Scene.h"
 
 #include "ECS/Components/Headers/AnimationComponent.h"
@@ -86,6 +89,13 @@ namespace
         "emitParticleBurst",
         "fadeToBlack",
         "fadeFromBlack",
+        "getCameraPosition",
+        "preloadSound",
+        "playSound",
+        "playSoundAt",
+        "loopSound",
+        "loopSoundAt",
+        "stopLoop",
         "playAnimation",
         "setAnimationPlaying",
         "setAnimationSpeed",
@@ -106,6 +116,7 @@ namespace
 
 SceneScriptBindings::SceneScriptBindings( SceneGraph* sceneGraph, FindPlayerEffects&& findPlayerEffects )
     : _findPlayerEffects( MOV( findPlayerEffects ) )
+    , _sounds( sceneGraph != nullptr ? std::make_unique<SceneSounds>( sceneGraph->parentScene().context().sfx() ) : nullptr )
     , _sceneGraph( sceneGraph )
 {
 }
@@ -189,6 +200,45 @@ bool SceneScriptBindings::registerWith( Script& script )
     } ) && ret;
     ret = script.registerFunction( "fadeToBlack", [this, &script]( const D64 seconds ) { return fade( script, true, seconds ); } ) && ret;
     ret = script.registerFunction( "fadeFromBlack", [this, &script]( const D64 seconds ) { return fade( script, false, seconds ); } ) && ret;
+    ret = script.registerFunction( "getCameraPosition", [this, &script]() { return getCameraPosition( script ); } ) && ret;
+    ret = script.registerFunction( "preloadSound", [this]( const std::string_view name )
+    {
+        if ( _sounds != nullptr )
+        {
+            _sounds->preload( name );
+        }
+    } ) && ret;
+    ret = script.registerFunction( "playSound", [this, &script]( const std::string_view name, const F32 volume )
+    {
+        return _sounds != nullptr && !script.runningBody() && _sounds->play( name, nullptr, volume );
+    } ) && ret;
+    ret = script.registerFunction( "playSoundAt", [this, &script]( const std::string_view name, const vec3<F32> position, const F32 volume )
+    {
+        const float3 worldPosition{ position };
+        return _sounds != nullptr && !script.runningBody() && _sounds->play( name, &worldPosition, volume );
+    } ) && ret;
+    ret = script.registerFunction( "loopSound", [this]( const std::string_view name, const F32 volume )
+    {
+        if ( _sounds != nullptr )
+        {
+            _sounds->loop( name, nullptr, volume );
+        }
+    } ) && ret;
+    ret = script.registerFunction( "loopSoundAt", [this]( const std::string_view name, const vec3<F32> position, const F32 volume )
+    {
+        if ( _sounds != nullptr )
+        {
+            const float3 worldPosition{ position };
+            _sounds->loop( name, &worldPosition, volume );
+        }
+    } ) && ret;
+    ret = script.registerFunction( "stopLoop", [this]( const std::string_view name )
+    {
+        if ( _sounds != nullptr )
+        {
+            _sounds->stopLoop( name );
+        }
+    } ) && ret;
     ret = script.registerFunction( "playAnimation", [this]( const I32 handle, const std::string_view name )
     {
         return playAnimation( handle, name );
@@ -318,6 +368,23 @@ bool SceneScriptBindings::registerWith( Script& script )
     } ) && ret;
     script.onInterrupted( [this]() { releasePlayerEffects(); } );
     return ret;
+}
+
+SceneScriptBindings::~SceneScriptBindings() = default;
+
+void SceneScriptBindings::onTick()
+{
+    _ticked = true;
+    if ( _sounds != nullptr )
+    {
+        _sounds->onTick();
+    }
+}
+
+vec3<F32> SceneScriptBindings::getCameraPosition( const Script& script ) const
+{
+    const Camera* camera = _ticked && _sceneGraph != nullptr && !script.runningBody() ? _sceneGraph->parentScene().playerCamera( to_U8( 0u ) ) : nullptr;
+    return camera != nullptr ? camera->snapshot()._eye : VECTOR3_ZERO;
 }
 
 bool SceneScriptBindings::emitParticleBurst( const Script& script, const D64 handle, const D64 count )

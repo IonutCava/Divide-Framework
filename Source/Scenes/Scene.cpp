@@ -2548,6 +2548,11 @@ namespace Divide
 
         _decalPool->beginStep( gameTimeMS );
         _lightPool->onSimulationTick();
+        // Before game logic, so the sounds it starts are placed around the current view
+        if ( const Camera* camera = playerCamera( to_U8( 0u ) ) )
+        {
+            _context.sfx().setListener( camera->viewMatrix() );
+        }
         updateSceneStateInternal( deltaTimeUS );
         if ( physicsToolsAvailable() )
         {
