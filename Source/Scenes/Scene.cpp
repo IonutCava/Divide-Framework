@@ -2240,6 +2240,7 @@ namespace Divide
     {
         DIVIDE_ASSERT( player != nullptr );
         state()->onPlayerAdd( player->index() );
+        input()->onPlayerAdd( player->index() );
         // Mask in 8 bits: the complement of a wider mask doesn't fit the checked conversion
         const U8 slotBit = to_U8( 1u << player->index() );
         _reservedPlayerSlots &= static_cast<U8>( ~slotBit );
@@ -2256,9 +2257,10 @@ namespace Divide
 
         const PlayerIndex idx = player->index();
 
-        lockCameraToPlayerMouse( idx, false, CameraUnlockCursor::LEAVE_IN_PLACE );
         _physicsPlayTools->player( idx ).enable( false );
-        _physicsPlayTools->endPlayer( idx );
+        endMouseGestures( idx );
+
+        input()->onPlayerRemove( idx );
 
         if constexpr ( Config::Build::ENABLE_EDITOR )
         {
@@ -3303,6 +3305,15 @@ namespace Divide
 
         pickDragRectangle( idx, data );
         return data._selectionApplied;
+    }
+
+    void Scene::endMouseGestures( const PlayerIndex idx )
+    {
+        lockCameraToPlayerMouse( idx, false, CameraUnlockCursor::LEAVE_IN_PLACE );
+        endDragSelection( idx, false );
+        _physicsPlayTools->player( idx ).releaseGrab();
+        _physicsPlayTools->endPlayer( idx );
+        clearHoverTarget( idx );
     }
 
     void Scene::pickDragRectangle( const PlayerIndex idx, DragSelectData& data )
