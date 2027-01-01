@@ -7,11 +7,14 @@
 
 #include "Core/Headers/Console.h"
 #include "Core/Headers/PlatformContext.h"
+#include "Utility/Headers/Localization.h"
+#include "Dynamics/Entities/Particles/Headers/ParticleEmitter.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Scenes/Headers/Scene.h"
 
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
+#include "ECS/Components/Headers/HeatHazeComponent.h"
 #include "ECS/Components/Headers/PointLightComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/SpotLightComponent.h"
@@ -34,9 +37,9 @@ namespace
         return node->get<DirectionalLightComponent>();
     }
 
-    [[nodiscard]] bool IsColourInRange( const vec3<F32> colour, const F32 maxChannel ) noexcept
+    [[nodiscard]] bool IsColourInRange( const FColour3 colour, const F32 maxChannel ) noexcept
     {
-        for ( const F32 channel : { colour.x, colour.y, colour.z } )
+        for ( const F32 channel : { colour.r, colour.g, colour.b } )
         {
             // Written so NaN fails the check
             if ( !(channel >= 0.f && channel <= maxChannel) )
@@ -47,6 +50,14 @@ namespace
         return true;
     }
 
+    void CheckFinite( const F32 value )
+    {
+        if ( !std::isfinite( value ) )
+        {
+            throw std::invalid_argument( "Expected a finite number" );
+        }
+    }
+
     constexpr const char* g_callNames[] =
     {
         "findNode",
@@ -54,6 +65,7 @@ namespace
         "setPosition",
         "setRotation",
         "setScale",
+        "snapTransform",
         "getEmissive",
         "setEmissive",
         "setLightColour",
@@ -62,6 +74,10 @@ namespace
         "setLightRange",
         "getRectangleRadiance",
         "setRectangleRadiance",
+        "getHeatHazeStrength",
+        "setHeatHazeStrength",
+        "setHeatHazeEnabled",
+        "emitParticleBurst",
         "fadeToBlack",
         "fadeFromBlack",
         "getCameraPosition",
@@ -70,12 +86,23 @@ namespace
         "playSoundAt",
         "loopSound",
         "loopSoundAt",
-        "stopLoop"
+        "stopLoop",
+        "setPlayerDepthOfField",
+        "setPlayerBokeh",
+        "setPlayerMotionBlur",
+        "setPlayerNoise",
+        "setPlayerVignette",
+        "setPlayerUnderwater",
+        "setPlayerFade",
+        "clearPlayerEffect",
+        "clearPlayerEffects",
+        "getLocaleString"
     };
 }
 
-SceneScriptBindings::SceneScriptBindings( SceneGraph* sceneGraph )
-    : _sounds( sceneGraph != nullptr ? std::make_unique<SceneSounds>( sceneGraph->parentScene().context().sfx() ) : nullptr )
+SceneScriptBindings::SceneScriptBindings( SceneGraph* sceneGraph, FindPlayerEffects&& findPlayerEffects )
+    : _findPlayerEffects( MOV( findPlayerEffects ) )
+    , _sounds( sceneGraph != nullptr ? std::make_unique<SceneSounds>( sceneGraph->parentScene().context().sfx() ) : nullptr )
     , _sceneGraph( sceneGraph )
 {
 }
@@ -93,14 +120,22 @@ bool SceneScriptBindings::registerWith( Script& script )
     ret = script.registerFunction( "setPosition", [this]( const I32 handle, const vec3<F32> position ) { setPosition( handle, position ); } ) && ret;
     ret = script.registerFunction( "setRotation", [this]( const I32 handle, const F32 yaw, const F32 pitch, const F32 roll ) { setRotation( handle, yaw, pitch, roll ); } ) && ret;
     ret = script.registerFunction( "setScale", [this]( const I32 handle, const vec3<F32> scale ) { setScale( handle, scale ); } ) && ret;
+    ret = script.registerFunction( "snapTransform", [this]( const I32 handle ) { snapTransform( handle ); } ) && ret;
     ret = script.registerFunction( "getEmissive", [this]( const I32 handle ) { return getEmissive( handle ); } ) && ret;
-    ret = script.registerFunction( "setEmissive", [this]( const I32 handle, const vec3<F32> colour ) { setEmissive( handle, colour ); } ) && ret;
-    ret = script.registerFunction( "setLightColour", [this]( const I32 handle, const vec3<F32> colour ) { setLightColour( handle, colour ); } ) && ret;
+    ret = script.registerFunction( "setEmissive", [this]( const I32 handle, const FColour3 colour ) { setEmissive( handle, colour ); } ) && ret;
+    ret = script.registerFunction( "setLightColour", [this]( const I32 handle, const FColour3 colour ) { setLightColour( handle, colour ); } ) && ret;
     ret = script.registerFunction( "getLightIntensity", [this]( const I32 handle ) { return getLightIntensity( handle ); } ) && ret;
     ret = script.registerFunction( "setLightIntensity", [this]( const I32 handle, const F32 intensity ) { setLightIntensity( handle, intensity ); } ) && ret;
+    ret = script.registerFunction( "getHeatHazeStrength", [this]( const I32 handle ) { return getHeatHazeStrength( handle ); } ) && ret;
+    ret = script.registerFunction( "setHeatHazeStrength", [this]( const I32 handle, const F32 strength ) { setHeatHazeStrength( handle, strength ); } ) && ret;
+    ret = script.registerFunction( "setHeatHazeEnabled", [this]( const I32 handle, const bool enabled ) { setHeatHazeEnabled( handle, enabled ); } ) && ret;
     ret = script.registerFunction( "setLightRange", [this]( const I32 handle, const F32 range ) { setLightRange( handle, range ); } ) && ret;
     ret = script.registerFunction( "getRectangleRadiance", [this]( const I32 handle ) { return getRectangleRadiance( handle ); } ) && ret;
     ret = script.registerFunction( "setRectangleRadiance", [this]( const I32 handle, const D64 radiance ) { setRectangleRadiance( handle, radiance ); } ) && ret;
+    ret = script.registerFunction( "emitParticleBurst", [this, &script]( const D64 handle, const D64 count )
+    {
+        return emitParticleBurst( script, handle, count );
+    } ) && ret;
     ret = script.registerFunction( "fadeToBlack", [this, &script]( const D64 seconds ) { return fade( script, true, seconds ); } ) && ret;
     ret = script.registerFunction( "fadeFromBlack", [this, &script]( const D64 seconds ) { return fade( script, false, seconds ); } ) && ret;
     ret = script.registerFunction( "getCameraPosition", [this, &script]() { return getCameraPosition( script ); } ) && ret;
@@ -142,6 +177,114 @@ bool SceneScriptBindings::registerWith( Script& script )
             _sounds->stopLoop( name );
         }
     } ) && ret;
+    ret = script.registerFunction( "setPlayerDepthOfField", [this, &script]( const I32 player, const F32 strength, const F32 focus, const vec3<F32> nearSide, const vec3<F32> farSide )
+    {
+        for ( const F32 value : { strength, focus, nearSide.x, nearSide.y, nearSide.z, farSide.x, farSide.y, farSide.z } )
+        {
+            CheckFinite( value );
+        }
+        return changePlayerEffects( script, player, [&]( ViewEffects& effects )
+        {
+            effects._depthOfField = ViewDepthOfField
+            {
+                ._strength   = strength,
+                ._focalDepth = focus,
+                ._nearStart  = nearSide.x,
+                ._nearRange  = nearSide.y,
+                ._farStart   = farSide.x,
+                ._farRange   = farSide.y,
+                ._nearRadius = nearSide.z,
+                ._farRadius  = farSide.z
+            };
+        } );
+    } ) && ret;
+    ret = script.registerFunction( "setPlayerBokeh", [this, &script]( const I32 player, const F32 highlights, const F32 rim, const F32 catEye, const I32 blades )
+    {
+        for ( const F32 value : { highlights, rim, catEye } )
+        {
+            CheckFinite( value );
+        }
+        const ViewEffects* effects = playerEffects( script, player );
+        if ( effects == nullptr || !effects->_depthOfField || effects->_depthOfField != _writtenEffects[to_size( player )]._depthOfField )
+        {
+            return false;
+        }
+
+        ViewDepthOfField depthOfField = *effects->_depthOfField;
+        depthOfField._blur = DepthOfFieldBlur
+        {
+            ._highlights = highlights,
+            ._rim        = rim,
+            ._catEye     = catEye,
+            ._blades     = to_U8( std::clamp( blades, 0, to_I32( DepthOfFieldBlur::MAX_BLADES ) ) ),
+            ._type       = DepthOfFieldBlurType::BOKEH
+        };
+        return changePlayerEffects( script, player, [&depthOfField]( ViewEffects& effects ) { effects._depthOfField = depthOfField; } );
+    } ) && ret;
+    ret = script.registerFunction( "setPlayerMotionBlur", [this, &script]( const I32 player, const F32 strength )
+    {
+        CheckFinite( strength );
+        return changePlayerEffects( script, player, [strength]( ViewEffects& effects ) { effects._motionBlur = strength; } );
+    } ) && ret;
+    ret = script.registerFunction( "setPlayerNoise", [this, &script]( const I32 player, const F32 strength )
+    {
+        CheckFinite( strength );
+        return changePlayerEffects( script, player, [strength]( ViewEffects& effects ) { effects._noise = strength; } );
+    } ) && ret;
+    ret = script.registerFunction( "setPlayerVignette", [this, &script]( const I32 player, const F32 strength, const FColour3 colour )
+    {
+        CheckFinite( strength );
+        if ( !IsColourInRange( colour, 1.f ) )
+        {
+            throw std::invalid_argument( "setPlayerVignette: each colour channel must be finite and in [0, 1]" );
+        }
+        return changePlayerEffects( script, player, [strength, colour]( ViewEffects& effects )
+        {
+            effects._vignette = strength;
+            effects._vignetteColour = colour;
+        } );
+    } ) && ret;
+    ret = script.registerFunction( "setPlayerUnderwater", [this, &script]( const I32 player, const F32 strength )
+    {
+        CheckFinite( strength );
+        return changePlayerEffects( script, player, [strength]( ViewEffects& effects ) { effects._underwater = strength; } );
+    } ) && ret;
+    ret = script.registerFunction( "setPlayerFade", [this, &script]( const I32 player, const F32 strength, const FColour3 colour )
+    {
+        CheckFinite( strength );
+        if ( !IsColourInRange( colour, 1.f ) )
+        {
+            throw std::invalid_argument( "setPlayerFade: each colour channel must be finite and in [0, 1]" );
+        }
+        return changePlayerEffects( script, player, [strength, colour]( ViewEffects& effects )
+        {
+            effects._fadeStrength = strength;
+            effects._fadeColour = colour;
+        } );
+    } ) && ret;
+    ret = script.registerFunction( "clearPlayerEffect", [this, &script]( const I32 player, const std::string_view name )
+    {
+        if ( name.empty() )
+        {
+            throw std::invalid_argument( "clearPlayerEffect: expected the name of an effect" );
+        }
+        return clearPlayerEffects( script, player, name );
+    } ) && ret;
+    ret = script.registerFunction( "clearPlayerEffects", [this, &script]( const I32 player ) { return clearPlayerEffects( script, player, {} ); } ) && ret;
+    ret = script.registerFunction( "getLocaleString", []( const std::string_view key ) -> std::optional<string>
+    {
+        if ( key.empty() || key.size() > Locale::MAX_KEY_LENGTH )
+        {
+            return std::nullopt;
+        }
+        string value;
+        if ( Locale::TryGet( key, value, false ) )
+        {
+            return value;
+        }
+        return std::nullopt;
+    } ) && ret;
+    script.onInterrupted( [this]() { releasePlayerEffects(); } );
     return ret;
 }
 
@@ -162,6 +305,26 @@ vec3<F32> SceneScriptBindings::getCameraPosition( const Script& script ) const
     return camera != nullptr ? camera->snapshot()._eye : VECTOR3_ZERO;
 }
 
+bool SceneScriptBindings::emitParticleBurst( const Script& script, const D64 handle, const D64 count )
+{
+    I32 nodeHandle    = 0;
+    U32 particleCount = 0u;
+    if ( script.runningBody() || !ScriptDetail::NumberTo( handle, nodeHandle ) ||
+         !ScriptDetail::NumberTo( count, particleCount ) )
+    {
+        return false;
+    }
+
+    const NodeEntry* node = entry( nodeHandle );
+    if ( node == nullptr || !node->_node->hasFlag( SceneGraphNode::Flags::ACTIVE ) ||
+         node->_node->getNode().type() != SceneNodeType::TYPE_PARTICLE_EMITTER )
+    {
+        return false;
+    }
+
+    return node->_node->getNode<ParticleEmitter>().queueBurst( particleCount );
+}
+
 bool SceneScriptBindings::fade( const Script& script, const bool toBlack, const D64 seconds ) const
 {
     const D64 durationMS = Time::SecondsToMilliseconds<D64>( seconds );
@@ -177,12 +340,172 @@ bool SceneScriptBindings::fade( const Script& script, const bool toBlack, const 
     return _sceneGraph != nullptr && _sceneGraph->parentScene().setScreenFade( toBlack, durationMS );
 }
 
+ViewEffects* SceneScriptBindings::playerEffects( const Script& script, const I32 player )
+{
+    if ( player < 0 || player >= to_I32( Config::MAX_LOCAL_PLAYER_COUNT ) )
+    {
+        throw std::out_of_range( "Expected a local player's index, counted from 0" );
+    }
+    // The interruption that follows a new body would drop values set by it
+    if ( script.runningBody() )
+    {
+        return nullptr;
+    }
+
+    ViewEffects* effects = findPlayerEffects( to_U8( player ) );
+    if ( effects == nullptr )
+    {
+        // The next player with this index must not lose values that happen to match
+        _writtenEffects[to_size( player )] = {};
+    }
+    return effects;
+}
+
+ViewEffects* SceneScriptBindings::findPlayerEffects( const PlayerIndex idx ) const
+{
+    if ( _findPlayerEffects )
+    {
+        return _findPlayerEffects( idx );
+    }
+    return _sceneGraph != nullptr ? _sceneGraph->parentScene().playerViewEffects( idx ) : nullptr;
+}
+
+template<typename Change>
+bool SceneScriptBindings::changePlayerEffects( const Script& script, const I32 player, Change&& change )
+{
+    ViewEffects* effects = playerEffects( script, player );
+    if ( effects == nullptr )
+    {
+        return false;
+    }
+
+    change( *effects );
+    change( _writtenEffects[to_size( player )] );
+    return true;
+}
+
+bool SceneScriptBindings::clearPlayerEffects( const Script& script, const I32 player, const std::string_view name )
+{
+    // A wrong name is an error even while the player is not in the game
+    if ( !name.empty() && !IsViewEffect( name ) )
+    {
+        throw std::invalid_argument( "clearPlayerEffect: no effect has that name" );
+    }
+
+    ViewEffects* effects = playerEffects( script, player );
+    if ( effects == nullptr )
+    {
+        return false;
+    }
+
+    ReleaseViewEffects( *effects, _writtenEffects[to_size( player )], name );
+    return true;
+}
+
+void SceneScriptBindings::releasePlayerEffects()
+{
+    for ( PlayerIndex idx = 0u; idx < Config::MAX_LOCAL_PLAYER_COUNT; ++idx )
+    {
+        ViewEffects& written = _writtenEffects[idx];
+        if ( written == ViewEffects{} )
+        {
+            continue;
+        }
+
+        // A player who left took the values with them
+        if ( ViewEffects* effects = findPlayerEffects( idx ) )
+        {
+            ReleaseViewEffects( *effects, written );
+        }
+        written = {};
+    }
+}
+
+SceneScriptBindings::InitialValues& SceneScriptBindings::initialValues( const I32 handle )
+{
+    for ( InitialValues& values : *_initialWrites )
+    {
+        if ( values._handle == handle )
+        {
+            return values;
+        }
+    }
+    InitialValues& values = _initialWrites->emplace_back();
+    values._handle = handle;
+    return values;
+}
+
+bool SceneScriptBindings::evaluateBody( Script& script )
+{
+    InitialWrites writes;
+    {
+        _initialWrites = &writes;
+        SCOPE_EXIT
+        {
+            _initialWrites = nullptr;
+        };
+        if ( !script.eval() )
+        {
+            return false;
+        }
+    }
+
+    for ( const InitialValues& values : writes )
+    {
+        if ( values._position )
+        {
+            setPosition( values._handle, *values._position );
+        }
+        if ( values._rotation )
+        {
+            setRotation( values._handle, values._rotation->x, values._rotation->y, values._rotation->z );
+        }
+        if ( values._scale )
+        {
+            setScale( values._handle, *values._scale );
+        }
+        if ( values._snapsTransform )
+        {
+            snapTransform( values._handle );
+        }
+        if ( values._emissive )
+        {
+            setEmissive( values._handle, *values._emissive );
+        }
+        if ( values._colour )
+        {
+            setLightColour( values._handle, *values._colour );
+        }
+        if ( values._intensity )
+        {
+            setLightIntensity( values._handle, *values._intensity );
+        }
+        if ( values._range )
+        {
+            setLightRange( values._handle, *values._range );
+        }
+        if ( values._radiance )
+        {
+            setRectangleRadiance( values._handle, *values._radiance );
+        }
+        if ( values._hazeStrength )
+        {
+            setHeatHazeStrength( values._handle, *values._hazeStrength );
+        }
+        if ( values._hazeEnabled )
+        {
+            setHeatHazeEnabled( values._handle, *values._hazeEnabled );
+        }
+    }
+    return true;
+}
+
 I32 SceneScriptBindings::findNode( const std::string_view name )
 {
     SceneGraphNode* node = _sceneGraph != nullptr ? _sceneGraph->findNode( Str<128>( name.data(), name.size() ) ) : nullptr;
     if ( node == nullptr )
     {
-        Console::errorfn( "Script: findNode could not find a scene node named [ {} ]", name );
+        Console::errorfn( LOCALE_STR( "ERROR_SCRIPT_FINDNODE_COULD_NOT_FIND_SCENE" ), name );
         return -1;
     }
 
@@ -230,6 +553,13 @@ vec3<F32> SceneScriptBindings::getPosition( const I32 handle )
 
     // Pending values include changes not yet applied by the transform system, such as a
     // position set earlier in the same frame
+    if ( _initialWrites != nullptr && handle >= 0 && to_size( handle ) < _nodes.size() )
+    {
+        if ( const auto& value = initialValues( handle )._position )
+        {
+            return *value;
+        }
+    }
     return Attorney::TransformComponentScript::pendingLocalValues( *node->_transform )._translation;
 }
 
@@ -238,6 +568,11 @@ void SceneScriptBindings::setPosition( const I32 handle, const vec3<F32> positio
     const NodeEntry* node = entry( handle );
     if ( node != nullptr && node->_transform != nullptr )
     {
+        if ( _initialWrites != nullptr )
+        {
+            initialValues( handle )._position = position;
+            return;
+        }
         node->_transform->setPosition( position );
     }
 }
@@ -247,6 +582,11 @@ void SceneScriptBindings::setRotation( const I32 handle, const F32 yaw, const F3
     const NodeEntry* node = entry( handle );
     if ( node != nullptr && node->_transform != nullptr )
     {
+        if ( _initialWrites != nullptr )
+        {
+            initialValues( handle )._rotation = float3{ yaw, pitch, roll };
+            return;
+        }
         node->_transform->setRotation( Angle::DEGREES_F( pitch ), Angle::DEGREES_F( yaw ), Angle::DEGREES_F( roll ) );
     }
 }
@@ -256,7 +596,26 @@ void SceneScriptBindings::setScale( const I32 handle, const vec3<F32> scale )
     const NodeEntry* node = entry( handle );
     if ( node != nullptr && node->_transform != nullptr )
     {
+        if ( _initialWrites != nullptr )
+        {
+            initialValues( handle )._scale = scale;
+            return;
+        }
         node->_transform->setScale( scale );
+    }
+}
+
+void SceneScriptBindings::snapTransform( const I32 handle )
+{
+    const NodeEntry* node = entry( handle );
+    if ( node != nullptr && node->_transform != nullptr )
+    {
+        if ( _initialWrites != nullptr )
+        {
+            initialValues( handle )._snapsTransform = true;
+            return;
+        }
+        node->_transform->snap();
     }
 }
 
@@ -264,10 +623,17 @@ vec3<F32> SceneScriptBindings::getEmissive( const I32 handle )
 {
     const NodeEntry* node = entry( handle );
     const RenderingComponent* rendering = node != nullptr ? node->_node->get<RenderingComponent>() : nullptr;
+    if ( _initialWrites != nullptr && handle >= 0 && to_size( handle ) < _nodes.size() )
+    {
+        if ( const auto& value = initialValues( handle )._emissive )
+        {
+            return *value;
+        }
+    }
     return rendering != nullptr ? rendering->getEmissive() : VECTOR3_ZERO;
 }
 
-void SceneScriptBindings::setEmissive( const I32 handle, const vec3<F32> colour )
+void SceneScriptBindings::setEmissive( const I32 handle, const FColour3 colour )
 {
     const NodeEntry* node = entry( handle );
     RenderingComponent* rendering = node != nullptr ? node->_node->get<RenderingComponent>() : nullptr;
@@ -280,10 +646,15 @@ void SceneScriptBindings::setEmissive( const I32 handle, const vec3<F32> colour 
     {
         throw std::invalid_argument( "setEmissive: each colour channel must be finite and non-negative" );
     }
+    if ( _initialWrites != nullptr )
+    {
+        initialValues( handle )._emissive = colour;
+        return;
+    }
     rendering->setEmissiveOverride( colour );
 }
 
-void SceneScriptBindings::setLightColour( const I32 handle, const vec3<F32> colour )
+void SceneScriptBindings::setLightColour( const I32 handle, const FColour3 colour )
 {
     const NodeEntry* node = entry( handle );
     if ( node == nullptr || node->_light == nullptr )
@@ -295,12 +666,24 @@ void SceneScriptBindings::setLightColour( const I32 handle, const vec3<F32> colo
     {
         throw std::invalid_argument( "setLightColour: each colour channel must be finite and in [0, 1]" );
     }
+    if ( _initialWrites != nullptr )
+    {
+        initialValues( handle )._colour = colour;
+        return;
+    }
     node->_light->setDiffuseColour( colour );
 }
 
 F32 SceneScriptBindings::getLightIntensity( const I32 handle )
 {
     const NodeEntry* node = entry( handle );
+    if ( _initialWrites != nullptr && handle >= 0 && to_size( handle ) < _nodes.size() )
+    {
+        if ( const auto& value = initialValues( handle )._intensity )
+        {
+            return *value;
+        }
+    }
     return node != nullptr && node->_light != nullptr ? node->_light->intensity() : 0.f;
 }
 
@@ -309,6 +692,11 @@ void SceneScriptBindings::setLightIntensity( const I32 handle, const F32 intensi
     const NodeEntry* node = entry( handle );
     if ( node != nullptr && node->_light != nullptr )
     {
+        if ( _initialWrites != nullptr )
+        {
+            initialValues( handle )._intensity = intensity;
+            return;
+        }
         node->_light->intensity( intensity );
     }
 }
@@ -318,7 +706,64 @@ void SceneScriptBindings::setLightRange( const I32 handle, const F32 range )
     const NodeEntry* node = entry( handle );
     if ( node != nullptr && node->_light != nullptr )
     {
+        if ( _initialWrites != nullptr )
+        {
+            initialValues( handle )._range = range;
+            return;
+        }
         node->_light->range( range );
+    }
+}
+
+HeatHazeComponent* SceneScriptBindings::heatHaze( const I32 handle )
+{
+    const NodeEntry* node = entry( handle );
+    return node != nullptr ? node->_node->get<HeatHazeComponent>() : nullptr;
+}
+
+F32 SceneScriptBindings::getHeatHazeStrength( const I32 handle )
+{
+    const HeatHazeComponent* haze = heatHaze( handle );
+    if ( haze == nullptr )
+    {
+        return 0.f;
+    }
+    if ( _initialWrites != nullptr )
+    {
+        if ( const auto& value = initialValues( handle )._hazeStrength )
+        {
+            return *value;
+        }
+    }
+    return haze->settings().strength();
+}
+
+void SceneScriptBindings::setHeatHazeStrength( const I32 handle, const F32 strength )
+{
+    if ( HeatHazeComponent* haze = heatHaze( handle ) )
+    {
+        if ( _initialWrites != nullptr )
+        {
+            HeatHazeSettings checked{};
+            checked.strength( getHeatHazeStrength( handle ) );
+            checked.strength( strength );
+            initialValues( handle )._hazeStrength = checked.strength();
+            return;
+        }
+        haze->settings().strength( strength );
+    }
+}
+
+void SceneScriptBindings::setHeatHazeEnabled( const I32 handle, const bool enabled )
+{
+    if ( HeatHazeComponent* haze = heatHaze( handle ) )
+    {
+        if ( _initialWrites != nullptr )
+        {
+            initialValues( handle )._hazeEnabled = enabled;
+            return;
+        }
+        haze->enabled( enabled );
     }
 }
 
@@ -337,6 +782,13 @@ RectangleEmitter* SceneScriptBindings::activeRectangle( const I32 handle )
 F32 SceneScriptBindings::getRectangleRadiance( const I32 handle )
 {
     const RectangleEmitter* rectangle = activeRectangle( handle );
+    if ( _initialWrites != nullptr && handle >= 0 && to_size( handle ) < _nodes.size() )
+    {
+        if ( const auto& value = initialValues( handle )._radiance )
+        {
+            return *value;
+        }
+    }
     return rectangle != nullptr ? rectangle->_radiance : 0.f;
 }
 
@@ -352,6 +804,11 @@ void SceneScriptBindings::setRectangleRadiance( const I32 handle, const D64 radi
     if ( !(radiance >= 0.0 && radiance <= F32_MAX) )
     {
         throw std::invalid_argument( "setRectangleRadiance: radiance must be finite, non-negative and in float range" );
+    }
+    if ( _initialWrites != nullptr )
+    {
+        initialValues( handle )._radiance = to_F32( radiance );
+        return;
     }
     rectangle->_radiance = to_F32( radiance );
 }

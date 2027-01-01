@@ -50,25 +50,56 @@ struct GrassMapEntry
     U8 _channelMask{ 15u };
 };
 
+/// Grass billboards a terrain descriptor can name. Placement mixes them by the dominant grass map channel.
+constexpr U8 MAX_GRASS_BILLBOARDS = 4u;
+/// Every clutter card adds a layer to each billboard texture array, so the number of cards is capped.
+constexpr U8 MAX_GRASS_CLUTTER_CARDS = 4u;
+/// Layers of a billboard texture array: the grass billboards first, then the clutter cards.
+constexpr U8 MAX_GRASS_BILLBOARD_LAYERS = MAX_GRASS_BILLBOARDS + MAX_GRASS_CLUTTER_CARDS;
+
+/// A sparse card, such as flowers or weeds, that stands in for a share of the grass placements
+struct GrassClutterEntry
+{
+    static constexpr F32 MIN_SCALE = 0.05f;
+    static constexpr F32 MAX_SCALE = 4.f;
+    static constexpr F32 MIN_PATCH_SIZE = 0.5f; ///< Unless zero
+
+    string _albedo;
+    string _normal;
+    string _orm;
+    /// Fraction of the grass placements this card takes, in [0, 1]
+    F32 _share{ 0.f };
+    F32 _scale{ 1.f };
+    /// How much of the wind sway and the view lean the card follows, in [0, 1]. Stiff plants use less than grass.
+    F32 _bend{ 1.f };
+    /// Size in metres of the patches the card gathers in. Zero spreads it evenly.
+    F32 _patchSize{ 0.f };
+};
+
 template<>
 struct PropertyDescriptor<Terrain>
 {
     using LayerDataEntry = std::array<float2, 4>;
-    using LayerData = std::array<LayerDataEntry, 8>;
+    using LayerData = std::array<LayerDataEntry, Config::Terrain::MAX_BLEND_MAPS>;
     using GrassMaps = fixed_vector<GrassMapEntry, MAX_GRASS_MAP_LAYERS, false>;
+    using GrassClutter = fixed_vector<GrassClutterEntry, MAX_GRASS_CLUTTER_CARDS, false>;
 
     hashMap<U64, string> _variables{};
     hashMap<U64, F32>    _variablesf{};
     GrassMaps            _grassMaps{};
+    GrassClutter         _grassClutter{};
     LayerData            _layerDataEntries{};
     std::array<U8, 16>   _ringTileCount = {};
     string               _name;
     float2            _altitudeRange{0.f, 1.f};
     vec2<U16>            _dimensions{ U16_ONE, U16_ONE };
     F32                  _startWidth{0.25f};
+    U32                  _revision{0u}; ///< Counts the editor's reloads, so a changed terrain can load next to the one it replaces
     U8                   _ringCount{4u};
     U8                   _textureLayers{1u};
     bool                 _active{false};
+    bool                 _layerLookup{false}; // <alphaMaps layerLookup="true">, needed by Terrain::dominantLayer()
+    bool                 _hasVegetation{false};
 };
 
 using TerrainDescriptor = PropertyDescriptor<Terrain>;
@@ -79,9 +110,27 @@ inline size_t GetHash( const TerrainDescriptor& descriptor ) noexcept;
 void Init( TerrainDescriptor& descriptor, std::string_view name );
 
 [[nodiscard]] bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, std::string_view name );
+/// The resource of a terrain node, from the node's XML and its terrain folder. Empty if a terrain can't be made from them
+[[nodiscard]] std::optional<ResourceDescriptor<Terrain>> TerrainResourceDescriptor( const XML::Node& pt, std::string_view nodeName, U32 revision );
 /// Reads every `<grassMap channelMask="..">file</grassMap>` child of the `<vegetation>` node, in order. Needs 1 to MAX_GRASS_MAP_LAYERS entries.
 [[nodiscard]] bool ParseGrassMaps( const XML::Node& vegetationNode, TerrainDescriptor::GrassMaps& mapsOut, std::string_view terrainDescriptorName );
+/// Reads every `<grassClutter share=".." scale=".." bend=".." patchSize=".." normal=".." orm="..">file</grassClutter>`
+/// child of the `<vegetation>` node, in order. Out-of-range tuning is clamped and shares that sum to more than one are
+/// scaled down together. Fails on a card without an image and on more than MAX_GRASS_CLUTTER_CARDS cards.
+[[nodiscard]] bool ParseGrassClutter( const XML::Node& vegetationNode, TerrainDescriptor::GrassClutter& clutterOut, std::string_view terrainDescriptorName );
               void SaveToXML( const TerrainDescriptor& descriptor, const XML::Node& pt);
+
+/// The comma-separated texture lists of the grass billboards and, after them, the clutter cards
+struct GrassBillboardLists
+{
+    string _albedo;
+    string _normals; ///< Empty unless every billboard and card names a normal map, so its layers match the albedo list's
+    string _orm; ///< Empty unless every billboard and card names a packed occlusion, roughness and metalness map
+    U8 _clutterFirstLayer{ 0u }; ///< Layer of the first clutter card: the number of grass billboards the descriptor names
+    U8 _clutterCount{ 0u }; ///< How many clutter cards the lists hold: none when the descriptor names no grass billboard
+};
+/// Logs once for a surface map that only some billboards or cards name
+[[nodiscard]] GrassBillboardLists BuildGrassBillboardLists( const TerrainDescriptor& descriptor );
 
 void AddVariable( TerrainDescriptor& descriptor, std::string_view name, std::string_view value );
 [[nodiscard]] string GetVariable( const TerrainDescriptor& descriptor, std::string_view name );
@@ -92,6 +141,12 @@ void AddVariableF( TerrainDescriptor& descriptor, std::string_view name, F32 val
 [[nodiscard]] U32    MaxNodesPerStage( const TerrainDescriptor& descriptor ) noexcept;
 [[nodiscard]] U8     TileRingCount( const TerrainDescriptor& descriptor, const U8 index ) noexcept;
 [[nodiscard]] string BuildTerrainTileFactorArrayHeader( U8 layerCount );
+
+[[nodiscard]] vector<string> TerrainChannelMaterials( const TerrainDescriptor& descriptor ); // Four per blend map, empty without a material
+/// The ground material of every texture array slice, each listed once
+[[nodiscard]] vector<string> TerrainSliceMaterials( const TerrainDescriptor& descriptor );
+/// GLSL: the slice of every blend map channel, and weights that hide the channels without a material
+[[nodiscard]] string BuildTerrainChannelLookup( const TerrainDescriptor& descriptor );
 
 /// Finite, ordered endpoints whose difference also fits in F32. Equal endpoints are flat terrain and stay valid.
 [[nodiscard]] bool TerrainAltitudeRangeIsValid( float2 altitudeRange ) noexcept;

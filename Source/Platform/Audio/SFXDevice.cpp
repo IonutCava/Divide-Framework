@@ -119,10 +119,11 @@ void SFXDevice::updateSound(const Handle<AudioDescriptor> sound) {
     }
 }
 
-void SFXDevice::advanceOfflineMix(const U64 durationUS) {
-    if (_api != nullptr)
+void SFXDevice::advanceOfflineMix( const U64 durationUS )
+{
+    if ( _api != nullptr )
     {
-        _api->advanceOfflineMix(durationUS);
+        _api->advanceOfflineMix( durationUS );
     }
 }
 

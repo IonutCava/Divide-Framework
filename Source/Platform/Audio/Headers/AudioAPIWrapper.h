@@ -111,7 +111,7 @@ NOINITVTABLE_CLASS(AudioAPIWrapper) : public PlatformContextComponent, public Fr
     virtual void releaseSound( [[maybe_unused]] Handle<AudioDescriptor> sound ) {}
     /// Positional sounds, including those already playing, are heard from this view
     virtual void setListener( [[maybe_unused]] const mat4<F32>& viewMatrix ) {}
-    /// Called once per simulation tick with the game time it covers. Fixed-step frame captures mix that much sound offline.
+    /// Called once per simulation tick of a fixed-step capture with the game time it covers
     virtual void advanceOfflineMix( [[maybe_unused]] U64 durationUS ) {}
 
     // this stops the current track, if any, and plays the specified song

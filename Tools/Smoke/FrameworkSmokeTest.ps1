@@ -5,7 +5,8 @@
 param(
     [Parameter(Mandatory = $true)]
     [string] $OutputRoot,
-    [ValidateSet('Vulkan', 'OpenGL')]
+    # None runs a session without pictures: it counts simulation ticks, uses no graphics card and is never a render smoke.
+    [ValidateSet('Vulkan', 'OpenGL', 'None')]
     [string] $Backend = 'Vulkan',
     [string] $ExpectedGPU = '',
     [ValidateSet('', 'GLSL', 'SPIRV')]
@@ -37,6 +38,9 @@ param(
     [switch] $GpuScopeTimings,
     [switch] $SerialViewRecording,
     [switch] $DisableBindingCache,
+    # Performance runs only: runs on the first CPU threads and sizes the task and physics pools for that many. 0 uses all of them.
+    [ValidateRange(0, 64)]
+    [int] $LogicalCores = 0,
     [switch] $Music,
     # Overrides rendering.MSAASamples for this run only; -1 keeps the value from Config/Config.xml.
     [ValidateSet(-1, 0, 2, 4, 8, 16)]
@@ -57,6 +61,8 @@ param(
     [switch] $FixedCaptureStep,
     [switch] $FreezeSimulation,
     [ValidateRange(0, 1000000)]
+    [int] $ResetSimulationAt = 0,
+    [ValidateRange(0, 1000000)]
     [int] $CaptureEvery = 0,
     [ValidatePattern('^$|^[1-9][0-9]{0,6}-[1-9][0-9]{0,6}$')]
     [string] $CaptureRange = '',
@@ -75,8 +81,22 @@ if ($env:OS -ne 'Windows_NT' -or -not [IO.Path]::IsPathRooted($OutputRoot))
 {
     throw 'The render smoke runner requires Windows and an absolute output directory.'
 }
+if ($Backend -eq 'None')
+{
+    $allowed = @('OutputRoot', 'Backend', 'Project', 'Scene', 'BuildJobs', 'ApproveStalledNonDeviceLoss', 'SkipUnitTests', 'PreflightOnly',
+                 'RenderTimeoutSeconds', 'DiagnosticPresents', 'Music', 'MaxAttempts') + [Management.Automation.PSCmdlet]::CommonParameters
+    $refused = @($PSBoundParameters.Keys | Where-Object { $_ -notin $allowed } | Sort-Object | ForEach-Object { "-$_" })
+    if ($refused)
+    {
+        throw "-Backend None has no pictures and no graphics card, and is never an acceptance run. Remove $($refused -join ', ')."
+    }
+    if ($DiagnosticPresents -eq 0 -and -not $PreflightOnly)
+    {
+        throw '-Backend None requires -DiagnosticPresents, which counts simulation ticks for this backend.'
+    }
+}
 if (($Backend -eq 'OpenGL' -and $ExpectedGPU -notmatch '^[0-9a-fA-F]{32}$') -or
-    ($Backend -eq 'Vulkan' -and $ExpectedGPU))
+    ($Backend -ne 'OpenGL' -and $ExpectedGPU))
 {
     throw 'OpenGL requires the expected Vulkan GPU UUID; Vulkan selects and records its own GPU.'
 }
@@ -113,6 +133,10 @@ if ($DisableBindingCache -and -not $PerfMode)
 {
     throw '-DisableBindingCache requires -PerfMode.'
 }
+if ($LogicalCores -gt 0 -and (-not $PerfMode -or $LogicalCores -gt [Environment]::ProcessorCount))
+{
+    throw "-LogicalCores requires -PerfMode and at most $([Environment]::ProcessorCount) CPU threads on this machine."
+}
 $captureFrames = $CaptureEvery -gt 0 -or $CaptureRange
 if ($FixedCaptureStep -and (-not $captureFrames -or $DiagnosticPresents -eq 0))
 {
@@ -133,6 +157,26 @@ if ($DiagnosticPresents -gt 0 -and $PSBoundParameters.ContainsKey('MinimumPresen
 if (($CameraScript -or $FreezeSimulation -or $captureFrames) -and $DiagnosticPresents -eq 0)
 {
     throw '-CameraScript, -FreezeSimulation, -CaptureEvery and -CaptureRange are restricted to diagnostic runs; full acceptance uses the scene camera.'
+}
+if ($ResetSimulationAt -gt 0 -and $DiagnosticPresents -eq 0)
+{
+    throw '-ResetSimulationAt is restricted to diagnostic runs; full acceptance runs the simulation uninterrupted.'
+}
+if ($ResetSimulationAt -gt 0 -and $ResetSimulationAt -ge $DiagnosticPresents)
+{
+    throw '-ResetSimulationAt must be less than -DiagnosticPresents so at least one frame follows the reset.'
+}
+if ($ResetSimulationAt -gt 0 -and $EditorPaused)
+{
+    throw '-ResetSimulationAt cannot be combined with -EditorPaused: a Stopped editor has no simulation to reset.'
+}
+if ($ResetSimulationAt -gt 0 -and $CameraScript)
+{
+    throw '-ResetSimulationAt cannot be combined with -CameraScript: the reset restores the player camera the script drives.'
+}
+if ($ResetSimulationAt -gt 0 -and $FixedCaptureStep)
+{
+    throw '-ResetSimulationAt cannot be combined with -FixedCaptureStep: the reset zeroes scene time while the fixed capture clock follows the present count.'
 }
 if ($CameraStepUS -gt 0 -and -not $CameraScript)
 {
@@ -175,12 +219,14 @@ $script:ValidationArguments = @()
 if ($PSBoundParameters.ContainsKey('BestPractices')) { $script:ValidationArguments += "--smokeBestPractices=$($BestPractices.ToLowerInvariant())" }
 if ($PSBoundParameters.ContainsKey('SyncValidation')) { $script:ValidationArguments += "--smokeSyncValidation=$($SyncValidation.ToLowerInvariant())" }
 if ($PSBoundParameters.ContainsKey('SyncDebugOutput')) { $script:ValidationArguments += "--smokeSyncDebugOutput=$($SyncDebugOutput.ToLowerInvariant())" }
-$script:EffectiveBestPractices = -not $PerfMode -and $BestPractices -eq 'On'
+$script:EffectiveBestPractices = $Backend -ne 'None' -and -not $PerfMode -and $BestPractices -eq 'On'
 $script:EffectiveSyncValidation = -not $PerfMode -and $Backend -eq 'Vulkan' -and $SyncValidation -eq 'On'
 $script:EffectiveSyncDebugOutput = -not $PerfMode -and $Backend -eq 'OpenGL' -and $SyncDebugOutput -eq 'On'
 $script:SmokeWarmupPresents = 60
+$script:DebuggerCheckSeconds = 60 # CDB can need more than 15 s on a busy PC
 $script:MidFrameAllocationsLower = $MidFrameAllocations.ToLowerInvariant()
 $script:TargetPresents = if ($DiagnosticPresents -gt 0) { $DiagnosticPresents } else { $MinimumPresents }
+$script:ProgressUnit = if ($Backend -eq 'None') { 'ticks' } else { 'presents' }
 if ($MidFrameAllocations -ne 'Off')
 {
     if ($Configuration -eq 'Release')
@@ -212,6 +258,7 @@ if ($script:Root.Contains('"') -or $script:Root.Contains('%') -or $script:Repo.C
 $script:StatePath = Join-Path $script:Root 'state.json'
 $script:Timeline = Join-Path $script:Root 'timeline.log'
 $script:gpuSlot = $null
+$script:SessionExecutable = ''
 $script:ReportedDiagnosticsAttempt = ''
 $script:ReportedGPU = $false
 $script:ReportedSPIRVSupport = $false
@@ -229,15 +276,33 @@ try
     $repoHash = [BitConverter]::ToString($hashAlgorithm.ComputeHash([Text.Encoding]::UTF8.GetBytes($script:Repo.ToLowerInvariant()))).Replace('-', '').Substring(0, 20)
 }
 finally { $hashAlgorithm.Dispose() }
+# Runs from one checkout share its build and logs, so a second one waits here
+$globalLock = $null
+$nextNotice = [DateTime]::UtcNow
 try
 {
-    $globalLock = [IO.File]::Open((Join-Path ([IO.Path]::GetTempPath()) ("divide-vulkan-smoke-$repoHash.lock")),
-                                  [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    while ($null -eq $globalLock)
+    {
+        try
+        {
+            $globalLock = [IO.File]::Open((Join-Path ([IO.Path]::GetTempPath()) ("divide-vulkan-smoke-$repoHash.lock")),
+                                          [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+        }
+        catch [IO.IOException]
+        {
+            if (($_.Exception.HResult -band 0xffff) -ne 32) { throw }
+            if ([DateTime]::UtcNow -ge $nextNotice)
+            {
+                Write-Host "$([DateTime]::Now.ToString('HH:mm')) Another smoke run uses the checkout '$script:Repo'. Waiting for it to finish."
+                $nextNotice = [DateTime]::UtcNow.AddMinutes(1)
+            }
+            Start-Sleep -Seconds 1
+        }
+    }
 }
-catch
+finally
 {
-    $lock.Dispose()
-    throw
+    if ($null -eq $globalLock) { $lock.Dispose() }
 }
 
 try
@@ -528,16 +593,31 @@ exit $LASTEXITCODE
             {
                 if (-not $tracked.Process.WaitForExit(2000))
                 {
-                    $current = Get-Process -Id $tracked.Process.Id -ErrorAction Stop
-                    if ($current.StartTime.ToUniversalTime() -ne $tracked.Started -or
-                        -not [string]::Equals($current.Path, $tracked.Path, [StringComparison]::OrdinalIgnoreCase))
+                    # The open handle keeps the PID from being reused, so a PID that Get-Process no longer finds is our process closing
+                    $current = Get-Process -Id $tracked.Process.Id -ErrorAction SilentlyContinue
+                    $currentPath = if ($null -ne $current) { $current.Path }
+                    if ($null -ne $current -and
+                        ($current.StartTime.ToUniversalTime() -ne $tracked.Started -or
+                         (-not [string]::IsNullOrEmpty($currentPath) -and
+                          -not [string]::Equals($currentPath, $tracked.Path, [StringComparison]::OrdinalIgnoreCase))))
                     {
                         throw "Process identity changed for PID $($tracked.Process.Id); refusing to stop it."
                     }
-                    Stop-Process -Id $tracked.Process.Id -Force -ErrorAction Stop
-                    if (-not $tracked.Process.WaitForExit(5000))
+                    if ([string]::IsNullOrEmpty($currentPath))
                     {
-                        throw "Owned process $($tracked.Process.Id) did not terminate."
+                        # Windows reports no path for a closing process. Without a path the process is not stopped, only waited for
+                        if (-not $tracked.Process.WaitForExit(30000))
+                        {
+                            throw "Owned process $($tracked.Process.Id) is still closing."
+                        }
+                    }
+                    else
+                    {
+                        Stop-Process -Id $tracked.Process.Id -Force -ErrorAction Stop
+                        if (-not $tracked.Process.WaitForExit(5000))
+                        {
+                            throw "Owned process $($tracked.Process.Id) did not terminate."
+                        }
                     }
                 }
             }
@@ -751,16 +831,27 @@ exit $LASTEXITCODE
         return $true
     }
 
-    function Get-TargetMetadata([string] $BuildDirectory, [string] $Name)
+    function Get-CodeModelPath([string] $BuildDirectory)
     {
         $reply = Join-Path $BuildDirectory '.cmake\api\v1\reply'
+        if (-not [IO.Directory]::Exists($reply)) { return $null }
         $index = Get-ChildItem -LiteralPath $reply -Filter 'index-*.json' -File |
                  Sort-Object LastWriteTimeUtc | Select-Object -Last 1
-        if ($null -eq $index) { throw 'CMake did not produce File API metadata.' }
+        if ($null -eq $index) { return $null }
         $indexData = Get-Content -LiteralPath $index.FullName -Raw | ConvertFrom-Json
         $codemodel = @($indexData.objects | Where-Object { $_.kind -eq 'codemodel' } | Select-Object -First 1)
-        if ($codemodel.Count -ne 1) { throw 'CMake codemodel is missing.' }
-        $model = Get-Content -LiteralPath (Join-Path $reply $codemodel[0].jsonFile) -Raw | ConvertFrom-Json
+        if ($codemodel.Count -ne 1) { return $null }
+        $path = Join-Path $reply $codemodel[0].jsonFile
+        if (-not [IO.File]::Exists($path)) { return $null }
+        return $path
+    }
+
+    function Get-TargetMetadata([string] $BuildDirectory, [string] $Name)
+    {
+        $modelPath = Get-CodeModelPath $BuildDirectory
+        if ($null -eq $modelPath) { throw 'CMake codemodel is missing.' }
+        $reply = Split-Path -Parent $modelPath
+        $model = Get-Content -LiteralPath $modelPath -Raw | ConvertFrom-Json
         $config = @($model.configurations | Where-Object { $_.name -eq $Configuration })
         if ($config.Count -ne 1) { throw "CMake $Configuration configuration is missing or ambiguous." }
         $target = @($config[0].targets | Where-Object { $_.name -eq $Name })
@@ -838,6 +929,12 @@ exit $LASTEXITCODE
                 Copy-Item -LiteralPath $source -Destination (Join-Path $Destination $name)
             }
         }
+        [IO.File]::WriteAllText((Join-Path $Destination 'complete'), '')
+    }
+
+    function Test-LogsCopied([string] $Attempt)
+    {
+        return [IO.File]::Exists([IO.Path]::Combine($Attempt, 'logs-after', 'complete'))
     }
 
     function Save-SourceState([string] $Attempt)
@@ -856,7 +953,7 @@ exit $LASTEXITCODE
                                 'Source\Core\RenderSmokeTest.cpp',
                                 'Source\UnitTests\Test-Engine\RenderSmokeTests.cpp',
                                 'Tools\Diagnostics\VulkanRecoveryProbe.cpp', 'Tools\Smoke\FrameworkSmokeTest.ps1',
-                                'Config\Config.xml', 'Config\KeyBindings.xml', 'Config\Editor\Editor.xml', 'Config\Editor\ImGui.ini'))
+                                'Config\Config.xml', 'Config\KeyBindings.xml', 'Config\Editor\Editor.xml'))
         {
             $source = Join-Path $script:Repo $relative
             if ([IO.File]::Exists($source))
@@ -870,7 +967,7 @@ exit $LASTEXITCODE
 
     function Enter-SmokeGpuQueue([switch] $Recovery)
     {
-        if ($null -ne $script:gpuSlot) { return }
+        if ($Backend -eq 'None' -or $null -ne $script:gpuSlot) { return }
 
         # One queue per Windows account, shared across worktrees and both graphics APIs.
         $directory = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Divide\SmokeQueue'
@@ -953,6 +1050,7 @@ exit $LASTEXITCODE
 
     function Set-SmokeGpuOwner
     {
+        if ($Backend -eq 'None') { return }
         # Publish before launch. If the supervisor is killed, only this investigation
         # can classify the interrupted attempt and run any required recovery probe.
         $pending = Join-Path ([IO.Path]::GetDirectoryName($script:gpuSlot.Name)) 'recovery.pending'
@@ -966,7 +1064,48 @@ exit $LASTEXITCODE
 
     function Clear-SmokeGpuOwner
     {
+        if ($Backend -eq 'None') { return }
         [IO.File]::Delete((Join-Path ([IO.Path]::GetDirectoryName($script:gpuSlot.Name)) 'recovery.pending'))
+    }
+
+    # Sharing delete lets the file's owner replace or remove it during the read
+    function Read-SharedText([string] $Path)
+    {
+        $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete')
+        try { return [IO.StreamReader]::new($stream).ReadToEnd() }
+        finally { $stream.Dispose() }
+    }
+
+    # A resumed graphics run still collects its logs from this checkout, and a None run would overwrite them
+    function Assert-NoUncollectedLogs([string] $QueueDirectory)
+    {
+        if ($Backend -ne 'None') { return }
+        for ($try = 1; ; $try++)
+        {
+            $owner = 'unknown'
+            try
+            {
+                $owner = Read-SharedText ([IO.Path]::Combine($QueueDirectory, 'recovery.pending'))
+                $interrupted = Read-SharedText ([IO.Path]::Combine($owner, 'state.json')) | ConvertFrom-Json
+                break
+            }
+            # The run that owns the marker can finish and remove it at any moment
+            catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { return }
+            catch [IO.IOException], [UnauthorizedAccessException]
+            {
+                if ($try -eq 20)
+                {
+                    throw "Cannot tell whether the interrupted graphics run at '$owner' still has its logs in this checkout: $($_.Exception.Message)"
+                }
+                Start-Sleep -Milliseconds 100
+            }
+        }
+        if ($interrupted.phase -eq 'running' -and
+            ([string]$interrupted.renderer).StartsWith($script:Repo + '\', [StringComparison]::OrdinalIgnoreCase) -and
+            -not (Test-LogsCopied $interrupted.attempt))
+        {
+            throw "The logs of an interrupted graphics run are still in this checkout. Resume the supervisor at '$owner' first."
+        }
     }
 
     function Assert-NoConflictingRenderer([string] $Executable, [switch] $ThisCheckoutOnly)
@@ -1394,7 +1533,8 @@ exit $LASTEXITCODE
             foreach ($line in (Get-Content -LiteralPath $events -Encoding UTF8))
             {
                 if ($line -eq 'SCENE_READY') { $progress.Ready = $true }
-                elseif ($line -match '^PRESENT count=(\d+)') { $progress.Presents = [int]$matches[1] }
+                # The None backend counts simulation ticks as its progress
+                elseif ($line -match '^(?:PRESENT|TICK) count=(\d+)') { $progress.Presents = [int]$matches[1] }
                 elseif ($line -eq 'CAPTURE_COMPLETE') { $progress.Capture = $true }
                 elseif ($line -match '^WINDOW_CAPTURE_COMPLETE ') { $progress.WindowCapture = $true }
                 elseif ($line -match '^GPU uuid=([0-9a-fA-F]{32}) name=(.*)$')
@@ -1472,7 +1612,7 @@ exit $LASTEXITCODE
                     {
                         $eventName = if ($event.Groups[1].Success) { $event.Groups[1].Value.ToLowerInvariant() } else { 'breakpoint' }
                         $symbol = $location.Groups[1].Value
-                        if ($symbol -like 'Divide_Framework!*') { $symbol = $symbol -replace '\+0x[0-9a-fA-F]+$', '' }
+                        if ($symbol -match '^Divide_Framework(_None)?!') { $symbol = $symbol -replace '\+0x[0-9a-fA-F]+$', '' }
                         $raw = "debugger:${eventName}:$symbol"
                         $debuggerSignature = $true
                         if ($eventName -in @('breakpoint', '80000003'))
@@ -1533,7 +1673,7 @@ exit $LASTEXITCODE
         $messageID = if ($debuggerSignature) { 'debugger' }
                      elseif ($fields.ContainsKey('message_id')) { $fields['message_id'] }
                      else { $Kind }
-        $stable = ($raw -split "`r?`n" | Where-Object { $_ -notmatch '^(run_id|presents|thread|object type)=' }) -join "`n"
+        $stable = ($raw -split "`r?`n" | Where-Object { $_ -notmatch '^(run_id|presents|ticks|thread|object type)=' }) -join "`n"
         if (-not $debuggerSignature)
         {
             $stable = $stable -replace '0x[0-9a-fA-F]+', '<handle>' -replace '\b[0-9]{6,}\b', '<number>'
@@ -1564,7 +1704,7 @@ exit $LASTEXITCODE
 
     function Test-DeviceFailure([string] $Kind)
     {
-        return $Kind -in @('device_lost', 'gpu_hang', 'gpu_crash', 'driver_reset', 'render_timeout', 'shutdown_timeout')
+        return $Backend -ne 'None' -and $Kind -in @('device_lost', 'gpu_hang', 'gpu_crash', 'driver_reset', 'render_timeout', 'shutdown_timeout')
     }
 
     function Wait-GPURecovery([string] $GPU, [string] $Probe, [string] $Attempt)
@@ -1664,7 +1804,7 @@ exit $LASTEXITCODE
               $Fixture, 'owned', $ownershipMarker) $Directory
         try
         {
-            $deadline = [DateTime]::UtcNow.AddSeconds(15)
+            $deadline = [DateTime]::UtcNow.AddSeconds($script:DebuggerCheckSeconds)
             $confirmed = $false
             $markerReadError = ''
             while (-not $ownership.Process.HasExited -and [DateTime]::UtcNow -lt $deadline)
@@ -1704,7 +1844,7 @@ exit $LASTEXITCODE
                 throw 'The debugger ownership fixture did not become ready.'
             }
             [DivideSmoke.Job]::BreakOwned($ownership.Job, [int]$pidText)
-            $deadline = [DateTime]::UtcNow.AddSeconds(15)
+            $deadline = [DateTime]::UtcNow.AddSeconds($script:DebuggerCheckSeconds)
             while (-not $ownership.Process.HasExited -and [DateTime]::UtcNow -lt $deadline)
             {
                 Show-OwnedOutput $ownership
@@ -1722,7 +1862,7 @@ exit $LASTEXITCODE
 
         $debugged = Start-OwnedProcess (Join-Path $Directory 'debugger-process') $Debugger `
             @('-y', (Split-Path -Parent $Fixture), '-G', '-logo', $debugLog, '-cf', $commands, $Fixture, 'break', $marker) $Directory
-        $result = Wait-OwnedProcess $debugged 15
+        $result = Wait-OwnedProcess $debugged $script:DebuggerCheckSeconds
         $markerText = if ([IO.File]::Exists($marker)) { [IO.File]::ReadAllText($marker) } else { '' }
         $transcript = if ([IO.File]::Exists($debugLog)) { [IO.File]::ReadAllText($debugLog) } else { '' }
         if ($result.TimedOut -or $markerText -notmatch 'before' -or $markerText -match 'resumed' -or
@@ -1738,7 +1878,7 @@ exit $LASTEXITCODE
         New-DebuggerScript $abortCommands $abortDump
         $abort = Start-OwnedProcess (Join-Path $Directory 'abort-process') $Debugger `
             @('-y', (Split-Path -Parent $Fixture), '-G', '-logo', $abortLog, '-cf', $abortCommands, $Fixture, 'abort') $Directory
-        $abortResult = Wait-OwnedProcess $abort 15
+        $abortResult = Wait-OwnedProcess $abort $script:DebuggerCheckSeconds
         $abortTranscript = if ([IO.File]::Exists($abortLog)) { [IO.File]::ReadAllText($abortLog) } else { '' }
         if ($abortResult.TimedOut -or $abortTranscript -notmatch '(?m)^SMOKE_DEBUGGER_FAILURE\r?$' -or
             $abortTranscript -notmatch 'ucrtbased!abort' -or -not [IO.File]::Exists($abortDump))
@@ -1750,7 +1890,7 @@ exit $LASTEXITCODE
         $successLog = Join-Path $Directory 'success-debugger.log'
         $normal = Start-OwnedProcess (Join-Path $Directory 'normal-process') $Debugger `
             @('-y', (Split-Path -Parent $Fixture), '-G', '-logo', $successLog, '-cf', $commands, $Fixture, 'success') $Directory
-        $normalResult = Wait-OwnedProcess $normal 15
+        $normalResult = Wait-OwnedProcess $normal $script:DebuggerCheckSeconds
         $normalTranscript = if ([IO.File]::Exists($successLog)) { [IO.File]::ReadAllText($successLog) } else { '' }
         if ($normalResult.TimedOut -or $normalResult.ExitCode -ne 0 -or
             $normalTranscript -notmatch '(?im)^Last event: [^\r\n]*Exit process [^\r\n]*, code (?:0|0x0+)\s*$')
@@ -1783,6 +1923,8 @@ exit $LASTEXITCODE
 
     function Record-DisplayReset([string] $Attempt, [DateTime] $Since)
     {
+        # Another program's display reset says nothing about a session that uses no graphics card
+        if ($Backend -eq 'None') { return $false }
         $path = Join-Path $Attempt 'display-reset.json'
         if ([IO.File]::Exists($path)) { return $true }
         $event = Get-DisplayReset $Since
@@ -1866,12 +2008,15 @@ exit $LASTEXITCODE
                 {
                     $lastCount = $progress.Presents
                     $lastProgress = $now
-                    Write-Timeline "Scene presents: $lastCount."
+                    Write-Timeline "Scene $script:ProgressUnit`: $lastCount."
                 }
-                if ($progress.Capture -and $progress.WindowCapture -and $null -eq $captureTime)
+                $finished = if ($Backend -eq 'None') { $progress.Presents -ge $script:TargetPresents }
+                            else { $progress.Capture -and $progress.WindowCapture }
+                if ($finished -and $null -eq $captureTime)
                 {
                     $captureTime = [DateTime]::UtcNow
-                    Write-Timeline 'Scene and editor images captured; waiting for normal shutdown.'
+                    if ($Backend -eq 'None') { Write-Timeline 'The simulation ticks are complete; waiting for normal shutdown.' }
+                    else { Write-Timeline 'Scene and editor images captured; waiting for normal shutdown.' }
                 }
                 if ([IO.File]::Exists((Join-Path $Attempt 'failure.txt')) -and $null -eq $failureTime)
                 {
@@ -1910,7 +2055,7 @@ exit $LASTEXITCODE
                 {
                     if (($now - $lastProgress).TotalSeconds -ge 30)
                     {
-                        $reason = 'gpu_hang'
+                        $reason = if ($Backend -eq 'None') { 'simulation_hang' } else { 'gpu_hang' }
                         $terminate = $true
                         break
                     }
@@ -1921,7 +2066,9 @@ exit $LASTEXITCODE
                         break
                     }
                 }
-                if ($null -eq $failureTime -and $null -ne $captureTime -and ($now - $captureTime).TotalSeconds -ge 60)
+                # Echoing a large teardown log can outlast the limit after the process has already exited
+                if ($null -eq $failureTime -and $null -ne $captureTime -and ($now - $captureTime).TotalSeconds -ge 60 -and
+                    -not $Owned.Process.HasExited)
                 {
                     $reason = 'shutdown_timeout'
                     $terminate = $true
@@ -1939,7 +2086,7 @@ exit $LASTEXITCODE
             {
                 $exitCode = 124
                 if ($Debugger -and $ownershipVerified -and
-                    $reason -in @('startup_timeout', 'gpu_hang', 'render_timeout', 'shutdown_timeout'))
+                    $reason -in @('startup_timeout', 'gpu_hang', 'simulation_hang', 'render_timeout', 'shutdown_timeout'))
                 {
                     try
                     {
@@ -1971,13 +2118,46 @@ exit $LASTEXITCODE
         return [PSCustomObject]@{ ExitCode = $exitCode; Reason = $reason; Debugging = [bool]$Debugger; OwnershipVerified = $ownershipVerified }
     }
 
+    # The engine writes its result before the process has ended, so a crash after that shows only here
+    function Test-CleanExit([string] $Attempt, $ProcessResult)
+    {
+        if ($ProcessResult.ExitCode -ne 0) { return $false }
+        if (-not $ProcessResult.Debugging) { return $true }
+        $debugLog = Join-Path $Attempt 'debugger.log'
+        return [IO.File]::Exists($debugLog) -and
+               [IO.File]::ReadAllText($debugLog) -match '(?im)^Last event: [^\r\n]*Exit process [^\r\n]*, code (?:0|0x0+)\s*$'
+    }
+
+    # A session without pictures: the scene loaded, its simulation ticks ran, the exit was clean and nothing was logged as an error.
+    function Confirm-SessionResult([string] $Attempt, [string] $RunID, $ProcessResult)
+    {
+        $result = Read-KeyValues (Join-Path $Attempt 'result.txt')
+        $progress = Get-Progress $Attempt
+        if ([IO.File]::Exists((Join-Path $Attempt 'failure.txt')) -or $ProcessResult.Reason -or
+            -not (Test-CleanExit $Attempt $ProcessResult) -or -not $ProcessResult.OwnershipVerified -or -not $result.ContainsKey('run_id') -or
+            $result['run_id'] -ne $RunID -or $result['status'] -ne 'success' -or $result['backend'] -ne 'None' -or
+            $result['target'] -ne [string]$script:TargetPresents -or [int]$result['ticks'] -lt $script:TargetPresents -or
+            -not $progress.Ready -or $progress.Presents -lt $script:TargetPresents)
+        {
+            return $false
+        }
+        $errorLog = Join-Path $Attempt 'logs-after\errors.log'
+        if (-not [IO.File]::Exists($errorLog) -or (Get-Item -LiteralPath $errorLog).Length -gt 0)
+        {
+            Write-Timeline "The session logged errors, or left no error log: $errorLog"
+            return $false
+        }
+        return $true
+    }
+
     function Confirm-Result([string] $Attempt, [string] $RunID, $ProcessResult)
     {
+        if ($Backend -eq 'None') { return Confirm-SessionResult $Attempt $RunID $ProcessResult }
         $result = Read-KeyValues (Join-Path $Attempt 'result.txt')
         $progress = Get-Progress $Attempt
         if ([IO.File]::Exists((Join-Path $Attempt 'failure.txt')) -or
             (Get-FailureKind $Attempt '') -eq 'gpu_crash' -or $ProcessResult.Reason -or
-            $ProcessResult.ExitCode -ne 0 -or -not $ProcessResult.OwnershipVerified -or -not $result.ContainsKey('run_id') -or
+            -not (Test-CleanExit $Attempt $ProcessResult) -or -not $ProcessResult.OwnershipVerified -or -not $result.ContainsKey('run_id') -or
             $result['run_id'] -ne $RunID -or $result['status'] -ne 'success' -or
             $result['backend'] -ne $Backend -or -not $progress.GPU -or
             ($Backend -eq 'OpenGL' -and $progress.GPU -ne $ExpectedGPU) -or
@@ -1987,15 +2167,6 @@ exit $LASTEXITCODE
             $progress.Presents -lt $script:TargetPresents -or -not $progress.Capture -or -not $progress.WindowCapture)
         {
             return $false
-        }
-        if ($ProcessResult.Debugging)
-        {
-            $debugLog = Join-Path $Attempt 'debugger.log'
-            if (-not [IO.File]::Exists($debugLog) -or
-                [IO.File]::ReadAllText($debugLog) -notmatch '(?im)^Last event: [^\r\n]*Exit process [^\r\n]*, code (?:0|0x0+)\s*$')
-            {
-                return $false
-            }
         }
         if ($result['capture'] -ne 'scene.png' -or $result['window_capture'] -ne 'editor.png')
         {
@@ -2213,9 +2384,10 @@ exit $LASTEXITCODE
             Update-FailurePolicy $signature $progress.Presents $deviceLoss $attempt
         }
         Save-State
-        Write-Timeline "Recovered interrupted attempt: kind=$kind signature=$signature presents=$($progress.Presents)."
+        Write-Timeline "Recovered interrupted attempt: kind=$kind signature=$signature $script:ProgressUnit=$($progress.Presents)."
     }
 
+    Assert-NoUncollectedLogs (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Divide\SmokeQueue')
     $script:EventLogWarning = $false
     if ([IO.File]::Exists($script:StatePath))
     {
@@ -2510,7 +2682,7 @@ exit $LASTEXITCODE
             Enter-SmokeGpuQueue -Recovery
             $progress = Get-Progress $script:State.attempt
             if ($progress.GPU) { $script:State.gpu = $progress.GPU }
-            if (-not [IO.Directory]::Exists((Join-Path $script:State.attempt 'logs-after')))
+            if (-not (Test-LogsCopied $script:State.attempt))
             {
                 Copy-Logs (Join-Path $script:State.attempt 'logs-after')
             }
@@ -2655,8 +2827,7 @@ exit $LASTEXITCODE
 
     $query = Join-Path $buildDirectory '.cmake\api\v1\query\client-divide-smoke\codemodel-v2'
     [IO.Directory]::CreateDirectory((Split-Path -Parent $query)) | Out-Null
-    $queryCreated = -not [IO.File]::Exists($query)
-    if ($queryCreated) { [IO.File]::WriteAllText($query, '') }
+    if (-not [IO.File]::Exists($query)) { [IO.File]::WriteAllText($query, '') }
 
     $probe = Join-Path $attempt 'VulkanRecoveryProbe.exe'
     $fixture = Join-Path $attempt 'DebuggerFixture.exe'
@@ -2727,7 +2898,7 @@ int main(int argc, char** argv)
     )
     if (-not $PreflightOnly)
     {
-        if ($queryCreated -or -not (Test-InstrumentedConfiguration $buildDirectory))
+        if ($null -eq (Get-CodeModelPath $buildDirectory) -or -not (Test-InstrumentedConfiguration $buildDirectory))
         {
             $buildLines += @(
                 ('cmake --preset ' + $script:ConfigurePreset + ' -DBUILD_TESTING_INTERNAL=ON -DRUN_TESTING_INTERNAL=OFF'),
@@ -2800,6 +2971,30 @@ int main(int argc, char** argv)
     $engine = Get-TargetMetadata $buildDirectory 'Divide-Framework'
     $tests = if ($SkipUnitTests) { $null } else { Get-TargetMetadata $buildDirectory 'Divide-Test-Engine' }
     Assert-NoConflictingRenderer $engine.Executable -ThisCheckoutOnly
+    if ($Backend -eq 'None')
+    {
+        # Supervisors in the GPU queue wait for every process named Divide-Framework. This session uses no graphics card,
+        # so it runs under its own name and nobody waits for it.
+        $sessionExecutable = Join-Path (Split-Path -Parent $engine.Executable) 'Divide-Framework-None.exe'
+        try
+        {
+            Assert-NoConflictingRenderer $sessionExecutable -ThisCheckoutOnly
+            $script:SessionExecutable = $sessionExecutable
+            [IO.File]::Delete($sessionExecutable)
+            try { New-Item -ItemType HardLink -Path $sessionExecutable -Value $engine.Executable -ErrorAction Stop | Out-Null }
+            catch { [IO.File]::Copy($engine.Executable, $sessionExecutable, $true) }
+        }
+        catch
+        {
+            # Nothing was launched, so this is neither an interrupted nor a used attempt
+            $script:State.attempts--
+            $script:State.phase = if ($approvedStalledNonDevice) { 'stopped_no_progress' } else { 'needs_fix' }
+            $script:State.stalledNonDeviceAttempt = ''
+            Save-State
+            throw
+        }
+        $engine.Executable = $sessionExecutable
+    }
     $script:State.probe = $probe
     $script:State.renderer = $engine.Executable
     $script:State.phase = 'testing'
@@ -2819,9 +3014,11 @@ int main(int argc, char** argv)
         editorPaused = [bool]$EditorPaused
         serialViewRecording = [bool]$SerialViewRecording
         disableBindingCache = [bool]$DisableBindingCache
+        logicalCores = if ($LogicalCores -gt 0) { $LogicalCores } else { $null }
         cameraScript = if ($CameraScript) { $CameraScript } else { $null }
         cameraStepUS = if ($CameraStepUS -gt 0) { $CameraStepUS } else { $null }
         freezeSimulation = [bool]$FreezeSimulation
+        resetSimulationAt = if ($ResetSimulationAt -gt 0) { $ResetSimulationAt } else { $null }
         fixedCaptureStep = [bool]$FixedCaptureStep
         captureEvery = if ($CaptureEvery -gt 0) { $CaptureEvery } else { $null }
         captureRange = if ($CaptureRange) { $CaptureRange } else { $null }
@@ -2865,9 +3062,10 @@ int main(int argc, char** argv)
     $script:State.phase = 'queued'
     Save-State
     Enter-SmokeGpuQueue
-    Assert-NoConflictingRenderer $engine.Executable
-    $smokeMode = if ($Backend -eq 'OpenGL') { '--frameworkSmokeTest=OpenGL' } else { '--frameworkSmokeTest=Vulkan' }
-    $arguments = @($smokeMode, '--smokeWindowCapture', '--smokeSupervisorGate',
+    Assert-NoConflictingRenderer $engine.Executable -ThisCheckoutOnly:($Backend -eq 'None')
+    $smokeMode = switch ($Backend) { 'OpenGL' { '--frameworkSmokeTest=OpenGL' } 'None' { '--frameworkSmokeTest=None' } default { '--frameworkSmokeTest=Vulkan' } }
+    $windowCapture = @(if ($Backend -ne 'None') { '--smokeWindowCapture' })
+    $arguments = @($smokeMode) + $windowCapture + @('--smokeSupervisorGate',
                    "--smokeOutput=$attempt", "--smokeRun=$runID", "--smokeFrames=$script:TargetPresents")
     if ($Backend -eq 'OpenGL') { $arguments += "--smokeExpectedGPU=$ExpectedGPU" }
     if ($OpenGLShaderInput -eq 'SPIRV') { $arguments += '--enableSPIRVForOpenGL' }
@@ -2882,6 +3080,7 @@ int main(int argc, char** argv)
     if ($GpuScopeTimings) { $arguments += '--smokeGpuScopeTimings' }
     if ($SerialViewRecording) { $arguments += '--smokeSerialViewRecording' }
     if ($DisableBindingCache) { $arguments += '--smokeDisableBindingCache' }
+    if ($LogicalCores -gt 0) { $arguments += "--smokeLogicalCores=$LogicalCores" }
     if ($Music) { $arguments += '--smokeMusic' }
     if ($MSAASamples -ge 0) { $arguments += "--smokeMSAASamples=$MSAASamples" }
     $arguments += $script:ValidationArguments
@@ -2889,6 +3088,7 @@ int main(int argc, char** argv)
     if ($CameraScript) { $arguments += "--smokeCameraScript=$CameraScript" }
     if ($CameraStepUS -gt 0) { $arguments += "--smokeCameraStepUS=$CameraStepUS" }
     if ($FreezeSimulation) { $arguments += '--smokeFreezeSimulation' }
+    if ($ResetSimulationAt -gt 0) { $arguments += "--smokeResetSimulationAt=$ResetSimulationAt" }
     if ($FixedCaptureStep) { $arguments += '--smokeFixedCaptureStep' }
     if ($CaptureEvery -gt 0) { $arguments += "--smokeCaptureEvery=$CaptureEvery" }
     if ($CaptureRange) { $arguments += "--smokeCaptureRange=$CaptureRange" }
@@ -2942,7 +3142,10 @@ int main(int argc, char** argv)
     if (Confirm-Result $attempt $runID $processResult)
     {
         Clear-SmokeGpuOwner
-        [IO.File]::Move((Join-Path $attempt 'editor.pending.png'), (Join-Path $attempt 'editor.png'))
+        if ($Backend -ne 'None')
+        {
+            [IO.File]::Move((Join-Path $attempt 'editor.pending.png'), (Join-Path $attempt 'editor.png'))
+        }
         $script:State.phase = if ($DiagnosticPresents -gt 0) { 'needs_fix' } else { 'success' }
         $script:State.stalledNonDeviceAttempt = ''
         if ($DiagnosticPresents -gt 0)
@@ -2962,7 +3165,14 @@ int main(int argc, char** argv)
         Save-State
         if ($DiagnosticPresents -gt 0)
         {
-            Write-Timeline "The $Backend diagnostic completed after $script:TargetPresents presents and clean shutdown; the 300-present contract remains outstanding."
+            if ($Backend -eq 'None')
+            {
+                Write-Timeline "The session check completed after $script:TargetPresents ticks with a clean exit and an empty error log. It is not a render smoke."
+            }
+            else
+            {
+                Write-Timeline "The $Backend diagnostic completed after $script:TargetPresents presents and clean shutdown; the 300-present contract remains outstanding."
+            }
         }
         else
         {
@@ -2971,12 +3181,26 @@ int main(int argc, char** argv)
         exit 0
     }
 
+    $reset = Record-DisplayReset $attempt $renderer.Started
+    $userResult = Read-KeyValues (Join-Path $attempt 'result.txt')
+    if (-not $reset -and -not $failure.ContainsKey('kind') -and -not $processResult.Reason -and $processResult.OwnershipVerified -and
+        (Test-CleanExit $attempt $processResult) -and $userResult['run_id'] -eq $runID -and
+        $userResult['status'] -eq 'user_closed' -and (Get-FailureKind $attempt '') -ne 'gpu_crash')
+    {
+        Clear-SmokeGpuOwner
+        # The approved diagnostic after a stalled repair loop is spent; the stall stop stays in effect
+        $script:State.phase = if ($approvedStalledNonDevice) { 'stopped_no_progress' } else { 'stopped_by_user' }
+        if ($approvedStalledNonDevice) { $script:State.stalledNonDeviceAttempt = '' }
+        Save-State
+        Write-Timeline "The user closed the $Backend renderer after $($progress.Presents) $script:ProgressUnit and it shut down cleanly; the attempt is neither a pass nor a failure and needs no recovery."
+        exit 3
+    }
+
     $fallbackKind = if ($failure.ContainsKey('kind')) { $failure['kind'] }
                     elseif ($processResult.Reason) { $processResult.Reason }
                     else { 'unexpected_exit' }
     $kind = Get-FailureKind $attempt $fallbackKind
     $deviceLoss = Test-DeviceFailure $kind
-    $reset = Record-DisplayReset $attempt $renderer.Started
     if ($reset -and -not $deviceLoss)
     {
         $kind = 'driver_reset'
@@ -3021,7 +3245,7 @@ int main(int argc, char** argv)
     if ($needsRecovery -and $approvedStalledNonDevice) { $script:State.recoveryContinuation = 'stopped_no_progress' }
     $allocExcess = if ($null -ne $allocFailure) { $allocFailure.ExcessVector } else { $null }
     Update-FailurePolicy $signature $progress.Presents $deviceLoss $attempt $allocExcess
-    Write-Timeline "Attempt failed: kind=$kind signature=$signature presents=$($progress.Presents)."
+    Write-Timeline "Attempt failed: kind=$kind signature=$signature $script:ProgressUnit=$($progress.Presents)."
     if ($needsRecovery)
     {
         $stopForNoProgress = $script:State.phase -eq 'stopped_no_progress'
@@ -3047,6 +3271,11 @@ int main(int argc, char** argv)
 finally
 {
     if ($null -ne $script:gpuSlot) { $script:gpuSlot.Dispose() }
+    if ($script:SessionExecutable)
+    {
+        try { [IO.File]::Delete($script:SessionExecutable) }
+        catch { Write-Host "Could not delete '$script:SessionExecutable'; the next run replaces it. $($_.Exception.Message)" }
+    }
     $globalLock.Dispose()
     $lock.Dispose()
 }

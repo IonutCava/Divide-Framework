@@ -1,25 +1,31 @@
 
 
 #include "Headers/NodePreviewWindow.h"
-#include "Editor/Headers/Utils.h"
+#include "Rendering/Camera/Headers/Camera.h"
 
 #include "Editor/Headers/Editor.h"
 #include "Editor/Widgets/Headers/ImGuiExtensions.h"
 
 #include "Core/Headers/PlatformContext.h"
+#include "Core/Headers/RenderResolution.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 
 #include "Platform/Headers/DisplayWindow.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
+#include "Utility/Headers/Localization.h"
 
 #include <imgui_internal.h>
-#include <IconsForkAwesome.h>
 
 namespace Divide
 {
     namespace
     {
+        [[nodiscard]] F32 SinHalfFittingAngle( const Camera& camera )
+        {
+            return std::sin( Angle::to_RADIANS( std::min( camera.snapshot()._fov, camera.getHorizontalFoV() ) ) * 0.5f );
+        }
+
         void DrawEmptyPreviewMessage( const Rect<I32>& imageRect )
         {
             if ( imageRect.z <= 0 || imageRect.w <= 0 )
@@ -27,11 +33,11 @@ namespace Divide
                 return;
             }
 
-            constexpr std::array<const char*, 3u> lines
+            const std::array<const char*, 3u> lines
             {
-                "No node to preview",
-                "Pause the simulation and select a model, primitive",
-                "or particle emitter in the Solution Explorer."
+                LOCALE_TEXT( "EDITOR_NODE_PREVIEW_EMPTY_LINE1" ),
+                LOCALE_TEXT( "EDITOR_NODE_PREVIEW_EMPTY_LINE2" ),
+                LOCALE_TEXT( "EDITOR_NODE_PREVIEW_EMPTY_LINE3" )
             };
 
             ImDrawList* drawList = ImGui::GetWindowDrawList();
@@ -45,6 +51,20 @@ namespace Divide
                 y += lineHeight;
             }
         }
+
+        void DrawPreviewTexture( const Handle<Texture> image )
+        {
+            const ImVec2 cursor    = ImGui::GetCursorPos();
+            const ImVec2 available = ImGui::GetContentRegionAvail();
+            const ImVec2 imageSize( to_F32( Get( image )->width() ), to_F32( Get( image )->height() ) );
+            const F32    scale     = std::min( available.x / imageSize.x, available.y / imageSize.y );
+            if ( scale > 0.f )
+            {
+                const bool flipImages = !ImageTools::UseUpperLeftOrigin();
+                ImGui::SetCursorPos( cursor + ( available - imageSize * scale ) * 0.5f );
+                ImGui::Image( to_TexID( image ), imageSize * scale, { 0.f, flipImages ? 1.f : 0.f }, { 1.f, flipImages ? 0.f : 1.f } );
+            }
+        }
     }
 
     NodePreviewWindow::NodePreviewWindow( Editor& parent, const Descriptor& descriptor )
@@ -53,43 +73,83 @@ namespace Divide
         _originalName = descriptor.name;
     }
 
+    void NodePreviewWindow::UpdateCamera( Camera& camera,
+                                          const float3& centre,
+                                          const F32 radius,
+                                          const bool frameSubject )
+    {
+        if ( frameSubject && radius > EPSILON_F32 )
+        {
+            const F32 distance = radius * 1.1f / SinHalfFittingAngle( camera );
+            camera.minRadius( radius * 0.1f );
+            camera.maxRadius( distance * 10.f );
+            camera.curRadius( distance );
+            camera.setProjection( camera.snapshot()._fov, float2{ radius * 0.01f, camera.maxRadius() + radius * 2.f } );
+        }
+        camera.curRadius( std::clamp( camera.curRadius(), camera.minRadius(), camera.maxRadius() ) );
+        camera.setEye( centre - camera.viewMatrix().getForwardDirection() * camera.curRadius() );
+        camera.updateLookAt();
+    }
+
+    void NodePreviewWindow::ResizeCamera( Camera& camera, const F32 aspectRatio )
+    {
+        const F32 previous  = SinHalfFittingAngle( camera );
+        ResizePerspectiveCamera( camera, aspectRatio );
+        const F32 scale     = previous / SinHalfFittingAngle( camera );
+        const F32 farChange = camera.maxRadius() * ( scale - 1.f );
+        camera.curRadius( camera.curRadius() * scale );
+        camera.minRadius( camera.minRadius() * scale );
+        camera.maxRadius( camera.maxRadius() * scale );
+        camera.setProjection( camera.snapshot()._fov, camera.snapshot()._zPlanes + float2{ 0.f, farChange } );
+    }
+
+    void NodePreviewWindow::OrbitCamera( Camera& camera, const F32 xRel, const F32 yRel ) noexcept
+    {
+        if ( xRel != 0.f || yRel != 0.f )
+        {
+            // Drag deltas already integrate motion; Camera::rotate would scale them by frame time again.
+            const quatf yaw( WORLD_Y_AXIS, Angle::to_RADIANS( Angle::DEGREES_F{ xRel * Config::EditorPreview::ORBIT_DEGREES_PER_PIXEL } ) );
+            const quatf pitch( WORLD_X_AXIS, Angle::to_RADIANS( Angle::DEGREES_F{ yRel * Config::EditorPreview::ORBIT_DEGREES_PER_PIXEL } ) );
+            camera.setOrientation( pitch * camera.snapshot()._orientation * yaw );
+        }
+    }
+
+    void NodePreviewWindow::ZoomCamera( Camera& camera, const I32 ticks ) noexcept
+    {
+        if ( ticks != 0 )
+        {
+            camera.curRadius( std::clamp( camera.curRadius() * std::pow( Config::EditorPreview::ZOOM_STEP_PER_TICK, to_F32( ticks ) ),
+                                          camera.minRadius(),
+                                          camera.maxRadius() ) );
+        }
+    }
+
     void NodePreviewWindow::drawInternal()
     {
-        const RenderTarget* rt = _parent.getNodePreviewTarget()._rt;
-        const Handle<Texture> gameView = rt->getAttachment( RTAttachmentType::COLOUR )->texture();
+        const ImVec2 cursor     = ImGui::GetCursorPos();
+        const ImVec2 windowSize = ImGui::GetWindowSize();
+        _previewSize = vec2<U16>( to_U16( std::max( 1.f, windowSize.x - cursor.x ) ),
+                                  to_U16( std::max( 1.f, windowSize.y - cursor.y ) ) );
 
-        Attorney::EditorSceneViewWindow::editorEnableGizmo( _parent, true );
-        drawInternal( gameView );
-
-        if ( !_parent.nodePreviewHasNode() )
+        if ( _parent.nodePreviewHasNode() )
         {
-            DrawEmptyPreviewMessage( sceneRect( true ) );
+            const RenderTarget*   rt       = _parent.getNodePreviewTarget()._rt;
+            const Handle<Texture> gameView = rt->getAttachment( RTAttachmentType::COLOUR )->texture();
+            drawInternal( gameView, 0.f );
         }
-
-        bool enableGrid = _parent.infiniteGridEnabledNode();
-        if ( ImGui::Checkbox( ICON_FK_PLUS_SQUARE_O" Infinite Grid", &enableGrid ) )
+        else
         {
-            _parent.infiniteGridEnabledNode( enableGrid );
+            _imageMin     = _imageMax = ImVec2( 0.f, 0.f );
+            _sceneRect[0] = _sceneRect[1] = {};
+            if ( _parent.previewTexture() != INVALID_HANDLE<Texture> )
+            {
+                DrawPreviewTexture( _parent.previewTexture() );
+                return;
+            }
+            const ImRect& contentRect = ImGui::GetCurrentWindow()->ContentRegionRect;
+            DrawEmptyPreviewMessage( { to_I32( contentRect.Min.x ), to_I32( contentRect.Min.y ),
+                                       to_I32( contentRect.GetWidth() ), to_I32( contentRect.GetHeight() ) } );
         }
-
-        if ( ImGui::IsItemHovered() )
-        {
-            ImGui::SetTooltip( "Toggle the editor XZ grid on/off.\nGrid sizing is controlled in the \"Editor options\" window (under \"File\" in the menu bar)" );
-        }
-        ImGui::SameLine();
-
-        bool& renderSky = Attorney::EditorSceneViewWindow::nodePreviewRenderSky( _parent );
-        ImGui::Checkbox( "Render sky", &renderSky );
-        if ( ImGui::IsItemHovered() )
-        {
-            ImGui::SetTooltip( "Draw the scene's sky behind the node.\nTurn it off to use the background colour instead." );
-        }
-        ImGui::SameLine();
-
-        FColour3& bgColour = Attorney::EditorSceneViewWindow::nodePreviewBGColour( _parent );
-        ImGui::BeginDisabled( renderSky );
-        ImGui::ColorEdit3( "Background colour", bgColour._v, ImGuiColorEditFlags_NoInputs );
-        ImGui::EndDisabled();
     }
 
     bool NodePreviewWindow::button( const bool enabled, const char* label, const char* tooltip, const bool small )
@@ -106,19 +166,14 @@ namespace Divide
 
         if ( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
         {
-            ImGui::SetTooltip( tooltip );
+            ImGui::SetTooltip( "%s", tooltip );
         }
 
         return ret;
     }
 
-    void NodePreviewWindow::drawInternal( const Handle<Texture> tex, const F32 bottomReserve )
+    void NodePreviewWindow::DrawImage( ImDrawList& drawList, const Handle<Texture> image, const ImVec2 min, const ImVec2 max )
     {
-        PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
-
-        // Stays empty unless the image is added this frame, so nothing is drawn around last frame's bounds
-        _imageMin = _imageMax = ImVec2( 0.f, 0.f );
-
         static IMGUICallbackData defaultData{ ._flip = false };
         static IMGUICallbackData previewData{ ._flip = false, ._opaquePreview = true };
 
@@ -130,11 +185,28 @@ namespace Divide
             GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( *data->_cmdBuffer )->_fastData = IMGUICallbackToPushConstants( *data, false );
         };
 
+        const bool flipImages = !ImageTools::UseUpperLeftOrigin();
+        const ImVec2 uv0{ 0.f, flipImages ? 1.f : 0.f };
+        const ImVec2 uv1{ 1.f, flipImages ? 0.f : 1.f };
+        drawList.AddCallback( setPreviewState, &previewData );
+        drawList.AddImage( to_TexID( image ), min, max, uv0, uv1 );
+        drawList.AddCallback( setPreviewState, &defaultData );
+    }
+
+    void NodePreviewWindow::drawInternal( const Handle<Texture> tex, const F32 bottomReserve )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
+
+        // Stays empty unless the image is added this frame, so nothing is drawn or clicked around last frame's bounds
+        _imageMin = _imageMax = ImVec2( 0.f, 0.f );
+        _sceneRect[0] = _sceneRect[1] = Rect<I32>( 0, 0, 0, 0 );
+
         DIVIDE_ASSERT( tex != INVALID_HANDLE<Texture> );
 
 
         const ImVec2 curPos = ImGui::GetCursorPos();
-        const ImVec2 wndSz( ImGui::GetWindowSize().x - curPos.x - 30.0f, ImGui::GetWindowSize().y - curPos.y - bottomReserve );
+        const ImVec2 wndSz( ImGui::GetWindowSize().x - curPos.x - ( bottomReserve > 0.f ? 30.f : 0.f ), ImGui::GetWindowSize().y - curPos.y - bottomReserve );
+        _previewSize = vec2<U16>( to_U16( std::max( 1.f, wndSz.x ) ), to_U16( std::max( 1.f, wndSz.y ) ) );
 
         ImGuiWindow* window = ImGui::GetCurrentWindow();
         if ( wndSz.x <= 0.f || wndSz.y <= 0.f )
@@ -197,13 +269,7 @@ namespace Divide
             endPos.x = startPos.x + imageSz.x;
             endPos.y = startPos.y + imageSz.y;
 
-            const bool flipImages = !ImageTools::UseUpperLeftOrigin();
-            const ImVec2 uv0{ 0.f, flipImages ? 1.f : 0.f };
-            const ImVec2 uv1{ 1.f, flipImages ? 0.f : 1.f };
-
-            window->DrawList->AddCallback( setPreviewState, &previewData );
-            window->DrawList->AddImage( to_TexID(tex), startPos, endPos, uv0, uv1);
-            window->DrawList->AddCallback( setPreviewState, &defaultData );
+            DrawImage( *window->DrawList, tex, startPos, endPos );
 
             _imageMin = startPos;
             _imageMax = endPos;

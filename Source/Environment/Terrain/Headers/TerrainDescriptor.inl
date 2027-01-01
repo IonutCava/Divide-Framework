@@ -56,14 +56,29 @@ namespace Divide
             Util::Hash_combine( hash, grassMap._file, grassMap._channelMask );
         }
 
+        for ( const GrassClutterEntry& clutter : descriptor._grassClutter )
+        {
+            Util::Hash_combine( hash,
+                                clutter._albedo,
+                                clutter._normal,
+                                clutter._orm,
+                                clutter._share,
+                                clutter._scale,
+                                clutter._bend,
+                                clutter._patchSize );
+        }
+
         Util::Hash_combine( hash,
                             descriptor._active,
+                            descriptor._layerLookup,
                             descriptor._textureLayers,
                             descriptor._altitudeRange.x,
                             descriptor._altitudeRange.y,
                             descriptor._dimensions.x,
                             descriptor._dimensions.y,
-                            descriptor._startWidth
+                            descriptor._startWidth,
+                            descriptor._revision,
+                            descriptor._hasVegetation
                            );
 
         for ( U8 i = 0; i < descriptor._ringCount; ++i )

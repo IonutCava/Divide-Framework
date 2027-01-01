@@ -7,7 +7,7 @@
 /// Sound mixed one simulation tick at a time for frame captures that step the simulation slower than real time.
 namespace Divide::OfflineAudio
 {
-    /// Sample frames in one tick, rounded: a tick is a whole number of microseconds, so 33333 us stands for exactly 1600 frames at 48 kHz.
+    /// Rounded: a tick is a whole number of microseconds, so 33333 us stands for exactly 1600 frames at 48 kHz
     [[nodiscard]] constexpr size_t FramesPerTick( const U64 tickUS, const U32 frequencyHz ) noexcept
     {
         return to_size( ( tickUS * frequencyHz + 500'000u ) / 1'000'000u );
@@ -16,8 +16,10 @@ namespace Divide::OfflineAudio
     /// The largest sample payload a WAV file can describe
     constexpr size_t MAX_WAV_DATA_BYTES = to_size( U32_MAX ) - 36u;
 
-    /// A WAV file holding interleaved 32-bit float samples. Empty if the samples do not fit in one.
-    [[nodiscard]] inline std::string EncodeWav( const std::span<const F32> samples, const U16 channels, const U32 frequencyHz )
+    /// A WAV file of interleaved 32-bit float samples. Empty if they do not fit in one.
+    [[nodiscard]] inline std::string EncodeWav( const std::span<const F32> samples,
+                                                const U16 channels,
+                                                const U32 frequencyHz )
     {
         static_assert( std::endian::native == std::endian::little );
 

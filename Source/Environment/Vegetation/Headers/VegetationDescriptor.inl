@@ -45,7 +45,7 @@ inline F32 ReadVegetationTuning( const std::optional<std::string_view> text, con
     F32 value = fallback;
     if ( !XML::ParseValue( *text, value ) )
     {
-        Console::warnfn( "Vegetation setting [ {} ] has value [ {} ], which is not a number. Using [ {} ] instead.", key, *text, fallback );
+        Console::warnfn( LOCALE_STR( "WARN_VEGETATION_SETTING_HAS_VALUE_WHICH_NOT" ), key, *text, fallback );
         return fallback;
     }
     return value;
@@ -60,7 +60,7 @@ inline F32 ClampVegetationTuning( const char* name, const F32 value, const F32 f
     }
 
     const F32 clamped = std::isfinite( value ) ? std::clamp( value, minValue, maxValue ) : fallback;
-    Console::warnfn( "Vegetation setting [ {} ] = [ {} ] in {} is outside [ {}, {} ]. Using [ {} ].", name, value, source, minValue, maxValue, clamped );
+    Console::warnfn( LOCALE_STR( "WARN_VEGETATION_SETTING_OUTSIDE_USING" ), name, value, source, minValue, maxValue, clamped );
     return clamped;
 }
 
@@ -102,6 +102,29 @@ inline void GrassCameraPushSettings::loadFromXML( const XML::Node& pt )
     _springDamping = std::clamp( readPositive( "cameraPushSpringDamping", _springDamping ), MIN_SPRING_DAMPING, MAX_SPRING_DAMPING );
 }
 
+inline GrassGroundBlendSettings ReadGrassGroundBlend( const XML::Node& vegetationNode, const std::string_view source )
+{
+    const XML::Node groundBlend = vegetationNode.child( "groundBlend" );
+    const auto read = [&]( const char* name, const F32 fallback, const F32 minValue, const F32 maxValue )
+    {
+        const F32 value = ReadVegetationTuning( groundBlend.attribute( name ), name, fallback );
+        return ClampVegetationTuning( name, value, fallback, minValue, maxValue, source );
+    };
+
+    GrassGroundBlendSettings settings{};
+    settings._rootHeight    = read( "rootHeight", settings._rootHeight, GrassGroundBlendSettings::MIN_ROOT_HEIGHT, 1.f );
+    settings._rootStrength  = read( "rootStrength", settings._rootStrength, 0.f, 1.f );
+    settings._rootOcclusion = read( "rootOcclusion", settings._rootOcclusion, 0.f, 1.f );
+    settings._tintColour.r  = read( "tintRed", settings._tintColour.r, 0.f, 1.f );
+    settings._tintColour.g  = read( "tintGreen", settings._tintColour.g, 0.f, 1.f );
+    settings._tintColour.b  = read( "tintBlue", settings._tintColour.b, 0.f, 1.f );
+    settings._tintStrength  = read( "tintStrength", settings._tintStrength, 0.f, 1.f );
+    settings._tintStart     = read( "tintStart", settings._tintStart, 0.f, 1.f );
+    // The band may not end before it starts
+    settings._tintEnd       = read( "tintEnd", std::max( settings._tintEnd, settings._tintStart ), settings._tintStart, 1.f );
+    return settings;
+}
+
 inline XML::Document VegetationSavedSettings( const XML::Node& nodeXML )
 {
     XML::Document settings;
@@ -126,6 +149,11 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
         Util::Hash_combine( hash, layer._channelMask );
     }
 
+    for ( const GrassClutterCard& card : descriptor.grassClutter )
+    {
+        Util::Hash_combine( hash, card._share, card._scale, card._bend, card._patchSize, card._layer );
+    }
+
     if ( descriptor.treeMap )
     {
         Util::Hash_combine( hash, descriptor.treeMap->fullPath());
@@ -133,6 +161,7 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
 
     for ( U8 i = 0; i < descriptor.treeRotations.size(); ++i )
     {
+        Util::Hash_combine( hash, descriptor.trunkDimensions[i].x, descriptor.trunkDimensions[i].y );
         Util::Hash_combine( hash,
                             descriptor.treeRotations[i].x,
                             descriptor.treeRotations[i].y,
@@ -149,7 +178,18 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
                         descriptor.grassCameraPush._height,
                         descriptor.grassCameraPush._springFrequency,
                         descriptor.grassCameraPush._springDamping,
+                        descriptor.grassGroundBlend._tintColour.r,
+                        descriptor.grassGroundBlend._tintColour.g,
+                        descriptor.grassGroundBlend._tintColour.b,
+                        descriptor.grassGroundBlend._rootHeight,
+                        descriptor.grassGroundBlend._rootStrength,
+                        descriptor.grassGroundBlend._rootOcclusion,
+                        descriptor.grassGroundBlend._tintStrength,
+                        descriptor.grassGroundBlend._tintStart,
+                        descriptor.grassGroundBlend._tintEnd,
                         descriptor.billboardTextureArray,
+                        descriptor.billboardNormalArray,
+                        descriptor.billboardORMArray,
                         descriptor.treeScales.x,
                         descriptor.treeScales.y,
                         descriptor.treeScales.z,

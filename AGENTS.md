@@ -52,13 +52,14 @@ Read the matching guide before starting a task below, even if your agent's skill
 - Use LF line endings in every text file except `.bat` and `.cmd`; [.gitattributes](.gitattributes) enforces this. End files with a newline.
 - Reserve `DIVIDE_ASSERT` for programming errors. Use fatal unexpected-call macros only for unrecoverable paths. For broken content, log once, show an obvious placeholder and keep running. Remove temporary validation.
 - Require compatible licensing and attribution for external code and assets.
+- When a task needs an asset (model, texture, sound, music, animation, font), search for a free, human-made one with a compatible licence first. Generate one only when the search finds nothing suitable. Procedural content is exempt: geometry primitives, noise for images or sound, LUTs and similar patterns.
 
 ## Subsystem boundaries
 
 - Keep feature policy in the subsystem that owns it. Pass generic capabilities down to shared code. For example, vegetation selects its shader bindings and materials apply them without recognising feature names or asset paths.
 - Register new C++ scenes through [ScenePool](Source/Scenes/ScenePool.cpp). Keep loading scenes private until ready. Update readers and writers together and preserve imported hierarchy overrides.
 - Use owned snapshots for background navigation builds. Never mutate tiles in active use. Keep long bakes and texture encodes out of frame-thread task waits.
-- Keep Jolt types inside [the backend](Source/Physics/Jolt/). Preserve scale on pose write-back. Keep terrain and instanced vegetation static and avoid a body per tree.
+- Keep Jolt types inside [the backend](Source/Physics/Jolt/). Nodes describe their shapes through [CollisionGeometry](Source/Physics/Headers/CollisionGeometry.h) or [ManualCollider](Source/Physics/Headers/ManualCollider.h), so the backend never checks a node's type. Preserve scale on pose write-back. Keep terrain and instanced vegetation static and avoid a body per tree.
 - Name descriptor slots by their [slot enums](Source/Platform/Video/Headers/DescriptorSetsFwd.h), never by number, in registration, bindings and shaders. A new fixed slot needs a named entry.
 - Check actual GPU completion before reusing buffers. A mapped pointer or elapsed frame count is insufficient. Check [recording and submission dependencies](Docs/Decisions/0018-render-ordering.md) separately.
 - Distinguish window units from drawable pixels. Keep docking IDs stable and remove undo entries before their owners die. Respect [input ownership](Docs/Decisions/0017-input-ownership.md).
@@ -67,7 +68,7 @@ Read the matching guide before starting a task below, even if your agent's skill
 ## Features and games
 
 - Start game policy in its project. Promote shared code to `Source/` when a second scene or game needs it. Start with clearly marked greybox assets. Keep tuning in editable, reloadable scene data or scripts where practical.
-- Advance gameplay only on the [fixed simulation tick](Source/Core/Headers/LoopTimingData.h). Rendering reads simulation state. Keep simulation headless, seed randomness, route input through the game thread and support recording and replay. Use fixed time and offline audio for deterministic runs.
+- Advance gameplay only on the [fixed simulation tick](Source/Core/Headers/LoopTimingData.h). Rendering reads simulation state. Keep simulation headless, seed randomness with [RandomStream or RandomBits](Source/Core/Math/Headers/SeededRandom.h), route input through the game thread and support recording and replay. Use fixed time and offline audio for deterministic runs.
 - Follow the [world conventions](Docs/Decisions/0001-world-conventions.md). State frame-time and memory budgets per relevant hardware tier in the task. Expose counters for smoke runs, debug visualisation and an editor view where useful. Measure against those budgets.
 
 ## Build and validation

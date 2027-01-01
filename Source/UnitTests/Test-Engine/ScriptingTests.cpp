@@ -4,7 +4,9 @@
 #include "Scripting/Headers/Script.h"
 #include "Scripting/Headers/SceneScript.h"
 #include "Scripting/Headers/SceneScriptBindings.h"
+#include "Scenes/Headers/SceneState.h"
 #include "Platform/File/Headers/FileUpdateMonitor.h"
+#include "Utility/Headers/Localization.h"
 #include "Utility/Headers/XMLNode.h"
 
 namespace Divide
@@ -63,6 +65,37 @@ namespace
         {
         }
     };
+
+    /// Two players in the game, without a scene
+    struct PlayerEffectsFixture
+    {
+        ScriptTestScope _scope{};
+        std::array<SceneStatePerPlayer, 2u> _players;
+        size_t _playerCount = _players.size();
+        SceneScriptBindings _bindings
+        {
+            nullptr,
+            [this]( const PlayerIndex idx ) { return idx < _playerCount ? &_players[idx].viewEffects() : nullptr; }
+        };
+
+        [[nodiscard]] ViewEffects& effects( const PlayerIndex idx ) { return _players[idx].viewEffects(); }
+    };
+
+    constexpr const char* g_setEveryEffect = R"(
+        function setAll(player)
+            assert(setPlayerDepthOfField(player, 0.5, 20, vector.create(1, 2, 0.03), vector.create(3, 4, 0.02)))
+            assert(setPlayerMotionBlur(player, 0.125))
+            assert(setPlayerNoise(player, 0.25))
+            assert(setPlayerVignette(player, 0.375, vector.create(1, 0, 0)))
+            assert(setPlayerUnderwater(player, 0.625))
+            assert(setPlayerFade(player, 0.75, vector.create(0, 0, 1)))
+        end
+        local names = {"DepthOfField", "MotionBlur", "Noise", "Vignette", "Underwater", "Fade"}
+        function clearOne(player, index) assert(clearPlayerEffect(player, names[index])) end
+        function clearAll(player) assert(clearPlayerEffects(player)) end
+        function trySetNoise(player) setPlayerNoise(player, 0.25) end
+        function fail(player) setAll(player) error("broken") end
+    )";
 
     void NotifyModified( const std::filesystem::path& file )
     {
@@ -581,6 +614,132 @@ TEST_CASE( "Script hot reload recovers a script whose first eval failed", "[scri
     CHECK_COMPARE( reported, 2.0 );
 }
 
+TEST_CASE( "Script reports a failed hot reload apart from a successful one", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    const std::filesystem::path directory = MakeFixtureDirectory( "reload-failed" );
+    const std::filesystem::path scriptPath = directory / "failed.luau";
+    SCOPE_EXIT
+    {
+        const FileError removeError = removeDirectory( ResourcePath{ directory } );
+        DIVIDE_UNUSED( removeError );
+    };
+    WriteTextFile( scriptPath, "function value() report(1) end" );
+
+    D64 reported = 0.0;
+    I32 reloads = 0;
+    I32 failures = 0;
+    bool calledFromNotice = false;
+    Script input( scriptPath.string() );
+    REQUIRE( input.registerFunction( "report", [&reported]( const D64 v ) { reported = v; } ) );
+    const Script::NamedFunction value = input.followFunction( "value" );
+    input.onReload( [&reloads]( Script& ) { ++reloads; } );
+    input.onReloadFailed( [&failures, &calledFromNotice, value]( Script& script )
+    {
+        ++failures;
+        calledFromNotice = script.call( value );
+    } );
+    REQUIRE( input.eval() );
+    CHECK_EQUAL( failures, 0 );
+
+    SECTION( "The body fails" )
+    {
+        WriteTextFile( scriptPath, "function value() report(2) end error('broken body')" );
+    }
+    SECTION( "The edit does not compile" )
+    {
+        WriteTextFile( scriptPath, "function value( report(2) end" );
+    }
+    NotifyModified( scriptPath );
+
+    CHECK_EQUAL( failures, 1 );
+    CHECK_EQUAL( reloads, 0 );
+    CHECK_TRUE( calledFromNotice );
+    CHECK_COMPARE( reported, 1.0 );
+
+    WriteTextFile( scriptPath, "function value() report(3) end" );
+    NotifyModified( scriptPath );
+
+    CHECK_EQUAL( failures, 1 );
+    CHECK_EQUAL( reloads, 1 );
+    CHECK_TRUE( input.call( value ) );
+    CHECK_COMPARE( reported, 3.0 );
+}
+
+TEST_CASE( "Script finds a followed function again after each reload", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    const std::filesystem::path directory = MakeFixtureDirectory( "follow" );
+    const std::filesystem::path scriptPath = directory / "follow.luau";
+    SCOPE_EXIT
+    {
+        const FileError removeError = removeDirectory( ResourcePath{ directory } );
+        DIVIDE_UNUSED( removeError );
+    };
+    WriteTextFile( scriptPath, "function value() report(1) end" );
+
+    D64 reported = 0.0;
+    auto input = std::make_unique<Script>( scriptPath.string() );
+    REQUIRE( input->registerFunction( "report", [&reported]( const D64 v ) { reported = v; } ) );
+
+    SECTION( "The function is removed and added again" )
+    {
+        const Script::NamedFunction value = input->followFunction( "value" );
+        CHECK_FALSE( input->call( value ) );
+        CHECK_EQUAL( input->errorCount(), 0u );
+
+        bool readyInCallback = false;
+        input->onReload( [&readyInCallback, value]( Script& script ) { readyInCallback = script.call( value ); } );
+        REQUIRE( input->eval() );
+        CHECK_TRUE( input->call( value ) );
+        CHECK_COMPARE( reported, 1.0 );
+
+        WriteTextFile( scriptPath, "function other() report(2) end" );
+        NotifyModified( scriptPath );
+        CHECK_FALSE( readyInCallback );
+        CHECK_FALSE( input->call( value ) );
+        CHECK_COMPARE( reported, 1.0 );
+        CHECK_EQUAL( input->errorCount(), 1u );
+
+        WriteTextFile( scriptPath, "function value() report(3) end" );
+        NotifyModified( scriptPath );
+        CHECK_TRUE( readyInCallback );
+        CHECK_COMPARE( reported, 3.0 );
+    }
+
+    SECTION( "The owner is destroyed before the script" )
+    {
+        REQUIRE( input->eval() );
+        auto owner = std::make_unique<Script::NamedFunction>( input->followFunction( "value" ) );
+        CHECK_TRUE( input->call( *owner ) );
+        owner.reset();
+
+        WriteTextFile( scriptPath, "function value() report(2) end" );
+        NotifyModified( scriptPath );
+        CHECK_EQUAL( input->generation(), 2u );
+        CHECK_TRUE( input->call( input->followFunction( "value" ) ) );
+        CHECK_COMPARE( reported, 2.0 );
+    }
+
+    SECTION( "The script is destroyed before the owner" )
+    {
+        REQUIRE( input->eval() );
+        const Script::NamedFunction value = input->followFunction( "value" );
+        input.reset();
+
+        Script next( scriptPath.string() );
+        REQUIRE( next.registerFunction( "report", [&reported]( const D64 v ) { reported = v; } ) );
+        REQUIRE( next.eval() );
+        const Script::NamedFunction nextValue = next.followFunction( "value" );
+        CHECK_FALSE( next.call( value ) );
+        CHECK_COMPARE( reported, 0.0 );
+        CHECK_TRUE( next.call( nextValue ) );
+        CHECK_COMPARE( reported, 1.0 );
+    }
+}
+
 TEST_CASE( "Script hot reload only touches the edited file", "[scripting]" )
 {
     const ScriptTestScope scope{};
@@ -702,16 +861,26 @@ TEST_CASE( "Scene script bindings ignore invalid handles without allocating", "[
             setPosition(handle, position + vector.create(1, 2, 3))
             setRotation(handle, 90, 45, 10)
             setScale(handle, vector.create(2, 2, 2))
+            snapTransform(handle)
             setEmissive(handle, vector.create(-1, 2, 3))
             setLightColour(handle, vector.create(1, 0, 0))
             setLightIntensity(handle, 3)
             setLightRange(handle, 25)
             setRectangleRadiance(handle, -1)
+            setHeatHazeStrength(handle, 0.1)
+            setHeatHazeEnabled(handle, false)
+            assert(getHeatHazeStrength(handle) == 0)
             assert(getRectangleRadiance(handle) == 0)
             assert(not playSound("none.ogg", 1) and not playSoundAt("none.ogg", position, 1))
             loopSound("none.ogg", 1)
             stopLoop("none.ogg")
             assert(getCameraPosition() == vector.zero)
+            assert(emitParticleBurst(handle, 3) == false)
+            assert(emitParticleBurst(handle, 1.5) == false)
+            assert(emitParticleBurst(handle, -1) == false)
+            assert(emitParticleBurst(handle, 4294967296) == false)
+            assert(emitParticleBurst(handle, math.huge) == false)
+            assert(emitParticleBurst(0/0, 1) == false)
             report(position, getEmissive(handle), getLightIntensity(handle))
         end
     )" );
@@ -760,6 +929,297 @@ TEST_CASE( "Scene fades reject invalid seconds and report an unavailable scene",
     )" );
     REQUIRE( bindings.registerWith( input ) );
     CHECK_TRUE( input.eval() );
+}
+
+TEST_CASE( "Scripts can set and clear every effect of one player's view", "[scripting][view-effects]" )
+{
+    PlayerEffectsFixture fixture{};
+    Script input( g_setEveryEffect );
+    REQUIRE( fixture._bindings.registerWith( input ) );
+    REQUIRE( input.eval() );
+    REQUIRE( input.call( input.findFunction( "setAll" ), 1 ) );
+
+    const ViewEffects unset{};
+    const ViewEffects& effects = fixture.effects( 1u );
+    VisitViewEffects( [&]( const std::string_view name, const auto... members )
+    {
+        INFO( "effect without a working script call: " << name );
+        const string call = "setPlayer" + string{ name.data(), name.size() };
+        const auto calls = SceneScriptBindings::CallNames();
+        CHECK( std::ranges::find( calls, std::string_view{ call.c_str() }, []( const char* entry ) { return std::string_view{ entry }; } ) != calls.end() );
+        CHECK( ((effects.*members != unset.*members) && ...) );
+    } );
+
+    const ViewDepthOfField expected
+    {
+        ._strength   = 0.5f,
+        ._focalDepth = 20.f,
+        ._nearStart  = 1.f,
+        ._nearRange  = 2.f,
+        ._farStart   = 3.f,
+        ._farRange   = 4.f,
+        ._nearRadius = 0.03f,
+        ._farRadius  = 0.02f
+    };
+    REQUIRE( effects._depthOfField.has_value() );
+    CHECK( *effects._depthOfField == expected );
+    CHECK( effects._motionBlur == 0.125f );
+    CHECK( effects._noise == 0.25f );
+    CHECK( effects._vignette == 0.375f );
+    CHECK( effects._vignetteColour == FColour3{ 1.f, 0.f, 0.f } );
+    CHECK( effects._underwater == 0.625f );
+    CHECK( effects._fadeStrength == 0.75f );
+    CHECK( effects._fadeColour == FColour3{ 0.f, 0.f, 1.f } );
+    CHECK( fixture.effects( 0u ) == unset );
+
+    REQUIRE( input.call( input.findFunction( "setAll" ), 0 ) );
+    REQUIRE( input.call( input.findFunction( "clearOne" ), 1, 3 ) );
+    CHECK_FALSE( effects._noise.has_value() );
+    CHECK( effects._vignette == 0.375f );
+    CHECK( fixture.effects( 0u )._noise == 0.25f );
+
+    REQUIRE( input.call( input.findFunction( "clearAll" ), 1 ) );
+    CHECK( effects == unset );
+    CHECK_FALSE( fixture.effects( 0u ) == unset );
+}
+
+TEST_CASE( "Clearing a player effect by name unsets that effect alone", "[scripting][view-effects]" )
+{
+    PlayerEffectsFixture fixture{};
+    Script input( g_setEveryEffect );
+    REQUIRE( fixture._bindings.registerWith( input ) );
+    REQUIRE( input.eval() );
+
+    // In the order of the script's names. Several effects have the same type, so a mix-up between them compiles.
+    const std::pair<const char*, DELEGATE<void, ViewEffects&>> clearedByName[]
+    {
+        { "DepthOfField", []( ViewEffects& effects ) { effects._depthOfField.reset(); } },
+        { "MotionBlur", []( ViewEffects& effects ) { effects._motionBlur.reset(); } },
+        { "Noise", []( ViewEffects& effects ) { effects._noise.reset(); } },
+        { "Vignette", []( ViewEffects& effects ) { effects._vignette.reset(); effects._vignetteColour = VECTOR3_ZERO; } },
+        { "Underwater", []( ViewEffects& effects ) { effects._underwater.reset(); } },
+        { "Fade", []( ViewEffects& effects ) { effects._fadeStrength = 0.f; effects._fadeColour = VECTOR3_ZERO; } }
+    };
+
+    size_t effectCount = 0u;
+    VisitViewEffects( [&]( const std::string_view, const auto... ) { ++effectCount; } );
+    CHECK_EQUAL( std::size( clearedByName ), effectCount );
+
+    I32 scriptIndex = 0;
+    for ( const auto& [name, clear] : clearedByName )
+    {
+        INFO( name );
+        REQUIRE( input.call( input.findFunction( "setAll" ), 0 ) );
+        ViewEffects expected = fixture.effects( 0u );
+        clear( expected );
+        REQUIRE( input.call( input.findFunction( "clearOne" ), 0, ++scriptIndex ) );
+        CHECK( fixture.effects( 0u ) == expected );
+    }
+}
+
+TEST_CASE( "A script's player effects end with the code that set them", "[scripting][view-effects]" )
+{
+    PlayerEffectsFixture fixture{};
+    const ViewEffects unset{};
+
+    SECTION( "A failed call" )
+    {
+        Script input( g_setEveryEffect );
+        REQUIRE( fixture._bindings.registerWith( input ) );
+        REQUIRE( input.eval() );
+        REQUIRE( input.call( input.findFunction( "setAll" ), 0 ) );
+        CHECK_FALSE( input.call( input.findFunction( "fail" ), 1 ) );
+        CHECK( fixture.effects( 0u ) == unset );
+        CHECK( fixture.effects( 1u ) == unset );
+    }
+
+    SECTION( "Destruction" )
+    {
+        {
+            Script input( g_setEveryEffect );
+            REQUIRE( fixture._bindings.registerWith( input ) );
+            REQUIRE( input.eval() );
+            REQUIRE( input.call( input.findFunction( "setAll" ), 0 ) );
+            CHECK_FALSE( fixture.effects( 0u ) == unset );
+        }
+        CHECK( fixture.effects( 0u ) == unset );
+    }
+
+    SECTION( "A reload" )
+    {
+        const std::filesystem::path directory = MakeFixtureDirectory( "view-effects" );
+        SCOPE_EXIT
+        {
+            const FileError ret = removeDirectory( ResourcePath{ directory } );
+            DIVIDE_UNUSED( ret );
+        };
+        const std::filesystem::path scriptPath = directory / "effects.luau";
+        WriteTextFile( scriptPath, g_setEveryEffect );
+        Script input( scriptPath.string() );
+        REQUIRE( fixture._bindings.registerWith( input ) );
+        REQUIRE( input.eval() );
+        REQUIRE( input.call( input.findFunction( "setAll" ), 0 ) );
+
+        // The old code keeps running after a rejected edit, and so do its values
+        WriteTextFile( scriptPath, "function broken(" );
+        NotifyModified( scriptPath );
+        CHECK_FALSE( fixture.effects( 0u ) == unset );
+
+        // Values set while a body runs would be dropped with the old ones, so the body cannot set any
+        WriteTextFile( scriptPath, "assert(setPlayerNoise(0, 1) == false)" );
+        NotifyModified( scriptPath );
+        CHECK_EQUAL( input.generation(), 2u );
+        CHECK( fixture.effects( 0u ) == unset );
+    }
+
+    SECTION( "The player leaves and another joins" )
+    {
+        Script input( g_setEveryEffect );
+        REQUIRE( fixture._bindings.registerWith( input ) );
+        REQUIRE( input.eval() );
+        REQUIRE( input.call( input.findFunction( "setAll" ), 0 ) );
+        fixture._players[0].resetAll();
+        CHECK( fixture.effects( 0u ) == unset );
+    }
+
+    SECTION( "A new player keeps values that match those set for the previous one" )
+    {
+        ViewEffects sameNoise{};
+        sameNoise._noise = 0.25f;
+        {
+            Script input( g_setEveryEffect );
+            REQUIRE( fixture._bindings.registerWith( input ) );
+            REQUIRE( input.eval() );
+            REQUIRE( input.call( input.findFunction( "setAll" ), 1 ) );
+
+            fixture._playerCount = 1u;
+            fixture._players[1].resetAll();
+            REQUIRE( input.call( input.findFunction( "trySetNoise" ), 1 ) );
+
+            fixture._playerCount = 2u;
+            fixture.effects( 1u ) = sameNoise;
+        }
+        CHECK( fixture.effects( 1u ) == sameNoise );
+    }
+}
+
+TEST_CASE( "The last write of a player effect wins and ending a script keeps newer values of others", "[scripting][view-effects]" )
+{
+    PlayerEffectsFixture fixture{};
+    Script input( g_setEveryEffect );
+    REQUIRE( fixture._bindings.registerWith( input ) );
+    REQUIRE( input.eval() );
+
+    fixture.effects( 0u )._noise = 1.f;
+    REQUIRE( input.call( input.findFunction( "setAll" ), 0 ) );
+    CHECK( fixture.effects( 0u )._noise == 0.25f );
+
+    fixture.effects( 0u )._vignette = 1.f;
+    CHECK_FALSE( input.call( input.findFunction( "fail" ), 1 ) );
+    ViewEffects expected{};
+    expected._vignette       = 1.f;
+    expected._vignetteColour = { 1.f, 0.f, 0.f };
+    CHECK( fixture.effects( 0u ) == expected );
+}
+
+TEST_CASE( "A script gives its own depth of field the look of a lens", "[scripting][view-effects][bokeh]" )
+{
+    PlayerEffectsFixture fixture{};
+    Script input( string{ g_setEveryEffect } + R"(
+        function setBokeh(player, blades) assert(setPlayerBokeh(player, 0.75, 0.5, 0.25, blades)) end
+        function refuseBokeh(player) assert(setPlayerBokeh(player, 0.75, 0.5, 0.25, 6) == false) end
+    )" );
+    REQUIRE( fixture._bindings.registerWith( input ) );
+    REQUIRE( input.eval() );
+    const Script::FunctionHandle setAll   = input.findFunction( "setAll" );
+    const Script::FunctionHandle setBokeh = input.findFunction( "setBokeh" );
+
+    // Depth of field that somebody else set is not the script's to change
+    fixture.effects( 1u )._depthOfField = ViewDepthOfField{};
+    CHECK( input.call( input.findFunction( "refuseBokeh" ), 1 ) );
+    CHECK( *fixture.effects( 1u )._depthOfField == ViewDepthOfField{} );
+
+    REQUIRE( input.call( setAll, 0 ) );
+    ViewDepthOfField expected = *fixture.effects( 0u )._depthOfField;
+    expected._blur = { ._highlights = 0.75f, ._rim = 0.5f, ._catEye = 0.25f, ._blades = 6u, ._type = DepthOfFieldBlurType::BOKEH };
+    REQUIRE( input.call( setBokeh, 0, 6 ) );
+    CHECK( *fixture.effects( 0u )._depthOfField == expected );
+
+    REQUIRE( input.call( setBokeh, 0, 300 ) );
+    CHECK( fixture.effects( 0u )._depthOfField->_blur._blades == DepthOfFieldBlur::MAX_BLADES );
+
+    REQUIRE( input.call( setAll, 0 ) );
+    CHECK( fixture.effects( 0u )._depthOfField->_blur == DepthOfFieldBlur{} );
+
+    REQUIRE( input.call( setBokeh, 0, 6 ) );
+    REQUIRE( input.call( input.findFunction( "clearOne" ), 0, 1 ) );
+    CHECK_FALSE( fixture.effects( 0u )._depthOfField.has_value() );
+
+    // A simulation reset or a new player takes the script's focus away, and a newer one belongs to its writer
+    REQUIRE( input.call( setAll, 0 ) );
+    fixture.effects( 0u ) = {};
+    CHECK( input.call( input.findFunction( "refuseBokeh" ), 0 ) );
+    CHECK( fixture.effects( 0u ) == ViewEffects{} );
+
+    REQUIRE( input.call( setAll, 0 ) );
+    fixture.effects( 0u )._depthOfField = ViewDepthOfField{ ._focalDepth = 3.f };
+    CHECK( input.call( input.findFunction( "refuseBokeh" ), 0 ) );
+    CHECK( *fixture.effects( 0u )._depthOfField == ViewDepthOfField{ ._focalDepth = 3.f } );
+}
+
+TEST_CASE( "Player effect calls refuse bad input, log it once and allocate nothing", "[scripting][view-effects]" )
+{
+    PlayerEffectsFixture fixture{};
+    Script input( string{ g_setEveryEffect } + R"(
+        local side = vector.create(1, 1, 0.01)
+        local black = vector.zero
+        function checkBadInput()
+            for _, value in {0/0, math.huge, -math.huge} do
+                assert(not pcall(setPlayerNoise, 0, value))
+                assert(not pcall(setPlayerMotionBlur, 0, value))
+                assert(not pcall(setPlayerUnderwater, 0, value))
+                assert(not pcall(setPlayerVignette, 0, value, black))
+                assert(not pcall(setPlayerFade, 0, 1, vector.create(0, 0, value)))
+                assert(not pcall(setPlayerDepthOfField, 0, 1, value, side, side))
+                assert(not pcall(setPlayerDepthOfField, 0, 1, 10, side, vector.create(1, value, 0)))
+                assert(not pcall(setPlayerBokeh, 0, value, 0, 0, 0))
+            end
+            assert(not pcall(setPlayerVignette, 0, 1, vector.create(2, 0, 0)))
+            for _, player in {-1, 4, 0.5} do
+                assert(not pcall(setPlayerNoise, player, 1))
+                assert(not pcall(clearPlayerEffects, player))
+            end
+            assert(not pcall(clearPlayerEffect, 0, "Bloom"))
+            assert(not pcall(clearPlayerEffect, 0, ""))
+            -- Not in the game
+            assert(not pcall(clearPlayerEffect, 3, "Bloom"))
+            assert(clearPlayerEffect(3, "Noise") == false)
+            assert(setPlayerNoise(3, 1) == false)
+            assert(clearPlayerEffects(3) == false)
+        end
+        function repeatBadInput() setPlayerNoise(0, 0/0) end
+    )" );
+    REQUIRE( fixture._bindings.registerWith( input ) );
+    REQUIRE( input.eval() );
+    CHECK_TRUE( input.call( input.findFunction( "checkBadInput" ) ) );
+    CHECK( fixture.effects( 0u ) == ViewEffects{} );
+
+    const Script::FunctionHandle repeatBadInput = input.findFunction( "repeatBadInput" );
+    for ( U32 i = 0u; i < 50u; ++i )
+    {
+        CHECK_FALSE( input.call( repeatBadInput ) );
+    }
+    CHECK_EQUAL( input.errorCount(), 50u );
+    CHECK_EQUAL( input.loggedErrorCount(), 1u );
+
+    const Script::FunctionHandle setAll = input.findFunction( "setAll" );
+    REQUIRE( input.call( setAll, 0 ) );
+    const U64 allocationsBefore = input.allocationCount();
+    for ( I32 i = 0; i < 100; ++i )
+    {
+        CHECK_TRUE( input.call( setAll, i % 2 ) );
+    }
+    CHECK_EQUAL( input.allocationCount(), allocationsBefore );
 }
 
 // Scene fades refuse calls made while the body runs, so a rejected hot reload cannot leave one behind
@@ -1034,6 +1494,38 @@ TEST_CASE( "Script hot reload picks up writes made before its directory was watc
 
     CHECK_EQUAL( changedReloads, 1 );
     CHECK_EQUAL( unchangedReloads, 0 );
+}
+
+TEST_CASE( "Scene scripts can read engine and project-override locale strings", "[scripting][localization]" )
+{
+    const ScriptTestScope scope{};
+    const ResourcePath overrideDir{ MakeFixtureDirectory( "locale-override" ) };
+    SCOPE_EXIT
+    {
+        Locale::ClearProjectOverridePath();
+        DIVIDE_UNUSED( removeDirectory( overrideDir ) );
+    };
+
+    const std::string_view projectIni =
+        "[GameScript]\n"
+        "SCRIPT_TEST_KEY = Hello from project\n"
+        "ERROR_UNKNOWN = Overridden by project\n";
+    REQUIRE( writeFile( overrideDir, "enGB.ini", projectIni.data(), projectIni.size(), FileType::TEXT ) == FileError::NONE );
+    REQUIRE( Locale::SetProjectOverridePath( overrideDir ) == ErrorCode::NO_ERR );
+
+    SceneScriptBindings bindings( nullptr );
+    Script input( R"(
+        assert(getLocaleString("SCRIPT_TEST_KEY") == "Hello from project")
+        assert(getLocaleString("ERROR_UNKNOWN") == "Overridden by project")
+        assert(getLocaleString("NON_EXISTENT_SCRIPT_LOCALE_KEY") == nil)
+        assert(getLocaleString("") == nil)
+        assert(getLocaleString(string.rep("A", 4096)) == nil)
+        return 1
+    )" );
+    REQUIRE( bindings.registerWith( input ) );
+    D64 result = 0.0;
+    CHECK_TRUE( input.eval( result ) );
+    CHECK_COMPARE( result, 1.0 );
 }
 
 TEST_CASE( "An empty script VM stays within its memory budget", "[scripting]" )

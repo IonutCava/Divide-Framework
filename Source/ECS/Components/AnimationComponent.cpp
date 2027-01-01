@@ -16,6 +16,22 @@ DVD_INSTANTIATE_SGN_COMPONENT_NODE_OPS(AnimationComponent);
 
 bool AnimationComponent::s_globalAnimationState = true;
 
+U32 DrawnPoseHistory::advance( const U32 clip, const U32 frame, const U64 renderFrame ) noexcept
+{
+    const bool isSameClip = _renderFrame != NEVER_DRAWN && _clip == clip;
+    if ( isSameClip && _renderFrame == renderFrame )
+    {
+        return _previousFrame;
+    }
+
+    _previousFrame = isSameClip && _renderFrame + 1u == renderFrame ? _frame : frame;
+    _renderFrame   = renderFrame;
+    _clip          = clip;
+    _frame         = frame;
+
+    return _previousFrame;
+}
+
 AnimationComponent::AnimationComponent(SceneGraphNode* parentSGN, PlatformContext& context)
     : BaseComponentType<AnimationComponent, ComponentType::ANIMATION>(parentSGN, context)
 {
@@ -30,7 +46,7 @@ AnimationComponent::AnimationComponent(SceneGraphNode* parentSGN, PlatformContex
     EditorComponentField playAnimationsField = {};
     playAnimationsField._name = "Play Animations";
     playAnimationsField._data = &_playAnimations;
-    playAnimationsField._type = EditorComponentFieldType::SWITCH_TYPE;
+    playAnimationsField._type = EditorComponentFieldType::PUSH_TYPE;
     playAnimationsField._basicType = PushConstantType::BOOL;
     playAnimationsField._readOnly = false;
     _editorComponent.registerField(MOV(playAnimationsField));
@@ -38,7 +54,7 @@ AnimationComponent::AnimationComponent(SceneGraphNode* parentSGN, PlatformContex
     EditorComponentField playAnimationsReverseField = {};
     playAnimationsReverseField._name = "Play Animations In Reverse";
     playAnimationsReverseField._data = &_playInReverse;
-    playAnimationsReverseField._type = EditorComponentFieldType::SWITCH_TYPE;
+    playAnimationsReverseField._type = EditorComponentFieldType::PUSH_TYPE;
     playAnimationsReverseField._basicType = PushConstantType::BOOL;
     playAnimationsReverseField._readOnly = false;
     _editorComponent.registerField(MOV(playAnimationsReverseField));
@@ -64,7 +80,6 @@ AnimationComponent::AnimationComponent(SceneGraphNode* parentSGN, PlatformContex
 
     EditorComponentField resyncTimersField = {};
     resyncTimersField._name = "Resync All Siblings";
-    resyncTimersField._range = { to_F32(resyncTimersField._name.length()) * 10, 20.0f };//dimensions
     resyncTimersField._type = EditorComponentFieldType::BUTTON;
     resyncTimersField._readOnly = false;
     _editorComponent.registerField(MOV(resyncTimersField));
@@ -82,6 +97,7 @@ AnimationComponent::AnimationComponent(SceneGraphNode* parentSGN, PlatformContex
                  field == "Play Animations In Reverse" )
         {
             _animationStateChanged = true;
+            _animationChangeIsLocal = false;
         }
         else if (field == "Resync All Siblings" )
         {
@@ -163,6 +179,21 @@ void AnimationComponent::resetTimers(const D64 parentTimeStamp) noexcept
     _frameTicked = false;
 }
 
+void AnimationComponent::holdAnimationAt( const F32 seconds ) noexcept
+{
+    _playAnimations = false;
+    // Marks the playback time as shown, so that the next update keeps the held frame
+    _currentTimeStamp = _parentTimeStamp;
+
+    if ( _animator == nullptr || _animationIndex >= _animator->animations().size() )
+    {
+        return;
+    }
+
+    const I32 frame = to_I32( _animator->bakedFrameNear( _animationIndex, seconds ) );
+    _frameIndex     = { ._curr = frame, ._prev = frame, ._next = frame };
+}
+
 bool AnimationComponent::playAnimation(const string& name)
 {
     if (!_animator)
@@ -194,6 +225,7 @@ bool AnimationComponent::playAnimation(U32 pAnimIndex)
     _animationIndex = pAnimIndex;  // only set this after the checks for good data and the object was actually inserted
     resetTimers(0.0);
     _animationStateChanged = true;
+    _animationChangeIsLocal = false;
     return true;
 }
 
