@@ -34,6 +34,7 @@
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/Decals/Headers/DecalPool.h"
+#include "Rendering/Decals/Headers/DecalSpawnQueue.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
 #include "Rendering/RenderPass/Headers/RenderPassCuller.h"
 #include "Scenes/Headers/Scene.h"
@@ -1654,10 +1655,17 @@ namespace Divide
             {
                 graph.unload();
             };
-            DecalPool& pool = *scene.decalPool();
-            REQUIRE( pool.enabled() );
-            Decals::DecalStore& store = pool.store();
-            REQUIRE( store.addDefinition( {} ) == 0u );
+            const auto store = std::make_unique<Decals::DecalStore>();
+            const auto queue = std::make_unique<Decals::SpawnQueue>();
+            REQUIRE( store->addDefinition( {} ) == 0u );
+            const auto step = [&]( const U32 gameTimeMS )
+            {
+                store->expireTransients( gameTimeMS );
+                queue->apply( *store, gameTimeMS, [&graph]( const I64 owner, Decals::Placement& worldInOut )
+                {
+                    return Decals::ResolveAttachment( graph, owner, worldInOut );
+                } );
+            };
 
             SceneGraphNodeDescriptor descriptor{};
             descriptor._name          = "Owner";
@@ -1670,41 +1678,36 @@ namespace Divide
             local._position   = WORLD_X_AXIS;
             local._opacity    = 0.5f;
             local._lifetimeMS = 100.f;
-            pool.beginStep( 10u );
-            REQUIRE( pool.spawnDecal( 0u, local, owner->getGUID() ) );
-            pool.finishStep( 10u );
-            REQUIRE( store.isLive( SLOT ) );
-            CHECK( store.placement( SLOT )._opacity == 0.5f );
+            REQUIRE( queue->push( 0u, local, owner->getGUID() ) );
+            step( 10u );
+            REQUIRE( store->isLive( SLOT ) );
+            CHECK( store->placement( SLOT )._opacity == 0.5f );
 
             owner->clearFlag( SceneGraphNode::Flags::ACTIVE );
-            pool.beginStep( 20u );
-            pool.finishStep( 20u );
-            REQUIRE( store.isLive( SLOT ) );
-            CHECK( store.placement( SLOT )._opacity == 0.f );
+            step( 20u );
+            REQUIRE( store->isLive( SLOT ) );
+            CHECK( store->placement( SLOT )._opacity == 0.f );
 
             owner->setFlag( SceneGraphNode::Flags::ACTIVE );
-            pool.beginStep( 30u );
-            pool.finishStep( 30u );
-            REQUIRE( store.isLive( SLOT ) );
-            CHECK( store.placement( SLOT )._opacity == 0.5f );
-            CHECK( store.placement( SLOT )._position == WORLD_X_AXIS );
-            CHECK( store.placement( SLOT )._spawnTimeMS == 10u );
+            step( 30u );
+            REQUIRE( store->isLive( SLOT ) );
+            CHECK( store->placement( SLOT )._opacity == 0.5f );
+            CHECK( store->placement( SLOT )._position == WORLD_X_AXIS );
+            CHECK( store->placement( SLOT )._spawnTimeMS == 10u );
 
             SECTION( "It expires on time while its owner is off" )
             {
                 owner->clearFlag( SceneGraphNode::Flags::ACTIVE );
-                pool.beginStep( 110u );
-                pool.finishStep( 110u );
-                CHECK( store.transientCount() == 0u );
+                step( 110u );
+                CHECK( store->transientCount() == 0u );
             }
 
             SECTION( "It goes when its owner is removed" )
             {
                 REQUIRE( graph.removeNode( owner ) );
                 REQUIRE( Attorney::SceneGraphTestAccess::FrameEnded( graph ) );
-                pool.beginStep( 40u );
-                pool.finishStep( 40u );
-                CHECK( store.transientCount() == 0u );
+                step( 40u );
+                CHECK( store->transientCount() == 0u );
             }
         } );
     }

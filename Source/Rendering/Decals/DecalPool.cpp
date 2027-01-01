@@ -33,6 +33,27 @@ namespace Divide
         static_assert(Decals::DecalStore::BUFFER_BYTES % RECORD_BUFFER_ELEMENT_SIZE == 0u);
     }
 
+    bool Decals::ResolveAttachment( const SceneGraph& graph, const I64 owner, Placement& worldInOut )
+    {
+        const SceneGraphNode* node = graph.findNodeByGUID( owner );
+        const TransformComponent* transform = node != nullptr ? node->get<TransformComponent>() : nullptr;
+        if ( transform == nullptr )
+        {
+            return false;
+        }
+        if ( !node->hasFlag( SceneGraphNode::Flags::ACTIVE ) )
+        {
+            // Hidden, not removed: the decal keeps its age and returns with its owner
+            worldInOut._opacity = 0.f;
+        }
+        const mat4<F32>& matrix = transform->getWorldMatrix();
+        worldInOut._position = matrix * worldInOut._position;
+        return ResolveAttachmentAxes( ( matrix * float4{ worldInOut._axisX, 0.f } ).xyz,
+                                      ( matrix * float4{ worldInOut._axisY, 0.f } ).xyz,
+                                      ( matrix * float4{ worldInOut._axisZ, 0.f } ).xyz,
+                                      worldInOut );
+    }
+
     DecalPool::StageViews::StageViews() = default;
     DecalPool::StageViews::~StageViews() = default;
 
@@ -510,23 +531,7 @@ namespace Divide
         _acceptSpawns = false;
         _spawns->apply( *_store, gameTimeMS, [this]( const I64 owner, Decals::Placement& worldInOut )
         {
-            const SceneGraphNode* node = parentScene().sceneGraph()->findNodeByGUID( owner );
-            const TransformComponent* transform = node != nullptr ? node->get<TransformComponent>() : nullptr;
-            if ( transform == nullptr )
-            {
-                return false;
-            }
-            if ( !node->hasFlag( SceneGraphNode::Flags::ACTIVE ) )
-            {
-                // Hidden, not removed: the decal keeps its age and returns with its owner
-                worldInOut._opacity = 0.f;
-            }
-            const mat4<F32>& matrix = transform->getWorldMatrix();
-            worldInOut._position = matrix * worldInOut._position;
-            return Decals::ResolveAttachmentAxes( ( matrix * float4{ worldInOut._axisX, 0.f } ).xyz,
-                                                  ( matrix * float4{ worldInOut._axisY, 0.f } ).xyz,
-                                                  ( matrix * float4{ worldInOut._axisZ, 0.f } ).xyz,
-                                                  worldInOut );
+            return Decals::ResolveAttachment( *parentScene().sceneGraph(), owner, worldInOut );
         } );
     }
 

@@ -27,6 +27,7 @@ namespace GFX
 }
 
 struct CameraSnapshot;
+class SceneGraph;
 class Texture;
 
 FWD_DECLARE_MANAGED_CLASS( ShaderBuffer );
@@ -51,6 +52,9 @@ namespace Decals
         }
         return { visibleList, visibleCount };
     }
+
+    /// Moves a placement from its owner's space to the world. False when the owner is gone; transparent while it is inactive.
+    [[nodiscard]] bool ResolveAttachment( const SceneGraph& graph, I64 owner, Placement& worldInOut );
 
     struct FrameMetrics
     {
