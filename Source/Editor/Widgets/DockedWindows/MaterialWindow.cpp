@@ -129,6 +129,13 @@ namespace Divide
             return index < 0 ? TextureSlot::COUNT : static_cast<TextureSlot>( index );
         }
 
+        /// What the owner says the slot holds, or else the usual name
+        [[nodiscard]] const char* ImageName( const Material& material, const TextureSlot slot )
+        {
+            const char* label = material.getTextureInfo( slot )._label;
+            return label != nullptr ? label : ImageName( to_base( slot ) );
+        }
+
         [[nodiscard]] bool HasOperation( const Material& material, const TextureSlot slot )
         {
             const bool isCombined = slot == TextureSlot::UNIT0 || slot == TextureSlot::UNIT1 || slot == TextureSlot::SPECULAR;
@@ -1253,10 +1260,11 @@ namespace Divide
         propertyField( { ._settings = MaterialSettingBit( SPECULAR_TINT ), ._tooltip = LOCALE_TEXT( "EDITOR_MAT_TIP_SPEC_TINT" ) },
                        dielectricSpecular,
                        []( MaterialExtensions::DielectricSpecular& value ) { return ColourField( value._colour._v, 3 ); } );
-        propertyField( { ._settings = MaterialSettingBit( OCCLUSION ), ._replacedBy = TextureSlot::OCCLUSION },
+        const char* notOcclusion = material.getTextureInfo( TextureSlot::OCCLUSION )._label != nullptr ? LOCALE_TEXT( "EDITOR_MAT_TIP_NOT_AN_OCCLUSION_MAP" ) : nullptr;
+        propertyField( { ._settings = MaterialSettingBit( OCCLUSION ), ._tooltip = notOcclusion, ._replacedBy = TextureSlot::OCCLUSION },
                        []( auto& p, const auto... value ) { return p.occlusion( value... ); },
                        UnitSlider );
-        propertyField( { ._settings = MaterialSettingBit( OCCLUSION_STRENGTH ), ._tooltip = LOCALE_TEXT( "EDITOR_MAT_TIP_OCCLUSION_STRENGTH" ) },
+        propertyField( { ._settings = MaterialSettingBit( OCCLUSION_STRENGTH ), ._tooltip = notOcclusion != nullptr ? notOcclusion : LOCALE_TEXT( "EDITOR_MAT_TIP_OCCLUSION_STRENGTH" ) },
                        []( auto& p, const auto... value ) { return p.occlusionStrength( value... ); },
                        UnitSlider );
 
@@ -1297,7 +1305,7 @@ namespace Divide
         {
             const TextureSlot slot = static_cast<TextureSlot>( i );
             const char* tooltip = slot == TextureSlot::METALNESS ? LOCALE_TEXT( "EDITOR_MAT_TIP_METALNESS_PACKED" ) : nullptr;
-            field( { ._settings = MaterialSettingBit( slot ), ._label = ImageName( i ), ._tooltip = tooltip }, [this, &material, slot]
+            field( { ._settings = MaterialSettingBit( slot ), ._label = ImageName( material, slot ), ._tooltip = tooltip }, [this, &material, slot]
             {
                 if ( _scrollToImage == slot )
                 {
