@@ -562,6 +562,11 @@ namespace Divide
 
     bool Scene::frameEnded()
     {
+        if constexpr ( Config::Build::ENABLE_EDITOR )
+        {
+            _decalPool->frameEnded();
+        }
+
         if (RenderSmokeTest::PerfModeRequested()) [[unlikely]]
         {
             const U32 present = RenderSmokeTest::PresentCount();
@@ -2003,6 +2008,10 @@ namespace Divide
             vector<Str<64>> definitionNames;
             decals->collectDefinitionNames( definitionNames );
             _decalPool->loadDefinitions( definitionNames );
+            if constexpr ( Config::Build::ENABLE_EDITOR )
+            {
+                decals->prepareDefinitionPicker();
+            }
         }
 
         return _context.pfx().initPhysicsScene( *this );
@@ -2540,6 +2549,13 @@ namespace Divide
         if ( DecalSystem* decals = _sceneGraph->GetECSEngine().GetSystemManager()->GetSystem<DecalSystem>() )
         {
             decals->syncToPool( *_decalPool );
+            if constexpr ( Config::Build::ENABLE_EDITOR )
+            {
+                if ( _context.editor().running() )
+                {
+                    decals->drawSelectedBoxes( _context.gfx(), _context.editor().inEditMode() );
+                }
+            }
         }
         if ( HeatHazeSystem* heatHaze = _sceneGraph->GetECSEngine().GetSystemManager()->GetSystem<HeatHazeSystem>() )
         {
