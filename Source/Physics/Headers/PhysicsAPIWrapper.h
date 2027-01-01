@@ -33,6 +33,7 @@
 #ifndef DVD_PHYSICS_API_WRAPPER_H_
 #define DVD_PHYSICS_API_WRAPPER_H_
 
+#include "PhysicsRagdoll.h"
 #include "PhysicsRayQueryScratch.h"
 #include "PhysicsSceneSettings.h"
 #include "Core/Headers/PlatformContextComponent.h"
@@ -70,6 +71,14 @@ enum class ErrorCode : I8;
 enum class PhysicsGroup : U8;
 class RigidBodyComponent;
 
+/// Which bodies a query can hit
+enum class PhysicsQueryScope : U8
+{
+    /// Everything except non-blocking bodies
+    DEFAULT = 0,
+    WITH_NON_BLOCKING
+};
+
 /// Distances are in lengths of the ray's direction, which are metres when it is a unit vector
 struct PhysicsCast
 {
@@ -77,6 +86,7 @@ struct PhysicsCast
     std::span<const I64> _ignoredNodes{}; ///< Scene node GUIDs, borrowed for the call
     float2               _range{ 0.f, 0.f };
     F32                  _radius            = 0.f; ///< 0 casts a ray, more sweeps a sphere
+    PhysicsQueryScope    _scope             = PhysicsQueryScope::DEFAULT;
     bool                 _includeStatic     = true;
     bool                 _includeKinematic  = true;
     bool                 _includeDynamic    = true;
@@ -234,7 +244,8 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
     /// Impulse (N*s) at a world point on the node's dynamic body. False when the node has no dynamic body in the world.
     [[nodiscard]] virtual bool applyImpulse(const SceneGraphNode& node, const float3& impulse, const float3& worldPoint);
     /// Pushes every dynamic body and character within radius of centre away from it, with peakImpulse (N*s) at the
-    /// centre falling off linearly to 0 at the radius, and at most maxSpeedChange (m/s) per body. Returns how many it pushed.
+    /// centre falling off linearly to 0 at the radius, and at most maxSpeedChange (m/s) per body. Leaves non-blocking bodies alone.
+    /// Returns how many it pushed.
     virtual U32 applyRadialImpulse(const float3& centre, F32 radius, F32 peakImpulse, F32 maxSpeedChange);
     /// False when the node has no dynamic body in the world
     [[nodiscard]] virtual bool setLinearVelocity(const SceneGraphNode& node, const float3& velocity);
@@ -244,6 +255,9 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
     /// The target the grab point is pulled toward from the next tick on
     virtual void dragTarget(U8 slot, const float3& target, PhysicsDragMode mode);
     virtual void endDrag(U8 slot);
+    /// Null when the backend has no ragdolls, the description has an error or the world has no room for its parts.
+    /// A parked ragdoll still holds one body per part. One that outlives the physics world does nothing any more.
+    [[nodiscard]] virtual PhysicsRagdoll_uptr createRagdoll( const PhysicsRagdollDescription& description );
     /// World position of the slot's grab point. False when the slot has no drag, including after its body left the world.
     [[nodiscard]] virtual bool dragGrabPoint(U8 slot, float3& pointOut) const;
     /// Nearest body with a scene node. An empty range, a zero direction or a negative radius hits nothing.
@@ -290,7 +304,11 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
 
     /// Replaces intersectionsOut, including when the query is unavailable or has no hits.
     /// scratch is caller-owned temporary storage: cleared by every query, capacity retained, one per concurrent query.
-    virtual PhysicsQueryStatus intersect(const Ray& intersectionRay, float2 range, vector<SGNRayResult>& intersectionsOut, PhysicsRayQueryScratch& scratch) const = 0;
+    virtual PhysicsQueryStatus intersect( const Ray& intersectionRay,
+                                          float2 range,
+                                          vector<SGNRayResult>& intersectionsOut,
+                                          PhysicsRayQueryScratch& scratch,
+                                          PhysicsQueryScope scope = PhysicsQueryScope::DEFAULT ) const = 0;
 
     /// Returns the scratch's storage as StorageType, creating it when empty or created by another storage type.
     template<typename StorageType>

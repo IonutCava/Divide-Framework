@@ -304,7 +304,20 @@ FileError writeNewFile(const ResourcePath& filePath, const std::string_view file
 
 bool isPlainFileName( const std::string_view name ) noexcept
 {
-    return !name.empty() && name != "." && name != ".." && name.find_first_of( "/\\:" ) == std::string_view::npos;
+    return !name.empty() && name != "." && name != ".." && name.find_first_of( std::string_view{ "/\\:\0", 4u } ) == std::string_view::npos;
+}
+
+bool isPlainRelativePath( std::string_view path ) noexcept
+{
+    for ( size_t separator = path.find_first_of( "/\\" ); separator != std::string_view::npos; separator = path.find_first_of( "/\\" ) )
+    {
+        if ( !isPlainFileName( path.substr( 0u, separator ) ) )
+        {
+            return false;
+        }
+        path.remove_prefix( separator + 1u );
+    }
+    return isPlainFileName( path );
 }
 
 string stripQuotes( const std::string_view input)
