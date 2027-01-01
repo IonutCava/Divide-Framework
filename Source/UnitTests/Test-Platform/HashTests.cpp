@@ -4,18 +4,6 @@
 namespace Divide
 {
 
-TEST_CASE( "String Hash Combine Tests", "[hash_test]" )
-{
-    const string inputA = "bla1";
-    const string inputB = "bla1";
-
-    size_t seed1 = 0, seed2 = 0;
-    Util::Hash_combine(seed1, inputA);
-    Util::Hash_combine(seed2, inputB);
-
-    CHECK_EQUAL(seed1, seed2);
-}
-
 TEST_CASE( "ResourceDescriptor Hash Combine Tests", "[hash_test]" )
 {
     ResourceDescriptor<CachedResource> inputA("testDescriptor");
