@@ -543,6 +543,9 @@ namespace Divide
                 }
                 MaterialTestAccess::ComputeShaderDefines( *material, descriptor, pass );
                 const bool enabled = hasGlobalDefine( descriptor, "MESH_POM" );
+                const bool shadow = enabled && pass._passType != RenderPassType::PRE_PASS &&
+                                    material->properties().parallaxSelfShadow();
+                CHECK( hasGlobalDefine( descriptor, "SURFACE_RELIEF_SHADOW" ) == shadow );
                 if ( enabled )
                 {
                     CHECK( hasGlobalDefine( descriptor, "USE_HEIGHTMAP_TEXTURE" ) );
@@ -552,6 +555,8 @@ namespace Divide
             material->properties().bumpMethod( BumpMethod::PARALLAX_OCCLUSION );
             CHECK_FALSE( marches( colourPass ) );
             MaterialTestAccess::SetTexturePresence( *material, TextureSlot::HEIGHTMAP, true );
+            CHECK( marches( colourPass ) );
+            material->properties().parallaxSelfShadow( true );
             CHECK( marches( colourPass ) );
             CHECK( marches( { RenderStage::DISPLAY, RenderPassType::PRE_PASS } ) );
             CHECK_FALSE( marches( { RenderStage::REFLECTION, RenderPassType::MAIN_PASS } ) );
@@ -1357,6 +1362,44 @@ namespace Divide
             const XML::Node output = saved.root().appendChild( "Material" );
             loaded.saveToXML( output );
             CHECK( output.child( "texture" ).child( "UNIT0" ).child( "usage" ).text() == "REPLACE" );
+        }
+
+        // Changing only the bump method must re-evaluate the profile of an already bound file.
+        {
+            XML::Document input;
+            const XML::Node node = input.root().appendChild( "Material" );
+            node.appendChild( "version" ).setValue( 1u );
+            const XML::Node method = node.appendChild( "bumpMethod" );
+            node.appendChild( "parallaxSelfShadow" ).setValue( true );
+            const XML::Node height = node.appendChild( "texture" ).appendChild( "HEIGHTMAP" );
+            height.appendChild( "path" ).setText( directory.fileSystemPath().string() );
+            height.appendChild( "name" ).setText( "large.pgm" );
+            height.appendChild( "srgb" ).setValue( true );
+            for ( const auto mode : { BumpMethod::PARALLAX, BumpMethod::PARALLAX_OCCLUSION } )
+            {
+                Material loaded{ ResourceDescriptor<Material>{ "height-profile-xml" } };
+                constexpr TextureSlot slot = TextureSlot::HEIGHTMAP;
+                SCOPE_EXIT { loaded.setTexture( slot, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE ); };
+                method.setText( "NONE" );
+                loaded.loadFromXML( node );
+                REQUIRE( loaded.getTexture( slot ) != INVALID_HANDLE<Texture> );
+                CHECK( Get( loaded.getTexture( slot ) )->descriptor()._textureOptions._outputFormat == ImageTools::ImageOutputFormat::AUTO );
+                method.setText( TypeUtil::BumpMethodToString( mode ) );
+                loaded.loadFromXML( node );
+                REQUIRE( loaded.getTexture( slot ) != INVALID_HANDLE<Texture> );
+                CHECK( loaded.properties().parallaxSelfShadow() );
+                XML::Document saved;
+                const XML::Node output = saved.root().appendChild( "Material" );
+                loaded.saveToXML( output );
+                CHECK( output.child( "parallaxSelfShadow" ).value<bool>( false ) );
+                const TextureDescriptor& desc = Get( loaded.getTexture( slot ) )->descriptor();
+                CHECK( desc._packing == GFXImagePacking::NORMALIZED );
+                CHECK( desc._textureOptions._outputFormat == ImageTools::ImageOutputFormat::BC4 );
+                method.setText( "NONE" );
+                loaded.loadFromXML( node );
+                REQUIRE( loaded.getTexture( slot ) != INVALID_HANDLE<Texture> );
+                CHECK( Get( loaded.getTexture( slot ) )->descriptor()._packing == GFXImagePacking::NORMALIZED_SRGB );
+            }
         }
 
         ResourceDescriptor<Texture> descriptor{ "terrain-helpers" };

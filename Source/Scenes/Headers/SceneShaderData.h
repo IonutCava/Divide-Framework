@@ -62,7 +62,7 @@ class SceneShaderData
         FColour4 _sunColour = DefaultColours::WHITE;
         // x,y,z - direction, w - speed
         float4 _windDetails = VECTOR4_ZERO;
-        // x - elapsed game time (ms), y - elapsed app time (ms), z - material debug flag, w - parallax quality
+        // x - elapsed game time (ms), y - elapsed app time (ms), z - material debug flag, w - parallax quality in bits 0-1, self-shadow enable in bit 2
         float4 _appData = {0.f, 0.f, to_F32(MaterialDebugFlag::COUNT), 0.f};
         FogDetails _fogDetails{};
         WaterBodyData _waterEntities[GLOBAL_WATER_BODIES_COUNT] = {};
@@ -70,8 +70,10 @@ class SceneShaderData
         float4 _cloudShadow = VECTOR4_ZERO;
         // Material preview: rgb - light of the sun, w - 1: lit by the scene, 0: by the studio
         float4 _previewLight = VECTOR4_ZERO;
+        // x - intensity of the sun's light, 0 once it has set, y,z,w - unused
+        float4 _sunDetails = VECTOR4_ZERO;
         // Must match dvd_SceneData in sceneData.cmn
-        float4 _padding[14];
+        float4 _padding[13];
     };
     static_assert(sizeof(SceneShaderBufferData) % Config::Shaders::MAX_UNIFORM_BUFFER_OFFSET_ALIGNMENT == 0u,
                   "SceneShaderBufferData must be padded to the largest uniform buffer offset alignment");
@@ -80,7 +82,7 @@ class SceneShaderData
     explicit SceneShaderData(GFXDevice& context);
 
     void appData( const U32 elapsedGameTimeMS, const U32 elapsedAppTimeMS,
-                  const MaterialDebugFlag materialDebugFlag, const U8 parallaxQuality )
+                  const MaterialDebugFlag materialDebugFlag, const U8 parallaxQuality, const bool selfShadow )
     {
         if (!COMPARE(_sceneBufferData._appData.x, to_F32(elapsedGameTimeMS)))
         {
@@ -92,9 +94,10 @@ class SceneShaderData
             _sceneBufferData._appData.y = to_F32(elapsedAppTimeMS);
             _sceneDataDirty = true;
         }
-        if ( !COMPARE( _sceneBufferData._appData.w, to_F32( parallaxQuality ) ) )
+        const F32 flags = to_F32( parallaxQuality | ( selfShadow ? 4u : 0u ) );
+        if ( !COMPARE( _sceneBufferData._appData.w, flags ) )
         {
-            _sceneBufferData._appData.w = to_F32( parallaxQuality );
+            _sceneBufferData._appData.w = flags;
             _sceneDataDirty = true;
         }
         setMaterialDebugFlag( materialDebugFlag );
@@ -118,6 +121,15 @@ class SceneShaderData
         {
             _sceneBufferData._sunDirection.set( sunDirection, altitude );
             _sceneBufferData._sunColour.set(colour, azimuth);
+            _sceneDataDirty = true;
+        }
+    }
+
+    void sunIntensity(const F32 intensity) noexcept
+    {
+        if (!COMPARE(_sceneBufferData._sunDetails.x, intensity))
+        {
+            _sceneBufferData._sunDetails.x = intensity;
             _sceneDataDirty = true;
         }
     }

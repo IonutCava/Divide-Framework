@@ -10,6 +10,7 @@
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/DisplayManager.h"
 #include "Core/Headers/PlatformContext.h"
+#include "Core/Headers/RenderResolution.h"
 #include "Core/Headers/RenderSmokeTest.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 
@@ -1322,6 +1323,10 @@ namespace Divide
                             _context.config().changed( true );
                         }
                     }
+                    if ( ImGui::MenuItem( LOCALE_TEXT( "EDITOR_MENU_PARALLAX_SELF_SHADOW" ), nullptr, &_context.config().rendering.parallax.selfShadow ) )
+                    {
+                        _context.config().changed( true );
+                    }
                     ImGui::EndMenu();
                 }
 
@@ -1339,6 +1344,23 @@ namespace Divide
                             }
                         }
                     }
+                    ImGui::EndMenu();
+                }
+
+                if ( ImGui::BeginMenu( LOCALE_TEXT( "EDITOR_MENU_SPLIT_SCREEN" ) ) )
+                {
+                    U8& layout = _context.config().runtime.splitScreenLayout;
+                    const SplitScreenLayout current = SplitScreenLayoutFromSetting( layout );
+                    const auto entry = [this, &layout, current]( const char* label, const SplitScreenLayout choice )
+                    {
+                        if ( ImGui::MenuItem( label, "", current == choice ) )
+                        {
+                            layout = to_base( choice );
+                            _context.config().changed( true );
+                        }
+                    };
+                    entry( LOCALE_TEXT( "EDITOR_MENU_SPLIT_TOP_BOTTOM" ), SplitScreenLayout::TOP_BOTTOM );
+                    entry( LOCALE_TEXT( "EDITOR_MENU_SPLIT_SIDE_BY_SIDE" ), SplitScreenLayout::SIDE_BY_SIDE );
                     ImGui::EndMenu();
                 }
 

@@ -63,7 +63,8 @@ namespace Divide {
             void sceneActive(bool state);
 
             void onSimulationBegin();
-            void onSimulationReset();
+            void resetAnimationPlayback();
+            void resetPhysics();
             /// Main thread only, outside the scene update
             void resolveTransformsNow();
 

@@ -239,6 +239,23 @@ namespace Physics
     /// Room for contacts in a saved character state: about nine touching surfaces. More are counted and logged, not saved.
     constexpr size_t CHARACTER_STATE_CONTACT_BYTES = 768u;
 
+    /// Jointed part sets (PhysicsRagdoll); lengths in metres, torque in N*m
+    constexpr U32 MAX_RAGDOLL_PARTS = 64u;
+    constexpr F32 MIN_RAGDOLL_HALF_EXTENT = 0.005f;
+    /// Largest half extent or offset of a part
+    constexpr F32 MAX_RAGDOLL_LENGTH = 100.f;
+    constexpr F32 MIN_RAGDOLL_PART_MASS = 0.001f;
+    constexpr F32 MAX_RAGDOLL_PART_MASS = 100000.f;
+    constexpr F32 MAX_RAGDOLL_JOINT_FRICTION = 1000000.f;
+    constexpr F32 MAX_RAGDOLL_DAMPING = 1000.f;
+    /// Largest position (m), velocity (m/s) or impulse (N*s) a ragdoll starts with, per axis
+    constexpr F32 MAX_RAGDOLL_START_VALUE = 1000000.f;
+    /// More than the scene default, so joints close again within a few ticks of a hard hit
+    constexpr U32 RAGDOLL_POSITION_STEPS = 5u;
+    constexpr F32 DEFAULT_RAGDOLL_JOINT_FRICTION = 2.f;
+    constexpr F32 DEFAULT_RAGDOLL_LINEAR_DAMPING = 0.05f;
+    constexpr F32 DEFAULT_RAGDOLL_ANGULAR_DAMPING = 0.2f;
+
     /// Play-mode physics tools (editor builds): one drag slot per local player
     constexpr U8 PLAY_TOOL_MAX_DRAGS = 4u;
     constexpr F32 PLAY_TOOL_SPRING_FREQUENCY_HZ = 4.f;
@@ -421,6 +438,38 @@ namespace Terrain
     inline constexpr U16 GROUND_IMAGE_SIDES[] = { 512u, 1024u, 4096u };
 } // namespace Terrain
 
+namespace Vegetation
+{
+    /// Furthest a terrain's grass placement may move a clump from its pattern point along each ground axis, in metres
+    constexpr F32 GRASS_MAX_JITTER = 4.f;
+    /// Smallest size in metres of the patches of taller grass
+    constexpr F32 GRASS_MIN_PATCH_SIZE = 0.5f;
+    /// Most a patch may grow above its billboard's scale, as a share of that scale
+    constexpr F32 GRASS_MAX_PATCH_VARIATION = 0.6f;
+    /// Most a clump may differ from its patch, as a share of its scale
+    constexpr F32 GRASS_MAX_CLUMP_VARIATION = 0.3f;
+    /// Furthest a clump may lean off the ground's normal, in degrees
+    constexpr F32 GRASS_MAX_LEAN_DEGREES = 30.f;
+    /// Bounds of a terrain's grass density: clumps for each point of the default placement pattern. Instance buffers
+    /// and placement caches grow with it (48 bytes a clump).
+    constexpr F32 GRASS_MIN_DENSITY = 0.25f;
+    constexpr F32 GRASS_MAX_DENSITY = 4.f;
+    /// The scale a density map alone gives a clump or a tree, as a multiple of its billboard's, card's or mesh's scale
+    constexpr F32 GRASS_MIN_DENSITY_SCALE = 0.75f;
+    constexpr F32 GRASS_MAX_DENSITY_SCALE = 1.25f;
+    /// Noise salts of the taller-grass patches and their finer detail. No clutter card's patches use them.
+    constexpr U32 GRASS_PATCH_SALT = 101u;
+    constexpr U32 GRASS_PATCH_DETAIL_SALT = 102u;
+    /// Size of the patches' finer detail as a share of the patch size
+    constexpr F32 GRASS_PATCH_DETAIL_SIZE = 0.37f;
+    /// Bounds of a grass billboard's or clutter card's height scale: its cards' height as a multiple of what the
+    /// clump's scale gives them
+    constexpr F32 GRASS_MIN_HEIGHT_SCALE = 0.25f;
+    constexpr F32 GRASS_MAX_HEIGHT_SCALE = 2.f;
+    /// The largest whole number an F32 terrain variable holds exactly, which bounds a terrain's placement seed
+    constexpr U32 MAX_PLACEMENT_SEED = (1u << 24u) - 1u;
+} // namespace Vegetation
+
 namespace Animation
 {
     /// Lowest clip sample rate, and the rate used when a clip's keys lie on no regular grid
@@ -543,6 +592,14 @@ namespace EditorCamera
     /// Objects within this distance always count
     constexpr F32 MIN_OVERVIEW_REACH = 50.f;
     constexpr F32 MAX_OVERVIEW_RADIUS = 250.f;
+
+    /// What the camera fields of the property window accept
+    constexpr F32 MIN_ASPECT_RATIO         = 0.1f;
+    constexpr F32 MAX_ASPECT_RATIO         = 10.f;
+    constexpr F32 MIN_VERTICAL_FOV_DEGREES = 1.f;
+    constexpr F32 MAX_VERTICAL_FOV_DEGREES = 179.f;
+    constexpr F32 MAX_FAR_PLANE            = 1.0e9f;
+    constexpr F32 MIN_CLIP_RANGE           = 0.01f; ///< Between the near and far plane
 
     constexpr F32 DEFAULT_SPEED = 8.f;
     constexpr F32 MIN_SPEED = 0.25f;
@@ -1021,6 +1078,7 @@ namespace Networking {
 namespace Scripting {
     /// Distinct error messages one script logs before it stops logging new ones until its body runs again
     constexpr size_t MAX_LOGGED_ERRORS = 32u;
+    constexpr size_t MAX_FAILED_SOUNDS = 32u; ///< Names one scene remembers after they failed to load. Later ones fail without a log message
     /// Upper bound for a Luau VM with the standard libraries after a trivial body ran (measured about 330 KB)
     constexpr size_t EMPTY_VM_MEMORY_BUDGET_BYTES = 384u * 1024u;
     /// How often hot reload checks again for a script directory that does not exist yet
@@ -1032,6 +1090,8 @@ namespace Audio {
     constexpr I32 MIN_MIX_CHANNELS = 2;
     /// Highest rate the SDL mixer mixes at. FluidSynth renders MIDI at 96 kHz at most
     constexpr I32 MAX_MIX_FREQUENCY_HZ = 48000;
+    /// Positional sounds play at full volume up to this distance from the listener, in metres, and fade with 1/distance beyond it
+    constexpr F32 REFERENCE_DISTANCE_M = 4.f;
 } // namespace Audio
 
 namespace Sky {
