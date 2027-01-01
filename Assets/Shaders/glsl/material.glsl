@@ -22,6 +22,9 @@ void main (void) {
     const float normalDerivativesSq = vertexNormalDerivativesSq();
     NodeMaterialData data = dvd_Materials[MATERIAL_IDX];
 
+#if defined( MESH_POM )
+    prepareMeshParallax();
+#endif
     const vec3 texCoord = vec3( VAR._texCoord, 0 );
 
 #if defined(ALPHA_TEST_DEPTH_READY)
@@ -30,16 +33,18 @@ void main (void) {
 #elif defined(ALPHA_TEST_PASS)
     // Cut out before fetching colour: most of a foliage card is discarded
     const float coverage = alphaTestCoverage(getAlpha(data, texCoord), dvd_AlphaCutoff(data));
+    #if !defined( MESH_POM )
     if (coverage <= 0.f)
     {
         discard;
     }
+    #endif
     vec4 albedo = vec4(getTextureColour(data, texCoord).rgb, coverage);
 #else //ALPHA_TEST_PASS
     vec4 albedo = getAlbedo(data, texCoord);
 #endif //ALPHA_TEST_PASS
 
-#if defined(OIT_PASS) || defined(TRANSPARENCY_PASS)
+#if !defined( MESH_POM ) && ( defined(OIT_PASS) || defined(TRANSPARENCY_PASS) )
     if (!TRANSPARENT_HAS_COVERAGE(albedo.a))
     {
         discard;
@@ -72,6 +77,18 @@ void main (void) {
 #endif //USE_SHARED_FACE_NORMAL
     const IBLGradients gradients = IBL_GRADIENTS(iblNormalW, iblBRDFCoords);
 
+// Each displaced slot needs the original quad derivatives, including cutout edges.
+#if defined( MESH_POM ) && defined( ALPHA_TEST_PASS ) && !defined( ALPHA_TEST_DEPTH_READY )
+    if ( coverage <= 0.f )
+    {
+        discard;
+    }
+#elif defined( MESH_POM ) && ( defined( OIT_PASS ) || defined( TRANSPARENCY_PASS ) )
+    if ( !TRANSPARENT_HAS_COVERAGE( albedo.a ) )
+    {
+        discard;
+    }
+#endif
 #if defined(USE_ALPHA_DISCARD)
     if (albedo.a < dvd_AlphaCutoff(data))
     {
