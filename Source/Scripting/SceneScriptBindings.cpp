@@ -11,6 +11,7 @@
 #include "Graphs/Headers/SceneGraph.h"
 #include "Scenes/Headers/Scene.h"
 
+#include "ECS/Components/Headers/AnimationComponent.h"
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "ECS/Components/Headers/HeatHazeComponent.h"
 #include "ECS/Components/Headers/PointLightComponent.h"
@@ -48,6 +49,12 @@ namespace
         return true;
     }
 
+    [[nodiscard]] bool IsNonNegativeF32( const D64 value ) noexcept
+    {
+        // Check before narrowing so tiny negative Luau numbers cannot round to zero.
+        return value >= 0.0 && value <= F32_MAX;
+    }
+
     void CheckFinite( const F32 value )
     {
         if ( !std::isfinite( value ) )
@@ -56,7 +63,7 @@ namespace
         }
     }
 
-    constexpr const char* g_callNames[] =
+    constexpr const char* CALL_NAMES[] =
     {
         "spawnDecal",
         "findNode",
@@ -79,6 +86,11 @@ namespace
         "emitParticleBurst",
         "fadeToBlack",
         "fadeFromBlack",
+        "playAnimation",
+        "setAnimationPlaying",
+        "setAnimationSpeed",
+        "setAnimationReverse",
+        "setAnimationTimeOffset",
         "setPlayerDepthOfField",
         "setPlayerBokeh",
         "setPlayerMotionBlur",
@@ -100,7 +112,7 @@ SceneScriptBindings::SceneScriptBindings( SceneGraph* sceneGraph, FindPlayerEffe
 
 std::span<const char* const> SceneScriptBindings::CallNames() noexcept
 {
-    return g_callNames;
+    return CALL_NAMES;
 }
 
 bool SceneScriptBindings::registerWith( Script& script )
@@ -177,6 +189,26 @@ bool SceneScriptBindings::registerWith( Script& script )
     } ) && ret;
     ret = script.registerFunction( "fadeToBlack", [this, &script]( const D64 seconds ) { return fade( script, true, seconds ); } ) && ret;
     ret = script.registerFunction( "fadeFromBlack", [this, &script]( const D64 seconds ) { return fade( script, false, seconds ); } ) && ret;
+    ret = script.registerFunction( "playAnimation", [this]( const I32 handle, const std::string_view name )
+    {
+        return playAnimation( handle, name );
+    } ) && ret;
+    ret = script.registerFunction( "setAnimationPlaying", [this]( const I32 handle, const bool playing )
+    {
+        setAnimationPlaying( handle, playing );
+    } ) && ret;
+    ret = script.registerFunction( "setAnimationSpeed", [this]( const I32 handle, const D64 speed )
+    {
+        setAnimationSpeed( handle, speed );
+    } ) && ret;
+    ret = script.registerFunction( "setAnimationReverse", [this]( const I32 handle, const bool reverse )
+    {
+        setAnimationReverse( handle, reverse );
+    } ) && ret;
+    ret = script.registerFunction( "setAnimationTimeOffset", [this]( const I32 handle, const D64 seconds )
+    {
+        setAnimationTimeOffset( handle, seconds );
+    } ) && ret;
     ret = script.registerFunction( "setPlayerDepthOfField", [this, &script]( const I32 player, const F32 strength, const F32 focus, const vec3<F32> nearSide, const vec3<F32> farSide )
     {
         for ( const F32 value : { strength, focus, nearSide.x, nearSide.y, nearSide.z, farSide.x, farSide.y, farSide.z } )
@@ -404,16 +436,48 @@ void SceneScriptBindings::releasePlayerEffects()
     }
 }
 
+struct SceneScriptBindings::InitialPlayback
+{
+    SceneGraphNode* _root = nullptr;
+    std::optional<F32>  _speed;
+    std::optional<F32>  _offset;
+    std::optional<bool> _playing;
+    std::optional<bool> _reverse;
+};
+
+struct SceneScriptBindings::InitialWrites
+{
+    fixed_vector<InitialValues, 32, true> _nodes;
+    vector<InitialPlayback>               _characters;
+    AnimationComponent::PendingClips      _clips;
+};
+
+SceneScriptBindings::InitialPlayback& SceneScriptBindings::initialPlayback( SceneGraphNode* const node )
+{
+    // Handles for different parts of a character write the same settings, in script order.
+    SceneGraphNode* const root = AnimationComponent::CharacterRoot( node );
+    for ( InitialPlayback& playback : _initialWrites->_characters )
+    {
+        if ( playback._root == root )
+        {
+            return playback;
+        }
+    }
+    InitialPlayback& playback = _initialWrites->_characters.emplace_back();
+    playback._root = root;
+    return playback;
+}
+
 SceneScriptBindings::InitialValues& SceneScriptBindings::initialValues( const I32 handle )
 {
-    for ( InitialValues& values : *_initialWrites )
+    for ( InitialValues& values : _initialWrites->_nodes )
     {
         if ( values._handle == handle )
         {
             return values;
         }
     }
-    InitialValues& values = _initialWrites->emplace_back();
+    InitialValues& values = _initialWrites->_nodes.emplace_back();
     values._handle = handle;
     return values;
 }
@@ -433,7 +497,7 @@ bool SceneScriptBindings::evaluateBody( Script& script )
         }
     }
 
-    for ( const InitialValues& values : writes )
+    for ( const InitialValues& values : writes._nodes )
     {
         if ( values._position )
         {
@@ -478,6 +542,26 @@ bool SceneScriptBindings::evaluateBody( Script& script )
         if ( values._hazeEnabled )
         {
             setHeatHazeEnabled( values._handle, *values._hazeEnabled );
+        }
+    }
+    writes._clips.apply();
+    for ( const InitialPlayback& playback : writes._characters )
+    {
+        if ( playback._playing )
+        {
+            AnimationComponent::SetCharacterPlaying( playback._root, *playback._playing );
+        }
+        if ( playback._speed )
+        {
+            AnimationComponent::SetCharacterSpeed( playback._root, *playback._speed );
+        }
+        if ( playback._reverse )
+        {
+            AnimationComponent::SetCharacterReverse( playback._root, *playback._reverse );
+        }
+        if ( playback._offset )
+        {
+            AnimationComponent::SetCharacterTimeOffset( playback._root, *playback._offset );
         }
     }
     return true;
@@ -698,6 +782,77 @@ void SceneScriptBindings::setLightRange( const I32 handle, const F32 range )
     }
 }
 
+bool SceneScriptBindings::playAnimation( const I32 handle, const std::string_view name )
+{
+    const NodeEntry* const node = entry( handle );
+    if ( node == nullptr )
+    {
+        return false;
+    }
+    return _initialWrites != nullptr ? _initialWrites->_clips.select( node->_node, name )
+                                     : AnimationComponent::PlayCharacterAnimation( node->_node, name );
+}
+
+void SceneScriptBindings::setAnimationPlaying( const I32 handle, const bool playing )
+{
+    if ( const NodeEntry* const node = entry( handle ) )
+    {
+        if ( _initialWrites != nullptr )
+        {
+            initialPlayback( node->_node )._playing = playing;
+            return;
+        }
+        AnimationComponent::SetCharacterPlaying( node->_node, playing );
+    }
+}
+
+void SceneScriptBindings::setAnimationSpeed( const I32 handle, const D64 speed )
+{
+    if ( const NodeEntry* const node = entry( handle ) )
+    {
+        if ( !IsNonNegativeF32( speed ) )
+        {
+            throw std::invalid_argument( LOCALE_TEXT( "ERROR_SCRIPT_ANIMATION_SPEED" ) );
+        }
+        if ( _initialWrites != nullptr )
+        {
+            initialPlayback( node->_node )._speed = to_F32( speed );
+            return;
+        }
+        AnimationComponent::SetCharacterSpeed( node->_node, to_F32( speed ) );
+    }
+}
+
+void SceneScriptBindings::setAnimationReverse( const I32 handle, const bool reverse )
+{
+    if ( const NodeEntry* const node = entry( handle ) )
+    {
+        if ( _initialWrites != nullptr )
+        {
+            initialPlayback( node->_node )._reverse = reverse;
+            return;
+        }
+        AnimationComponent::SetCharacterReverse( node->_node, reverse );
+    }
+}
+
+void SceneScriptBindings::setAnimationTimeOffset( const I32 handle, const D64 seconds )
+{
+    if ( const NodeEntry* const node = entry( handle ) )
+    {
+        if ( !IsNonNegativeF32( seconds ) )
+        {
+            throw std::invalid_argument( LOCALE_TEXT( "ERROR_SCRIPT_ANIMATION_OFFSET" ) );
+        }
+        if ( _initialWrites != nullptr )
+        {
+            initialPlayback( node->_node )._offset = to_F32( seconds );
+            return;
+        }
+        AnimationComponent::SetCharacterTimeOffset( node->_node, to_F32( seconds ) );
+    }
+}
+
 HeatHazeComponent* SceneScriptBindings::heatHaze( const I32 handle )
 {
     const NodeEntry* node = entry( handle );
@@ -783,10 +938,9 @@ void SceneScriptBindings::setRectangleRadiance( const I32 handle, const D64 radi
         return;
     }
 
-    // Check the Luau number before narrowing so tiny negative values cannot round to zero.
-    if ( !(radiance >= 0.0 && radiance <= F32_MAX) )
+    if ( !IsNonNegativeF32( radiance ) )
     {
-        throw std::invalid_argument( "setRectangleRadiance: radiance must be finite, non-negative and in float range" );
+        throw std::invalid_argument( LOCALE_TEXT( "ERROR_SCRIPT_RECTANGLE_RADIANCE" ) );
     }
     if ( _initialWrites != nullptr )
     {

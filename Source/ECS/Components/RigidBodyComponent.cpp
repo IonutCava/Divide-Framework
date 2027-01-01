@@ -13,16 +13,21 @@ namespace Divide {
 
     namespace
     {
-        const char* g_physicsGroupNames[] =
+        [[nodiscard]] const char* PhysicsGroupName( const PhysicsGroup group )
         {
-            "Static",
-            "Dynamic",
-            "Kinematic",
-            "Ragdoll",
-            "Vehicle",
-            "Ignore"
-        };
-        static_assert(std::size(g_physicsGroupNames) == to_base(PhysicsGroup::GROUP_COUNT), "Every PhysicsGroup needs an editor name");
+            static_assert( to_base( PhysicsGroup::GROUP_COUNT ) == 7u, "Every PhysicsGroup needs an editor name" );
+            switch ( group )
+            {
+                case PhysicsGroup::GROUP_STATIC:       return LOCALE_TEXT( "EDITOR_PHYSICS_GROUP_STATIC" );
+                case PhysicsGroup::GROUP_DYNAMIC:      return LOCALE_TEXT( "EDITOR_PHYSICS_GROUP_DYNAMIC" );
+                case PhysicsGroup::GROUP_KINEMATIC:    return LOCALE_TEXT( "EDITOR_PHYSICS_GROUP_KINEMATIC" );
+                case PhysicsGroup::GROUP_RAGDOL:       return LOCALE_TEXT( "EDITOR_PHYSICS_GROUP_RAGDOLL" );
+                case PhysicsGroup::GROUP_VEHICLE:      return LOCALE_TEXT( "EDITOR_PHYSICS_GROUP_VEHICLE" );
+                case PhysicsGroup::GROUP_IGNORE:       return LOCALE_TEXT( "EDITOR_PHYSICS_GROUP_IGNORE" );
+                case PhysicsGroup::GROUP_NON_BLOCKING: return LOCALE_TEXT( "EDITOR_PHYSICS_GROUP_NON_BLOCKING" );
+                default:                               return LOCALE_TEXT( "EDITOR_PHYSICS_GROUP_INVALID" );
+            }
+        }
 
         constexpr const char* g_collisionGroupFieldName = "Collision Group";
 
@@ -55,9 +60,9 @@ namespace Divide {
         {
             physicsCollisionGroup(static_cast<PhysicsGroup>(*static_cast<const U32*>(data)));
         };
-        collisionGroupField._displayNameGetter = [](const U32 index, [[maybe_unused]] void* user_data) noexcept
+        collisionGroupField._displayNameGetter = []( const U32 index, [[maybe_unused]] void* user_data )
         {
-            return index < to_U32(PhysicsGroup::GROUP_COUNT) ? g_physicsGroupNames[index] : "Invalid";
+            return PhysicsGroupName( static_cast<PhysicsGroup>( index ) );
         };
 
         editorComponent().registerField(MOV(collisionGroupField));
@@ -167,12 +172,13 @@ namespace Divide {
             {
                 Console::warnfn(LOCALE_STR( "WARN_ECS_RIGIDBODYCOMPONENT_TERRAIN_NODE_IGNORED_NON_STATIC" ),
                                 parentSGN()->name().c_str(),
-                                to_U32(group) < to_U32(PhysicsGroup::GROUP_COUNT) ? g_physicsGroupNames[to_U32(group)] : "Invalid");
+                                PhysicsGroupName( group ) );
             }
             return;
         }
 
-        // Applied to the body by RigidBodySystem::OnFrameStart, before the next physics step
+        // Applied to the body by RigidBodySystem::OnFrameStart, before the next physics step. Until then isPickedByBounds() and
+        // filterCollision() already follow the new group while the body still has the old one.
         _physicsCollisionGroup = group;
     }
 
@@ -185,9 +191,14 @@ namespace Divide {
         }
     }
 
-    bool RigidBodyComponent::filterCollision([[maybe_unused]] const RigidBodyComponent& collider) {
-        // filter by mask, type, etc
-        return true;
+    bool RigidBodyComponent::isPickedByBounds( const bool includeActiveColliders ) const noexcept
+    {
+        return _physicsCollisionGroup != PhysicsGroup::GROUP_NON_BLOCKING && ( includeActiveColliders || !hasActiveCollider() );
+    }
+
+    bool RigidBodyComponent::filterCollision( const RigidBodyComponent& collider )
+    {
+        return _physicsCollisionGroup != PhysicsGroup::GROUP_NON_BLOCKING && collider._physicsCollisionGroup != PhysicsGroup::GROUP_NON_BLOCKING;
     }
 
     void RigidBodyComponent::onCollision(const RigidBodyComponent& collider) {

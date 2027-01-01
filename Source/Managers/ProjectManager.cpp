@@ -1061,6 +1061,7 @@ namespace Divide
         const F32 altitudeShare = IS_ZERO( sunAltitudeMax.value ) ? 1.f : (sunAltitude / sunAltitudeMax).value;
 
         sceneData->sunDetails( activeScene->getSunDirection(), sunColour, altitudeShare, sunAzimuth);
+        sceneData->sunIntensity( activeScene->sunIntensity() );
         sceneData->appData( _elapsedGameTimeMS,
                             _elapsedAppTimeMS,
                             gfx.materialDebugFlag(),

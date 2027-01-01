@@ -1,4 +1,5 @@
 #include "Headers/Jolt.h"
+#include "Headers/JoltLayers.h"
 #include "Headers/JoltRayTest.h"
 #include "ECS/Components/Headers/BoundsComponent.h"
 
@@ -210,17 +211,6 @@ namespace Divide
         bool _hasLines = false;
     };
 
-    // Layer that objects can be in, determines which other objects it can collide with
-    // Typically you at least want to have 1 layer for moving bodies and 1 layer for static bodies, but you can have more
-    // layers if you want. E.g. you could have a layer for high detail collision (which is not used by the physics simulation
-    // but only if you do collision testing).
-    namespace Layers
-    {
-        static constexpr JPH::ObjectLayer NON_MOVING = 0;
-        static constexpr JPH::ObjectLayer MOVING = 1;
-        static constexpr JPH::ObjectLayer NUM_LAYERS = 2;
-    };
-
     /// Class that determines if two object layers can collide
     class ObjectLayerPairFilterImpl : public JPH::ObjectLayerPairFilter
     {
@@ -230,21 +220,16 @@ namespace Divide
             switch (inObject1)
             {
             case Layers::NON_MOVING:
-                return inObject2 == Layers::MOVING; // Non moving only collides with moving
+                return inObject2 != Layers::NON_MOVING;
             case Layers::MOVING:
-                return true; // Moving collides with everything
+                return inObject2 != Layers::NON_BLOCKING;
+            case Layers::NON_BLOCKING:
+                return inObject2 == Layers::NON_MOVING;
             default:
                 JPH_ASSERT(false);
                 return false;
             }
         }
-    };
-
-    namespace BroadPhaseLayers
-    {
-        static constexpr JPH::BroadPhaseLayer NON_MOVING(0);
-        static constexpr JPH::BroadPhaseLayer MOVING(1);
-        static constexpr JPH::uint NUM_LAYERS(2);
     };
 
     // BroadPhaseLayerInterface implementation
@@ -257,6 +242,7 @@ namespace Divide
             // Create a mapping table from object to broad phase layer
             mObjectToBroadPhase[Layers::NON_MOVING] = BroadPhaseLayers::NON_MOVING;
             mObjectToBroadPhase[Layers::MOVING] = BroadPhaseLayers::MOVING;
+            mObjectToBroadPhase[Layers::NON_BLOCKING] = BroadPhaseLayers::NON_BLOCKING;
         }
 
         virtual JPH::uint GetNumBroadPhaseLayers() const override
@@ -277,6 +263,7 @@ namespace Divide
             {
             case (JPH::BroadPhaseLayer::Type)BroadPhaseLayers::NON_MOVING:	return "NON_MOVING";
             case (JPH::BroadPhaseLayer::Type)BroadPhaseLayers::MOVING:		return "MOVING";
+            case (JPH::BroadPhaseLayer::Type)BroadPhaseLayers::NON_BLOCKING:		return "NON_BLOCKING";
             default:													JPH_ASSERT(false); return "INVALID";
             }
         }
@@ -295,9 +282,11 @@ namespace Divide
             switch (inLayer1)
             {
             case Layers::NON_MOVING:
-                return inLayer2 == BroadPhaseLayers::MOVING;
+                return inLayer2 != BroadPhaseLayers::NON_MOVING;
             case Layers::MOVING:
-                return true;
+                return inLayer2 != BroadPhaseLayers::NON_BLOCKING;
+            case Layers::NON_BLOCKING:
+                return inLayer2 == BroadPhaseLayers::NON_MOVING;
             default:
                 JPH_ASSERT(false);
                 return false;
@@ -838,10 +827,32 @@ namespace Divide
             vector<JPH::BodyID>& _bodies;
         };
 
+        class QueryScopeFilter final : public JPH::BroadPhaseLayerFilter
+        {
+        public:
+            explicit QueryScopeFilter( const PhysicsQueryScope scope ) noexcept
+                : _includesNonBlocking( scope == PhysicsQueryScope::WITH_NON_BLOCKING )
+            {
+            }
+
+            bool ShouldCollide( const JPH::BroadPhaseLayer layer ) const override
+            {
+                return _includesNonBlocking || layer != BroadPhaseLayers::NON_BLOCKING;
+            }
+
+        private:
+            bool _includesNonBlocking = false;
+        };
+
         /// Clears scratch, collects every ray hit (and the bodies at the original origin when the interval
         /// starts after it) and only then reports hits, so onHit may lock bodies freely.
         template<typename OnHit>
-        void CastRay(const JPH::PhysicsSystem& system, const Ray& intersectionRay, const float2 range, JoltRayQueryScratch& scratch, const OnHit& onHit)
+        void CastRay( const JPH::PhysicsSystem& system,
+                      const Ray& intersectionRay,
+                      const float2 range,
+                      JoltRayQueryScratch& scratch,
+                      const OnHit& onHit,
+                      const PhysicsQueryScope scope = PhysicsQueryScope::DEFAULT )
         {
             scratch._rayHits.clear();
             scratch._originBodies.clear();
@@ -857,15 +868,16 @@ namespace Divide
             const F32 length = range.max - start;
             const JPH::RRayCast ray(toJoltVec3(origin + direction * start),
                                    JPH::Vec3(direction.x, direction.y, direction.z) * length);
+            const QueryScopeFilter scopeFilter( scope );
             RayHitCollector collector(scratch._rayHits);
-            system.GetNarrowPhaseQuery().CastRay(ray, JPH::RayCastSettings{}, collector);
+            system.GetNarrowPhaseQuery().CastRay( ray, JPH::RayCastSettings{}, collector, scopeFilter );
 
             if (start > 0.f &&
                 std::any_of(scratch._rayHits.begin(), scratch._rayHits.end(),
                             [](const JPH::RayCastResult& hit) { return hit.mFraction == 0.f; }))
             {
                 OriginBodyCollector originCollector(scratch._originBodies);
-                system.GetNarrowPhaseQuery().CollidePoint(toJoltVec3(intersectionRay._origin.xyz), originCollector);
+                system.GetNarrowPhaseQuery().CollidePoint( toJoltVec3( intersectionRay._origin.xyz ), originCollector, scopeFilter );
             }
 
             for (const JPH::RayCastResult& hit : scratch._rayHits)
@@ -1572,9 +1584,37 @@ namespace Divide
             }
         }
 
-        void physicsCollisionGroup(const PhysicsGroup group) override
+        void physicsCollisionGroup( const PhysicsGroup group ) override
         {
-            if ( !isValid() || ( ( _terrainCollider || _worldSpaceCollider ) && group != PhysicsGroup::GROUP_STATIC ) )
+            const bool changesBlocking = acceptsCollisionGroup( group ) &&
+                                       _inWorld &&
+                                       ( _group == PhysicsGroup::GROUP_NON_BLOCKING ) != ( group == PhysicsGroup::GROUP_NON_BLOCKING );
+            if ( !changesBlocking )
+            {
+                assignCollisionGroup( group );
+                return;
+            }
+
+            JPH::BodyInterface& bodyInterface = _physicsSystem->GetBodyInterface();
+            JPH::AABox bounds = worldBounds( bodyInterface );
+            assignCollisionGroup( group );
+            if ( _inWorld )
+            {
+                // Sleeping bodies that rested on this one lost it, or now overlap it
+                bounds.Encapsulate( worldBounds( bodyInterface ) );
+                wakeBodiesAround( bodyInterface, bounds );
+            }
+        }
+
+        [[nodiscard]] bool acceptsCollisionGroup( const PhysicsGroup group ) const
+        {
+            return isValid() && ( !( _terrainCollider || _worldSpaceCollider ) || group == PhysicsGroup::GROUP_STATIC );
+        }
+
+        /// Leaves neighbours asleep, so on its own it suits only a body that is being created
+        void assignCollisionGroup( const PhysicsGroup group )
+        {
+            if ( !acceptsCollisionGroup( group ) )
             {
                 return;
             }
@@ -1606,6 +1646,7 @@ namespace Divide
                 case PhysicsGroup::GROUP_DYNAMIC:
                 case PhysicsGroup::GROUP_RAGDOL:
                 case PhysicsGroup::GROUP_VEHICLE:
+                case PhysicsGroup::GROUP_NON_BLOCKING:
                 {
                     // The node may have moved since the last sync; the simulation owns the body from here on.
                     // Pending values, because the resolved world transform can still be a frame behind here.
@@ -1616,7 +1657,7 @@ namespace Divide
                         recordSyncState();
                     }
                     // Ragdoll and vehicle bodies are simulated as plain dynamic bodies for now
-                    bodyInterface.SetObjectLayer(_bodyID, Layers::MOVING);
+                    bodyInterface.SetObjectLayer( _bodyID, group == PhysicsGroup::GROUP_NON_BLOCKING ? Layers::NON_BLOCKING : Layers::MOVING );
                     bodyInterface.SetMotionType(_bodyID, JPH::EMotionType::Dynamic, JPH::EActivation::Activate);
                     // Continuous collision, so fast small bodies cannot tunnel through thin colliders such as quads
                     bodyInterface.SetMotionQuality(_bodyID, JPH::EMotionQuality::LinearCast);
@@ -2206,8 +2247,11 @@ namespace Divide
             bodyInterface.RemoveBody(_bodyID);
             _inWorld = false;
 
-            // Bodies sleeping on this one lost their support
-            wakeBodiesAround(bodyInterface, previousBounds);
+            // Bodies sleeping on this one lost their support; nothing rests on a non-blocking one
+            if ( _group != PhysicsGroup::GROUP_NON_BLOCKING )
+            {
+                wakeBodiesAround( bodyInterface, previousBounds );
+            }
         }
 
         void pushNodeTransform(JPH::BodyInterface& bodyInterface, const JPH::EActivation activation, const TransformValues& world)
@@ -4175,7 +4219,7 @@ namespace Divide
 
         auto* asset = new PhysicsAssetJolt(parentComp, *this, *_physicsSystem, _wakeScratch, _writeBackGeneration, bodyID, worldTransform, localBounds, MOV(cookedStaticShape), _shapeCache.get(), cookedHeightRevision);
         bodyInterface.SetUserData(bodyID, reinterpret_cast<JPH::uint64>(asset));
-        asset->physicsCollisionGroup(parentComp.physicsCollisionGroup());
+        asset->assignCollisionGroup( parentComp.physicsCollisionGroup() );
         asset->wakeBodiesTouchingAddedStatic(bodyInterface);
 
         return asset;
@@ -4247,7 +4291,11 @@ namespace Divide
         return new PhysicsCharacterJolt(parentComp, *this, settings, corrected, world._translation, world._orientation);
     }
 
-    PhysicsQueryStatus PhysicsJolt::intersect(const Ray& intersectionRay, const float2 range, vector<SGNRayResult>& intersectionsOut, PhysicsRayQueryScratch& scratch ) const
+    PhysicsQueryStatus PhysicsJolt::intersect( const Ray& intersectionRay,
+                                               const float2 range,
+                                               vector<SGNRayResult>& intersectionsOut,
+                                               PhysicsRayQueryScratch& scratch,
+                                               const PhysicsQueryScope scope ) const
     {
         intersectionsOut.clear();
         JoltRayQueryScratch& storage = RayQueryStorage<JoltRayQueryScratch>(scratch);
@@ -4270,7 +4318,7 @@ namespace Divide
             {
                 intersectionsOut.push_back({ node->getGUID(), hit.dist, hit.inside, true, node->name().c_str() });
             }
-        });
+        }, scope );
         return PhysicsQueryStatus::EXECUTED;
     }
 
@@ -4391,6 +4439,7 @@ namespace Divide
         const JPH::Vec3              castPath  = JPH::Vec3( direction.x, direction.y, direction.z ) * length;
         const JPH::NarrowPhaseQuery& world     = _physicsSystem->GetNarrowPhaseQuery();
         const CastBodyFilter         bodyFilter( query );
+        const QueryScopeFilter       scopeFilter( query._scope );
 
         PhysicsCastHit hit{};
         if ( query._radius == 0.f )
@@ -4399,7 +4448,7 @@ namespace Divide
             world.CastRay( JPH::RRayCast( castStart, castPath ), //inRay
                            JPH::RayCastSettings{},               //inRayCastSettings
                            collector,                            //ioCollector
-                           {},                                   //inBroadPhaseLayerFilter
+                           scopeFilter,                          //inBroadPhaseLayerFilter
                            {},                                   //inObjectLayerFilter
                            bodyFilter );                         //inBodyFilter
             if ( !collector.HadHit() )
@@ -4434,7 +4483,7 @@ namespace Divide
                              settings,     //inShapeCastSettings
                              castStart,    //inBaseOffset
                              collector,    //ioCollector
-                             {},           //inBroadPhaseLayerFilter
+                             scopeFilter,  //inBroadPhaseLayerFilter
                              {},           //inObjectLayerFilter
                              bodyFilter ); //inBodyFilter
             if ( !collector.HadHit() )
@@ -5913,12 +5962,14 @@ namespace Divide
         for (const CharacterProbeBox& box : setup._boxes)
         {
             const bool kinematic = !box._dynamic && box._velocity != float3{};
+            const JPH::ObjectLayer solidLayer = box._dynamic || kinematic ? Layers::MOVING : Layers::NON_MOVING;
+            const JPH::ObjectLayer layer = box._nonBlocking ? Layers::NON_BLOCKING : solidLayer;
             const JPH::ShapeRefC shape = new JPH::BoxShape(JPH::Vec3(box._halfExtents.x, box._halfExtents.y, box._halfExtents.z),
                                                            std::min(JPH::cDefaultConvexRadius, 0.5f * std::min({ box._halfExtents.x, box._halfExtents.y, box._halfExtents.z })));
             const JPH::BodyCreationSettings settings(shape.GetPtr(), JPH::RVec3(box._center.x, box._center.y, box._center.z),
                                                      JPH::Quat::sRotation(JPH::Vec3::sAxisX(), -JPH::DegreesToRadians(box._pitchDegrees)),
                                                      box._dynamic ? JPH::EMotionType::Dynamic : kinematic ? JPH::EMotionType::Kinematic : JPH::EMotionType::Static,
-                                                     box._dynamic || kinematic ? Layers::MOVING : Layers::NON_MOVING);
+                                                     layer);
             const JPH::BodyID bodyID = bodies.CreateAndAddBody(settings, box._dynamic || kinematic ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
             if (bodyID.IsInvalid())
             {

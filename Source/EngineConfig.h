@@ -416,6 +416,38 @@ namespace Terrain
     inline constexpr U16 GROUND_IMAGE_SIDES[] = { 512u, 1024u, 4096u };
 } // namespace Terrain
 
+namespace Vegetation
+{
+    /// Furthest a terrain's grass placement may move a clump from its pattern point along each ground axis, in metres
+    constexpr F32 GRASS_MAX_JITTER = 4.f;
+    /// Smallest size in metres of the patches of taller grass
+    constexpr F32 GRASS_MIN_PATCH_SIZE = 0.5f;
+    /// Most a patch may grow above its billboard's scale, as a share of that scale
+    constexpr F32 GRASS_MAX_PATCH_VARIATION = 0.6f;
+    /// Most a clump may differ from its patch, as a share of its scale
+    constexpr F32 GRASS_MAX_CLUMP_VARIATION = 0.3f;
+    /// Furthest a clump may lean off the ground's normal, in degrees
+    constexpr F32 GRASS_MAX_LEAN_DEGREES = 30.f;
+    /// Bounds of a terrain's grass density: clumps for each point of the default placement pattern. Instance buffers
+    /// and placement caches grow with it (48 bytes a clump).
+    constexpr F32 GRASS_MIN_DENSITY = 0.25f;
+    constexpr F32 GRASS_MAX_DENSITY = 4.f;
+    /// The scale a density map alone gives a clump or a tree, as a multiple of its billboard's, card's or mesh's scale
+    constexpr F32 GRASS_MIN_DENSITY_SCALE = 0.75f;
+    constexpr F32 GRASS_MAX_DENSITY_SCALE = 1.25f;
+    /// Noise salts of the taller-grass patches and their finer detail. No clutter card's patches use them.
+    constexpr U32 GRASS_PATCH_SALT = 101u;
+    constexpr U32 GRASS_PATCH_DETAIL_SALT = 102u;
+    /// Size of the patches' finer detail as a share of the patch size
+    constexpr F32 GRASS_PATCH_DETAIL_SIZE = 0.37f;
+    /// Bounds of a grass billboard's or clutter card's height scale: its cards' height as a multiple of what the
+    /// clump's scale gives them
+    constexpr F32 GRASS_MIN_HEIGHT_SCALE = 0.25f;
+    constexpr F32 GRASS_MAX_HEIGHT_SCALE = 2.f;
+    /// The largest whole number an F32 terrain variable holds exactly, which bounds a terrain's placement seed
+    constexpr U32 MAX_PLACEMENT_SEED = (1u << 24u) - 1u;
+} // namespace Vegetation
+
 namespace Animation
 {
     /// Lowest clip sample rate, and the rate used when a clip's keys lie on no regular grid
@@ -538,6 +570,14 @@ namespace EditorCamera
     /// Objects within this distance always count
     constexpr F32 MIN_OVERVIEW_REACH = 50.f;
     constexpr F32 MAX_OVERVIEW_RADIUS = 250.f;
+
+    /// What the camera fields of the property window accept
+    constexpr F32 MIN_ASPECT_RATIO         = 0.1f;
+    constexpr F32 MAX_ASPECT_RATIO         = 10.f;
+    constexpr F32 MIN_VERTICAL_FOV_DEGREES = 1.f;
+    constexpr F32 MAX_VERTICAL_FOV_DEGREES = 179.f;
+    constexpr F32 MAX_FAR_PLANE            = 1.0e9f;
+    constexpr F32 MIN_CLIP_RANGE           = 0.01f; ///< Between the near and far plane
 
     constexpr F32 DEFAULT_SPEED = 8.f;
     constexpr F32 MIN_SPEED = 0.25f;
