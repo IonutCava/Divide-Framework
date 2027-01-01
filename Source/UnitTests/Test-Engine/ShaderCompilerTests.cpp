@@ -1960,8 +1960,9 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         constexpr char fragmentHost[] = R"(
             layout(binding = 0) uniform sampler2DArray heightTextures;
             layout(binding = 1) uniform sampler2D blendTexture;
-            #define PARALLAX_HEIGHT_ARRAY heightTextures
-            #include "parallax.frag"
+            #define texHeight heightTextures
+            #define dvd_ParallaxQuality 2
+            #include "meshParallax.frag"
 
             float blendWeight = 0.5f;
             #define PARALLAX_MARCH_NAME BlendedMarch
@@ -1986,6 +1987,8 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                 ray._flags = 0u;
                 const vec2 lightShift = ParallaxShiftUV(normalize(vec3(viewAndLight.w, 0.2f, 0.9f)), vec2(1.f), 0.05f);
 
+                g_meshHitPixels = meshHitPixels( uvAndGradient.xy, viewAndLight.xyz, 0.05f );
+                const vec4 surface = sampleMeshSlot( heightTextures, uvAndGradient.xyz );
                 parallaxLayer = uvAndGradient.z;
                 parallaxChannel = vec4(1.f, 0.f, 0.f, 0.f);
                 const ParallaxHit meshHit = ParallaxMarch(ray);
@@ -1994,7 +1997,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                 blendWeight = uvAndGradient.w;
                 const ParallaxHit blendedHit = BlendedMarch(ray);
                 const float blendedShadow = BlendedShadow(ray, blendedHit, lightShift, 4);
-                colourOut = vec4(meshHit._uv * meshShadow, blendedHit._uv * blendedShadow);
+                colourOut = surface * vec4(meshHit._uv * meshShadow, blendedHit._uv * blendedShadow);
             }
         )";
 
@@ -2004,6 +2007,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
             string source = fragmentHost;
             eastl::vector_set<U64> atoms;
             compiler.expandIncludes( source, atoms );
+            CHECK( atoms.contains( _ID( "meshParallax.frag" ) ) );
             CHECK( atoms.contains( _ID( "parallax.frag" ) ) );
             CHECK( atoms.contains( _ID( "parallaxMarch.cmn" ) ) );
             CHECK( atoms.contains( _ID( "parallaxMath.cmn" ) ) );
@@ -2033,6 +2037,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                                         "#define TERRAIN_POM\n#define TERRAIN_HEIGHT_BLEND\n" );
         constexpr char HOST[] = R"(
             #define _NODE_BUFFERED_INPUT_CMN_
+            #define dvd_ParallaxQuality 2
             #define TERRAIN_FINE_RADIUS 6.000000000e+00
             #define MAX_TEXTURE_LAYERS 2
             const vec2 CURRENT_TILE_FACTORS[8] = vec2[8](
@@ -2503,6 +2508,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         CHECK( partial._pushConstants == Usage::USED_SLOT_1 );
         CHECK( partial._linked == Mask::GL_VERTEX_SHADER_BIT );
         CHECK( partial._missing == Mask::GL_FRAGMENT_SHADER_BIT );
+        CHECK( glShader::PrelinkResult( partial ) == ShaderResult::Failed );
 
         fragment._compiled = true;
         const auto full = glShader::LinkedStages( stages );
@@ -2510,6 +2516,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         CHECK( full._pushConstants == Usage::USED_BOTH );
         CHECK( full._linked == ( Mask::GL_VERTEX_SHADER_BIT | Mask::GL_FRAGMENT_SHADER_BIT ) );
         CHECK( full._missing == Mask::GL_NONE_BIT );
+        CHECK( glShader::PrelinkResult( full ) == ShaderResult::OK );
     }
 
     TEST_CASE( "OpenGL programs hand all their stages to the driver as SPIR-V or none of them", "[shader][opengl_spirv]" )
@@ -2828,5 +2835,63 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         std::istringstream empty{};
         CHECK_FALSE( Attorney::ShaderProgramTestAccess::ReadCachedSPIRV( empty, output ) );
         CHECK( output.empty() );
+    }
+
+    TEST_CASE( "Sky pre-pass shaders ignore material samplers that do not match the sky textures", "[shader][sky][render_smoke]" )
+    {
+        const NonInteractiveAssertions nonInteractive{};
+        REQUIRE( nonInteractive._ready );
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ShaderCompilerLifetime                    compilerLifetime{};
+        const ConsoleScope                              console{};
+        REQUIRE( glswGetCurrentContext() == nullptr );
+        SCOPE_EXIT
+        {
+            if ( glswGetCurrentContext() != nullptr )
+            {
+                glswShutdown();
+            }
+            Attorney::ShaderProgramTestAccess::ClearAtoms();
+        };
+
+        Attorney::ShaderProgramTestAccess::InitAtomLocations();
+        Configuration config{};
+        REQUIRE( Attorney::ShaderProgramTestAccess::InitThread( RenderAPI::OpenGL, config ) );
+        const string shaderPath = Paths::Shaders::GLSL::g_GLSLShaderLoc.string() + Paths::g_pathSeparator;
+        REQUIRE( glswSetPath( shaderPath.c_str(), ".glsl" ) == 1 );
+
+        ShaderProgram::LoadData data{};
+        data._type       = ShaderType::FRAGMENT;
+        data._sourceFile = "sky.glsl";
+        data._sourceName = "sky.Fragment.PrePass";
+        data._shaderName = data._sourceName;
+        eastl::vector_set<U64> atoms{};
+        const ModuleDefines defines
+        {
+            { "NO_ATMOSPHERE" },
+            { "PRE_PASS" },
+            { "MAIN_DISPLAY_PASS" },
+            { "USE_NORMALMAP_TEXTURE" },
+            { "USE_HEIGHTMAP_TEXTURE" },
+            { "USE_SPECULAR_TEXTURE" },
+            { "USE_UNIT0_TEXTURE" },
+            { "USE_UNIT1_TEXTURE" }
+        };
+        Attorney::ShaderProgramTestAccess::Parse( RenderAPI::OpenGL,
+                                                  defines,
+                                                  data,
+                                                  atoms );
+        REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
+        CHECK( data._sourceCodeGLSL.find( "texNormalMap" ) == string::npos );
+        CHECK( data._sourceCodeGLSL.find( "texHeight" ) == string::npos );
+        CHECK( data._sourceCodeGLSL.find( "texSSAO" ) == string::npos );
+        CHECK( data._sourceCodeGLSL.find( "packNormal" ) != string::npos );
+
+        std::vector<unsigned int> spirv;
+        REQUIRE( SpirvHelper::GLSLtoSPV( ShaderType::FRAGMENT,
+                                         data._sourceCodeGLSL.c_str(),
+                                         spirv,
+                                         RenderAPI::OpenGL ) );
     }
 }
