@@ -28,6 +28,7 @@
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Managers/Headers/ProjectManager.h"
 #include "Managers/Headers/RenderPassManager.h"
+#include "Networking/Headers/Client.h"
 #include "Platform/Video/Headers/PlanarTargets.h"
 #include "Platform/Video/Headers/RenderPackage.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
@@ -38,7 +39,9 @@
 #include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
 
+#include <array>
 #include <limits>
+#include <set>
 
 namespace Divide
 {
@@ -109,6 +112,15 @@ namespace Divide
                 mesh.addSubMesh( part, 0u );
                 mesh.setNodeData( { ._meshIndices = { 0u } } );
                 mesh.setState( ResourceState::RES_LOADED );
+            }
+
+            /// The part is also below a child node of the model
+            static void SetPartTwice( Divide::Mesh& mesh, const Handle<SubMesh> part )
+            {
+                SetPart( mesh, part );
+                MeshNodeData root{ ._meshIndices = { 0u } };
+                root._children.push_back( { ._meshIndices = { 0u }, ._name = "Arm" } );
+                mesh.setNodeData( root );
             }
         };
     }
@@ -1408,13 +1420,18 @@ namespace Divide
                 graph.unload();
             };
 
-            const auto addNode = []( SceneGraphNode& parent, const char* name, const NodeUsageContext usage = NodeUsageContext::NODE_STATIC )
+            const auto addNode = []( SceneGraphNode& parent, const char* name,
+                                     const NodeUsageContext usage = NodeUsageContext::NODE_STATIC,
+                                     const bool serialize = true,
+                                     const bool generated = false )
             {
                 SceneGraphNodeDescriptor descriptor{};
                 descriptor._name          = name;
                 descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
                 descriptor._componentMask = to_base( ComponentType::TRANSFORM );
                 descriptor._usageContext  = usage;
+                descriptor._serialize     = serialize;
+                descriptor._generated     = generated;
                 return parent.addChildNode( descriptor );
             };
             SceneGraphNode& root = *graph.getRoot();
@@ -1430,6 +1447,127 @@ namespace Divide
                 CHECK( NodeCreator::IsNameTaken( graph, *parent, "b_c" ) );
                 CHECK_FALSE( NodeCreator::IsNameTaken( graph, *parent, "B_C 2" ) );
                 CHECK_FALSE( NodeCreator::IsNameTaken( graph, *otherParent, "B_C" ) );
+            }
+
+            const auto move = [&graph]( SceneGraphNode& node, SceneGraphNode& parent )
+            {
+                node.setParent( &parent );
+                REQUIRE( node.parent() == &parent );
+                NodeCreator::SeparateSavedFiles( graph, node );
+            };
+
+            SECTION( "A node that moves to where another node has its file gets a new name" )
+            {
+                const auto [childName, movedName, newName] = GENERATE( table<const char*, const char*, const char*>( {
+                    { "C", "B_C", "B_C 2" },
+                    { "C", "b_c", "b_c 2" },
+                    { "\xC3\x89", "B_\xC3\xA9", "B_\xC3\xA9 2" }, // E with an acute accent
+                    { "D", "B_C", "B_C" }
+                } ) );
+                CAPTURE( childName, movedName );
+                SceneGraphNode* parent = addNode( root, "A" );
+                SceneGraphNode* otherParent = addNode( root, "A_B" );
+                const SceneGraphNode* child = addNode( *otherParent, childName );
+                SceneGraphNode* moved = addNode( root, movedName );
+                const SceneGraphNode* below = addNode( *moved, "Below" );
+
+                move( *moved, *parent );
+                CHECK( moved->name() == newName );
+                CHECK( graph.findNode( Str<128>( newName ) ) == moved );
+                CHECK( child->name() == childName );
+                CHECK( below->name() == "Below" );
+            }
+
+            SECTION( "A node that moves next to one with the same name gets a new name" )
+            {
+                const string name = GENERATE( string{ "Lamp" }, string( 63u, 'x' ) );
+                SceneGraphNode* parent = addNode( root, "A" );
+                const SceneGraphNode* sibling = addNode( *parent, name.c_str() );
+                SceneGraphNode* moved = addNode( root, name.c_str() );
+                SceneGraphNode* secondMoved = addNode( root, name.c_str() );
+
+                move( *moved, *parent );
+                move( *secondMoved, *parent );
+                CHECK( sibling->name() == name.c_str() );
+                CHECK( moved->saveFileName() != sibling->saveFileName() );
+                CHECK( secondMoved->saveFileName() != sibling->saveFileName() );
+                CHECK( secondMoved->saveFileName() != moved->saveFileName() );
+            }
+
+            SECTION( "Nodes that aren't saved don't cause a new name" )
+            {
+                SceneGraphNode* parent = addNode( root, "A" );
+                addNode( *parent, "Lamp", NodeUsageContext::NODE_STATIC, false );
+                SceneGraphNode* lamp = addNode( root, "Lamp" );
+                move( *lamp, *parent );
+                CHECK( lamp->name() == "Lamp" );
+
+                addNode( *parent, "Torch" );
+                SceneGraphNode* torch = addNode( root, "Torch", NodeUsageContext::NODE_STATIC, false );
+                move( *torch, *parent );
+                CHECK( torch->name() == "Torch" );
+            }
+
+            SECTION( "The new name is free in the whole scene" )
+            {
+                SceneGraphNode* parent = addNode( root, "A" );
+                addNode( *parent, "Lamp" );
+                SceneGraphNode* otherParent = addNode( root, "B" );
+                addNode( *otherParent, "Lamp 2" );
+                SceneGraphNode* lamp = addNode( root, "Lamp" );
+                move( *lamp, *parent );
+                CHECK( lamp->name() == "Lamp 3" );
+            }
+
+            SECTION( "A node added below a part of a renamed model doesn't take the file of a later part" )
+            {
+                const auto addPart = []( SceneGraphNode& model, const char* name )
+                {
+                    SceneGraphNodeDescriptor descriptor{};
+                    descriptor._name          = name;
+                    descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<SubMesh>{ name } ) );
+                    descriptor._componentMask = to_base( ComponentType::TRANSFORM );
+                    return model.addChildNode( descriptor );
+                };
+                SceneGraphNode* parent = addNode( root, "A" );
+                addNode( *parent, "Car" );
+                SceneGraphNode* car = addNode( root, "Car" );
+                SceneGraphNode* firstPart = addPart( *car, "Car_0" );
+                const SceneGraphNode* secondPart = addPart( *car, "Car_1" );
+                SceneGraphNode* group = addNode( *firstPart, "Car__2" );
+                const SceneGraphNode* added = addNode( *group, "Car__2_1" );
+
+                move( *car, *parent );
+                CHECK( car->name() == "Car 2" );
+                CHECK( firstPart->name() == "Car 2_0" );
+                CHECK( secondPart->name() == "Car 2_1" );
+                CHECK( added->saveFileName() != secondPart->saveFileName() );
+            }
+
+            SECTION( "Nodes below one that leaves a model don't share a file either" )
+            {
+                SceneGraphNode* robot = addNode( root, "Robot" );
+                SceneGraphNode* arm = addNode( *robot, "Arm", NodeUsageContext::NODE_STATIC, true, true );
+                SceneGraphNode* top = addNode( *arm, "Top" );
+                SceneGraphNode* hand = addNode( *top, "A" );
+                const SceneGraphNode* thumb = addNode( *hand, "B_C" );
+                SceneGraphNode* finger = addNode( *hand, "A_B" );
+                const SceneGraphNode* nail = addNode( *finger, "C" );
+                SceneGraphNode* otherHand = addNode( root, "A" );
+                const SceneGraphNode* otherThumb = addNode( *otherHand, "B_C" );
+
+                move( *top, root );
+                CHECK( top->name() == "Top" );
+                CHECK( otherThumb->name() == "B_C" );
+                std::set<string> files;
+                const std::array<const SceneGraphNode*, 7u> nodes{
+                    top, hand, thumb, finger, nail, otherHand, otherThumb
+                };
+                for ( const SceneGraphNode* node : nodes )
+                {
+                    CAPTURE( node->name().c_str() );
+                    CHECK( files.insert( node->saveFileName() ).second );
+                }
             }
 
             SECTION( "A node under one that moves can't be made static" )
@@ -1627,6 +1765,67 @@ namespace Divide
         } );
     }
 
+    TEST_CASE( "The parts of a model renamed by a move keep the names that loading needs", "[scene_graph][serialisation][editor]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            context.networking()._client = std::make_unique<Networking::Client>();
+            Project project{ manager, ProjectID{ ._name = "ModelMoveTest" } };
+            Handle<SubMesh> part = CreateResource( ResourceDescriptor<SubMesh>{ "Part" } );
+            Mesh model{ ResourceDescriptor<Mesh>{ "Model" } };
+            Attorney::MeshTestAccess::SetPartTwice( model, part );
+            DestroyRecordingScene scene{ context, project };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+                DestroyResource( part );
+            };
+
+            const auto addModel = [&model]( SceneGraphNode& parent, const char* name )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = name;
+                descriptor._nodeHandle    = { ._handle  = { ._generation = 0u, ._index = 0u },
+                                              ._nodePtr = &model,
+                                              ._type    = SceneNodeType::TYPE_MESH,
+                                              ._deleter = [](){} };
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS );
+                SceneGraphNode* node = parent.addChildNode( descriptor );
+                REQUIRE( node != nullptr );
+                return node;
+            };
+            const auto partNames = []( const SceneGraphNode& node )
+            {
+                const SceneGraphNode* arm = node.findGeneratedChild( _ID( "Arm" ), 0u );
+                REQUIRE( arm != nullptr );
+                REQUIRE( arm->getChildren()._count == 1u );
+                return std::array<string, 2u>{ node.getChildren()._data[0]->name().c_str(),
+                                               arm->getChildren()._data[0]->name().c_str() };
+            };
+
+            SceneGraphNode& root = *graph.getRoot();
+            SceneGraphNode* parent = addModel( root, "A" );
+            SceneGraphNode* sibling = addModel( *parent, "Crate" );
+            SceneGraphNode* moved = addModel( root, "Crate" );
+            moved->setParent( parent );
+            NodeCreator::SeparateSavedFiles( graph, *moved );
+
+            const std::array<string, 2u> siblingParts{ "Crate_0", "Crate_0" };
+            CHECK( sibling->name() == "Crate" );
+            CHECK( partNames( *sibling ) == siblingParts );
+            REQUIRE( moved->name() == "Crate 2" );
+            CHECK( partNames( *moved ) == partNames( *addModel( root, "Crate 2" ) ) );
+
+            SceneGraphNode* oddParent = addModel( root, "0_0" );
+            SceneGraphNode* odd = addModel( root, "0" );
+            odd->setParent( oddParent );
+            NodeCreator::SeparateSavedFiles( graph, *odd );
+            CHECK( odd->saveFileName() != odd->getChildren()._data[0]->saveFileName() );
+        } );
+    }
+
     TEST_CASE( "The parts of a model follow it through a simulation reset", "[scene_graph][simulation_reset]" )
     {
         WithEngine( []( PlatformContext& context, ProjectManager& manager )
@@ -1798,6 +1997,115 @@ namespace Divide
         } );
     }
 
+    TEST_CASE( "A scene drives its sun and clouds by an exact time without a reset", "[scene_graph][sky]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            using SceneAccess = Attorney::SceneTestAccess;
+
+            Project project{ manager, ProjectID{ ._name = "ExactTimeTest" } };
+            Sky sky{ ResourceDescriptor<Sky>{ "ExactTimeSky" } };
+            DestroyRecordingScene scene{ context, project };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+            SceneGraphNodeDescriptor descriptor{};
+            descriptor._name          = "Sun";
+            descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ "Sun" } ) );
+            descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::DIRECTIONAL_LIGHT );
+            SceneGraphNode* sun       = graph.getRoot()->addChildNode( descriptor );
+            SceneAccess::SetSun( scene, sky, *sun->get<DirectionalLightComponent>() );
+
+            constexpr D64 HOUR = 3600.0;
+            const Scene::DayNightData& dayNight = scene.dayNightData();
+            const auto updateTo = [&scene]( const D64 seconds )
+            {
+                scene.setSecondsOfDay( seconds );
+                SceneAccess::UpdateDayNight( scene );
+            };
+
+            // The first update of a scene is a reset too
+            const CloudDrift& drift = dayNight._cloudDrift;
+            const F32 atStart       = drift._minCoverage;
+            REQUIRE( scene.getCurrentAtmosphere()._cloudCoverage != Catch::Approx( atStart ) );
+            scene.setTimeOfDay( SimpleTime{ 9u, 0u } );
+            scene.setCloudClock( 0.0 );
+            SceneAccess::UpdateDayNight( scene );
+            CHECK( scene.getCurrentAtmosphere()._cloudCoverage == Catch::Approx( atStart ) );
+
+            updateTo( 10.0 * HOUR );
+            const float3 atTen = sky.getSunPosition();
+            CHECK( scene.getTimeOfDay()._hour == 10u );
+            CHECK( dayNight._sunClock.secondsOfDay() == 10.0 * HOUR );
+
+            // Too short for a step of the sun
+            updateTo( 10.0 * HOUR + 1.0 );
+            CHECK( dayNight._sunClock.secondsOfDay() == 10.0 * HOUR );
+            CHECK( sky.getSunPosition() == atTen );
+            updateTo( 11.0 * HOUR );
+            CHECK( sky.getSunPosition() != atTen );
+
+            // An hour past midnight, first as a longer day and then as a new one, which is no jump
+            const U8 day   = scene.getSunDate()._day;
+            const U8 month = scene.getSunDate()._month;
+            updateTo( 25.0 * HOUR );
+            CHECK( scene.getTimeOfDay()._hour == 1u );
+            CHECK( scene.getSunDate()._day == day );
+            CHECK( scene.getSunDate()._month == month );
+            SceneEnvironmentProbePool::SkyLightNeedsRefresh( false );
+            updateTo( HOUR + 60.0 );
+            CHECK( scene.getSunDate()._day == day );
+            CHECK_FALSE( SceneEnvironmentProbePool::SkyLightNeedsRefresh() );
+
+            // The last call wins
+            scene.setSecondsOfDay( 5.0 * HOUR );
+            scene.setTimeOfDay( SimpleTime{ 9u, 30u } );
+            SceneAccess::UpdateDayNight( scene );
+            CHECK( dayNight._sunClock.secondsOfDay() == 9.5 * HOUR );
+            scene.setTimeOfDay( SimpleTime{ 9u, 30u } );
+            updateTo( 5.0 * HOUR );
+            CHECK( dayNight._sunClock.secondsOfDay() == 5.0 * HOUR );
+
+            // Ten days after midsummer the noon sun has hardly moved, so only the time that passed asks for new captures
+            updateTo( 12.0 * HOUR );
+            updateTo( 12.0 * HOUR );
+            SceneEnvironmentProbePool::SkyLightNeedsRefresh( false );
+            U32 jumps = sky.cloudJumps();
+            updateTo( 12.0 * HOUR );
+            CHECK_FALSE( SceneEnvironmentProbePool::SkyLightNeedsRefresh() );
+            CHECK( sky.cloudJumps() == jumps );
+            updateTo( ( 10.0 * 24.0 + 12.0 ) * HOUR );
+            CHECK( SceneEnvironmentProbePool::SkyLightNeedsRefresh() );
+            CHECK( sky.cloudJumps() == jumps + 1u );
+
+            // The same hour of another date, which is a reset
+            scene.setTimeOfDay( SimpleTime{ 12u, 0u } );
+            SceneAccess::UpdateDayNight( scene );
+            jumps = sky.cloudJumps();
+            scene.setSunDate( SimpleDate{ 21u, 9u } );
+            updateTo( 12.0 * HOUR );
+            CHECK( sky.cloudJumps() == jumps + 1u );
+
+            scene.setCloudClock( 20.0 );
+            SceneAccess::UpdateDayNight( scene );
+            const F32 later = atStart + 20.f * drift._coveragePerSecond;
+            CHECK( scene.getCurrentAtmosphere()._cloudCoverage == Catch::Approx( later ) );
+            CHECK( dayNight._increaseWeatherScale );
+
+            // Let go on the way down, the cover keeps falling
+            const F32 secondsToTurn = ( drift._maxCoverage - drift._minCoverage ) / drift._coveragePerSecond;
+            scene.setCloudClock( to_D64( secondsToTurn ) + 10.0 );
+            SceneAccess::UpdateDayNight( scene );
+            scene.setCloudClock( std::nullopt );
+            SceneAccess::UpdateDayNight( scene );
+            CHECK( scene.getCurrentAtmosphere()._cloudCoverage < drift._maxCoverage );
+            CHECK_FALSE( dayNight._increaseWeatherScale );
+        } );
+    }
+
     TEST_CASE( "The graph lists the nodes that draw a reflection or refraction view", "[scene_graph][simulation_reset]" )
     {
         WithEngine( []( PlatformContext& context, ProjectManager& manager )
@@ -1860,6 +2168,15 @@ namespace Divide
             {
                 removeAtFrameEnd( mirror );
                 CHECK( listed() == Nodes{ glass } );
+            }
+
+            SECTION( "Not while it is hidden" )
+            {
+                using RenderOptions = RenderingComponent::RenderOptions;
+                mirror->get<RenderingComponent>()->toggleRenderOption( RenderOptions::IS_VISIBLE, false );
+                CHECK( listed() == Nodes{ glass } );
+                mirror->get<RenderingComponent>()->toggleRenderOption( RenderOptions::IS_VISIBLE, true );
+                CHECK( listed() == Nodes{ mirror, glass } );
             }
 
             SECTION( "Not while the simulation has it removed" )
