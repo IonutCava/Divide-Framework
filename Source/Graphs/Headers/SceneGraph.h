@@ -236,8 +236,6 @@ class SceneGraph final : NonCopyable,
     void checkCollisions(BoundsComponent* bComp);
     [[nodiscard]] U32 updateCollisions(const SceneGraphNode& node, BoundsComponent& boundsA);
     void updateCollisionRegistration(const SceneGraphNode& node);
-    /// For a shadow caster that looks different but stays where it is
-    void refreshShadowsOf(const SceneGraphNode& node);
     void unregisterCollisionNode(I64 guid);
     void unregisterCollisionSubtree(const SceneGraphNode& node);
     void updateCollisionUsageContext(I64 guid, bool isStatic);

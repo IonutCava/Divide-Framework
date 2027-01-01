@@ -366,17 +366,6 @@ namespace Divide
         onNodeUpdated( node );
 
         // A caster whose shadow shader just became ready starts drawing into shadow maps that were built without it
-        refreshShadowsOf( node );
-    }
-
-    void SceneGraph::onNodePosed( const SceneGraphNode& node )
-    {
-        invalidateWorldAO( node );
-        refreshShadowsOf( node );
-    }
-
-    void SceneGraph::refreshShadowsOf( const SceneGraphNode& node )
-    {
         const BoundsComponent* bComp = node.get<BoundsComponent>();
         if ( bComp != nullptr && IsShadowCaster( node ) )
         {
@@ -384,6 +373,26 @@ namespace Divide
             pool->onVolumeMoved( bComp->getBoundingSphere(),
                                  node.usageContext() == NodeUsageContext::NODE_STATIC,
                                  ShadowSizeCull( node ) );
+        }
+    }
+
+    void SceneGraph::onNodePosed( const SceneGraphNode& node )
+    {
+        if ( node.isDetached() ) [[unlikely]]
+        {
+            return;
+        }
+        invalidateWorldAO( node );
+        const BoundsComponent* const bounds = node.get<BoundsComponent>();
+        if ( bounds != nullptr && IsShadowCaster( node ) )
+        {
+            // The event drain reports either a spatial change or a pose change for this node.
+            _movedShadowCasters.add(
+            {
+                ._volume   = bounds->getBoundingSphere(),
+                ._sizeCull = ShadowSizeCull( node ),
+                ._isStatic = node.usageContext() == NodeUsageContext::NODE_STATIC
+            } );
         }
     }
 

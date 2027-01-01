@@ -65,8 +65,7 @@ namespace Divide::Animation
     /// Mesh-space bounds of the pose in a skin palette, padding included
     [[nodiscard]] BoundingBox PoseSkinBounds( const SkinBounds& bounds, std::span<const mat4<F32>> palette ) noexcept;
 
-    /// Mesh-space bounds of every pose in one clip. Poses between two samples are measured halfway, so a limb can stick out a
-    /// little where it swings farthest.
+    /// Mesh-space bounds from the reach of each joint throughout a clip, including between samples.
     [[nodiscard]] BoundingBox ClipSkinBounds( const SkinBounds& bounds, const Skeleton& skeleton, const AnimationClip& clip );
     /// Mesh-space bounds of every pose that crossfades and layers can make from these clips and the bind pose. A blended joint can
     /// turn any way, so everything below the first joint that turns gets a box as wide as its reach.

@@ -7,7 +7,6 @@
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
 #include "Geometry/Animations/Headers/SkinPaletteTable.h"
-#include "Geometry/Shapes/Headers/SubMesh.h"
 
 namespace Divide {
     namespace
@@ -259,19 +258,8 @@ namespace Divide {
             comp->_resyncAllSiblings = false;
             comp->resetTimers( 0.0 );
 
-            // Bounds follow the restored clip now; the queued AnimationChanged would otherwise wait for a later tick
-            if ( comp->takeAnimationChange() )
-            {
-                SceneGraphNode* node = comp->parentSGN();
-                if ( comp->_animationIndex != U32_MAX && node != nullptr && node->getNode().type() == SceneNodeType::TYPE_SUBMESH )
-                {
-                    Attorney::SubMeshMeshSceneGraphNode::onAnimationChange( node->getNode<SubMesh>(),
-                                                                            node,
-                                                                            comp->_animationIndex,
-                                                                            false,
-                                                                            comp->_playInReverse );
-                }
-            }
+            DIVIDE_UNUSED( comp->takeAnimationChange() );
+            UpdatePoseBounds( *comp );
         }
     }
 

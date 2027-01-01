@@ -39,12 +39,9 @@ namespace Divide::Animation
         /// Where one joint can be in model space
         struct JointReach
         {
-            /// Model transform, if the joint never moves
-            mat4<F32> _model{ MAT4_IDENTITY };
-            /// Around every position of the joint
-            BoundingBox _positions{};
-            /// Largest factor by which the joint and its ancestors can scale a distance
-            F32 _scale{ 1.f };
+            mat4<F32> _model{ MAT4_IDENTITY }; ///< Model transform for a fixed joint
+            BoundingBox _positions{};          ///< All possible positions of the joint
+            F32 _scale{ 1.f };                 ///< Maximum scale through the parent chain
             bool _isFixed{ false };
         };
 
@@ -189,35 +186,8 @@ namespace Divide::Animation
 
     BoundingBox ClipSkinBounds( const SkinBounds& bounds, const Skeleton& skeleton, const AnimationClip& clip )
     {
-        PoseEvaluator evaluator;
-        const auto boundsAt = [&]( const ClipCursor& cursor )
-        {
-            const PoseLayer layer{ ._current = { ._clip = &clip, ._cursor = cursor, ._weight = 1.f } };
-            evaluator.evaluate( skeleton, { &layer, 1u } );
-            return PoseSkinBounds( bounds, evaluator.palette() );
-        };
-
-        BoundingBox from = boundsAt( {} );
-        BoundingBox ret  = from;
-        F32 overshoot    = 0.f;
-        for ( U32 sample = 1u; sample < clip.sampleCount(); ++sample )
-        {
-            const BoundingBox to     = boundsAt( { ._from = sample, ._to = sample } );
-            const BoundingBox middle = boundsAt( { ._from = sample - 1u, ._to = sample, ._weight = 0.5f } );
-            // Limbs swing past the straight line between two samples, most of all halfway. What is left between the poses that are
-            // measured here is a fraction of the largest such step.
-            for ( U8 axis = 0u; axis < 3u; ++axis )
-            {
-                overshoot = std::max( { overshoot,
-                                        std::min( from._min[axis], to._min[axis] ) - middle._min[axis],
-                                        middle._max[axis] - std::max( from._max[axis], to._max[axis] ) } );
-            }
-            ret.add( to );
-            ret.add( middle );
-            from = to;
-        }
-        Inflate( ret, overshoot );
-        return ret;
+        // Rotating limbs can reach an extreme anywhere between consecutive samples.
+        return BlendSkinBounds( bounds, skeleton, { &clip, 1u } );
     }
 
     BoundingBox BlendSkinBounds( const SkinBounds& bounds, const Skeleton& skeleton, const std::span<const AnimationClip> clips )

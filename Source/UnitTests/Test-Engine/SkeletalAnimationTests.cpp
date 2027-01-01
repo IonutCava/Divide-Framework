@@ -16,6 +16,7 @@
 #include "Utility/Headers/XMLNode.h"
 
 #include <assimp/anim.h>
+#include <numbers>
 
 namespace Divide
 {
@@ -786,6 +787,45 @@ namespace Divide
         const BoundingBox posed = PoseSkinBounds( bounds, inverseBind );
         CHECK( posed._min == float3{ -3.f, 0.f, 0.f } );
         CHECK( posed._max == float3{ 5.f, 5.f, 5.f } );
+    }
+
+    TEST_CASE( "Clip bounds include a rotation extremum before the middle of a sample interval", "[animation][bounds]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        aiAnimation animation;
+        animation.mName = aiString( "swing" );
+        animation.mTicksPerSecond = 60.0;
+        animation.mDuration = 2.0;
+        animation.mNumChannels = 1u;
+        animation.mChannels = new aiNodeAnim*[1];
+        auto* channel = new aiNodeAnim();
+        animation.mChannels[0] = channel;
+        channel->mNodeName = aiString( "joint" );
+        const aiVector3D axis{ 0.f, 0.f, 1.f };
+        const aiQuaternion from{ axis, -std::numbers::pi_v<F32> / 12.f };
+        const aiQuaternion to{ axis, std::numbers::pi_v<F32> / 4.f };
+        channel->mNumRotationKeys = 3u;
+        channel->mRotationKeys = new aiQuatKey[3]{ aiQuatKey( 0.0, from ), aiQuatKey( 1.0, to ), aiQuatKey( 2.0, from ) };
+
+        const Bone_uptr root = std::make_unique<Bone>( "joint", nullptr );
+        root->_boneID = 0u;
+        const U64 animatedNames[] = { _ID( "joint" ) };
+        Skeleton skeleton;
+        SkeletonBuildStats stats;
+        REQUIRE( BuildSkeleton( *root, animatedNames, skeleton, stats ) );
+        AnimationClip clip;
+        REQUIRE( BuildClip( skeleton, AnimEvaluator( &animation, 0u ), clip ) );
+        REQUIRE( clip.sampleCount() == 3u );
+
+        SkinBoundsBuilder builder( skeleton.inverseBind() );
+        builder.add( float3{ 1.f, 0.f, 0.f }, vec4<U8>{ U8_ZERO }, vec4<U8>{ to_U8( 255u ), U8_ZERO, U8_ZERO, U8_ZERO } );
+        SkinBounds bounds;
+        builder.finish( 0.f, {}, bounds );
+        // The joint swings from -15 to +45 degrees. The vertex reaches x = 1 as the joint passes zero.
+        const BoundingBox box = ClipSkinBounds( bounds, skeleton, clip );
+        CHECK( box._max.x >= 1.f - 1e-5f );
     }
 
     TEST_CASE( "Clip and blend bounds hold every pose that can be drawn", "[animation][bounds]" )
