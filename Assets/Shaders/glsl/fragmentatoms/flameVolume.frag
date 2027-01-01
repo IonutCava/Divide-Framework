@@ -71,7 +71,7 @@ vec4 marchFlame(in vec3 eye, in vec3 direction, in float sceneReach, in vec4 bas
     // Slab and cylinder around the flame
     const float bound = FLAME_BOUND_RADIUS(base);
     const vec3 origin = eye - base.xyz;
-    const float a = max(dot(direction.xz, direction.xz), 1e-6f);
+    const float a = max(dot(direction.xz, direction.xz), 1e-12f); // Small enough for a ray straight down the flame
     const float b = dot(origin.xz, direction.xz);
     const float discriminant = b * b - a * (dot(origin.xz, origin.xz) - bound * bound);
     if (discriminant <= 0.f)
