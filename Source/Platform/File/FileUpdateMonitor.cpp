@@ -2,6 +2,7 @@
 
 #include "Headers/FileUpdateMonitor.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide {
 
@@ -27,7 +28,7 @@ void UpdateListener::handleFileAction([[maybe_unused]] const FW::WatchID watchid
         eastl::any_of(cbegin(_ignoredEndingCharacters),
                       cend(_ignoredEndingCharacters),
                       [filename](const char character) noexcept {
-                          return std::tolower(filename.back()) == std::tolower(character);
+                          return std::tolower(static_cast<U8>(filename.back())) == std::tolower(static_cast<U8>(character));
                       }))
     {
         return;
@@ -58,6 +59,11 @@ void UpdateListener::handleFileAction([[maybe_unused]] const FW::WatchID watchid
 
         _cbk(dir.c_str(), filename.c_str(), evt);
     }
+}
+
+void UpdateListener::handleMissedChanges([[maybe_unused]] const FW::WatchID watchid, const FW::String& dir)
+{
+    Console::warnfn( LOCALE_STR( "WARN_FILE_WATCHER_TOO_MANY_CHANGES" ), dir );
 }
 
 }; //namespace Divide;

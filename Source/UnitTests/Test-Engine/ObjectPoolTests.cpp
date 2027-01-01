@@ -222,7 +222,11 @@ namespace Divide
         const PoolHandle doomed = pool.allocate( 1u, [&]
         {
             // A destructor that needs the pool must not be blocked by the deallocation that is running it.
-            helper = std::thread( [&] { reachedPool.set_value( pool.find( survivor ) != nullptr ); } );
+            helper = std::thread( [&pool, &reachedPool, survivor]
+            {
+                ProbePool::ScopedLocker lock( pool );
+                reachedPool.set_value( pool.find( survivor ) != nullptr );
+            } );
             auto ret = reachedPoolResult.wait_for( std::chrono::seconds( 5 ) );
             DIVIDE_UNUSED( ret );
         } );
@@ -246,46 +250,161 @@ namespace Divide
             ProbePool::ScopedLocker lock( pool );
             first = pool.allocateUnlocked( 100u );
             second = pool.allocateUnlocked( 200u );
-            REQUIRE( pool.findUnlocked( first ) != nullptr );
-            CHECK( pool.findUnlocked( first )->_value == 100u );
-            CHECK( pool.findUnlocked( second )->_value == 200u );
-        }
-        {
-            ProbePool::ScopedSharedLocker lock( pool );
-            CHECK( pool.findUnlocked( first )->_value == 100u );
-            CHECK( pool.findUnlocked( second )->_value == 200u );
+            REQUIRE( pool.find( first ) != nullptr );
+            CHECK( pool.find( first )->_value == 100u );
+            CHECK( pool.find( second )->_value == 200u );
         }
         {
             ProbePool::ScopedLocker lock( pool );
             PoolProbe* detached = pool.unregisterExistingUnlocked( first );
             REQUIRE( detached != nullptr );
             CHECK( detached->_value == 100u );
-            CHECK( pool.findUnlocked( first ) == nullptr );
+            CHECK( pool.find( first ) == nullptr );
             delete detached;
             pool.deallocateUnlocked( second );
-            CHECK( pool.findUnlocked( second ) == nullptr );
+            CHECK( pool.find( second ) == nullptr );
         }
         CHECK( PoolProbe::s_alive.load() == 0 );
+    }
 
-        // A held exclusive lock keeps readers out until the scope ends.
-        std::atomic_bool readerFinished{ false };
-        PoolHandle guarded;
+    TEST_CASE( "Object pool lookups finish while another thread holds the lock", "[object_pool][threading]" )
+    {
+        ProbePool pool;
+        const PoolHandle handle = pool.allocate( 9u );
+
+        std::promise<bool> lookup;
+        std::future<bool> lookupResult = lookup.get_future();
         std::thread reader;
         {
             ProbePool::ScopedLocker lock( pool );
-            guarded = pool.allocateUnlocked( 9u );
-            reader = std::thread( [&]
+            reader = std::thread( [&pool, &lookup, handle]
             {
-                auto ret = pool.find( guarded );
-                DIVIDE_UNUSED( ret );
-                readerFinished.store( true, std::memory_order_release );
+                const PoolProbe* found = pool.find( handle );
+                lookup.set_value( found != nullptr && found->_value == 9u );
             } );
-            std::this_thread::sleep_for( std::chrono::milliseconds( 20 ) );
-            CHECK_FALSE( readerFinished.load( std::memory_order_acquire ) );
+            CHECK( lookupResult.wait_for( std::chrono::seconds( 5 ) ) == std::future_status::ready );
         }
         reader.join();
-        CHECK( readerFinished.load() );
-        pool.deallocate( guarded );
+        CHECK( lookupResult.get() );
+        pool.deallocate( handle );
+    }
+
+    TEST_CASE( "Object pool lookups find their object while another thread grows the pool", "[object_pool][threading]" )
+    {
+        constexpr U32 FILLER_COUNT = 8192u;
+
+        ProbePool pool;
+        PoolProbe kept{ 1u };
+        const PoolHandle keptHandle = pool.registerExisting( kept );
+
+        std::atomic_bool isGrowing{ true };
+        std::atomic_uint readersStarted{ 0u };
+        std::atomic_uint errors{ 0u };
+        std::array<std::thread, 3u> readers;
+        for ( std::thread& reader : readers )
+        {
+            reader = std::thread( [&pool, &kept, &isGrowing, &readersStarted, &errors, keptHandle]
+            {
+                readersStarted.fetch_add( 1u, std::memory_order_release );
+                while ( isGrowing.load( std::memory_order_acquire ) )
+                {
+                    if ( pool.find( keptHandle ) != &kept )
+                    {
+                        errors.fetch_add( 1u, std::memory_order_relaxed );
+                    }
+                }
+            } );
+        }
+
+        while ( readersStarted.load( std::memory_order_acquire ) < readers.size() )
+        {
+            std::this_thread::yield();
+        }
+
+        PoolProbe filler{ 2u };
+        vector<PoolHandle> fillers;
+        for ( U32 i = 0u; i < FILLER_COUNT; ++i )
+        {
+            fillers.push_back( pool.registerExisting( filler ) );
+        }
+        isGrowing.store( false, std::memory_order_release );
+        for ( std::thread& reader : readers )
+        {
+            reader.join();
+        }
+
+        CHECK( errors.load() == 0u );
+        CHECK( pool.find( keptHandle ) == &kept );
+        for ( const PoolHandle handle : fillers )
+        {
+            pool.unregisterExisting( handle );
+        }
+        pool.unregisterExisting( keptHandle );
+    }
+
+    TEST_CASE( "Object pool lookups reject a replacement before the slot generation wraps", "[object_pool][threading]" )
+    {
+        constexpr size_t SLOT_COUNT      = 256u;
+        constexpr U32    ROUNDS_PER_SLOT = U8_MAX / 2u;
+
+        // Keep the pool full so each replacement takes the slot just freed. Each round advances its generation
+        // twice. Move to a fresh slot before the generation can wrap between the two loads in find().
+        ObjectPool<PoolProbe, SLOT_COUNT, false> pool;
+        PoolProbe first{ 1u };
+        PoolProbe second{ 2u };
+        std::array<PoolHandle, SLOT_COUNT> secondHandles{};
+        for ( PoolHandle& handle : secondHandles )
+        {
+            handle = pool.registerExisting( second );
+        }
+
+        std::atomic<PoolHandle> firstHandle{ PoolHandle{} };
+        std::atomic_bool isWriting{ true };
+        std::atomic_uint readersStarted{ 0u };
+        std::atomic_uint errors{ 0u };
+        std::array<std::thread, 3u> readers;
+        for ( std::thread& reader : readers )
+        {
+            reader = std::thread( [&pool, &first, &firstHandle, &isWriting, &readersStarted, &errors]
+            {
+                readersStarted.fetch_add( 1u, std::memory_order_release );
+                while ( isWriting.load( std::memory_order_acquire ) )
+                {
+                    const PoolProbe* found = pool.find( firstHandle.load( std::memory_order_acquire ) );
+                    if ( found != nullptr && found != &first )
+                    {
+                        errors.fetch_add( 1u, std::memory_order_relaxed );
+                    }
+                }
+            } );
+        }
+
+        while ( readersStarted.load( std::memory_order_acquire ) < readers.size() )
+        {
+            std::this_thread::yield();
+        }
+        for ( PoolHandle& secondHandle : secondHandles )
+        {
+            for ( U32 round = 0u; round < ROUNDS_PER_SLOT; ++round )
+            {
+                pool.unregisterExisting( secondHandle );
+                const PoolHandle handle = pool.registerExisting( first );
+                firstHandle.store( handle, std::memory_order_release );
+                pool.unregisterExisting( handle );
+                secondHandle = pool.registerExisting( second );
+            }
+        }
+        isWriting.store( false, std::memory_order_release );
+        for ( std::thread& reader : readers )
+        {
+            reader.join();
+        }
+
+        CHECK( errors.load() == 0u );
+        for ( const PoolHandle handle : secondHandles )
+        {
+            pool.unregisterExisting( handle );
+        }
     }
 
     TEST_CASE( "Object pool survives concurrent allocation and deallocation", "[object_pool][threading]" )

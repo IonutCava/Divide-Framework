@@ -33,10 +33,6 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #ifndef DVD_CORE_STRING_HELPER_INL_
 #define DVD_CORE_STRING_HELPER_INL_
 
-#ifndef FMT_EXCEPTIONS
-#define FMT_EXCEPTIONS 0
-#endif
-
 #include "Platform/File/Headers/ResourcePath.h"
 
 namespace Divide
@@ -307,6 +303,13 @@ namespace Divide
             return to_U32( std::count( std::cbegin( str ), std::cend( str ), '\n' ) ) + 1;
         }
 
+        /// std::isspace only takes unsigned char values, and its answer for other letters depends on the locale
+        template<typename T_char>
+        [[nodiscard]] constexpr bool IsSpace( const T_char c ) noexcept
+        {
+            return c == ' ' || ( c >= '\t' && c <= '\r' );
+        }
+
         /// http://stackoverflow.com/questions/216823/whats-the-best-way-to-trim-stdstring
         template<typename T_str> requires is_string<T_str>
         T_str Ltrim( const T_str& s )
@@ -320,7 +323,7 @@ namespace Divide
         {
             s.erase( s.begin(), std::find_if( s.begin(), s.end(), []( const T_str::value_type c ) noexcept
                                               {
-                                                  return !std::isspace( c );
+                                                  return !IsSpace( c );
                                               } ) );
             return s;
         }
@@ -337,7 +340,7 @@ namespace Divide
         {
             s.erase( std::find_if( s.rbegin(), s.rend(), []( const T_str::value_type c ) noexcept
                                    {
-                                       return !std::isspace( c );
+                                       return !IsSpace( c );
                                    } ).base(), s.end() );
             return s;
         }
@@ -376,8 +379,16 @@ namespace Divide
 
             inline custom_memory_buffer vformat( fmt::string_view format_str, fmt::format_args args )
             {
-                custom_memory_buffer buf(s_allocator );
-                fmt::vformat_to( std::back_inserter( buf ), format_str, args );
+                custom_memory_buffer buf( s_allocator );
+                try
+                {
+                    fmt::vformat_to( std::back_inserter( buf ), format_str, args );
+                }
+                catch ( const fmt::format_error& )
+                {
+                    buf.clear();
+                    buf.append( format_str.data(), format_str.data() + format_str.size() );
+                }
                 return buf;
             }
 

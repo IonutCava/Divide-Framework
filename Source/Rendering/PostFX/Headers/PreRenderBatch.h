@@ -82,30 +82,43 @@ class PreRenderBatch {
     void update(U64 deltaTimeUS) noexcept;
 
     void prePass(PlayerIndex idx, const CameraSnapshot& cameraSnapshot, U32 filterStack, GFX::CommandBuffer& bufferInOut);
+    /// Runs after prePass, once alpha-tested geometry is in the depth buffer and before anything is lit
+    void lightingPass(PlayerIndex idx, const CameraSnapshot& cameraSnapshot, U32 filterStack, GFX::CommandBuffer& bufferInOut);
     void execute(PlayerIndex idx, const CameraSnapshot& cameraSnapshot, const SceneToneMapSettings& sceneSettings, U32 filterStack, GFX::CommandBuffer& bufferInOut);
     void reshape(U16 width, U16 height);
 
     void onFilterToggle(FilterType filter, bool state);
+    void onCameraCut(PlayerIndex idx);
 
     [[nodiscard]] RenderTargetHandle getInput(bool hdr) const;
     [[nodiscard]] RenderTargetHandle getOutput(bool hdr) const;
 
     [[nodiscard]] RenderTargetHandle screenRT() const noexcept;
     [[nodiscard]] RenderTargetHandle edgesRT() const noexcept;
-    /// The first player's adapted luminance, for editor and debug previews
-    [[nodiscard]] Handle<Texture> luminanceTex() const noexcept;
+    /// Whether this player's view was drawn this frame or the last one
+    [[nodiscard]] bool viewActive(PlayerIndex idx) const noexcept;
+    /// The player's adapted luminance: a single texel
+    [[nodiscard]] Handle<Texture> luminanceTex(PlayerIndex idx) const noexcept;
     [[nodiscard]] Handle<Texture> ssrTexture(bool enabled) const noexcept;
-    /// When SSAO is off its result target is never written, so lighting reads a white (unoccluded) texel instead
+    /// Red: SSAO. Green: the sun's screen-space visibility. With both effects off nothing writes the target, so lighting
+    /// reads a white (unoccluded) texel instead.
     [[nodiscard]] Handle<Texture> ssaoTexture(bool enabled) const noexcept;
 
     [[nodiscard]] PreRenderOperator* getOperator(FilterType type) const;
 
-    [[nodiscard]] F32 adaptiveExposureValue() const noexcept;
+    /// The last value read back from `luminanceTex(idx)`. Every call asks for a new one.
+    [[nodiscard]] F32 adaptiveExposureValue(PlayerIndex idx) const noexcept;
+    /// The scene depth, in metres, of the last view that wrote it
     [[nodiscard]] RenderTargetHandle getLinearDepthRT() const noexcept;
+    /// Whether the last executed view wrote its linear depth. Only depth of field, heat haze and the depth debug view need it.
+    [[nodiscard]] bool hasLinearDepth() const noexcept;
+    /// Writes the current scene depth, in metres, to the linear depth target
+    void lineariseDepth(const CameraSnapshot& cameraSnapshot, GFX::CommandBuffer& bufferInOut);
 
     PROPERTY_RW(F32, edgeDetectionThreshold, 0.1f);
     PROPERTY_RW(EdgeDetectionMethod, edgeDetectionMethod, EdgeDetectionMethod::Luma);
     PROPERTY_R(SamplerDescriptor, lumaSampler);
+    PROPERTY_R(U32, failedFilters, 0u); ///< Mask of the filters that failed to load and stay off
 
    private:
 
@@ -118,6 +131,10 @@ class PreRenderBatch {
             case FilterType::FILTER_SS_REFLECTIONS:
                 return FilterSpace::FILTER_SPACE_PRE_PASS;
 
+            case FilterType::FILTER_SS_SHADOWS:
+                return FilterSpace::FILTER_SPACE_LIGHTING;
+
+            case FilterType::FILTER_HEAT_HAZE:
             case FilterType::FILTER_VOLUMETRIC_SCATTERING:
             case FilterType::FILTER_BLOOM:
             case FilterType::FILTER_GOD_RAYS:
@@ -144,7 +161,9 @@ class PreRenderBatch {
         return FilterSpace::COUNT;
     }
 
-    [[nodiscard]] bool operatorsReady() const noexcept;
+
+    /// Runs the active operators of a space that writes its own targets instead of the screen
+    void executeOffscreen(FilterSpace space, PlayerIndex idx, const CameraSnapshot& cameraSnapshot, U32 filterStack, GFX::CommandBuffer& bufferInOut);
 
     [[nodiscard]] RenderTargetHandle getTarget(bool hdr, bool swapped) const noexcept;
 
@@ -176,8 +195,9 @@ class PreRenderBatch {
 
     RenderTargetHandle _sceneEdges{};
     RenderTargetHandle _linearDepthRT{};
-    F32 _adaptiveExposureValue{1.f};
-    mutable bool _adaptiveExposureValueNeedsUpdate{false};
+    std::array<F32, Config::MAX_LOCAL_PLAYER_COUNT> _adaptiveExposureValue = create_array<Config::MAX_LOCAL_PLAYER_COUNT, F32>( 1.f );
+    mutable std::array<bool, Config::MAX_LOCAL_PLAYER_COUNT> _adaptiveExposureValueNeedsUpdate{};
+    bool _hasLinearDepth{false};
 };
 
 }  // namespace Divide

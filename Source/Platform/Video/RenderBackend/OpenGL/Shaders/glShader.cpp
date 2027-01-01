@@ -335,8 +335,8 @@ bool glShader::UsesSPIRVInput( const GLSPIRVSupport support, const bool requeste
     return hasStage;
 }
 
-glShader::glShader(GFXDevice& context, const std::string_view name, const U32 generation)
-    : ShaderModule(context, name, generation)
+glShader::glShader(GFXDevice& context, const std::string_view name)
+    : ShaderModule(context, name)
 {
 }
 
@@ -600,8 +600,62 @@ bool glShader::submitCompile( const Configuration& config )
     gl46core::glLinkProgram( _handle );
     _linked           = true;
     _compileSubmitted = true;
+    _submitStartUS    = submitStartUS;
     _submitDurationUS = Time::App::ElapsedMicroseconds() - submitStartUS;
     return true;
+}
+
+bool glShader::needsUpload() const noexcept
+{
+    return !_valid && !_compileSubmitted && !_uploadFailed;
+}
+
+ShaderResult glShader::advancePrelink( const Configuration& config, bool& compiledOut )
+{
+    compiledOut = false;
+    if ( _valid )
+    {
+        return PrelinkResult( _coverage );
+    }
+    if ( _uploadFailed )
+    {
+        return ShaderResult::Failed;
+    }
+
+    if ( g_earlyCompilesEnabled.load( std::memory_order_acquire ) )
+    {
+        if ( !_compileSubmitted && submitCompile( config ) )
+        {
+            compiledOut = true;
+            return ShaderResult::PENDING;
+        }
+        if ( _compileSubmitted )
+        {
+            gl::GLint complete = 0;
+            gl::glGetProgramiv( _handle, gl::GL_COMPLETION_STATUS_KHR, &complete );
+            if ( complete == 0 )
+            {
+                return ShaderResult::PENDING;
+            }
+            if constexpr ( Config::ENABLE_GPU_VALIDATION )
+            {
+                Console::printfn( LOCALE_STR( "LOG_GL_OPENGL_PRELINK_FINISHED" ),
+                                  name().c_str(),
+                                  Time::MicrosecondsToMilliseconds<F32>( ElapsedUS( _submitStartUS ) ),
+                                  Time::MicrosecondsToMilliseconds<F32>( to_U64( _submitDurationUS ) ) );
+            }
+        }
+    }
+
+    const ShaderResult result = uploadToGPU( config );
+
+    compiledOut = _uploadCompiled;
+    return result == ShaderResult::OK ? PrelinkResult( _coverage ) : result;
+}
+
+ShaderResult glShader::PrelinkResult( const StageCoverage& coverage ) noexcept
+{
+    return coverage.complete() ? ShaderResult::OK : ShaderResult::Failed;
 }
 
 U64 glShader::ProgramBinaryKey( const U64 driverInputKey ) noexcept
@@ -652,6 +706,7 @@ ShaderResult glShader::uploadToGPU(const Configuration& config)
         {
             return ShaderResult::Failed;
         }
+        _uploadCompiled = false;
 
         PROFILE_SCOPE( "OpenGL shader upload", Profiler::Category::Graphics );
 
@@ -702,6 +757,7 @@ ShaderResult glShader::uploadToGPU(const Configuration& config)
         // A submitted program counts the time spent submitting it, not the frames it waited for its first bind
         const D64  binaryStartUS      = Time::App::ElapsedMicroseconds() - ( submitted ? _submitDurationUS : 0.0 );
         const bool restoredFromBinary = !submitted && restoreProgramBinary();
+        _uploadCompiled               = !submitted && !restoredFromBinary;
         if (restoredFromBinary)
         {
             DIVIDE_ASSERT(!_linked);
@@ -973,23 +1029,22 @@ bool glShader::load(const ShaderProgram::ShaderLoadData& data, const U64 binaryK
 glShaderEntry glShader::LoadShader(GFXDevice& context,
                                    glShaderProgram* program,
                                    const std::string_view name,
-                                   const U32 targetGeneration,
+                                   const bool reload,
                                    ShaderProgram::ShaderLoadData& data)
 {
     glShaderEntry ret
     {
-        ._fileHash = _ID( name ),
-        ._generation = targetGeneration
+        ._fileHash = _ID( name )
     };
 
     // The cached program binary is read before taking the exclusive lock, so other loaders are not stalled on disk
     U64 binaryKey = 0u;
     vector<Byte> programBinary;
-    bool isNewShader = false;
+    bool isNewShader = reload;
+    if (!reload)
     {
         SharedLock<SharedMutex> r_lock(ShaderModule::s_shaderNameLock);
-        const auto it = s_shaderNameMap.find(ret._fileHash);
-        isNewShader = it == s_shaderNameMap.cend() || it->second == nullptr || it->second->generation() < ret._generation;
+        isNewShader = !s_shaderNameMap.contains(ret._fileHash);
     }
     const Configuration& config = context.context().config();
     if (isNewShader && config.runtime.useOpenGLProgramBinaries)
@@ -1006,28 +1061,29 @@ glShaderEntry glShader::LoadShader(GFXDevice& context,
 
     {
         LockGuard<SharedMutex> w_lock(ShaderModule::s_shaderNameLock);
-        auto& shader_ptr = s_shaderNameMap[ret._fileHash];
-        if (shader_ptr == nullptr || shader_ptr->generation() < ret._generation )
+        const auto it = s_shaderNameMap.find(ret._fileHash);
+        if (reload || it == s_shaderNameMap.cend())
         {
-            shader_ptr.reset( new glShader( context, name, ret._generation ) );
+            ret._shader = static_cast<glShader*>( StoreLocked( ret._fileHash, std::make_unique<glShader>( context, name ) ) );
 
             // At this stage, we have a valid Shader object, so load the source code
-            glShader* shader = static_cast<glShader*>( shader_ptr.get() );
-            DIVIDE_EXPECTED_CALL( shader->load( data, binaryKey, MOV( programBinary ) ) );
-            if ( shader->_programBinary.empty() && g_earlyCompilesEnabled.load( std::memory_order_acquire ) )
+            DIVIDE_EXPECTED_CALL( ret._shader->load( data, binaryKey, MOV( programBinary ) ) );
+            if ( ret._shader->_programBinary.empty() &&
+                 !program->descriptor()._linksBeforeUse &&
+                 g_earlyCompilesEnabled.load( std::memory_order_acquire ) )
             {
-                g_earlyCompiles.enqueue( EarlyCompile{ ret._fileHash, ret._generation, shader->getGUID() } );
+                g_earlyCompiles.enqueue( EarlyCompile{ ret._fileHash, ret._shader->generation(), ret._shader->getGUID() } );
             }
         } 
         else 
         {
-            Console::d_printfn(LOCALE_STR("SHADER_MANAGER_GET_INC"), shader_ptr->name().c_str());
+            ret._shader = static_cast<glShader*>(it->second.get());
+            Console::d_printfn(LOCALE_STR("SHADER_MANAGER_GET_INC"), ret._shader->name().c_str());
         }
 
-        ret._shader = static_cast<glShader*>(shader_ptr.get());
+        ret._shader->registerParent(program);
     }
 
-    ret._shader->registerParent(program);
     return ret;
 }
 

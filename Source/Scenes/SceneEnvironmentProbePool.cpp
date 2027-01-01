@@ -71,6 +71,7 @@ Pipeline* SceneEnvironmentProbePool::s_pipelineCalcPrefiltered = nullptr;
 Pipeline* SceneEnvironmentProbePool::s_pipelineCalcIrradiance = nullptr;
 bool SceneEnvironmentProbePool::s_debuggingSkyLight = false;
 bool SceneEnvironmentProbePool::s_skyLightNeedsRefresh = true;
+U32 SceneEnvironmentProbePool::s_skyLightRevision = 0u;
 bool SceneEnvironmentProbePool::s_skyLightStale = false;
 bool SceneEnvironmentProbePool::s_lutTextureDirty = true;
 
@@ -424,7 +425,7 @@ void SceneEnvironmentProbePool::OnStartup(GFXDevice& context) {
 
         TextureDescriptor depthDescriptor{};
         depthDescriptor._texType = TextureType::TEXTURE_CUBE_ARRAY;
-        depthDescriptor._dataType = GFXDataFormat::UNSIGNED_INT;
+        depthDescriptor._dataType = GFXDataFormat::FLOAT_32;
         depthDescriptor._baseFormat = GFXImageFormat::RED;
         depthDescriptor._packing = GFXImagePacking::DEPTH;
         depthDescriptor._layerCount = Config::MAX_REFLECTIVE_PROBES_PER_PASS + 1u;
@@ -544,12 +545,13 @@ void SceneEnvironmentProbePool::OnShutdown(GFXDevice& context) {
     DestroyResource(s_prefilterComputeShader);
     DestroyResource(s_lutComputeShader);
 
-    if (!context.renderTargetPool().deallocateRT(s_reflection) ||
-        !context.renderTargetPool().deallocateRT(s_prefiltered) ||
-        !context.renderTargetPool().deallocateRT(s_irradiance) ||
-        !context.renderTargetPool().deallocateRT(s_brdfLUT)) 
+    // A start that failed before OnStartup() may not have a render target pool either
+    for ( RenderTargetHandle* handle : { &s_reflection, &s_prefiltered, &s_irradiance, &s_brdfLUT } )
     {
-        DIVIDE_UNEXPECTED_CALL();
+        if ( handle->_rt != nullptr )
+        {
+            DIVIDE_EXPECTED_CALL( context.renderTargetPool().deallocateRT( *handle ) );
+        }
     }
 
     if (!s_debugViews.empty()) {
@@ -661,6 +663,7 @@ void SceneEnvironmentProbePool::UpdateSkyLight(GFXDevice& context, GFX::CommandB
         GFX::EnqueueCommand( bufferInOut, computeMipMapsCommand );
 
         s_lutTextureDirty = false;
+        ++s_skyLightRevision;
     }
 
     if ( SkyLightNeedsRefresh() && !LayerPending( SkyProbeLayerIndex() ) )
@@ -713,13 +716,18 @@ void SceneEnvironmentProbePool::UpdateSkyLight(GFXDevice& context, GFX::CommandB
         while ( !s_filters.empty() )
         {
             // Another player can recapture the layer before this frame's binds execute.
-            FilterResult& result = g_filterResults[s_filters.front()];
+            const U16 layer = s_filters.front();
+            FilterResult& result = g_filterResults[layer];
             if ( result._expected != 0u )
             {
                 break;
             }
-            ProcessEnvironmentMapInternal( s_filters.front(), s_filters.stage(), bufferInOut );
+            ProcessEnvironmentMapInternal( layer, s_filters.stage(), bufferInOut );
             s_filters.advance();
+            if ( layer == SkyProbeLayerIndex() && s_filters.stage() == ComputationStages::MIP_MAP_SOURCE )
+            {
+                ++s_skyLightRevision;
+            }
             if ( !s_AlwaysProcessFullProbeRefreshPerFrame || s_filters.stage() == ComputationStages::MIP_MAP_SOURCE )
             {
                 break;
@@ -1222,9 +1230,21 @@ bool SceneEnvironmentProbePool::SkyLightNeedsRefresh() noexcept
     return s_skyLightNeedsRefresh || s_AlwaysRefreshSkyLight;
 }
 
+U32 SceneEnvironmentProbePool::SkyLightRevision() noexcept
+{
+    return s_skyLightRevision;
+}
+
 void SceneEnvironmentProbePool::SkyLightNeedsRefresh(const bool state) noexcept
 {
     s_skyLightNeedsRefresh = state;
+}
+
+bool SceneEnvironmentProbePool::IsSkyLightCapture( const RenderStagePass stagePass ) noexcept
+{
+    return stagePass._stage == RenderStage::REFLECTION &&
+           stagePass._variant == static_cast<RenderStagePass::VariantType>(ReflectorType::CUBE) &&
+           stagePass._index == SkyProbeLayerIndex();
 }
 
 U16 SceneEnvironmentProbePool::SkyProbeLayerIndex() noexcept

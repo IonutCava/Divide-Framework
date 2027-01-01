@@ -10,7 +10,9 @@ namespace Divide
     class RenderViewSchedule
     {
     public:
-        static constexpr size_t LANE_COUNT = 2u;
+        /// Gives each cascade of a directional light its own lane. Lanes beyond the first need workers from
+        /// ThreadPoolSizing::RENDER_WORKERS.
+        static constexpr size_t LANE_COUNT = 4u;
 
         void reserve( const size_t viewCount )
         {

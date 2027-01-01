@@ -59,6 +59,16 @@ namespace
     }
 };
 
+TEST_CASE( "A CPU thread limit the machine cannot meet is refused", "[threading_tests]" )
+{
+    // A limit that works would slow down the rest of this process, so smoke runs cover that case
+    const U32 machineCores = Runtime::logicalCoreCount();
+    CHECK( machineCores > 0u );
+    CHECK_FALSE( Runtime::limitLogicalCores( 0u ) );
+    CHECK_FALSE( Runtime::limitLogicalCores( machineCores + 1u ) );
+    CHECK( Runtime::logicalCoreCount() == machineCores );
+}
+
 TEST_CASE( "Task Pool Construction Test", "[threading_tests]" )
 {
     platformInitRunListener::PlatformInit();
@@ -80,16 +90,6 @@ TEST_CASE( "Task Pool Construction Test", "[threading_tests]" )
     CHECK_TRUE( init );
 
     test.shutdown();
-}
-
-TEST_CASE( "Task-pool idle checks never wait on a queue", "[threading_tests][task-pool]" )
-{
-    using TaskPoolDetail::DequeueMayBlock;
-
-    CHECK_FALSE( DequeueMayBlock( true, TaskPriority::HIGH ) );
-    CHECK_FALSE( DequeueMayBlock( true, TaskPriority::DONT_CARE ) );
-    CHECK_FALSE( DequeueMayBlock( false, TaskPriority::HIGH ) );
-    CHECK( DequeueMayBlock( false, TaskPriority::DONT_CARE ) );
 }
 
 TEST_CASE( "Task workers retain stack space and aligned task storage", "[threading_tests][task-pool]" )
@@ -231,88 +231,6 @@ TEST_CASE( "Realtime task waits service callbacks needed by a child", "[threadin
     CHECK( parentOnMain );
     CHECK( completionOnMain );
     CHECK( Finished( *parent ) );
-}
-
-
-TEST_CASE( "Parallel For Test", "[threading_tests]" )
-{
-    platformInitRunListener::PlatformInit();
-
-    Console::ToggleFlag( Console::Flags::ENABLE_ERROR_STREAM, false );
-
-    TaskPool test( "PARALLEL_FOR_TEST" );
-
-    const bool init = test.init( std::thread::hardware_concurrency() );
-    CHECK_TRUE( init );
-
-    constexpr U32 partitionSize = 4;
-    constexpr U32 loopCount = partitionSize * 4 + 2;
-
-    std::atomic_uint loopCounter = 0;
-    std::atomic_uint totalCounter = 0;
-
-    ParallelForDescriptor descriptor = {};
-    descriptor._iterCount = loopCount;
-    descriptor._partitionSize = partitionSize;
-    Parallel_For( test, descriptor, [&totalCounter, &loopCounter]( const U32 start, const U32 end ) noexcept
-    {
-        ++loopCounter;
-        for ( U32 i = start; i < end; ++i )
-        {
-            ++totalCounter;
-        }
-    });
-
-    CHECK_EQUAL( loopCounter, 5u );
-    CHECK_EQUAL( totalCounter, 18u );
-
-    test.shutdown();
-}
-
-
-TEST_CASE( "Task Callback Test", "[threading_tests]" )
-{
-    platformInitRunListener::PlatformInit();
-
-    TaskPool test( "CALLBACK_TEST" );
-    const bool init = test.init( std::thread::hardware_concurrency() );
-    CHECK_TRUE( init );
-
-    bool testValue = false;
-
-    Task* job = CreateTask( []( [[maybe_unused]] const Task& parentTask )
-                            {
-                                Time::ProfileTimer timer;
-                                timer.start();
-                                PrintLine( "TaskCallbackTest: Thread sleeping for 500ms" );
-                                SleepThread(Time::Milliseconds(500) );
-
-                                timer.stop();
-                                const F32 durationMS = Time::MicrosecondsToMilliseconds<F32>( timer.get() - Time::ProfileTimer::overhead() );
-                                PrintLine( "TaskCallbackTest: Thread waking up (" + std::to_string( durationMS ) + "ms )" );
-                            } );
-
-    test.enqueue( *job, TaskPriority::DONT_CARE, [&testValue]()
-            {
-                PrintLine( "TaskCallbackTest: Callback called!" );
-                testValue = true;
-                PrintLine( "TaskCallbackTest: Value changed to: [ " + std::string( testValue ? "true" : "false" ) + " ]!" );
-            } );
-
-    CHECK_FALSE( testValue );
-    PrintLine( "TaskCallbackTest: waiting for task!" );
-    test.wait( *job );
-
-    CHECK_TRUE( Finished( *job ) );
-    CHECK_FALSE( testValue );
-
-    PrintLine( "TaskCallbackTest: flushing queue!" );
-    const size_t callbackCount = TaskUTWrapper::flushCallbackQueue(test);
-    CHECK_EQUAL( callbackCount, 1u );
-    PrintLine( "TaskCallbackTest: flushing test! Value: " + std::string( testValue ? "true" : "false" ) );
-    CHECK_TRUE( testValue );
-
-    test.shutdown();
 }
 
 

@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "UnitTests/Test-Platform/TemporaryDirectory.h"
 #include "Platform/File/Headers/FileManagement.h"
 
 #include "Core/Headers/Configuration.h"
@@ -27,6 +28,31 @@ namespace Divide
         const ResourcePath path{ directory.string() };
         Configuration config{};
         config.runtime.assetLoaderThreads = 3;
+
+        SECTION( "an explicit legacy Off overrides inherited High quality" )
+        {
+            constexpr std::string_view legacy = "<config><terrain><parallaxMode>0</parallaxMode></terrain></config>";
+            REQUIRE( writeFile( path, fileName, legacy.data(), legacy.size(), FileType::TEXT ) == FileError::NONE );
+            config.rendering.parallax.quality = 2u;
+            REQUIRE( XML::loadFromXML( config, path, fileName ) );
+            CHECK( config.rendering.parallax.quality == 0u );
+        }
+
+        SECTION( "terrain can disable height blending while keeping occlusion mapping" )
+        {
+            constexpr std::string_view legacy = "<config><terrain><parallaxMode>2</parallaxMode></terrain></config>";
+            REQUIRE( writeFile( path, fileName, legacy.data(), legacy.size(), FileType::TEXT ) == FileError::NONE );
+            REQUIRE( XML::loadFromXML( config, path, fileName ) );
+            CHECK( config.terrain.heightBlend );
+            CHECK( config.rendering.parallax.quality == 2u );
+            config.rendering.parallax.quality = 1u;
+            config.terrain.heightBlend = false;
+            REQUIRE( XML::saveToXML( config, path, fileName ) );
+            Configuration restored{};
+            REQUIRE( XML::loadFromXML( restored, path, fileName ) );
+            CHECK_FALSE( restored.terrain.heightBlend );
+            CHECK( restored.rendering.parallax.quality == 1u );
+        }
 
         SECTION( "a directory without a backup fails" )
         {
@@ -93,15 +119,8 @@ namespace Divide
     TEST_CASE( "XML save snapshots write their files later and honour backup policies", "[xml][scene_save]" )
     {
         platformInitRunListener::PlatformInit();
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
-                                                ( "divide-xml-snapshot-" + std::to_string( suffix ) );
-        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( ResourcePath{ directory } );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-xml-snapshot" };
+        const std::filesystem::path directory = temporary._path.fileSystemPath();
 
         const ResourcePath folder{ directory.string() };
         const auto writeText = [&]( const char* name, const char* text )
@@ -164,7 +183,7 @@ namespace Divide
         CHECK( XML::writeSnapshot( snapshot, [&messages]( const std::string_view message )
         {
             messages.emplace_back( message.data(), message.size() );
-        } ) );
+        } ) == XML::WriteResult::COMPLETE );
 
         CHECK( messages == vector<string>{ "existing", "node" } );
         CHECK( readValue( "existing.xml" ) == 2 );
@@ -175,9 +194,58 @@ namespace Divide
         CHECK_FALSE( entryExists( ResourcePath{ directory / "needsBackup.xml" } ) );
 
         writeText( "missingSource.xml", "<value>6</value>" );
-        CHECK( XML::writeSnapshot( snapshot, {} ) );
+        CHECK( XML::writeSnapshot( snapshot, {} ) == XML::WriteResult::COMPLETE );
         CHECK( readValue( "needsBackup.xml" ) == 5 );
         CHECK( readValue( "missingSource.xml.bak" ) == 6 );
+    }
+
+    TEST_CASE( "An XML save snapshot names the nodes whose files were written", "[xml][scene_save]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const TemporaryDirectory temporary{ "divide-xml-written-nodes" };
+        const ResourcePath& folder = temporary._path;
+
+        XML::SaveSnapshot snapshot{};
+        const auto addFile = [&]( const I64 nodeGUID, const ResourcePath& fileFolder ) -> XML::FileSnapshot&
+        {
+            XML::FileSnapshot& file = snapshot._files.emplace_back();
+            file._folder = fileFolder;
+            file._fileName = ( "node" + std::to_string( nodeGUID ) + ".xml" ).c_str();
+            file._nodeGUID = nodeGUID;
+            file._transformFileID = to_U64( nodeGUID + 100 );
+            file._document.root().appendChild( "value" ).setValue( 1 );
+            return file;
+        };
+
+        addFile( 9, folder );
+        XML::FileSnapshot& skipped = addFile( 3, folder );
+        skipped._backupSource = "missingSource.xml";
+        skipped._backup = XML::FileSnapshot::Backup::REQUIRED_TO_WRITE;
+        addFile( -1, folder );
+
+        // A skipped file is no failure, but it was not written
+        CHECK( XML::writeSnapshot( snapshot, {} ) == XML::WriteResult::COMPLETE );
+        CHECK( *snapshot._writtenNodes == vector<XML::WrittenNode>{ { 9, 109u } } );
+
+        addFile( 7, folder / "missingFolder" );
+        addFile( 5, folder );
+        CHECK( XML::writeSnapshot( snapshot, {} ) == XML::WriteResult::FAILED );
+        CHECK( *snapshot._writtenNodes == vector<XML::WrittenNode>{ { 5, 105u }, { 9, 109u } } );
+
+        // Two nodes with the same file name: the file has the values of the later one
+        addFile( 4, folder )._fileName = "node9.xml";
+        CHECK( XML::writeSnapshot( snapshot, {} ) == XML::WriteResult::FAILED );
+        CHECK( *snapshot._writtenNodes == vector<XML::WrittenNode>{ { 4, 104u }, { 5, 105u }, { 9, 104u } } );
+
+        dvd_erase_if( snapshot._files, []( const XML::FileSnapshot& file ) { return file._nodeGUID == 7; } );
+        CHECK( XML::writeSnapshot( snapshot, {} ) == XML::WriteResult::COMPLETE );
+        XML::FileSnapshot& replaced = snapshot._files.front();
+        REQUIRE( replaced._nodeGUID == 9 );
+        replaced._transformEdited = true;
+        CHECK( XML::writeSnapshot( snapshot, {} ) == XML::WriteResult::EDIT_REPLACED );
+        replaced._transformFileID = 104u;
+        CHECK( XML::writeSnapshot( snapshot, {} ) == XML::WriteResult::COMPLETE );
     }
 
     TEST_CASE( "Scene asset entries read generated marks and count repeated sibling names", "[xml][scene_load]" )
