@@ -7,8 +7,15 @@
 #include "PoseEvaluation.h"
 #include "SkinnedVertexCache.h"
 
+namespace Divide
+{
+    class BoundingBox;
+} // namespace Divide
+
 namespace Divide::Animation
 {
+    struct SkinBounds;
+
     /// A character's pose from outside its clips, given once per simulation tick (decision 0012, D2). Frames blend its last two ticks.
     /// All parts of a character share one object. The skeleton must outlive it. Not thread safe.
     class LivePose
@@ -23,9 +30,10 @@ namespace Divide::Animation
         void advance( U64 tick );
 
         [[nodiscard]] const PoseEvaluator& current() const noexcept { return _current._evaluator; }
-        [[nodiscard]] const PoseEvaluator& previous() const noexcept { return _previous._evaluator; }
         /// 0 is the previous tick, 1 the current one. Valid until the next change or call.
         [[nodiscard]] const PoseEvaluator& between( F32 factor );
+        /// Mesh-space bounds of every pose that between() can return
+        [[nodiscard]] BoundingBox skinBounds( const SkinBounds& bounds ) const noexcept;
 
         /// Changes with every tick that moves the drawn pose, including the one in which it comes to rest
         [[nodiscard]] PoseKey key() const noexcept { return { ._source = _id, ._pose = to_U64( _revision ) << 32u }; }

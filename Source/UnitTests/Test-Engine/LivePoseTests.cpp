@@ -49,7 +49,7 @@ namespace Divide
                 Attorney::SceneAnimatorTestAccess::RegisterAnimations( _animator, MOV( character._clips ) );
                 REQUIRE( _animator.init( _context, MOV( character._root ) ) );
 
-                SkinBoundsBuilder builder( skeleton().inverseBind(), false );
+                SkinBoundsBuilder builder( skeleton().inverseBind() );
                 for ( size_t v = 0u; v < character._positions.size(); ++v )
                 {
                     builder.add( character._positions[v], character._boneIndices[v], character._boneWeights[v] );
@@ -68,13 +68,13 @@ namespace Divide
             [[nodiscard]] const Skeleton& skeleton() const { return _animator.skeleton(); }
 
             /// The bind pose with every joint but the root turned
-            [[nodiscard]] Pose turned( const F32 degrees ) const
+            [[nodiscard]] Pose turned( const F32 degrees, const float3& axis = WORLD_X_AXIS ) const
             {
                 const std::span<const JointTransform> bind = skeleton().bindPose();
                 Pose ret( bind.data(), bind.data() + bind.size() );
                 for ( size_t joint = 1u; joint < ret.size(); ++joint )
                 {
-                    ret[joint]._rotation = ret[joint]._rotation * quatf{ WORLD_X_AXIS, Angle::to_RADIANS( Angle::DEGREES_F{ degrees } ) };
+                    ret[joint]._rotation = ret[joint]._rotation * quatf{ axis, Angle::to_RADIANS( Angle::DEGREES_F{ degrees } ) };
                 }
                 return ret;
             }
@@ -86,11 +86,16 @@ namespace Divide
                 return Palette( evaluator.palette().data(), evaluator.palette().data() + evaluator.palette().size() );
             }
 
-            [[nodiscard]] Palette halfway( const Pose& from, const Pose& to ) const
+            [[nodiscard]] Palette blended( const Pose& from, const Pose& to, const F32 weight ) const
             {
                 Pose pose( from.size() );
-                BlendPoses( from, to, 0.5f, pose );
+                BlendPoses( from, to, weight, pose );
                 return palette( pose );
+            }
+
+            [[nodiscard]] Palette halfway( const Pose& from, const Pose& to ) const
+            {
+                return blended( from, to, 0.5f );
             }
 
             void show( const Pose& pose )
@@ -148,7 +153,7 @@ namespace Divide
 
         [[nodiscard]] bool Holds( const BoundingBox& box, const BoundingBox& inner )
         {
-            constexpr F32 TOLERANCE = 1e-3f;
+            constexpr F32 TOLERANCE = 1e-5f;
             for ( U8 axis = 0u; axis < 3u; ++axis )
             {
                 if ( inner._min[axis] < box._min[axis] - TOLERANCE || inner._max[axis] > box._max[axis] + TOLERANCE )
@@ -230,29 +235,93 @@ namespace Divide
         CHECK( fixture._body.frameTicked() );
     }
 
-    TEST_CASE( "The bounds of a live pose hold both ticks and the middle between them", "[animation][live]" )
+    TEST_CASE( "The bounds of a live pose hold every frame between its last two ticks", "[animation][live][bounds]" )
     {
         LiveFixture fixture{};
-        const Pose from = fixture.turned( -70.f );
-        const Pose to   = fixture.turned( 70.f );
+        Pose from;
+        Pose to;
+
+        SECTION( "A swing that reaches farthest away from its middle" )
+        {
+            from = fixture.turned( -15.f );
+            to   = fixture.turned( 45.f );
+
+            BoundingBox sampled = PoseSkinBounds( fixture._bounds, fixture.palette( from ) );
+            sampled.add( PoseSkinBounds( fixture._bounds, fixture.palette( to ) ) );
+            sampled.add( PoseSkinBounds( fixture._bounds, fixture.halfway( from, to ) ) );
+            REQUIRE_FALSE( Holds( sampled, PoseSkinBounds( fixture._bounds, fixture.blended( from, to, 0.25f ) ) ) );
+        }
+        SECTION( "Wide turns about each axis" )
+        {
+            const float3 axis = GENERATE( WORLD_X_AXIS, WORLD_Y_AXIS, WORLD_Z_AXIS );
+            from = fixture.turned( -70.f, axis );
+            to   = fixture.turned( 100.f, axis );
+        }
+        SECTION( "Joints that turn, move and scale at once" )
+        {
+            from = fixture.turned( -40.f, WORLD_Z_AXIS );
+            to   = fixture.turned( 90.f, WORLD_Z_AXIS );
+            for ( size_t joint = 0u; joint < from.size(); ++joint )
+            {
+                from[joint]._scale = { 0.6f, 1.2f, 0.9f };
+                to[joint]._scale   = { 1.3f, 0.7f, 1.1f };
+                to[joint]._translation += float3{ 0.1f, -0.2f, 0.3f };
+                // The same rotation, on the other side of the quaternion sphere
+                to[joint]._rotation = to[joint]._rotation * -1.f;
+            }
+        }
+        SECTION( "Rotations that are not unit quaternions" )
+        {
+            from = fixture.turned( 30.f );
+            for ( JointTransform& transform : from )
+            {
+                transform._rotation = transform._rotation * 0.98f;
+            }
+            to = from;
+            to.front()._translation.x += 0.01f;
+        }
+
         fixture.show( from );
         fixture.show( to );
         fixture.step();
 
         BoundingBox box;
         REQUIRE( fixture._body.takePoseBounds( box ) );
-        CHECK( Holds( box, PoseSkinBounds( fixture._bounds, fixture.palette( from ) ) ) );
-        CHECK( Holds( box, PoseSkinBounds( fixture._bounds, fixture.palette( to ) ) ) );
-        CHECK( Holds( box, PoseSkinBounds( fixture._bounds, fixture.halfway( from, to ) ) ) );
+        constexpr U32 STEPS = 64u;
+        for ( U32 i = 0u; i <= STEPS; ++i )
+        {
+            CAPTURE( i );
+            CHECK( Holds( box, PoseSkinBounds( fixture._bounds, fixture.blended( from, to, to_F32( i ) / STEPS ) ) ) );
+        }
         CHECK_FALSE( fixture._body.takePoseBounds( box ) );
 
+        // At rest the box fits the pose
         fixture.step();
         REQUIRE( fixture._body.takePoseBounds( box ) );
-        CHECK_FALSE( Holds( box, PoseSkinBounds( fixture._bounds, fixture.palette( from ) ) ) );
+        const BoundingBox resting = PoseSkinBounds( fixture._bounds, fixture.blended( to, to, 0.f ) );
+        CHECK( Holds( box, resting ) );
+        CHECK( Holds( resting, box ) );
 
         Access::ClearPose( fixture._body );
         REQUIRE( fixture._body.takePoseBounds( box ) );
         CHECK( box == fixture._bounds._clipBounds[0] );
+    }
+
+    TEST_CASE( "A small step of a live pose adds little to its bounds", "[animation][live][bounds]" )
+    {
+        LiveFixture fixture{};
+        const Pose from = fixture.turned( 20.f );
+        const Pose to   = fixture.turned( 20.5f );
+        fixture.show( from );
+        fixture.show( to );
+        fixture.step();
+
+        BoundingBox both = PoseSkinBounds( fixture._bounds, fixture.palette( from ) );
+        both.add( PoseSkinBounds( fixture._bounds, fixture.palette( to ) ) );
+        BoundingBox box;
+        REQUIRE( fixture._body.takePoseBounds( box ) );
+        CHECK( Holds( box, both ) );
+        CHECK( (box.getExtent() - both.getExtent()).length() < both.getExtent().length() * 0.01f );
     }
 
     TEST_CASE( "Parts keep the live pose that any one of them already shows", "[animation][live]" )
@@ -269,6 +338,18 @@ namespace Divide
         CHECK( SamePalette( fixture.draw( 1.0 ), fixture.palette( first ) ) );
         fixture.step();
         CHECK( SamePalette( fixture.draw( 0.5 ), fixture.halfway( first, second ) ) );
+    }
+
+    TEST_CASE( "A live pose follows turns too small to see", "[animation][live]" )
+    {
+        LiveFixture fixture{};
+        fixture.show( fixture.turned( 10.f ) );
+        fixture.step();
+        fixture.step();
+        REQUIRE_FALSE( fixture._body.frameTicked() );
+        fixture.show( fixture.turned( 10.05f ) );
+        fixture.step();
+        CHECK( fixture._body.frameTicked() );
     }
 
     TEST_CASE( "A live pose needs one transform per joint", "[animation][live]" )

@@ -228,6 +228,18 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Editing speed while paused preserves a one-shot layer's fade", "[animation][blend]" )
+    {
+        const BlendFixture fixture{};
+        BlendedPose pose = fixture.makePose();
+        const D64 duration = fixture.clips()[1].duration();
+        pose.playLayer( 1u, { ._clip = 1u, ._fadeSeconds = to_F32( duration * 0.25 ), ._loop = false }, {} );
+        pose.advance( { ._deltaSeconds = duration * 0.875, ._speed = 1.f, ._baseClip = 0u } );
+        const Palette before = fixture.built( pose );
+        pose.advance( { ._deltaSeconds = 0.0, ._speed = 2.f, ._baseClip = 0u } );
+        CHECK( SamePalette( fixture.built( pose ), before ) );
+    }
+
     TEST_CASE( "A layer whose clip does not loop fades in, and fades out by its last frame", "[animation][blend]" )
     {
         const BlendFixture fixture{};
@@ -343,7 +355,7 @@ namespace Divide
         BlendFixture fixture{};
         const size_t entryCount = fixture.skeleton().paletteSize();
 
-        SkinBoundsBuilder builder( fixture.skeleton().inverseBind(), false );
+        SkinBoundsBuilder builder( fixture.skeleton().inverseBind() );
         for ( size_t v = 0u; v < fixture._positions.size(); ++v )
         {
             builder.add( fixture._positions[v], fixture._boneIndices[v], fixture._boneWeights[v] );
@@ -506,10 +518,13 @@ namespace Divide
             return StoredPalette( table, part.skinPaletteOffset(), entryCount );
         };
 
+        const bool suspended = GENERATE( false, true );
+        CAPTURE( suspended );
         AnimationComponent prop{ nullptr, fixture._context };
         prop.setAnimator( &fixture._animator );
+        std::optional<AnimationComponent> leader{ std::in_place, nullptr, fixture._context };
         {
-            AnimationComponent body{ nullptr, fixture._context };
+            AnimationComponent& body = *leader;
             body.setAnimator( &fixture._animator );
             REQUIRE( body.playAnimation( 1u ) );
             const std::array<AnimationComponent*, 2u> parts{ &body, &prop };
@@ -522,7 +537,15 @@ namespace Divide
             CHECK( SamePalette( drawn( prop ), expected( 1u, 0.1 ) ) );
         }
 
-        // Without that part, another one takes over
+        // A removed part can stay alive until the editor restores the scene.
+        if ( suspended )
+        {
+            leader->onSimulationRemoved();
+        }
+        else
+        {
+            leader.reset();
+        }
         Access::SetComponents( fixture._system, { &prop } );
         fixture.step( 100.f );
         CHECK( SamePalette( drawn( prop ), expected( 0u, 0.2 ) ) );

@@ -37,6 +37,14 @@
 
 namespace Divide {
 
+    /// Who draws a node's own reflection and refraction views
+    enum class NodeViews : U8
+    {
+        NONE = 0,
+        DEFAULT, ///< The default pass, for a material that reflects
+        CUSTOM   ///< Its callbacks. They have no fallback without a render target, so they come first
+    };
+
     /// Usage context affects lighting, navigation, physics, etc
     enum class NodeUsageContext : U8
     {
@@ -104,6 +112,13 @@ namespace Divide {
         return type == SceneNodeType::TYPE_MESH ||
                type == SceneNodeType::TYPE_SUBMESH;
     }
+
+    enum class NodeLoadResult : U8
+    {
+        FAILED = 0,
+        COMPONENTS_ONLY, ///< The file belongs to another type of node or another model
+        COMPLETE
+    };
 
     [[nodiscard]] FORCE_INLINE constexpr bool Is3DObject( const SceneNodeType type ) noexcept
     {

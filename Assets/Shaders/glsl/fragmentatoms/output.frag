@@ -17,6 +17,15 @@ float transmissionCoverage(in vec3 transmissionCoefficient)
 
 layout(location = TARGET_ALBEDO) out vec4 _colourOut;
 
+#if defined(NODE_PREVIEW_STUDIO)
+vec4 studioLDRColour( in vec4 colour )
+{
+    const vec3 linearColour = max( colour.rgb, vec3( 0.f ) );
+    const vec3 mappedColour = linearColour / ( vec3( 1.f ) + linearColour );
+    return vec4( mappedColour, colour.a );
+}
+#endif
+
 #if defined(ALPHA_TEST_PASS) && defined(MAIN_DISPLAY_PASS)
 
 #include "utility.frag"
@@ -37,19 +46,30 @@ void writeScreenColour(in vec4 colour, in vec3 transmissionCoefficient, in vec3 
 // dst * (1 - colour.a * coverage). The background shows through untinted, as the average of the transmission colour
 void writeScreenColour(in vec4 colour, in vec3 transmissionCoefficient, in vec3 normalWV)
 {
-    const float coverage = transmissionCoverage(transmissionCoefficient);
-    _colourOut = vec4(colour.rgb / coverage, colour.a * coverage);
+#if defined(NODE_PREVIEW_STUDIO)
+    // Map reflected radiance before compensating for the blend's coverage factor.
+    colour = studioLDRColour( colour );
+#endif
+    const float coverage = transmissionCoverage( transmissionCoefficient );
+    _colourOut = vec4( colour.rgb / coverage, colour.a * coverage );
 }
 
 #else //ALPHA_TEST_PASS && MAIN_DISPLAY_PASS
 
+#if defined(NODE_PREVIEW_STUDIO)
+#define writeScreenColour(COLOUR, TRANSMIT, NORMAL) _colourOut = studioLDRColour(COLOUR)
+#else
 #define writeScreenColour(COLOUR, TRANSMIT, NORMAL) _colourOut = COLOUR
+#endif
 
 #endif //ALPHA_TEST_PASS && MAIN_DISPLAY_PASS
 
 #else //OIT_PASS
 
 #include "utility.frag"
+
+// Largest weighted colour of one layer: 16 such layers still fit the half-float accumulation target
+#define MAX_ACCUMULATED_LAYER 4094.f
 
 layout(location = TARGET_ACCUMULATION) out vec4  _accum;
 layout(location = TARGET_NORMALS) out vec4 _normalsOut;
@@ -77,13 +97,14 @@ float writePixel(in vec4 colourIn, in vec3 transmissionCoefficient)
 
     // Weight by linear view depth so nearer layers dominate the average (McGuire and Bavoil 2013, eq. 8, http://jcgt.org/published/0002/02/09/).
     // Window-space depth is too non-linear for this: with a distant far plane it saturates the weight at every depth.
-    // The upper clamp keeps the summed HDR colour within half-float range.
     const float viewDepth = 1.f / gl_FragCoord.w;
     const float nearTerm = viewDepth * 0.1f;
     const float farTerm = viewDepth * 0.005f;
     const float farTerm3 = farTerm * farTerm * farTerm;
     const float depthWeight = 10.f / (1e-5f + nearTerm * nearTerm * nearTerm + farTerm3 * farTerm3);
-    const float weight = premultipliedReflect.a * clamp(depthWeight, 1e-2f, 3e2f);
+    const vec3 reflected = premultipliedReflect.rgb;
+    const float brightest = max(max(reflected.r, reflected.g), max(reflected.b, M_EPSILON));
+    const float weight = min(premultipliedReflect.a * clamp(depthWeight, 1e-2f, 3e2f), MAX_ACCUMULATED_LAYER / brightest);
 
     // store pixel color accumulation
     _accum = premultipliedReflect * weight;

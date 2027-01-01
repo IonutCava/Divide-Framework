@@ -16,11 +16,13 @@
 #include "Managers/Headers/ProjectManager.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 
+#include "Graphs/Headers/SceneGraph.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/Video/Headers/IMPrimitive.h"
+#include "Platform/Video/Headers/PlanarTargets.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 
 #include "Scenes/Headers/SceneState.h"
@@ -33,7 +35,10 @@
 #include "Core/Memory/Headers/AllocationTracker.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
+#include "Rendering/Headers/Renderer.h"
 #include "Rendering/RenderPass/Headers/NodeBufferedData.h"
+#include "Rendering/RenderPass/Headers/PlanarReflectionFilter.h"
+#include "Rendering/RenderPass/Headers/PlanarReflector.h"
 #include "Rendering/RenderPass/Headers/RenderPassExecutor.h"
 
 #include "Utility/Headers/Localization.h"
@@ -57,6 +62,16 @@ namespace Divide
         Mutex g_lodCounterGroupLock;
         std::atomic<U32> g_renderPackageCount{ 0u };
 
+        struct PlanarUsers
+        {
+            Mutex _lock; ///< Scenes register components from worker threads
+            vector<RenderingComponent*> _components;
+            std::atomic<U32> _reflectors{ 0u };
+            std::atomic<U32> _refractors{ 0u };
+        };
+
+        PlanarUsers g_planarUsers;
+
         void SetInstanceBufferDefine( Material& material, const bool enabled )
         {
             const auto& bindings = material.shaderAttributes()._vertexBindings;
@@ -73,24 +88,38 @@ namespace Divide
 
     void SetNodeIndirectionIndex( RenderPackage& package, const bool uniformIndirection, const U32 indirectionIndex ) noexcept
     {
+        if ( uniformIndirection && indirectionIndex == NodeIndirectionData::INVALID_IDX )
+        {
+            DIVIDE_UNEXPECTED_CALL_MSG( "Instanced draw has no node indirection index" );
+        }
+
+        constexpr U64 INDEX_BINDING = _ID( "INDIRECT_DATA_IDX" );
+        const U32 newIndex = uniformIndirection ? indirectionIndex : NodeIndirectionData::INVALID_IDX;
+        if ( package.nodeIndirectionIndex() == newIndex )
+        {
+            // Every pass gets here for every node it draws, so only Debug builds read the uniforms again
+            if constexpr ( Config::Build::IS_DEBUG_BUILD )
+            {
+                DIVIDE_ASSERT( package.pushConstantsCmd()._uniformData->contains( INDEX_BINDING ) == uniformIndirection,
+                               "A render package lost its node index. Recorded commands must use a copy of its uniforms, because merging them clears the source" );
+            }
+            return;
+        }
+
         if ( uniformIndirection )
         {
-            if ( indirectionIndex == NodeIndirectionData::INVALID_IDX )
-            {
-                DIVIDE_UNEXPECTED_CALL_MSG( "Instanced draw has no node indirection index" );
-            }
-            package.pushConstantsCmd()._uniformData->set( _ID( "INDIRECT_DATA_IDX" ), PushConstantType::UINT, indirectionIndex );
+            package.pushConstantsCmd()._uniformData->set( INDEX_BINDING, PushConstantType::UINT, indirectionIndex );
         }
         else
         {
-            package.pushConstantsCmd()._uniformData->remove( _ID( "INDIRECT_DATA_IDX" ) );
+            package.pushConstantsCmd()._uniformData->remove( INDEX_BINDING );
         }
+        package._nodeIndirectionIndex = newIndex;
     }
 
     RenderingComponent::RenderingComponent( SceneGraphNode* parentSGN, PlatformContext& context )
         : BaseComponentType<RenderingComponent, ComponentType::RENDERING>( parentSGN, context ),
         _gfxContext( context.gfx() ),
-        _config( context.config() ),
         _nodeType( parentSGN->getNode().type() )
     {
         _lodLevels.fill( 0u );
@@ -106,17 +135,47 @@ namespace Divide
         toggleRenderOption( RenderOptions::IS_VISIBLE, true );
 
         _showAxis = renderOptionEnabled( RenderOptions::RENDER_AXIS );
-        _receiveShadows = renderOptionEnabled( RenderOptions::RECEIVE_SHADOWS );
-        _castsShadows = renderOptionEnabled( RenderOptions::CAST_SHADOWS );
+        const auto registerRenderSwitch = [this]( const char* name, const char* tooltip, const RenderOptions option )
+        {
+            EditorComponentField field = {};
+            field._name                  = name;
+            field._tooltip               = tooltip;
+            field._type                  = EditorComponentFieldType::PUSH_TYPE;
+            field._basicType             = PushConstantType::BOOL;
+            field._dataGetter            = [this, option]( void* dataOut, [[maybe_unused]] void* userData )
+            {
+                *static_cast<bool*>( dataOut ) = renderOptionEnabled( option );
+            };
+            field._dataSetter            = [this, option]( const void* data, [[maybe_unused]] void* userData )
+            {
+                const bool state = *static_cast<const bool*>( data );
+                if ( _editorComponent.loading() )
+                {
+                    loadRenderOption( option, state );
+                }
+                else
+                {
+                    toggleRenderOption( option, state );
+                }
+            };
+            field._undoDataSetterFactory = [this, option]( [[maybe_unused]] const void* oldValue, const void* newValue )
+            {
+                return makeRenderOptionUndoSetter( option, *static_cast<const bool*>( newValue ) );
+            };
+            _editorComponent.registerField( MOV( field ) );
+        };
         {
             EditorComponentField occlusionCullField = {};
             occlusionCullField._name = "HiZ Occlusion Cull";
             occlusionCullField._data = &_occlusionCull;
-            occlusionCullField._type = EditorComponentFieldType::SWITCH_TYPE;
+            occlusionCullField._type = EditorComponentFieldType::PUSH_TYPE;
             occlusionCullField._basicType = PushConstantType::BOOL;
             occlusionCullField._readOnly = false;
             _editorComponent.registerField( MOV( occlusionCullField ) );
         }
+        registerRenderSwitch( "Visible",
+                              "Also applies to child nodes. A hidden node casts no shadow and keeps its collision.",
+                              RenderOptions::IS_VISIBLE );
         {
             EditorComponentField vaxisField = {};
             vaxisField._name = "Show Debug Axis";
@@ -126,15 +185,7 @@ namespace Divide
             vaxisField._readOnly = false;
             _editorComponent.registerField( MOV( vaxisField ) );
         }
-        {
-            EditorComponentField receivesShadowsField = {};
-            receivesShadowsField._name = "Receives Shadows";
-            receivesShadowsField._data = &_receiveShadows;
-            receivesShadowsField._type = EditorComponentFieldType::SWITCH_TYPE;
-            receivesShadowsField._basicType = PushConstantType::BOOL;
-            receivesShadowsField._readOnly = false;
-            _editorComponent.registerField( MOV( receivesShadowsField ) );
-        }
+        registerRenderSwitch( "Receives Shadows", "Also applies to child nodes.", RenderOptions::RECEIVE_SHADOWS );
         if ( DrawsInWorldAO( _nodeType ) )
         {
             EditorComponentField worldAOField = {};
@@ -161,7 +212,7 @@ namespace Divide
                 }
                 else
                 {
-                    Console::errorfn("Invalid World AO participation value: {}", value);
+                    Console::errorfn(LOCALE_STR( "ERROR_ECS_INVALID_WORLD_AO_PARTICIPATION_VALUE" ), value);
                 }
             };
             worldAOField._displayNameGetter = [](const U32 index, [[maybe_unused]] void* userData) noexcept
@@ -171,28 +222,12 @@ namespace Divide
             };
             _editorComponent.registerField(MOV(worldAOField));
         }
-        {
-            EditorComponentField castsShadowsField = {};
-            castsShadowsField._name = "Casts Shadows";
-            castsShadowsField._data = &_castsShadows;
-            castsShadowsField._type = EditorComponentFieldType::SWITCH_TYPE;
-            castsShadowsField._basicType = PushConstantType::BOOL;
-            castsShadowsField._readOnly = false;
-            _editorComponent.registerField( MOV( castsShadowsField ) );
-        }
+        registerRenderSwitch( "Casts Shadows", "Also applies to child nodes.", RenderOptions::CAST_SHADOWS );
         _editorComponent.onChangedCbk( [this]( const std::string_view field )
                                        {
-                                           if ( field == "Show Axis" )
+                                           if ( field == "Show Debug Axis" )
                                            {
                                                toggleRenderOption( RenderOptions::RENDER_AXIS, _showAxis );
-                                           }
-                                           else if ( field == "Receives Shadows" )
-                                           {
-                                               toggleRenderOption( RenderOptions::RECEIVE_SHADOWS, _receiveShadows );
-                                           }
-                                           else if ( field == "Casts Shadows" )
-                                           {
-                                               toggleRenderOption( RenderOptions::CAST_SHADOWS, _castsShadows );
                                            }
                                        } );
 
@@ -213,8 +248,98 @@ namespace Divide
     {
         g_renderPackageCount.fetch_sub( to_U32( _renderPackages.size() ), std::memory_order_relaxed );
 
+        updatePlanarUser( false, false );
         DestroyResource( _materialInstance );
         RenderPassExecutor::OnRenderingComponentDestruction( this );
+    }
+
+    bool RenderingComponent::isMirror() const
+    {
+        if ( _reflectionCallback || _materialInstance == INVALID_HANDLE<Material> || _parentSGN->isDetached() )
+        {
+            return false;
+        }
+        const Material* material = Get( _materialInstance );
+        return material->isReflective() && material->properties().reflectorType() == ReflectorType::PLANAR;
+    }
+
+    void RenderingComponent::updateViewUse()
+    {
+        const bool mirror = isMirror();
+        updatePlanarUser( _reflectionCallback || mirror, static_cast<bool>( _refractionCallback ) );
+
+        const bool custom     = _reflectionCallback || _refractionCallback;
+        const NodeViews views = custom ? NodeViews::CUSTOM : mirror ? NodeViews::DEFAULT : NodeViews::NONE;
+        if ( views != _listedViews )
+        {
+            _listedViews = views;
+            _parentSGN->sceneGraph()->setNodeDrawsViews( _parentSGN, views );
+        }
+    }
+
+    void RenderingComponent::updatePlanarUser( const bool reflects, const bool refracts )
+    {
+        if ( reflects == _planarReflector && refracts == _planarRefractor )
+        {
+            return;
+        }
+
+        LockGuard<Mutex> w_lock( g_planarUsers._lock );
+        const bool wasUser = _planarReflector || _planarRefractor;
+        const bool isUser  = reflects || refracts;
+        if ( isUser && !wasUser )
+        {
+            g_planarUsers._components.push_back( this );
+        }
+        else if ( !isUser && wasUser )
+        {
+            erase( g_planarUsers._components, this );
+        }
+
+        g_planarUsers._reflectors.fetch_add( to_U32( reflects ) - to_U32( _planarReflector ), std::memory_order_relaxed ); // May wrap to -1
+        g_planarUsers._refractors.fetch_add( to_U32( refracts ) - to_U32( _planarRefractor ), std::memory_order_relaxed );
+        dropPlanarTextures( _planarReflector && !reflects, _planarRefractor && !refracts ); // Another surface may take over the slot
+        _planarReflector = reflects;
+        _planarRefractor = refracts;
+    }
+
+    PlanarTargetDemand RenderingComponent::GetPlanarTargetDemand() noexcept
+    {
+        return
+        {
+            ._reflectors = g_planarUsers._reflectors.load( std::memory_order_relaxed ),
+            ._refractors = g_planarUsers._refractors.load( std::memory_order_relaxed )
+        };
+    }
+
+    void RenderingComponent::DropPlanarTextures()
+    {
+        LockGuard<Mutex> w_lock( g_planarUsers._lock );
+        for ( RenderingComponent* const component : g_planarUsers._components )
+        {
+            component->dropPlanarTextures( true, true );
+        }
+    }
+
+    void RenderingComponent::dropPlanarTextures( const bool reflection, const bool refraction )
+    {
+        LockGuard<SharedMutex> w_lock( _renderPackagesLock );
+        const bool dropReflection = reflection && _reflectionPlanar.first != INVALID_HANDLE<Texture>;
+        const bool dropRefraction = refraction && _refractionPlanar.first != INVALID_HANDLE<Texture>;
+        if ( !dropReflection && !dropRefraction )
+        {
+            return;
+        }
+
+        if ( dropReflection )
+        {
+            _reflectionPlanar = { INVALID_HANDLE<Texture>, {} };
+        }
+        if ( dropRefraction )
+        {
+            _refractionPlanar = { INVALID_HANDLE<Texture>, {} };
+        }
+        clearDrawPackages(); // They copy the bindings. A surface not redrawn this frame shows the default texture until it is
     }
 
     void RenderingComponent::instantiateMaterial( const Handle<Material> material )
@@ -225,8 +350,9 @@ namespace Divide
         }
 
         Handle<Material> newInstance = INVALID_HANDLE<Material>;
-        const bool allowXMLOverrides = _nodeType == SceneNodeType::TYPE_SUBMESH;
-        if ( Material::Clone(material, newInstance, (_parentSGN->name() + "_instance").c_str(), allowXMLOverrides) &&
+        const bool   allowXMLOverrides = _nodeType == SceneNodeType::TYPE_SUBMESH;
+        const string suffix            = Util::StringFormat( "{}_instance_{}", _parentSGN->name(), _parentSGN->getGUID() );
+        if ( Material::Clone( material, newInstance, suffix, allowXMLOverrides ) &&
              newInstance != INVALID_HANDLE<Material> )
         {
             if ( _materialInstance != INVALID_HANDLE<Material> )
@@ -241,6 +367,7 @@ namespace Divide
                     }
                 }
             }
+            const bool receivesShadows = renderOptionEnabled( RenderOptions::RECEIVE_SHADOWS );
             DestroyResource( _materialInstance );
             _materialInstance = newInstance;
             _emissiveOverride.reset();
@@ -248,6 +375,7 @@ namespace Divide
             ResourcePtr<Material> mat = Get(_materialInstance);
 
             DIVIDE_ASSERT( !mat->resourceName().empty() );
+            mat->properties().receivesShadows( receivesShadows );
 
             EditorComponentField materialField = {};
             materialField._name = "Material";
@@ -279,7 +407,7 @@ namespace Divide
 
             EditorComponentField renderLodField = {};
             renderLodField._name = "Lock LoD";
-            renderLodField._type = EditorComponentFieldType::SWITCH_TYPE;
+            renderLodField._type = EditorComponentFieldType::PUSH_TYPE;
             renderLodField._basicType = PushConstantType::BOOL;
             renderLodField._data = &_lodLockLevels[to_base( RenderStage::DISPLAY )].first;
             renderLodField._readOnly = false;
@@ -292,14 +420,73 @@ namespace Divide
         }
     }
 
-    void RenderingComponent::setMinRenderRange( const F32 minRange ) noexcept
+    void RenderingComponent::onNodeReplaced()
     {
-        _renderRange.min = std::max( minRange, 0.f );
+        instantiateMaterial( _parentSGN->getNode().getMaterialTemplate() );
+        onRenderOptionChanged( RenderOptions::RECEIVE_SHADOWS, renderOptionEnabled( RenderOptions::RECEIVE_SHADOWS ) );
+        _drawCommands.reset();
+        clearDrawPackages();
     }
 
-    void RenderingComponent::setMaxRenderRange( const F32 maxRange ) noexcept
+    void RenderingComponent::setMinRenderRange( const F32 minRange )
     {
-        _renderRange.max = std::min( maxRange, 1.0f * g_renderRangeLimit );
+        const F32 newMin = std::max( minRange, 0.f );
+        if ( _renderRange.min != newMin )
+        {
+            _renderRange.min = newMin;
+            invalidateShadows();
+        }
+    }
+
+    void RenderingComponent::setMaxRenderRange( const F32 maxRange )
+    {
+        const F32 newMax = std::min( maxRange, 1.0f * g_renderRangeLimit );
+        if ( _renderRange.max != newMax )
+        {
+            _renderRange.max = newMax;
+            invalidateShadows();
+        }
+    }
+
+    void RenderingComponent::lockLoD( const U8 level )
+    {
+        for ( U8 s = 0u; s < to_U8( RenderStage::COUNT ); ++s )
+        {
+            lockLoD( static_cast<RenderStage>( s ), level );
+        }
+    }
+
+    void RenderingComponent::unlockLoD()
+    {
+        for ( U8 s = 0u; s < to_U8( RenderStage::COUNT ); ++s )
+        {
+            unlockLoD( static_cast<RenderStage>( s ) );
+        }
+    }
+
+    void RenderingComponent::lockLoD( const RenderStage stage, const U8 level )
+    {
+        setLoDLock( stage, { true, level } );
+    }
+
+    void RenderingComponent::unlockLoD( const RenderStage stage )
+    {
+        setLoDLock( stage, { false, U8_ZERO } );
+    }
+
+    void RenderingComponent::setLoDLock( const RenderStage stage, const std::pair<bool, U8> lock )
+    {
+        std::pair<bool, U8>& current = _lodLockLevels[to_base( stage )];
+        if ( current == lock )
+        {
+            return;
+        }
+
+        current = lock;
+        if ( stage == RenderStage::SHADOW )
+        {
+            invalidateShadows();
+        }
     }
 
     void RenderingComponent::clearDrawPackages( const RenderStage stage, const RenderPassType pass )
@@ -315,6 +502,11 @@ namespace Divide
 
     void RenderingComponent::updateReflectRefractDescriptors(const bool reflectState, const bool refractState )
     {
+        if ( _updateReflection == reflectState && _updateRefraction == refractState )
+        {
+            return;
+        }
+
         LockGuard<SharedMutex> w_lock( _renderPackagesLock );
         _updateReflection = reflectState;
         _updateRefraction = refractState;
@@ -384,16 +576,7 @@ namespace Divide
             rebuildDrawCommands( true );
         }
 
-        const SceneGraphNode::ChildContainer& children = _parentSGN->getChildren();
-        SharedLock<SharedMutex> r_lock( children._lock );
-        const U32 childCount = children._count;
-        for ( U32 i = 0u; i < childCount; ++i )
-        {
-            if ( children._data[i]->HasComponents( ComponentType::RENDERING ) )
-            {
-                children._data[i]->get<RenderingComponent>()->rebuildMaterial();
-            }
-        }
+        ForEachChildRenderable( *_parentSGN, []( RenderingComponent& child ) { child.rebuildMaterial(); } );
     }
 
     void RenderingComponent::setIndexBufferElementOffset(const size_t indexOffset) noexcept
@@ -409,13 +592,12 @@ namespace Divide
         }
     }
 
-    bool RenderingComponent::hasDrawCommands() noexcept
+    bool RenderingComponent::hasDrawCommands() const noexcept
     {
-        SharedLock<SharedMutex> r_lock( _drawCommands._dataLock );
-        return !_drawCommands._data.empty();
+        return !_drawCommands.commands().empty();
     }
 
-    float3 RenderingComponent::getEmissive() const
+    FColour3 RenderingComponent::getEmissive() const
     {
         if ( _emissiveOverride )
         {
@@ -424,7 +606,7 @@ namespace Divide
         return _materialInstance != INVALID_HANDLE<Material> ? Get( _materialInstance )->properties().emissive() : VECTOR3_ZERO;
     }
 
-    void RenderingComponent::setEmissiveOverride( const float3& colour ) noexcept
+    void RenderingComponent::setEmissiveOverride( const FColour3& colour ) noexcept
     {
         _emissiveOverride = colour;
     }
@@ -682,51 +864,35 @@ namespace Divide
                                       sceneRenderState.isEnabledOption( SceneRenderState::RenderOptions::RENDER_GEOMETRY );
             const bool drawWireframe = renderOptionEnabled( RenderOptions::RENDER_WIREFRAME ) &&
                                        sceneRenderState.isEnabledOption( SceneRenderState::RenderOptions::RENDER_WIREFRAME );
+            _drawCommands.setRenderOptions( drawGeometry, drawWireframe );
+            hasCommands = _drawCommands.buildOnce( [this]( GenericDrawCommandContainer& commandsOut )
             {
-                LockGuard<SharedMutex> w_lock( _drawCommands._dataLock );
-                if ( _drawCommands._data.empty() )
+                _parentSGN->getNode().buildDrawCommands( _parentSGN, commandsOut );
+                for ( const GenericDrawCommand& cmd : commandsOut )
                 {
-                    CmdRenderOptions drawCmdOptions{};
-                    if ( drawGeometry )
-                    {
-                        drawCmdOptions |= CmdRenderOptions::RENDER_GEOMETRY;
-                    }
-                    if ( drawWireframe )
-                    {
-                        drawCmdOptions |= CmdRenderOptions::RENDER_WIREFRAME;
-                    }
+                    isInstanced( RequiresInstancedIndirection( isInstanced(), false, cmd._cmd.instanceCount ) );
+                }
 
-                    _parentSGN->getNode().buildDrawCommands( _parentSGN, _drawCommands._data );
-                    for ( GenericDrawCommand& cmd : _drawCommands._data )
+                // Before other passes can see the commands
+                if ( isInstanced() && _materialInstance != INVALID_HANDLE<Material> )
+                {
+                    ResourcePtr<Material> materialInstance = Get( _materialInstance );
+                    if ( materialInstance != nullptr )
                     {
-                        enableOptions( cmd, drawCmdOptions );
-                        isInstanced( RequiresInstancedIndirection( isInstanced(), false, cmd._cmd.instanceCount ) );
+                        materialInstance->properties().isInstanced( true );
                     }
                 }
-                else
-                {
-                    for ( GenericDrawCommand& cmd : _drawCommands._data )
-                    {
-                        setOption( cmd, CmdRenderOptions::RENDER_GEOMETRY, drawGeometry );
-                        setOption( cmd, CmdRenderOptions::RENDER_WIREFRAME, drawWireframe );
-                    }
-                }
-                hasCommands = !_drawCommands._data.empty();
+            } );
 
-                if ( hasCommands && _materialInstance != INVALID_HANDLE<Material> )
+            if ( hasCommands && _materialInstance != INVALID_HANDLE<Material> )
+            {
+                material = Get( _materialInstance );
+                if ( material == nullptr )
                 {
-                    material = Get( _materialInstance );
-                    if ( material == nullptr )
-                    {
-                        return false;
-                    }
-
-                    if ( isInstanced() )
-                    {
-                        material->properties().isInstanced( true );
-                    }
-                    needsNewShader = material->properties().needsNewShader();
+                    return false;
                 }
+
+                needsNewShader = material->properties().needsNewShader();
             }
 
             if ( needsNewShader )
@@ -739,9 +905,10 @@ namespace Divide
                 const BoundsComponent* bComp = _parentSGN->get<BoundsComponent>();
                 const float3& cameraEye = renderStagePass._stage == RenderStage::NODE_PREVIEW
                                               ? cameraSnapshot._eye
-                                              : sceneRenderState.parentScene().playerCamera()->snapshot()._eye;
+                                              : sceneRenderState.parentScene().displayCamera()->snapshot()._eye;
                 const SceneNodeRenderState& renderState = _parentSGN->getNode<>().renderState();
-                if ( renderState.lod0OnCollision() && bComp->getBoundingBox().containsPoint( cameraEye ) )
+                // An attached node is held in front of the camera, and its bounds are in view space
+                if ( _viewAttachment.attached() || (renderState.lod0OnCollision() && bComp->getBoundingBox().containsPoint( cameraEye )) )
                 {
                     lodLevel = 0u;
                 }
@@ -756,8 +923,7 @@ namespace Divide
         }
         else
         {
-            SharedLock<SharedMutex> r_lock( _drawCommands._dataLock );
-            hasCommands = !_drawCommands._data.empty();
+            hasCommands = hasDrawCommands();
             if ( hasCommands && _materialInstance != INVALID_HANDLE<Material> )
             {
                 material = Get( _materialInstance );
@@ -879,7 +1045,7 @@ namespace Divide
                 const ShaderProgram* program = Get( pkg.pipelineCmd()._pipeline->descriptor()._shaderProgramHandle );
                 if ( program == nullptr )
                 {
-                    Console::errorfn( "Material binding preparation failed: package shader is unavailable." );
+                    Console::errorfn( LOCALE_STR( "ERROR_ECS_MATERIAL_BINDING_PREPARATION_FAILED_PACKAGE_SHADER" ) );
                     return false;
                 }
                 if ( !material->refreshResourceBindings( renderStagePass, program->descriptor(), pkg.descriptorSetCmd()._resources ) )
@@ -888,7 +1054,7 @@ namespace Divide
                 }
             }
 
-            if ( !IsDepthPass( renderStagePass ) )
+            if ( !IsDepthPass( renderStagePass ) && ( _updateReflection || _updateRefraction ) )
             {
                 SharedLock<SharedMutex> r_lock( _renderPackagesLock );
                 const auto updateBinding = [](DescriptorSet& targetSet, const PerDrawSlot slot, DescriptorSetBindingData& data )
@@ -987,8 +1153,9 @@ namespace Divide
         {
             RenderStagePass preparedPass = stagePass;
             preparedPass._passType = RenderPassType::MAIN_PASS;
-            pkg.drawCommandsOverride(getDrawPackage(preparedPass).drawCommandsOverride());
-            pkg.lodLevel( getDrawPackage( preparedPass ).lodLevel() );
+            const RenderPackage& preparedPackage = getDrawPackage( preparedPass );
+            pkg.drawCommandsOverride( preparedPackage.drawCommandsOverride() );
+            pkg.lodLevel( preparedPackage.lodLevel() );
         }
         const bool uniformIndirection = RequiresUniformIndirection( isInstanced(), _instanceShaderBuffer != nullptr );
         SetNodeIndirectionIndex( pkg, uniformIndirection, _indirectionBufferEntry );
@@ -999,9 +1166,10 @@ namespace Divide
         const auto& [offset, count] = _lodIndexOffsets[std::min( pkg.lodLevel(), to_U8( _lodIndexOffsets.size() - 1 ) )];
         const bool autoIndex = offset != 0u || count != 0u;
 
-        SharedLock<SharedMutex> r_lock2( _drawCommands._dataLock );
-        const GenericDrawCommandContainer& commands = pkg.drawCommandsOverride() != nullptr
-            ? *pkg.drawCommandsOverride() : _drawCommands._data;
+        const GenericDrawCommandContainer* const commandsOverride = pkg.drawCommandsOverride();
+        const std::span<const GenericDrawCommand> commands = commandsOverride != nullptr
+                                                                 ? std::span<const GenericDrawCommand>{ commandsOverride->data(), commandsOverride->size() }
+                                                                 : _drawCommands.commands();
         for ( const GenericDrawCommand& gCmd : commands )
         {
             IndirectIndexedDrawCommand& iCmd = cmdsInOut.emplace_back(gCmd._cmd);
@@ -1019,36 +1187,28 @@ namespace Divide
         }
     }
 
-    void RenderingComponent::getCommandBuffer( RenderPackage* const pkg, UniformDataSnapshots& uniformSnapshots, GFX::CommandBuffer& bufferInOut )
+    void RenderingComponent::getCommandBuffer( RenderPackage* const pkg, UniformDataSnapshots& uniformSnapshots, GFX::CommandBuffer& bufferInOut, const Pipeline* const pipelineOverride )
     {
         const Memory::ScopedAllocationTag allocationTag{ Memory::AllocationPhase::DRAW_COMMANDS };
         bufferInOut.add( GetCommandBuffer( *pkg ) );
-        bufferInOut.add( pkg->pipelineCmd() );
+        GFX::BindPipelineCommand* pipelineCmd = bufferInOut.add( pkg->pipelineCmd() );
+        if ( pipelineOverride != nullptr )
+        {
+            pipelineCmd->_pipeline = pipelineOverride;
+        }
         bufferInOut.add( pkg->descriptorSetCmd() );
 
-        // The command runs after every local player's pass is recorded, and each pass prepares this package again,
-        // so it reads a copy taken now rather than the package's uniforms.
-        GFX::SendPushConstantsCommand pushConstants = pkg->pushConstantsCmd();
-        if ( pushConstants._uniformData != nullptr && pushConstants._uniformData->entries().empty() )
-        {
-            pushConstants._uniformData = nullptr;
-        }
-        else if ( pushConstants._uniformData != nullptr )
-        {
-            uniformSnapshots.record( GFXDevice::FrameCount(), *pushConstants._uniformData, [&pushConstants]( UniformData& snapshot )
-            {
-                pushConstants._uniformData = &snapshot;
-            } );
-        }
-        bufferInOut.add( pushConstants );
+        bufferInOut.add( RecordPushConstants( *pkg, uniformSnapshots, GFXDevice::FrameCount() ) );
 
         GFX::DrawCommand* drawCmd = bufferInOut.add<GFX::DrawCommand>();
 
+        if ( pkg->drawCommandsOverride() != nullptr )
         {
-            SharedLock<SharedMutex> r_lock( _drawCommands._dataLock );
-            drawCmd->_drawCommands = pkg->drawCommandsOverride() != nullptr
-                                                                  ? *pkg->drawCommandsOverride()
-                                                                  : _drawCommands._data;
+            drawCmd->_drawCommands = *pkg->drawCommandsOverride();
+        }
+        else
+        {
+            _drawCommands.copyTo( drawCmd->_drawCommands );
         }
 
         U32 startOffset = pkg->drawCmdOffset();
@@ -1069,6 +1229,18 @@ namespace Divide
         return package;
     }
 
+    void RenderingComponent::setReflectionCallback( const RenderCallback& cbk )
+    {
+        _reflectionCallback = cbk;
+        updateViewUse();
+    }
+
+    void RenderingComponent::setRefractionCallback( const RenderCallback& cbk )
+    {
+        _refractionCallback = cbk;
+        updateViewUse();
+    }
+
     bool RenderingComponent::updateReflection( const ReflectorType reflectorType,
                                                const U16 reflectionIndex,
                                                const bool inBudget,
@@ -1076,13 +1248,19 @@ namespace Divide
                                                GFX::CommandBuffer& bufferInOut,
                                                GFX::MemoryBarrierCommand& memCmdInOut )
     {
-
-        if ( inBudget && _materialInstance != INVALID_HANDLE<Material> && _reflectionCallback )
+        const bool mirror = reflectorType == ReflectorType::PLANAR && isMirror();
+        RenderTargetID reflectRTID = INVALID_RENDER_TARGET_ID;
+        if ( inBudget )
         {
-            const RenderTargetID reflectRTID( reflectorType == ReflectorType::PLANAR
-                                                             ? RenderTargetNames::REFLECT::PLANAR[reflectionIndex]
-                                                             : RenderTargetNames::REFLECT::CUBE[reflectionIndex] );
+            reflectRTID = reflectorType == ReflectorType::PLANAR
+                              ? RenderTargetNames::REFLECT::PLANAR[reflectionIndex]
+                              : RenderTargetNames::REFLECT::CUBE[reflectionIndex];
+        }
 
+        if ( reflectRTID != INVALID_RENDER_TARGET_ID &&
+             _materialInstance != INVALID_HANDLE<Material> &&
+             (_reflectionCallback || mirror) )
+        {
             const RenderTargetID oitRTID( reflectorType == ReflectorType::PLANAR
                                                              ? RenderTargetNames::REFLECT::PLANAR_OIT[reflectionIndex]
                                                              : INVALID_RENDER_TARGET_ID );
@@ -1103,9 +1281,17 @@ namespace Divide
                 camera
             };
 
-            if ( _reflectionCallback( params, bufferInOut, memCmdInOut ) )
+            const bool rendered = _reflectionCallback ? _reflectionCallback( params, bufferInOut, memCmdInOut )
+                                                      : renderPlanarReflection( params, bufferInOut, memCmdInOut );
+            if ( rendered )
             {
-                RTAttachment* targetAtt = _gfxContext.renderTargetPool().getRenderTarget(reflectRTID)->getAttachment(RTAttachmentType::COLOUR);
+                const RTAttachment* targetAtt = _gfxContext.renderTargetPool().getRenderTarget(reflectRTID)->getAttachment(RTAttachmentType::COLOUR);
+                if ( !_reflectionCallback && Get( _materialInstance )->properties().roughReflections() )
+                {
+                    // Null for a few frames: the sharp image stands in
+                    const RTAttachment* filteredAtt = _gfxContext.getRenderer().planarReflectionFilter().filteredAttachment( reflectionIndex );
+                    targetAtt = filteredAtt != nullptr ? filteredAtt : targetAtt;
+                }
 
                 LockGuard<SharedMutex> w_lock( _renderPackagesLock );
                 if (reflectorType == ReflectorType::PLANAR)
@@ -1127,10 +1313,61 @@ namespace Divide
             }
         }
 
+        // Another surface may own the target by now, so a mirror falls back to the default texture. Callbacks keep theirs
+        auto& previous = reflectorType == ReflectorType::PLANAR ? _reflectionPlanar : _reflectionCube;
+        if ( !_reflectionCallback && previous.first != INVALID_HANDLE<Texture> )
+        {
+            LockGuard<SharedMutex> w_lock( _renderPackagesLock );
+            previous = { INVALID_HANDLE<Texture>, {} };
+            _materialUpdateMask |= to_base( MaterialUpdateResult::NEW_REFLECTION );
+            _updateReflection = true;
+        }
+
         return false;
     }
 
-    bool RenderingComponent::updateRefraction( const RefractorType refractorType, 
+    bool RenderingComponent::renderPlanarReflection( const RenderCbkParams& params,
+                                                     GFX::CommandBuffer& bufferInOut,
+                                                     GFX::MemoryBarrierCommand& memCmdInOut )
+    {
+        // The pose drawn this frame, as RenderPassExecutor::processVisibleNodeTransform blends it
+        const F32 blend = to_F32( GFXDevice::FrameInterpolationFactor() );
+        const TransformValues pose = _parentSGN->get<TransformComponent>()->getInterpolatedWorldValues( blend );
+        const BoundingBox& localBounds = _parentSGN->getNode().getBounds();
+        const Plane<F32> mirrorPlane = PlanarReflector::FacePlane( pose._translation,
+                                                                   pose._orientation,
+                                                                   pose._scale,
+                                                                   localBounds );
+
+        params._camera->updateLookAt();
+        if ( mirrorPlane.signedDistanceToPoint( params._camera->snapshot()._eye ) <= 0.f )
+        {
+            return false;
+        }
+
+        if ( _mirrorPass == nullptr )
+        {
+            Str<256> cameraName{};
+            Util::StringFormatTo( cameraName, "PlanarReflection_{}", _parentSGN->getGUID() );
+            _mirrorPass = std::make_unique<PlanarReflector>( cameraName );
+        }
+
+        const bool roughReflections = Get( _materialInstance )->properties().roughReflections();
+        const PlanarReflector::Settings settings
+        {
+            ._sampleMargin    = roughReflections ? Config::PlanarFilter::MAX_SHIFT : 0.f,
+            ._blurKernelSize  = Config::PLANAR_MIRROR_BLUR_KERNEL_SIZE,
+            ._gaussianBlur    = false,
+            ._filterRoughness = roughReflections
+        };
+        const std::array<float3, 4> faceCorners = PlanarReflector::FaceCorners( pose._translation,
+                                                                                pose._orientation,
+                                                                                pose._scale,
+                                                                                localBounds );
+        return _mirrorPass->render( params, mirrorPlane, faceCorners, settings, bufferInOut, memCmdInOut );
+    }
+
+    bool RenderingComponent::updateRefraction( const RefractorType refractorType,
                                                const U16 refractionIndex,
                                                const bool inBudget,
                                                Camera* camera,
@@ -1147,6 +1384,11 @@ namespace Divide
             const RenderTargetID oitRTID(refractorType == RefractorType::PLANAR
                                                              ? RenderTargetNames::REFRACT::PLANAR_OIT[refractionIndex]
                                                              : INVALID_RENDER_TARGET_ID);
+
+            if ( refractRTID == INVALID_RENDER_TARGET_ID )
+            {
+                return false;
+            }
 
             RenderCbkParams params
             {
@@ -1186,6 +1428,36 @@ namespace Divide
         }
 
         return false;
+    }
+
+    void RenderingComponent::setViewAttachment( const ViewAttachment& attachment, const bool recursive )
+    {
+        const bool wasAttached = _viewAttachment.attached();
+        _viewAttachment = attachment;
+
+        if ( wasAttached != attachment.attached() )
+        {
+            invalidateSceneLighting();
+            if ( const TransformComponent* tComp = _parentSGN->get<TransformComponent>(); wasAttached && tComp != nullptr )
+            {
+                _reflectionProbePosition = tComp->getWorldPosition();
+            }
+        }
+
+        if ( recursive )
+        {
+            ForEachChildRenderable( *_parentSGN, [&attachment]( RenderingComponent& child ) { child.setViewAttachment( attachment, true ); } );
+        }
+    }
+
+    void RenderingComponent::setHiddenFromPlayer( const PlayerIndex player, const bool recursive )
+    {
+        _hiddenFromPlayer = player;
+
+        if ( recursive )
+        {
+            ForEachChildRenderable( *_parentSGN, [player]( RenderingComponent& child ) { child.setHiddenFromPlayer( player, true ); } );
+        }
     }
 
     void RenderingComponent::updateNearestProbes( const float3& position )
@@ -1304,7 +1576,11 @@ namespace Divide
             {
                 const TransformComponent* tComp = static_cast<TransformComponent*>(data._sourceCmp);
                 DIVIDE_ASSERT( tComp != nullptr );
-                updateNearestProbes( tComp->getWorldPosition() );
+                // An attached node takes its probe from the eye of the view that draws it
+                if ( !_viewAttachment.attached() )
+                {
+                    updateNearestProbes( tComp->getWorldPosition() );
+                }
 
                 _axisGizmoLinesDescriptor.worldMatrix = GetMat4( tComp->getWorldOrientation() );
                 _axisGizmoLinesDescriptor.worldMatrix.setTranslation( tComp->getWorldPosition() );

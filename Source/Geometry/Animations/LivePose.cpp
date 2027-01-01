@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/LivePose.h"
+#include "Headers/SkinBounds.h"
 
 namespace Divide::Animation
 {
@@ -10,8 +11,18 @@ namespace Divide::Animation
         {
             return std::equal( a.begin(), a.end(), b.begin(), b.end(), []( const JointTransform& x, const JointTransform& y ) noexcept
             {
-                return x._rotation == y._rotation && x._translation == y._translation && x._scale == y._scale;
+                return x._rotation._elements == y._rotation._elements && x._translation == y._translation && x._scale == y._scale;
             } );
+        }
+
+        /// Blends between two ticks normalise too, so the ticks must not differ from them in size
+        void CopyPose( const std::span<const JointTransform> pose, vector<JointTransform>& poseOut )
+        {
+            poseOut.assign( pose.data(), pose.data() + pose.size() );
+            for ( JointTransform& transform : poseOut )
+            {
+                transform._rotation = NormalizedRotation( transform._rotation );
+            }
         }
     } // namespace
 
@@ -30,13 +41,13 @@ namespace Divide::Animation
 
         if ( _current._local.empty() )
         {
-            _current._local.assign( localPose.data(), localPose.data() + localPose.size() );
-            _current._evaluator.evaluate( _skeleton, localPose );
+            CopyPose( localPose, _current._local );
+            _current._evaluator.evaluate( _skeleton, _current._local );
             _previous = _current;
             return true;
         }
 
-        _next.assign( localPose.data(), localPose.data() + localPose.size() );
+        CopyPose( localPose, _next );
         _hasNext = true;
         return true;
     }
@@ -86,6 +97,20 @@ namespace Divide::Animation
             _between._evaluator.evaluate( _skeleton, _between._local );
         }
         return _between._evaluator;
+    }
+
+    BoundingBox LivePose::skinBounds( const SkinBounds& bounds ) const noexcept
+    {
+        if ( !_moving )
+        {
+            return PoseSkinBounds( bounds, _current._evaluator.palette() );
+        }
+
+        const auto view = []( const Tick& tick ) noexcept
+        {
+            return SkinnedPose{ ._local = { tick._local.data(), tick._local.size() }, ._palette = tick._evaluator.palette() };
+        };
+        return TweenSkinBounds( bounds, _skeleton, view( _previous ), view( _current ) );
     }
 
     PoseKey LivePose::key( const F32 factor ) const noexcept

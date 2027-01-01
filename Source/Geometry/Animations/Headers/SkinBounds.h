@@ -48,7 +48,7 @@ namespace Divide::Animation
     class SkinBoundsBuilder
     {
     public:
-        SkinBoundsBuilder( std::span<const mat4<F32>> inverseBind, bool useDualQuaternions );
+        explicit SkinBoundsBuilder( std::span<const mat4<F32>> inverseBind );
 
         void add( const float3& position, const vec4<U8>& boneIndices, const vec4<U8>& packedWeights ) noexcept;
         /// hitTags holds one tag per palette entry, or nothing to leave every hit volume untagged
@@ -60,14 +60,25 @@ namespace Divide::Animation
         vector<mat4<F32>> _bind;
         JointBoundsBuilder _joints;
         BoundingBox _unskinned{};
-        bool _useDualQuaternions{ false };
     };
 
     /// Mesh-space bounds of the pose in a skin palette, padding included
     [[nodiscard]] BoundingBox PoseSkinBounds( const SkinBounds& bounds, std::span<const mat4<F32>> palette ) noexcept;
 
-    /// Mesh-space bounds of every pose in one clip. Poses between two samples are measured halfway, so a limb can stick out a
-    /// little where it swings farthest.
+    /// Parent-relative joint transforms and the skin palette that they give
+    struct SkinnedPose
+    {
+        std::span<const JointTransform> _local{};
+        std::span<const mat4<F32>> _palette{};
+    };
+
+    /// Mesh-space bounds of both poses and of every blend that BlendPoses makes between them, padding included
+    [[nodiscard]] BoundingBox TweenSkinBounds( const SkinBounds& bounds,
+                                               const Skeleton& skeleton,
+                                               const SkinnedPose& from,
+                                               const SkinnedPose& to ) noexcept;
+
+    /// Mesh-space bounds from the reach of each joint throughout a clip, including between samples.
     [[nodiscard]] BoundingBox ClipSkinBounds( const SkinBounds& bounds, const Skeleton& skeleton, const AnimationClip& clip );
     /// Mesh-space bounds of every pose that crossfades and layers can make from these clips and the bind pose. A blended joint can
     /// turn any way, so everything below the first joint that turns gets a box as wide as its reach.

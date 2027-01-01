@@ -83,11 +83,13 @@ struct Paths {
     static ResourcePath g_materialsLocation;
     static ResourcePath g_decalsLocation;
     static ResourcePath g_decalTexturesLocation;
+    static ResourcePath g_nodeTemplatesLocation;
     static ResourcePath g_soundsLocation;
     static ResourcePath g_musicLocation;
     static ResourcePath g_xmlDataLocation;
     static ResourcePath g_navMeshesLocation;
     static ResourcePath g_scenesLocation;
+    static ResourcePath g_projectLocalisationLocation;
     static ResourcePath g_projectsLocation;
     static ResourcePath g_userDataLocation;
     static ResourcePath g_saveLocation;
@@ -212,11 +214,21 @@ struct DirectoryEntry
 [[nodiscard]] FileError getCanonicalPath(const ResourcePath& path, ResourcePath& canonicalOut);
 /// True if both paths name the same existing file or directory
 [[nodiscard]] bool pathsAreEquivalent(const ResourcePath& lhs, const ResourcePath& rhs);
+/// The same for two spellings that differ only in what the platform's file systems ignore by default: the letter case on Windows
+/// and macOS. Only ASCII letters are covered. Does not touch the disk
+[[nodiscard]] U64 filePathKey( std::string_view filePath ) noexcept;
+/// Orders UTF-8 file names. Names that differ only in letter case count as equal on every platform
+struct FileNameLess
+{
+    [[nodiscard]] bool operator()( const string& lhs, const string& rhs ) const noexcept;
+};
 
 [[nodiscard]] bool fileIsEmpty(const ResourcePath& filePathAndName);
 [[nodiscard]] bool fileIsEmpty(const ResourcePath& filePath, std::string_view fileName);
 
 [[nodiscard]] FileError createDirectory(const ResourcePath& path);
+/// Creates one directory inside an existing one. False if anything already exists at the path or creation fails.
+[[nodiscard]] bool createNewDirectory(const ResourcePath& path);
 [[nodiscard]] FileError removeDirectory( const ResourcePath& path );
 /// Creates a symbolic link to an existing file or directory, stored as an absolute path. Windows needs administrator rights or developer mode for this
 [[nodiscard]] FileError createSymlink(const ResourcePath& target, const ResourcePath& link);
@@ -253,12 +265,15 @@ struct DirectoryEntry
 [[nodiscard]] size_t numberOfFilesInDirectory(const ResourcePath& path);
 
 /// Read the contents of a file into an ifstream. Will not close the stream!
-[[nodiscard]] FileError readFile(const ResourcePath& filePath, std::string_view fileName, FileType fileType, std::ifstream& sreamOut);
+[[nodiscard]] FileError readFile(const ResourcePath& filePath, std::string_view fileName, FileType fileType, std::ifstream& streamOut);
+/// Read a complete native path without converting its filename to the system narrow encoding.
+[[nodiscard]] FileError readFile( const ResourcePath& path, FileType fileType, std::string& contentOut );
 [[nodiscard]] FileError readFile(const ResourcePath& filePath, std::string_view fileName, FileType fileType, string& contentOut);
 [[nodiscard]] FileError readFile(const ResourcePath& filePath, std::string_view fileName, FileType fileType, std::string& contentOut);
 [[nodiscard]] FileError readFile(const ResourcePath& filePath, std::string_view fileName, FileType fileType, Byte* contentOut, size_t& sizeInOut);
 
 [[nodiscard]] FileError openFile(const ResourcePath& filePath, std::string_view fileName);
+/// An empty cmd opens the file in the system's default text editor
 [[nodiscard]] FileError openFile(std::string_view cmd, const ResourcePath& filePath, std::string_view fileName);
 
 [[nodiscard]] FileError writeFile(const ResourcePath& filePath, std::string_view fileName, bufferPtr content, size_t length, FileType fileType);
@@ -274,6 +289,9 @@ struct DirectoryEntry
 [[nodiscard]] FileError deleteFile(const ResourcePath& filePath, std::string_view fileName);
 
 [[nodiscard]] FileError copyFile(const ResourcePath& sourcePath, std::string_view sourceName, const ResourcePath& targetPath, std::string_view targetName, bool overwrite);
+/// Copies a file into a folder without replacing anything there. If the name is taken by other content, nameInOut gets a number added.
+/// If a file with the same content has it, nothing is copied and isNewOut is false. Symbolic links only count as taken names.
+[[nodiscard]] FileError copyFileIntoFolder(const ResourcePath& source, const ResourcePath& folder, string& nameInOut, bool& isNewOut);
 
 [[nodiscard]] FileError moveFile(const ResourcePath& sourcePath, std::string_view sourceName, const ResourcePath& targetPath, std::string_view targetName);
 /// Renames a file or a directory. An existing target file is replaced; an existing target directory must be empty, on some platforms it must not exist.
@@ -282,6 +300,11 @@ struct DirectoryEntry
 [[nodiscard]] FileError copyDirectory(const ResourcePath& sourcePath, const ResourcePath& targetPath, bool recursively, bool overwrite);
 
 [[nodiscard]] FileError findFile(const ResourcePath& filePath, std::string_view fileName, string& foundPath);
+
+/// True for the name of an entry directly inside its folder: not empty, "." or "..", and without path separators, a drive colon or a null character.
+[[nodiscard]] bool isPlainFileName( std::string_view name ) noexcept;
+/// True for plain file names joined by / or \, so the path stays below any folder it is added to.
+[[nodiscard]] bool isPlainRelativePath( std::string_view path ) noexcept;
 
 [[nodiscard]] bool hasExtension(std::string_view fileName, std::string_view extensionNoDot);
 

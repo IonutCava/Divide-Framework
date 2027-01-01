@@ -26,6 +26,12 @@ namespace Divide {
 
             return "OTHER";
         }
+
+        [[nodiscard]] VkResult WaitForFence( const VkDevice device, const VkFence fence )
+        {
+            PROFILE_SCOPE( "Wait for fences", Profiler::Category::Graphics );
+            return vkWaitForFences( device, 1u, &fence, VK_TRUE, U64_MAX );
+        }
     }
 
     VKSwapChain::VKSwapChain( VK_API& context, const VKDevice& device, const DisplayWindow& window, const bool smokeReadback )
@@ -165,11 +171,11 @@ namespace Divide {
         if ( ShouldReportPresentMode( _lastPresentModeReport, presentModeReport ) )
         {
             _lastPresentModeReport = presentModeReport;
-            Console::printfn( "Vulkan swapchain present mode: {} (VSync requested: {}, adaptiveSync requested: {})",
+            Console::printfn( LOCALE_STR( "LOG_VK_VULKAN_SWAPCHAIN_PRESENT_MODE_VSYNC_REQUESTED" ),
                               PresentModeName( _swapChain.present_mode ), vSync, adaptiveSync );
             if ( !vSync && _swapChain.present_mode == VK_PRESENT_MODE_FIFO_KHR )
             {
-                Console::warnfn( "Vulkan IMMEDIATE present mode is unavailable: presentation is synchronised to the display refresh rate" );
+                Console::warnfn( LOCALE_STR( "WARN_VK_VULKAN_IMMEDIATE_PRESENT_MODE_UNAVAILABLE_PRESENTATION" ) );
             }
             if ( vSync && adaptiveSync && _swapChain.present_mode != VK_PRESENT_MODE_FIFO_RELAXED_KHR )
             {
@@ -194,6 +200,8 @@ namespace Divide {
             {
                 _timestampValidBits = 0u;
             }
+            _gpuClock.setup( _timestampValidBits, _timestampPeriodNS );
+            _lastFrameEndResolved = false;
         }
         lastGPUTimeMS( 0.f );
         const auto creationFailed = [this]( FrameData& frame, const VkResult result, const char* operation )
@@ -203,7 +211,7 @@ namespace Divide {
             {
                 ReportVulkanDeviceLost( operation, &_device );
             }
-            Console::errorfn( "Vulkan swapchain initialization failed during {}: {} ({})",
+            Console::errorfn( LOCALE_STR( "ERROR_VK_VULKAN_SWAPCHAIN_INITIALIZATION_FAILED_DURING" ),
                               operation, VKErrorString( result ).c_str(), to_I32( result ) );
             return ErrorCode::VK_SURFACE_CREATE;
         };
@@ -346,18 +354,27 @@ namespace Divide {
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-        return WaitForFrameSlot( { _frames.data(), _frames.size() }, frameNumber, _device.getVKDevice(),
-                                 []( const VkDevice device, const VkFence fence )
-        {
-            PROFILE_SCOPE( "Wait for fences", Profiler::Category::Graphics );
-            return vkWaitForFences( device, 1u, &fence, VK_TRUE, U64_MAX );
-        } );
+        return WaitForFrameSlot( { _frames.data(), _frames.size() }, frameNumber, _device.getVKDevice(), WaitForFence );
     }
 
-    bool VKSwapChain::frameSlotBusy( const U64 frameNumber ) const noexcept
+    VkResult VKSwapChain::waitForFrameStart( const U64 frameNumber, const U8 framesInFlight ) noexcept
     {
-        return FrameSlotBusy( { _frames.data(), _frames.size() }, frameNumber, _device.getVKDevice(),
-                              []( const VkDevice device, const VkFence fence )
+        PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+
+        return WaitForFrameStart( { _frames.data(), _frames.size() }, //frames
+                                  frameNumber,                        //frameNumber
+                                  framesInFlight,                     //framesInFlight
+                                  _device.getVKDevice(),              //device
+                                  WaitForFence );                     //waitForFence
+    }
+
+    bool VKSwapChain::frameStartBusy( const U64 frameNumber, const U8 framesInFlight ) const noexcept
+    {
+        return FrameStartBusy( { _frames.data(), _frames.size() }, //frames
+                               frameNumber,                        //frameNumber
+                               framesInFlight,                     //framesInFlight
+                               _device.getVKDevice(),              //device
+                               []( const VkDevice device, const VkFence fence ) //getFenceStatus
         {
             return vkGetFenceStatus( device, fence );
         } );
@@ -431,6 +448,7 @@ namespace Divide {
             }
             frame._passTimestampCount = 0u;
             frame._passTimestampFrame = frameNumber;
+            frame._recordingStartNS   = SDL_GetTicksNS();
         }
         else
         {
@@ -540,6 +558,7 @@ namespace Divide {
     void VKSwapChain::readFrameTimestamps( FrameData& frame ) noexcept
     {
         _lastPassTimestampCount = 0u;
+        _lastFrameEndResolved = false;
         if ( !frame._timestampsPending )
         {
             return;
@@ -560,6 +579,9 @@ namespace Divide {
             }
             _lastPassTimestampCount = passCount;
             _lastPassTimestampFrame = frame._passTimestampFrame;
+            _lastFrameEndTicks      = timestamps[1];
+            _lastRecordingStartNS   = frame._recordingStartNS;
+            _lastFrameEndResolved   = true;
         }
     }
 
@@ -582,6 +604,21 @@ namespace Divide {
         std::copy_n( _lastPassTimestampsMS.begin(), count, outMS.begin() );
         frameNumberOut = _lastPassTimestampFrame;
         return count;
+    }
+
+    U64 VKSwapChain::readFrameFinishedNS( U64& frameNumberOut ) noexcept
+    {
+        if ( !_lastFrameEndResolved )
+        {
+            return 0u;
+        }
+
+        _gpuClock.refresh( GFXDevice::FrameCount(), [this]( U64& ticksOut ) noexcept
+        {
+            return _device.readGPUClock( ticksOut );
+        } );
+        frameNumberOut = _lastPassTimestampFrame;
+        return _gpuClock.toCPUTimeNS( _lastFrameEndTicks, _lastRecordingStartNS );
     }
 
     vkb::Swapchain& VKSwapChain::getSwapChain() noexcept

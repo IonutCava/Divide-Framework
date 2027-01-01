@@ -1,5 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "UnitTests/Test-Engine/LightPoolTestAccess.h"
+#include "UnitTests/Test-Platform/TemporaryDirectory.h"
 #include "Utility/Headers/XMLNode.h"
 #include "Platform/File/Headers/FileManagement.h"
 
@@ -9,6 +11,7 @@
 #include "Core/Headers/RingBuffer.h"
 #include "GUI/Headers/FontVertexFormat.h"
 #include "Dynamics/Entities/Particles/Headers/ParticleEmitter.h"
+#include "ECS/Components/Headers/SelectionComponent.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/glDescriptorUpdate.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/glResources.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/glStateTracker.h"
@@ -49,6 +52,7 @@
 #include "Rendering/Lighting/Headers/VolumetricScattering.h"
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Rendering/RenderPass/Headers/NodeBufferedData.h"
+#include "Rendering/RenderPass/Headers/PlanarReflector.h"
 #include "Rendering/RenderPass/Headers/RenderPassExecutor.h"
 #include "Rendering/RenderPass/Headers/RenderQueue.h"
 #include "Rendering/RenderPass/Headers/RenderBin.h"
@@ -57,7 +61,6 @@
 #include "../../../Assets/Shaders/glsl/common/ssaoResampling.cmn"
 #include "../../../Assets/Shaders/glsl/common/hizConservative.cmn"
 #include "../../../Assets/Shaders/glsl/common/hizDispatchIndex.cmn"
-#include "../../../Assets/Shaders/glsl/common/grassInstanceMetadata.cmn"
 #include "../../../Assets/Shaders/glsl/common/transparentCoverage.cmn"
 #include "../../../Assets/Shaders/glsl/common/godRays.cmn"
 
@@ -99,6 +102,18 @@ namespace Divide
         CHECK( Sun::LightVisibility( oneDegree, down ) == Catch::Approx( 0.5f ).margin( 0.001f ) );
         CHECK( Sun::LightVisibility( altitude( 30.f ), grazing ) == Catch::Approx( 0.5f ).margin( 0.001f ) );
         CHECK( Sun::LightVisibility( oneDegree, grazing ) == Catch::Approx( 0.5f ).margin( 0.001f ) );
+
+        CHECK( Sun::AmbientShare( altitude( 30.f ), down ) == 1.f );
+        CHECK( Sun::AmbientShare( altitude( 0.f ), down ) == 0.f );
+        F32 previous = Sun::AmbientShare( altitude( Config::DayNight::AMBIENT_FADE_START_DEGREES ), down );
+        CHECK( previous == Catch::Approx( 1.f ) );
+        for ( F32 degrees = Config::DayNight::AMBIENT_FADE_START_DEGREES - 0.5f; degrees >= 0.f; degrees -= 0.5f )
+        {
+            const F32 share = Sun::AmbientShare( altitude( degrees ), down );
+            CHECK( share < previous );
+            CHECK( previous - share < 0.15f );
+            previous = share;
+        }
     }
 
     TEST_CASE( "A lighting frame modulates only the selected light and never compounds the fade", "[renderer][shadow][god_rays][volumetric_scattering][render_smoke]" )
@@ -506,6 +521,138 @@ namespace Divide
         CHECK( GetResourceBindingStorageStats()._live == liveBefore );
     }
 
+    TEST_CASE( "Command buffer handles stay valid while the pool grows and go stale once returned", "[renderer][command_buffer]" )
+    {
+        constexpr U32 BUFFER_COUNT = 100u;
+
+        GFX::CommandBufferPool pool{ 4u };
+        vector<Handle<GFX::CommandBuffer>> handles;
+        vector<GFX::CommandBuffer*> buffers;
+        const auto checkAllocations = [&pool, &handles, &buffers]( const U32 count )
+        {
+            handles.clear();
+            buffers.clear();
+            for ( U32 i = 0u; i < count; ++i )
+            {
+                handles.push_back( pool.allocateBuffer( "Pool growth", 1u ) );
+                buffers.push_back( pool.get( handles.back() ) );
+                REQUIRE( buffers.back() != nullptr );
+            }
+            for ( U32 i = 0u; i < count; ++i )
+            {
+                CHECK( pool.get( handles[i] ) == buffers[i] );
+            }
+            // No two handles share a buffer.
+            std::sort( buffers.begin(), buffers.end() );
+            CHECK( std::adjacent_find( buffers.begin(), buffers.end() ) == buffers.end() );
+        };
+        checkAllocations( BUFFER_COUNT );
+
+        const Handle<GFX::CommandBuffer> returned = handles[50];
+        pool.deallocateBuffer( handles[50] );
+        CHECK( handles[50] == INVALID_HANDLE<GFX::CommandBuffer> );
+        CHECK( pool.get( returned ) == nullptr );
+        CHECK( pool.get( INVALID_HANDLE<GFX::CommandBuffer> ) == nullptr );
+
+        // Returning a stale handle must not free the buffer that uses its slot now.
+        const Handle<GFX::CommandBuffer> current = pool.allocateBuffer( "Reused slot", 1u );
+        REQUIRE( current._index == returned._index );
+        CHECK( pool.get( current ) != nullptr );
+        Handle<GFX::CommandBuffer> stale = returned;
+        pool.deallocateBuffer( stale );
+        CHECK( pool.get( current ) != nullptr );
+        CHECK( pool.get( returned ) == nullptr );
+
+        // A reset takes back every buffer, whether or not it was returned, and hands each one out only once afterwards.
+        const Handle<GFX::CommandBuffer> kept = handles[0];
+        pool.reset();
+        CHECK( pool.get( current ) == nullptr );
+        CHECK( pool.get( kept ) == nullptr );
+        checkAllocations( BUFFER_COUNT * 2u );
+        CHECK( pool.get( current ) == nullptr );
+        CHECK( pool.get( kept ) == nullptr );
+    }
+
+    TEST_CASE( "Returning a stale command buffer handle after its generation wraps frees nothing", "[renderer][command_buffer]" )
+    {
+        constexpr U32 GENERATION_COUNT = 256u;
+
+        // The only slot, so every cycle reuses it and its generation is back at the stale handle's after the last one.
+        GFX::CommandBufferPool pool{ 1u };
+        Handle<GFX::CommandBuffer> stale = INVALID_HANDLE<GFX::CommandBuffer>;
+        for ( U32 i = 0u; i < GENERATION_COUNT; ++i )
+        {
+            Handle<GFX::CommandBuffer> handle = pool.allocateBuffer( "Generation wrap", 1u );
+            REQUIRE( handle._index == 0u );
+            REQUIRE( handle._generation == i );
+            if ( i == 0u )
+            {
+                stale = handle;
+            }
+            pool.deallocateBuffer( handle );
+        }
+
+        const Handle<GFX::CommandBuffer> staleCopy = stale;
+        CHECK( pool.get( staleCopy ) == nullptr );
+        pool.deallocateBuffer( stale );
+        CHECK( stale == INVALID_HANDLE<GFX::CommandBuffer> );
+
+        Handle<GFX::CommandBuffer> first  = pool.allocateBuffer( "First live buffer", 1u );
+        Handle<GFX::CommandBuffer> second = pool.allocateBuffer( "Second live buffer", 1u );
+
+        const GFX::CommandBuffer* firstBuffer  = pool.get( first );
+        const GFX::CommandBuffer* secondBuffer = pool.get( second );
+        REQUIRE( firstBuffer != nullptr );
+        REQUIRE( secondBuffer != nullptr );
+        CHECK( first != second );
+        CHECK( firstBuffer != secondBuffer );
+
+        pool.deallocateBuffer( first );
+        CHECK( pool.get( second ) == secondBuffer );
+        pool.deallocateBuffer( second );
+    }
+
+    TEST_CASE( "Command buffer lookups stay correct while other threads allocate buffers", "[renderer][command_buffer][threading]" )
+    {
+        constexpr U32 WORKER_COUNT = 4u;
+        constexpr U32 ROUNDS = 50u;
+        constexpr U32 BUFFERS_PER_ROUND = 20u;
+
+        GFX::CommandBufferPool pool{ 1u };
+        std::atomic_uint errors{ 0u };
+        std::array<std::thread, WORKER_COUNT> workers;
+        for ( std::thread& worker : workers )
+        {
+            worker = std::thread( [&pool, &errors]
+            {
+                std::array<Handle<GFX::CommandBuffer>, BUFFERS_PER_ROUND> handles{};
+                std::array<GFX::CommandBuffer*, BUFFERS_PER_ROUND> buffers{};
+                for ( U32 round = 0u; round < ROUNDS; ++round )
+                {
+                    for ( U32 i = 0u; i < BUFFERS_PER_ROUND; ++i )
+                    {
+                        handles[i] = pool.allocateBuffer( "Threaded lookups", 1u );
+                        buffers[i] = pool.get( handles[i] );
+                    }
+                    for ( U32 i = 0u; i < BUFFERS_PER_ROUND; ++i )
+                    {
+                        if ( buffers[i] == nullptr || pool.get( handles[i] ) != buffers[i] )
+                        {
+                            errors.fetch_add( 1u, std::memory_order_relaxed );
+                        }
+                        pool.deallocateBuffer( handles[i] );
+                    }
+                }
+            } );
+        }
+        for ( std::thread& worker : workers )
+        {
+            worker.join();
+        }
+
+        CHECK( errors.load() == 0u );
+    }
+
     TEST_CASE( "Binding diagnostics canonicalize effective tuples and stay bounded", "[renderer][bindings][render_smoke]" )
     {
         ResourceBindingMetrics metrics;
@@ -644,44 +791,6 @@ namespace Divide
             full[i] = { UColour4{ to_U8( i + 1u ), 0u, 0u, 0u }, 1u };
         }
         CHECK( GrassPlacementColour( full ).r == to_U8( MAX_GRASS_MAP_LAYERS ) );
-    }
-
-    TEST_CASE( "Compacted grass preserves LOD and original colour variation", "[renderer][vegetation]" )
-    {
-        for ( U32 index = 0u; index < 1000u; ++index )
-        {
-            for ( U32 lod = 0u; lod < 4u; ++lod )
-            {
-                const F32 packed = to_F32( GRASS_PACK_METADATA( lod, index ) );
-                const U32 metadata = to_U32( packed );
-                CHECK( GRASS_METADATA_LOD( metadata ) == lod );
-                const U32 tint = GRASS_METADATA_TINT( metadata );
-                CHECK( tint % 3u == index % 3u );
-                CHECK( tint % 4u == index % 4u );
-            }
-        }
-    }
-
-    namespace Attorney
-    {
-        class LightPoolTestAccess
-        {
-        public:
-            using PointShadowProperties = LightPool::PointShadowProperties;
-            using SpotShadowProperties = LightPool::SpotShadowProperties;
-            using ShadowProperties = LightPool::ShadowProperties;
-            using ViewLightDataList = LightPool::ViewLightDataList;
-
-            static auto& AcquireViewLightData( ViewLightDataList& views, size_t& usedCount )
-            {
-                return LightPool::AcquireViewLightData( views, usedCount );
-            }
-
-            static U32 LightBufferCapacity( const size_t count )
-            {
-                return LightPool::LightBufferCapacity( count );
-            }
-        };
     }
 
     using Attorney::LightPoolTestAccess;
@@ -861,7 +970,7 @@ namespace Divide
 
                 material._albedo.set( 1.f, 2.f, 3.f, 4.f );
                 transform._transform._position.set( 5.f, 6.f, 7.f, 8.f );
-                CHECK( material._albedo.w == 4.f );
+                CHECK( material._albedo.a == 4.f );
                 CHECK( transform._transform._position.w == 8.f );
             }
         }
@@ -882,7 +991,7 @@ namespace Divide
                 REQUIRE( IsSimdAligned( &transforms[i]._transform._position ) );
                 materials[i]._albedo.set( 1.f, 2.f, 3.f, 4.f );
                 transforms[i]._transform._position.set( 5.f, 6.f, 7.f, 8.f );
-                CHECK( materials[i]._albedo.w == 4.f );
+                CHECK( materials[i]._albedo.a == 4.f );
                 CHECK( transforms[i]._transform._position.w == 8.f );
             }
         }
@@ -1085,6 +1194,140 @@ namespace Divide
         // Without LoD partitions every level draws the node's own command.
         CHECK( RenderingComponent::DrawnLoDLevel( LoDOffsets{}, 2u ) == 0u );
         CHECK( RenderingComponent::DrawnLoDLevel( {}, 2u ) == 0u );
+    }
+
+    TEST_CASE( "Planar targets keep the render aspect ratio with the configured short side", "[renderer][reflection]" )
+    {
+        CHECK( GFXDevice::PlanarTargetResolution( vec2<U16>( 1920u, 1080u ), 1024u ) == vec2<U16>( 1820u, 1024u ) );
+        CHECK( GFXDevice::PlanarTargetResolution( vec2<U16>( 1080u, 1920u ), 1024u ) == vec2<U16>( 1024u, 1820u ) );
+        // Never sharper than the screen they are sampled from
+        CHECK( GFXDevice::PlanarTargetResolution( vec2<U16>( 1280u, 720u ), 1024u ) == vec2<U16>( 1280u, 720u ) );
+        // A minimised window still gets a valid target
+        CHECK( GFXDevice::PlanarTargetResolution( vec2<U16>( 0u, 0u ), 1024u ) == vec2<U16>( 1u, 1u ) );
+    }
+
+    TEST_CASE( "Planar reflectors mirror the scene about their local +Y face", "[renderer][reflection]" )
+    {
+        // A 4 x 0.5 x 4 slab whose top face is the mirror
+        const BoundingBox slab{ float3( -2.f, -0.25f, -2.f ), float3( 2.f, 0.25f, 2.f ) };
+
+        SECTION( "An upright slab mirrors about its top face" )
+        {
+            const Plane<F32> plane = PlanarReflector::FacePlane( float3( 3.f, 1.f, -4.f ), quatf{}, float3( 1.f ), slab );
+            CHECK( plane._normal.y == Catch::Approx( 1.f ) );
+            CHECK( plane.signedDistanceToPoint( float3( 0.f, 1.25f, 0.f ) ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
+            CHECK( plane.signedDistanceToPoint( float3( 7.f, 3.25f, 9.f ) ) == Catch::Approx( 2.f ) );
+            CHECK( plane.signedDistanceToPoint( float3( 3.f, 1.f, -4.f ) ) < 0.f );
+        }
+        SECTION( "Scale moves the face along the mirror normal" )
+        {
+            const Plane<F32> plane = PlanarReflector::FacePlane( float3( 0.f ), quatf{}, float3( 5.f, 4.f, 5.f ), slab );
+            CHECK( plane.signedDistanceToPoint( float3( 0.f, 1.f, 0.f ) ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
+        }
+        SECTION( "A slab stood up facing +Z mirrors about its front face" )
+        {
+            const quatf standUp( WORLD_X_AXIS, Angle::to_RADIANS( Angle::DEGREES_F{ 90.f } ) );
+            const Plane<F32> plane = PlanarReflector::FacePlane( float3( 0.f, 2.f, -6.f ), standUp, float3( 1.f ), slab );
+            CHECK( plane._normal.z == Catch::Approx( 1.f ) );
+            CHECK( plane._normal.y == Catch::Approx( 0.f ).margin( 1e-5f ) );
+            CHECK( plane.signedDistanceToPoint( float3( 1.f, 3.f, -5.75f ) ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
+            CHECK( plane.signedDistanceToPoint( float3( 0.f, 2.f, 0.f ) ) > 0.f );
+        }
+        SECTION( "The face corners are the top corners of the bounds, on the face plane" )
+        {
+            const quatf standUp( WORLD_X_AXIS, Angle::to_RADIANS( Angle::DEGREES_F{ 90.f } ) );
+            const float3 position( 0.f, 2.f, -6.f );
+            const float3 scale( 2.f, 1.f, 1.f );
+            const Plane<F32> plane = PlanarReflector::FacePlane( position, standUp, scale, slab );
+            const std::array<float3, 4> corners = PlanarReflector::FaceCorners( position, standUp, scale, slab );
+            for ( const float3& corner : corners )
+            {
+                CAPTURE( corner.x, corner.y, corner.z );
+                CHECK( plane.signedDistanceToPoint( corner ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
+                CHECK( std::abs( corner.x ) == Catch::Approx( 4.f ) );
+                CHECK( std::abs( corner.y - 2.f ) == Catch::Approx( 2.f ) );
+            }
+        }
+    }
+
+    TEST_CASE( "Planar reflectors render only the screen rectangle their face covers", "[renderer][reflection]" )
+    {
+        // An orthographic view of x in [-8, 8] and y in [-4, 4] onto a 200 x 100 target: 12.5 texels per unit
+        Camera camera{ "planar-screen-rect-test", Camera::Mode::STATIC };
+        camera.lookAt( float3( 0.f, 0.f, 10.f ), float3( 0.f ), WORLD_Y_AXIS );
+        camera.setProjection( float4( -8.f, 8.f, -4.f, 4.f ), float2( 0.1f, 100.f ) );
+        camera.updateLookAt();
+        const mat4<F32> orthoViewProjection = Camera::FullViewProjection( camera.snapshot() );
+        const vec2<U16> targetSize( 200u, 100u );
+        const auto quad = []( const F32 x0, const F32 x1, const F32 y0, const F32 y1, const F32 z0, const F32 z1 )
+        {
+            return std::array<float3, 4>{ float3( x0, y0, z0 ), float3( x1, y0, z0 ), float3( x1, y1, z1 ), float3( x0, y1, z1 ) };
+        };
+
+        SECTION( "A face in view covers its texels plus the margin" )
+        {
+            CHECK( PlanarReflector::ScreenRect( quad( -4.f, 4.f, 0.f, 2.f, 0.f, 0.f ), orthoViewProjection, targetSize, vec2<I32>( 0, 0 ) ) == Rect<I32>( 50, 50, 100, 25 ) );
+            CHECK( PlanarReflector::ScreenRect( quad( -4.f, 4.f, 0.f, 2.f, 0.f, 0.f ), orthoViewProjection, targetSize, vec2<I32>( 3, 2 ) ) == Rect<I32>( 47, 48, 106, 29 ) );
+            // Partial texels round outwards
+            CHECK( PlanarReflector::ScreenRect( quad( -3.96f, 3.96f, 0.04f, 1.96f, 0.f, 0.f ), orthoViewProjection, targetSize, vec2<I32>( 0, 0 ) ) == Rect<I32>( 50, 50, 100, 25 ) );
+        }
+        SECTION( "The rectangle stays inside the target" )
+        {
+            CHECK( PlanarReflector::ScreenRect( quad( 4.f, 12.f, -2.f, 2.f, 0.f, 0.f ), orthoViewProjection, targetSize, vec2<I32>( 3, 3 ) ) == Rect<I32>( 147, 22, 53, 56 ) );
+            CHECK( PlanarReflector::ScreenRect( quad( -12.f, 12.f, -6.f, 6.f, 0.f, 0.f ), orthoViewProjection, targetSize, vec2<I32>( 8, 8 ) ) == Rect<I32>( 0, 0, 200, 100 ) );
+        }
+        SECTION( "A face off screen covers nothing" )
+        {
+            const Rect<I32> offScreen = PlanarReflector::ScreenRect( quad( 10.f, 12.f, -2.f, 2.f, 0.f, 0.f ), orthoViewProjection, targetSize, vec2<I32>( 3, 3 ) );
+            CHECK( offScreen.z == 0 );
+            CHECK( offScreen.w == 0 );
+        }
+
+        // A perspective view from the origin down -Z
+        camera.lookAt( float3( 0.f ), float3( 0.f, 0.f, -1.f ), WORLD_Y_AXIS );
+        camera.setProjection( 2.f, 60.f, float2( 0.1f, 100.f ) );
+        camera.updateLookAt();
+        const mat4<F32> viewProjection = Camera::FullViewProjection( camera.snapshot() );
+
+        SECTION( "Only the part of a face in front of the eye counts" )
+        {
+            const Rect<I32> behind = PlanarReflector::ScreenRect( quad( -1.f, 1.f, -1.f, -1.f, 2.f, 5.f ), viewProjection, targetSize, vec2<I32>( 0, 0 ) );
+            CHECK( behind.z == 0 );
+            CHECK( behind.w == 0 );
+
+            // A floor running from behind the eye to in front of it reaches down to the bottom edge and across the screen, but stays
+            // below the horizon
+            const Rect<I32> floor = PlanarReflector::ScreenRect( quad( -1.f, 1.f, -1.f, -1.f, 5.f, -5.f ), viewProjection, targetSize, vec2<I32>( 0, 0 ) );
+            CHECK( floor == Rect<I32>( 0, 0, 200, floor.w ) );
+            CHECK( floor.w > 0 );
+            CHECK( floor.w < 50 );
+        }
+        SECTION( "A face thousands of units across that crosses the eye plane still reaches the screen edge" )
+        {
+            // WarScene's water, 4608 units across, seen from just above its surface: it fills the screen below the horizon
+            camera.lookAt( float3( 0.f, 0.25f, 0.f ), float3( 0.f, 0.25f, -1.f ), WORLD_Y_AXIS );
+            camera.updateLookAt();
+            const Rect<I32> water = PlanarReflector::ScreenRect( quad( -2304.f, 2304.f, 0.f, 0.f, 2304.f, -2304.f ),
+                                                                 Camera::FullViewProjection( camera.snapshot() ),
+                                                                 targetSize,
+                                                                 vec2<I32>( 0, 0 ) );
+            CHECK( water == Rect<I32>( 0, 0, 200, 50 ) );
+        }
+        SECTION( "Points on the mirror plane keep their screen position in the reflected view" )
+        {
+            camera.lookAt( float3( 2.f, 3.f, 8.f ), float3( 0.f ), WORLD_Y_AXIS );
+            camera.updateLookAt();
+            Camera reflected{ "planar-screen-rect-reflected", Camera::Mode::STATIC };
+            reflected.fromCamera( camera );
+            reflected.setReflection( Plane<F32>( WORLD_Y_AXIS, 0.f ) );
+            reflected.updateLookAt();
+
+            const float4 point( 1.5f, 0.f, -2.f, 1.f );
+            const float4 viewClip = Camera::FullViewProjection( camera.snapshot() ) * point;
+            const float4 reflectedClip = Camera::FullViewProjection( reflected.snapshot() ) * point;
+            CHECK( reflectedClip.x / reflectedClip.w == Catch::Approx( viewClip.x / viewClip.w ).margin( 1e-4f ) );
+            CHECK( reflectedClip.y / reflectedClip.w == Catch::Approx( viewClip.y / viewClip.w ).margin( 1e-4f ) );
+        }
     }
 
     TEST_CASE( "Submesh siblings post-render their mesh once every frame", "[renderer][scene_graph]" )
@@ -1366,6 +1609,54 @@ namespace Divide
         CHECK_FALSE(RenderBinGeometrySortKeyLess(laterVertex, first));
     }
 
+    TEST_CASE( "Render bin state order groups shaders and keeps transparency last on request", "[renderer][render-bin]" )
+    {
+        const auto makeItem = []( const I64 shaderKey, const F32 distanceSq, const bool hasTransparency )
+        {
+            RenderBinItem item{};
+            item._shaderKey          = shaderKey;
+            item._distanceToCameraSq = distanceSq;
+            item._hasTransparency    = hasTransparency;
+            return item;
+        };
+
+        // Two shaders alternate by distance. The lower shader key also has a transparent item.
+        const std::array<RenderBinItem, 5u> items
+        {
+            makeItem( 2, 1.f, false ),
+            makeItem( 1, 2.f, false ),
+            makeItem( 1, 0.f, true ),
+            makeItem( 2, 3.f, false ),
+            makeItem( 1, 4.f, false )
+        };
+
+        const auto distancesInOrder = [&items]( const auto& isLess )
+        {
+            std::array<RenderBinItem, 5u> sorted = items;
+            std::stable_sort( sorted.begin(), sorted.end(), isLess );
+
+            std::array<F32, 5u> distances{};
+            std::ranges::transform( sorted, distances.begin(), &RenderBinItem::_distanceToCameraSq );
+            return distances;
+        };
+
+        CHECK( distancesInOrder( RenderBinItemStateLess )          == std::array<F32, 5u>{ 0.f, 2.f, 4.f, 1.f, 3.f } );
+        CHECK( distancesInOrder( RenderBinItemStateAlphaLastLess ) == std::array<F32, 5u>{ 2.f, 4.f, 1.f, 3.f, 0.f } );
+    }
+
+    TEST_CASE( "Depth passes group draws by state except for the alpha-tested depth pass", "[renderer][render-bin]" )
+    {
+        constexpr RenderStagePass displayPrePass{ RenderStage::DISPLAY, RenderPassType::PRE_PASS };
+        constexpr RenderStagePass displayColourPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        constexpr RenderStagePass shadowPass{ RenderStage::SHADOW, RenderPassType::MAIN_PASS };
+
+        CHECK( RenderQueue::GetSortOrder( displayPrePass, RenderBinType::OPAQUE )          == RenderingOrder::BY_STATE_ALPHA_LAST );
+        CHECK( RenderQueue::GetSortOrder( shadowPass, RenderBinType::OPAQUE )              == RenderingOrder::BY_STATE_ALPHA_LAST );
+        CHECK( RenderQueue::GetSortOrder( shadowPass, RenderBinType::ALPHA_TESTED )        == RenderingOrder::BY_STATE );
+        CHECK( RenderQueue::GetSortOrder( displayColourPass, RenderBinType::ALPHA_TESTED ) == RenderingOrder::BY_STATE );
+        CHECK( RenderQueue::GetSortOrder( displayPrePass, RenderBinType::ALPHA_TESTED )    == RenderingOrder::FRONT_TO_BACK );
+    }
+
     TEST_CASE("Shadow invalidation selects layers without hiding full cache changes", "[renderer][shadow]")
     {
         CHECK(ShadowLayerUpdateMask(4u, 1u, true, false) == 1u);
@@ -1381,6 +1672,42 @@ namespace Divide
         CHECK(ShadowLayerMask(32u) == U32_MAX);
         CHECK(ShadowLayerSelected(U32_MAX, 31u));
         CHECK_FALSE(ShadowLayerSelected(U32_MAX, 32u));
+    }
+
+    TEST_CASE( "Pending casters only retry affected cascades and preserve other invalidations", "[renderer][shadow]" )
+    {
+        ShadowRefreshFeedback feedback{};
+        feedback._pendingCascades[1] = true;
+        feedback._pendingCascades[3] = true;
+        const U32 retries = feedback.pendingCascadeMask();
+        const auto retry = BuildShadowRefreshPlan( 4u,        //layerCount
+                                                   0u,        //dirtyLayers
+                                                   true,      //cacheValid
+                                                   false,     //staticDirty
+                                                   false,     //dynamicDirty
+                                                   retries ); //pendingCascades
+        CHECK( retry._staticMask == 0u );
+        CHECK( retry._dynamicMask == 10u );
+        const auto resized = BuildShadowRefreshPlan( 3u,        //layerCount
+                                                     1u,        //dirtyLayers
+                                                     true,      //cacheValid
+                                                     false,     //staticDirty
+                                                     false,     //dynamicDirty
+                                                     retries ); //pendingCascades
+        CHECK( resized._staticMask == 1u );
+        CHECK( resized._dynamicMask == 3u );
+        CHECK( BuildShadowRefreshPlan( 4u,                              //layerCount
+                                       0u,                              //dirtyLayers
+                                       false,                           //cacheValid
+                                       false,                           //staticDirty
+                                       false,                           //dynamicDirty
+                                       retries ).updateMask() == 15u ); //pendingCascades
+        CHECK( BuildShadowRefreshPlan( 4u,                              //layerCount
+                                       0u,                              //dirtyLayers
+                                       true,                            //cacheValid
+                                       false,                           //staticDirty
+                                       true,                            //dynamicDirty
+                                       retries ).updateMask() == 15u ); //pendingCascades
     }
 
     TEST_CASE("Shadow refresh plans separate static rebuilds from dynamic recomposition", "[renderer][shadow][render_smoke]")
@@ -1461,6 +1788,202 @@ namespace Divide
         CHECK_FALSE(cache.needsRefresh(key, false));
         cache._valid = false;
         CHECK(cache.needsRefresh(key, false));
+    }
+
+    TEST_CASE( "Shadow static caches are written only once a base proves stable", "[renderer][shadow][render_smoke]" )
+    {
+        ShadowStaticCacheKey key
+        {
+            ._owner = 42,
+            ._resolution = { 2048u, 2048u },
+            ._samples = 2u,
+            ._splitCount = 4u
+        };
+        const auto refresh = []( ShadowStaticCacheState& cache, const ShadowStaticCacheKey& requested, const bool staticDirty, const bool allowBuild )
+        {
+            const ShadowStaticCacheAction action = cache.plan( requested, staticDirty, allowBuild );
+            if ( action == ShadowStaticCacheAction::BUILD )
+            {
+                cache.complete( requested, false );
+            }
+            return action;
+        };
+
+        ShadowStaticCacheState cache{};
+        // A base seen for the first time is drawn without the cache.
+        CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::BYPASS );
+        CHECK_FALSE( cache._valid );
+        // The same base again earns its cache, and is reused from then on.
+        CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::BUILD );
+        CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::REUSE );
+        CHECK( refresh( cache, key, false, false ) == ShadowStaticCacheAction::REUSE );
+
+        // A static caster that changes on every refresh never writes the cache and never reuses a stale one.
+        for ( U32 step = 0u; step < 4u; ++step )
+        {
+            CAPTURE( step );
+            CHECK( refresh( cache, key, true, true ) == ShadowStaticCacheAction::BYPASS );
+            CHECK_FALSE( cache._valid );
+        }
+        // Once it settles, the next refresh rebuilds the base.
+        CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::BUILD );
+        CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::REUSE );
+
+        // A view that changes on every refresh never writes the cache either. The base it leaves behind is untouched,
+        // so coming straight back to that view reuses it.
+        const ShadowStaticCacheKey cachedKey = key;
+        for ( U32 step = 1u; step <= 4u; ++step )
+        {
+            key._viewProjection[12] = to_F32( step );
+            CAPTURE( step );
+            CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::BYPASS );
+        }
+        CHECK( refresh( cache, cachedKey, false, true ) == ShadowStaticCacheAction::REUSE );
+        // Views that take turns never ask for the same base twice in a row, even if one of them is cached.
+        for ( U32 step = 0u; step < 2u; ++step )
+        {
+            CAPTURE( step );
+            CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::BYPASS );
+            CHECK( refresh( cache, cachedKey, false, true ) == ShadowStaticCacheAction::REUSE );
+        }
+        // Once one of them stays, its base replaces the cached one.
+        CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::BYPASS );
+        CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::BUILD );
+        CHECK( refresh( cache, cachedKey, false, true ) == ShadowStaticCacheAction::BYPASS );
+        CHECK( refresh( cache, cachedKey, false, true ) == ShadowStaticCacheAction::BUILD );
+        // A static caster that changes while a view is away spoils that view's base.
+        CHECK( refresh( cache, key, true, true ) == ShadowStaticCacheAction::BYPASS );
+        CHECK( refresh( cache, cachedKey, false, true ) == ShadowStaticCacheAction::BYPASS );
+        CHECK( refresh( cache, cachedKey, false, true ) == ShadowStaticCacheAction::BUILD );
+        CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::BYPASS );
+
+        // Without the caller's permission a stable base keeps bypassing, then builds once permitted.
+        CHECK( refresh( cache, key, false, false ) == ShadowStaticCacheAction::BYPASS );
+        CHECK( refresh( cache, key, false, false ) == ShadowStaticCacheAction::BYPASS );
+        CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::BUILD );
+        CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::REUSE );
+
+        // Casters still loading leave the base incomplete, so the next refresh builds it again.
+        CHECK( cache.plan( key, true, true ) == ShadowStaticCacheAction::BYPASS );
+        CHECK( cache.plan( key, false, true ) == ShadowStaticCacheAction::BUILD );
+        cache.complete( key, true );
+        CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::BUILD );
+        CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::REUSE );
+    }
+
+    TEST_CASE( "Shadow refresh plans separate forced layers from view-dependent ones", "[renderer][shadow][render_smoke]" )
+    {
+        // A moved player view asks about every layer but forces none.
+        const ShadowRefreshPlan view = BuildShadowRefreshPlan( 4u,     //layerCount
+                                                               0u,     //dirtyLayers
+                                                               true,   //cacheValid
+                                                               false,  //staticDirty
+                                                               false,  //dynamicDirty
+                                                               0u,     //pendingCascades
+                                                               0u,     //dynamicLayers
+                                                               true ); //viewDirty
+        CHECK( view.updateMask() == 0u );
+        CHECK( view._viewMask == 0b1111u );
+        CHECK( view.candidateMask() == 0b1111u );
+
+        // Moved dynamic casters redraw their layers over the cached static base.
+        const ShadowRefreshPlan casters = BuildShadowRefreshPlan( 4u,      //layerCount
+                                                                  0u,      //dirtyLayers
+                                                                  true,    //cacheValid
+                                                                  false,   //staticDirty
+                                                                  false,   //dynamicDirty
+                                                                  0b0100u, //pendingCascades
+                                                                  0b0001u, //dynamicLayers
+                                                                  false ); //viewDirty
+        CHECK( casters._staticMask == 0u );
+        CHECK( casters._dynamicMask == 0b0101u );
+        CHECK( casters._viewMask == 0u );
+
+        // Layers outside the light are never selected.
+        const ShadowRefreshPlan clipped = BuildShadowRefreshPlan( 2u,      //layerCount
+                                                                  0u,      //dirtyLayers
+                                                                  true,    //cacheValid
+                                                                  false,   //staticDirty
+                                                                  false,   //dynamicDirty
+                                                                  0u,      //pendingCascades
+                                                                  0b1100u, //dynamicLayers
+                                                                  true );  //viewDirty
+        CHECK( clipped.candidateMask() == 0b0011u );
+    }
+
+    TEST_CASE( "A dynamic caster that changes cascade has the one it left redrawn once", "[renderer][shadow][render_smoke]" )
+    {
+        U32 holding = 0u;
+        const auto move = [&holding]( const U32 reached, const U32 drewDynamic )
+        {
+            const U32 redrawn = ShadowLayersForMovedCasters( reached, holding );
+            holding = ShadowDynamicLayersAfterRefresh( holding, redrawn, drewDynamic );
+            return redrawn;
+        };
+
+        // The caster moves inside cascade 1.
+        CHECK( move( 0b0010u, 0b0010u ) == 0b0010u );
+        // It crosses into cascade 2. Cascade 1 is redrawn to drop its old shadow.
+        CHECK( move( 0b0100u, 0b0100u ) == 0b0110u );
+        // From then on only cascade 2 follows it.
+        CHECK( move( 0b0100u, 0b0100u ) == 0b0100u );
+        // A cascade redrawn for another reason without drawing it changes nothing for the caster.
+        holding = ShadowDynamicLayersAfterRefresh( holding, 0b1000u, 0u );
+        CHECK( holding == 0b0100u );
+        // A cascade it reaches without being drawn into is redrawn for that move and not remembered.
+        CHECK( move( 0b0101u, 0b0100u ) == 0b0101u );
+        CHECK( move( 0b0100u, 0b0100u ) == 0b0100u );
+
+        std::array<bool, 4> flags{};
+        flags[0] = true;
+        flags[3] = true;
+        CHECK( ShadowLayerFlagMask( flags ) == 0b1001u );
+    }
+
+    TEST_CASE( "Moved casters reach only the cascades they overlap across the light", "[renderer][shadow][render_smoke]" )
+    {
+        // A light pointing straight down whose map covers x and z in [-10, 10] around the origin.
+        const mat4<F32> view         = Camera::LookAt( float3{ 0.f, 50.f, 0.f }, float3{ 0.f, 0.f, 0.f }, float3{ 0.f, 0.f, -1.f } );
+        const mat4<F32> projection   = Camera::Ortho( -10.f,   //left
+                                                      10.f,    //right
+                                                      -10.f,   //bottom
+                                                      10.f,    //top
+                                                      0.1f,    //zNear
+                                                      100.f ); //zFar
+        const mat4<F32> shadowMatrix = ShadowMap::BiasedViewProjection( mat4<F32>::Multiply( projection, view ) );
+
+        CHECK( CSMCasterReachesCascade( shadowMatrix, float3{ 0.f, 0.f, 0.f }, 1.f, 0.f ) );
+        // Where the caster sits along the light does not matter.
+        CHECK( CSMCasterReachesCascade( shadowMatrix, float3{ 9.f, 500.f, -9.f }, 1.f, 0.f ) );
+        CHECK( CSMCasterReachesCascade( shadowMatrix, float3{ 9.f, -500.f, -9.f }, 1.f, 0.f ) );
+        // A sphere that crosses the edge reaches the map. One fully outside does not.
+        CHECK( CSMCasterReachesCascade( shadowMatrix, float3{ 10.9f, 0.f, 0.f }, 1.f, 0.f ) );
+        CHECK_FALSE( CSMCasterReachesCascade( shadowMatrix, float3{ 11.1f, 0.f, 0.f }, 1.f, 0.f ) );
+        CHECK( CSMCasterReachesCascade( shadowMatrix, float3{ 0.f, 0.f, -10.9f }, 1.f, 0.f ) );
+        CHECK_FALSE( CSMCasterReachesCascade( shadowMatrix, float3{ 0.f, 0.f, 11.1f }, 1.f, 0.f ) );
+        // A caster too small for the cascade's size cull never draws into it.
+        CHECK_FALSE( CSMCasterReachesCascade( shadowMatrix, float3{ 0.f, 0.f, 0.f }, 1.f, 2.5f ) );
+        CHECK( CSMCasterReachesCascade( shadowMatrix, float3{ 0.f, 0.f, 0.f }, 1.f, 2.f ) );
+
+        // One cascade per size band, all with the same footprint, so only the caster's size decides.
+        const auto& bands = Config::Lighting::CSM_CASTER_SIZE_BANDS;
+        std::array<mat4<F32>, std::size( bands )> shadowMatrices{};
+        std::array<F32, std::size( bands )>       splitEnds{};
+        U32 drawsMarked = 0u;
+        for ( size_t i = 0u; i < std::size( bands ); ++i )
+        {
+            shadowMatrices[i] = shadowMatrix;
+            splitEnds[i]      = i + 1u < std::size( bands ) ? bands[i + 1u]._fromDistance : F32_MAX;
+            drawsMarked      |= bands[i]._drawsMarkedCasters ? 1u << i : 0u;
+        }
+        const BoundingSphere tiny{ float3{ 0.f, 0.f, 0.f }, bands[0]._minExtent * 0.25f };
+        CHECK( ShadowMap::CascadesReachedBy( shadowMatrices, splitEnds, tiny, CasterSizeCull::ALL_BANDS ) == 0u );
+        // Cascades that draw marked casters at any size have to follow one that moves.
+        CHECK( ShadowMap::CascadesReachedBy( shadowMatrices, splitEnds, tiny, CasterSizeCull::UNMARKED_BANDS ) == drawsMarked );
+        // A caster locked visible is drawn into every cascade, also where marked casters no longer are.
+        CHECK( ShadowMap::CascadesReachedBy( shadowMatrices, splitEnds, tiny, CasterSizeCull::NONE ) == (1u << std::size( bands )) - 1u );
+        const BoundingSphere outside{ float3{ 20.f, 0.f, 0.f }, 1.f };
+        CHECK( ShadowMap::CascadesReachedBy( shadowMatrices, splitEnds, outside, CasterSizeCull::NONE ) == 0u );
     }
 
     TEST_CASE("CSM cached bounds preserve static and dynamic scene-fit coverage", "[renderer][shadow][render_smoke]")
@@ -1619,7 +2142,7 @@ namespace Divide
     {
         const BoundingSphere source{float3{0.f}, 500.f};
         const BoundingSphere influence{float3{0.f}, 100.f};
-        LightPool::MovingVolume request{source, false, 1u, LightType::POINT, influence};
+        LightPool::MovingVolume request{ ._volume = source, ._layerMask = 1u, ._lightType = LightType::POINT, ._influenceBounds = influence };
         CHECK(request.affectsLight(LightType::POINT, BoundingSphere{float3{109.f, 0.f, 0.f}, 10.f}));
         CHECK_FALSE(request.affectsLight(LightType::POINT, BoundingSphere{float3{111.f, 0.f, 0.f}, 10.f}));
         CHECK_FALSE(request.affectsLight(LightType::SPOT, BoundingSphere{float3{0.f}, 10.f}));
@@ -1640,6 +2163,11 @@ namespace Divide
         class ParticleEmitterTestAccess
         {
         public:
+            static void SetSimulationData( ParticleEmitter& emitter, const std::shared_ptr<ParticleData>& data )
+            {
+                emitter._particles = data;
+            }
+
             static auto& Upload(ParticleEmitter& emitter, const U64 frame, const float3* forwardAxis = nullptr)
             {
                 return emitter.getUpload(frame, forwardAxis);
@@ -1652,7 +2180,43 @@ namespace Divide
                 emitter.packInstances(data, axis, count);
                 return emitter._packedInstances.data();
             }
+
+            static void SetStreaks(ParticleEmitter& emitter, const F32 shutter, const F32 velocityRange)
+            {
+                emitter._appliedSettings._velocityShutter = shutter;
+                emitter._velocityRange = velocityRange;
+            }
         };
+    }
+
+    TEST_CASE( "Only ready emitters accept bursts and disabling cancels pending requests", "[particles]" )
+    {
+        platformInitRunListener::PlatformInit();
+        using Access = Attorney::ParticleEmitterTestAccess;
+        ParticleEmitter emitter{ ResourceDescriptor<ParticleEmitter>{ "particle_burst" } };
+        emitter.enableEmitter( true );
+        CHECK_FALSE( emitter.queueBurst( 1u ) );
+        const auto data = std::make_shared<ParticleData>( 4u, to_U32( ParticleDataProperties::PROPERTIES_POS ) );
+        Access::SetSimulationData( emitter, data );
+        SCOPE_EXIT
+        {
+            Access::SetSimulationData( emitter, nullptr );
+        };
+        CHECK_FALSE( emitter.queueBurst( 1u ) );
+        const auto source = std::make_shared<ParticleSource>();
+        emitter.addSource( source );
+        CHECK_FALSE( emitter.queueBurst( 0u ) );
+        REQUIRE( emitter.queueBurst( 2u ) );
+        CHECK( emitter.getAliveParticleCount() == 0u );
+        source->emit( 1u, data );
+        CHECK( emitter.getAliveParticleCount() == 2u );
+
+        REQUIRE( emitter.queueBurst( 1u ) );
+        emitter.enableEmitter( false );
+        CHECK_FALSE( emitter.queueBurst( 1u ) );
+        emitter.enableEmitter( true );
+        source->emit( 1u, data );
+        CHECK( emitter.getAliveParticleCount() == 2u );
     }
 
     TEST_CASE("Particle uploads share OIT views and retain forward order through frame retirement", "[renderer][particles]")
@@ -1696,6 +2260,33 @@ namespace Divide
         CHECK_FALSE(forward._uploaded);
         CHECK_FALSE(shared._uploaded);
         CHECK(emitter.uploadOverflowCount() == 1u);
+    }
+
+    TEST_CASE("Particle streaks pack velocity over its live range and age into the colour bytes", "[renderer][particles]")
+    {
+        platformInitRunListener::PlatformInit();
+        ParticleEmitter emitter{ ResourceDescriptor<ParticleEmitter>{ "particle_streak_packing" } };
+        ParticleData particles(2u, to_U32(ParticleDataProperties::PROPERTIES_POS) | to_U32(ParticleDataProperties::PROPERTIES_VEL) |
+                                   to_U32(ParticleDataProperties::PROPERTIES_COLOR));
+        particles._colour[0] = particles._colour[1] = FColour4{0.2f, 0.4f, 0.6f, 0.8f};
+        particles._velocity[0].set(20.f, -10.f, 0.f, 0.f);
+        particles._velocity[1].set(-20.f, 0.f, 5.f, 0.f);
+        particles._misc[0].y = 0.f;
+        particles._misc[1].y = 1.f;
+        using Access = Attorney::ParticleEmitterTestAccess;
+
+        Access::SetStreaks(emitter, 0.02f, 20.f);
+        const auto* streaks = Access::Pack(emitter, particles, nullptr, 2u);
+        CHECK(streaks[0]._colour == UColour4{255u, 64u, 128u, 0u});
+        CHECK(streaks[1]._colour == UColour4{1u, 128u, 160u, 255u});
+
+        // Particles at rest must stay at rest instead of dividing by zero
+        particles._velocity[0].set(0.f, 0.f, 0.f, 0.f);
+        Access::SetStreaks(emitter, 0.02f, 0.f);
+        CHECK(Access::Pack(emitter, particles, nullptr, 1u)[0]._colour == UColour4{128u, 128u, 128u, 0u});
+
+        Access::SetStreaks(emitter, 0.f, 20.f);
+        CHECK(Access::Pack(emitter, particles, nullptr, 1u)[0]._colour == Util::ToByteColour(particles._colour[0]));
     }
 
     TEST_CASE("Forward particles sort the live prefix by view depth and preserve colour and size", "[renderer][particles]")
@@ -1763,16 +2354,14 @@ namespace Divide
     static_assert( !UniformScalarCanBeSet<std::vector<float4>> );
     static_assert( sizeof(float4) == 4u * sizeof(F32) );
 
-    TEST_CASE( "SSAO preserves each configured blur kernel size", "[renderer][ssao]" )
+    TEST_CASE( "SSAO keeps the blur kernel size of each resolution", "[renderer][ssao]" )
     {
         Configuration::SSAOSettings fullRes;
         Configuration::SSAOSettings halfRes;
         fullRes.BlurKernelSize = 0;
         halfRes.BlurKernelSize = 4;
 
-        const std::array<I32, 2> sizes = SSAO::ConfiguredBlurKernelSizes( fullRes, halfRes );
-        CHECK( sizes[0] == 0 );
-        CHECK( sizes[1] == 4 );
+        CHECK( SSAO::ConfiguredBlurKernelSizes( fullRes, halfRes ) == std::array<I32, 2>{ 0, 4 } );
     }
 
     TEST_CASE( "SSAO resizes all full- and half-resolution targets together", "[renderer][ssao]" )
@@ -2255,38 +2844,26 @@ namespace Divide
         }
     }
 
-    TEST_CASE( "Blur passes record their constants before every draw", "[render_smoke][blur]" )
+    TEST_CASE( "Blur passes record their constants before the draw", "[render_smoke][blur]" )
     {
-        for ( const bool gaussian : { false, true } )
+        for ( const F32 direction : { 0.f, 1.f } )
         {
-            for ( const U8 layers : { U8{ 1u }, U8{ 3u } } )
-            {
-                for ( const F32 direction : { 0.f, 1.f } )
-                {
-                    CAPTURE( gaussian, layers, direction );
-                    PushConstantsStruct pushData{};
-                    pushData.data[0]._vec[0].w = 7.f;
-                    pushData.data[0]._vec[1].x = direction;
-                    pushData.data[0]._vec[1].y = to_F32( layers );
+            CAPTURE( direction );
+            PushConstantsStruct pushData{};
+            pushData.data[0]._vec[0].w = 7.f;
+            pushData.data[0]._vec[1].x = direction;
+            pushData.data[0]._vec[1].z = 1.f;
 
-                    GFX::CommandBuffer commands;
-                    GFX::RecordBlurDrawCommands( commands, pushData, gaussian, layers );
-                    const size_t drawCount = gaussian ? 1u : to_size( layers );
-                    REQUIRE( commands.commands().size() == drawCount * 2u );
-                    for ( size_t draw = 0u; draw < drawCount; ++draw )
-                    {
-                        auto* constants = commands.commands()[draw * 2u];
-                        const auto* command = commands.commands()[draw * 2u + 1u];
-                        REQUIRE( constants->type() == GFX::CommandType::SEND_PUSH_CONSTANTS );
-                        REQUIRE( command->type() == GFX::CommandType::DRAW_COMMANDS );
-                        const PushConstantsStruct& recorded = constants->As<GFX::SendPushConstantsCommand>()->_fastData;
-                        CHECK( recorded.data[0]._vec[0].x == ( gaussian ? 0.f : to_F32( draw ) ) );
-                        CHECK( recorded.data[0]._vec[0].w == 7.f );
-                        CHECK( recorded.data[0]._vec[1].x == direction );
-                        CHECK( recorded.data[0]._vec[1].y == to_F32( layers ) );
-                    }
-                }
-            }
+            GFX::CommandBuffer commands;
+            GFX::RecordBlurDrawCommands( commands, pushData );
+            REQUIRE( commands.commands().size() == 2u );
+            auto* constants = commands.commands()[0];
+            REQUIRE( constants->type() == GFX::CommandType::SEND_PUSH_CONSTANTS );
+            REQUIRE( commands.commands()[1]->type() == GFX::CommandType::DRAW_COMMANDS );
+            const PushConstantsStruct& recorded = constants->As<GFX::SendPushConstantsCommand>()->_fastData;
+            CHECK( recorded.data[0]._vec[0].w == 7.f );
+            CHECK( recorded.data[0]._vec[1].x == direction );
+            CHECK( recorded.data[0]._vec[1].z == 1.f );
         }
     }
 
@@ -2352,6 +2929,117 @@ namespace Divide
         CHECK_FALSE( all.includes( RenderBinType::COUNT ) );
     }
 
+    TEST_CASE( "Every pass has draw commands for exactly the bins it draws", "[renderer][render_queue]" )
+    {
+        using Params = RenderQueue::PopulateQueueParams;
+
+        // What each pass selects when it draws. Together that has to match the bins that get draw commands.
+        for ( const RenderStage stage : { RenderStage::DISPLAY, RenderStage::REFLECTION, RenderStage::REFRACTION, RenderStage::NODE_PREVIEW, RenderStage::SHADOW } )
+        {
+            CAPTURE( stage );
+            const auto selectedBins = [stage]( const RenderPassType pass, const RenderBinContent content )
+            {
+                return Params::ForPass( { stage, pass }, content )._binMask;
+            };
+            const U16 mainPassBins = selectedBins( RenderPassType::MAIN_PASS, RenderBinContent::OPAQUE ) |
+                                     selectedBins( RenderPassType::MAIN_PASS, RenderBinContent::ALPHA_TESTED );
+            CHECK( Params::DrawnBins( { stage, RenderPassType::MAIN_PASS } )._binMask == mainPassBins );
+            if ( stage != RenderStage::SHADOW )
+            {
+                const U16 depthPassBins = HasAlphaTestedDepthPass( stage ) ? selectedBins( RenderPassType::PRE_PASS, RenderBinContent::ALPHA_TESTED ) : U16_ZERO;
+                CHECK( Params::DrawnBins( { stage, RenderPassType::PRE_PASS } )._binMask ==
+                       ( selectedBins( RenderPassType::PRE_PASS, RenderBinContent::OPAQUE ) | depthPassBins ) );
+                for ( const RenderPassType pass : { RenderPassType::OIT_PASS, RenderPassType::TRANSPARENCY_PASS } )
+                {
+                    CHECK( Params::DrawnBins( { stage, pass } )._binMask == selectedBins( pass, RenderBinContent::TRANSLUCENT ) );
+                }
+            }
+        }
+
+        constexpr std::array<RenderPassType, 4u> passes{{
+            RenderPassType::PRE_PASS, RenderPassType::MAIN_PASS, RenderPassType::OIT_PASS, RenderPassType::TRANSPARENCY_PASS
+        }};
+        static_assert( passes.size() == to_base( RenderPassType::COUNT ) );
+
+        for ( U8 i = 0u; i < to_base( RenderBinType::COUNT ); ++i )
+        {
+            const RenderBinType bin = static_cast<RenderBinType>( i );
+            const bool isTranslucent = bin == RenderBinType::TRANSLUCENT;
+            const bool isAlphaTested = bin == RenderBinType::ALPHA_TESTED;
+            for ( const RenderStage stage : { RenderStage::DISPLAY, RenderStage::REFLECTION, RenderStage::REFRACTION, RenderStage::NODE_PREVIEW } )
+            {
+                CAPTURE( stage, bin );
+                CHECK( Params::DrawnBins( { stage, RenderPassType::PRE_PASS } ).includes( bin ) ==
+                       ( !isTranslucent && ( !isAlphaTested || HasAlphaTestedDepthPass( stage ) ) ) );
+                CHECK( Params::DrawnBins( { stage, RenderPassType::MAIN_PASS } ).includes( bin ) == !isTranslucent );
+                CHECK( Params::DrawnBins( { stage, RenderPassType::OIT_PASS } ).includes( bin ) == isTranslucent );
+                CHECK( Params::DrawnBins( { stage, RenderPassType::TRANSPARENCY_PASS } ).includes( bin ) == isTranslucent );
+            }
+
+            // Shadow stages draw everything in the main pass and have no transparency pass.
+            CAPTURE( bin );
+            CHECK( Params::DrawnBins( { RenderStage::SHADOW, RenderPassType::MAIN_PASS } ).includes( bin ) );
+            CHECK_FALSE( Params::DrawnBins( { RenderStage::SHADOW, RenderPassType::OIT_PASS } ).includes( bin ) );
+            CHECK_FALSE( Params::DrawnBins( { RenderStage::SHADOW, RenderPassType::TRANSPARENCY_PASS } ).includes( bin ) );
+        }
+    }
+
+    TEST_CASE( "Highlighted nodes have main pass draw commands whatever their bin", "[renderer][render_queue][highlight]" )
+    {
+        using Tracker = RenderPassExecutor::IndirectCommandBufferTracker;
+        constexpr size_t BIN_COUNT = to_base( RenderBinType::COUNT );
+        constexpr RenderStagePass mainPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+
+        // Two nodes per bin: a plain one, then a highlighted one
+        std::array<RenderPackage, BIN_COUNT * 2u> packages{};
+        VisibleNodeList<> nodes{};
+        nodes.reserveForAppend( packages.size() );
+        for ( size_t i = 0u; i < packages.size(); ++i )
+        {
+            VisibleNode node{};
+            node._distanceToCameraSq = to_F32( i );
+            node._binType            = static_cast<RenderBinType>( i / 2u );
+            node._highlightChannel   = i % 2u == 1u ? Config::Stencil::SELECTION_HIGHLIGHT_CHANNEL : Config::Stencil::NO_HIGHLIGHT_CHANNEL;
+            nodes.append( node );
+        }
+
+        DrawCommandContainer commands{};
+        const auto retrieve = [&]( const VisibleNode& node, const U32 baseOffset )
+        {
+            const U32 nodeIndex = to_U32( node._distanceToCameraSq );
+            packages[nodeIndex].drawCmdOffset( baseOffset + to_U32( commands.size() ) );
+            commands.emplace_back().indexCount = nodeIndex;
+        };
+        const U32 startOffset = Tracker::CollectCommands( 64u, 3u, commands, [&]( const U32 baseOffset )
+        {
+            const RenderQueue::PopulateQueueParams drawnBins = RenderQueue::PopulateQueueParams::DrawnBins( mainPass );
+            for ( size_t i = 0u; i < nodes.size(); ++i )
+            {
+                if ( drawnBins.includes( nodes.node( i )._binType ) )
+                {
+                    retrieve( nodes.node( i ), baseOffset );
+                }
+            }
+            RenderPassExecutor::VisitHighlightOnlyNodes( nodes, mainPass, [&]( const VisibleNode& node ) { retrieve( node, baseOffset ); } );
+        }, [] { return size_t{ 0u }; } );
+
+        // One command per node: only the plain translucent node goes without
+        CHECK( commands.size() == packages.size() - 1u );
+        for ( size_t i = 0u; i < packages.size(); ++i )
+        {
+            CAPTURE( i );
+            const U32 offset = packages[i].drawCmdOffset();
+            if ( i == to_base( RenderBinType::TRANSLUCENT ) * 2u )
+            {
+                CHECK( offset == RenderPackage::INVALID_CMD_OFFSET );
+                continue;
+            }
+            REQUIRE( offset != RenderPackage::INVALID_CMD_OFFSET );
+            REQUIRE( offset - startOffset < commands.size() );
+            CHECK( commands[offset - startOffset].indexCount == i );
+        }
+    }
+
     TEST_CASE( "Material readiness polls every required render pass", "[renderer][render_queue][startup]" )
     {
         VisibleNode node{};
@@ -2386,11 +3074,16 @@ namespace Divide
             {
                 CAPTURE( stage, bin );
                 const bool translucent = bin == RenderBinType::TRANSLUCENT;
-                const bool inPrePass = !translucent && bin != RenderBinType::ALPHA_TESTED;
+                // Alpha-tested geometry joins the depth buffer in its own pass, where the stage has one.
+                const bool inPrePass = !translucent && ( bin != RenderBinType::ALPHA_TESTED || HasAlphaTestedDepthPass( stage ) );
                 // The alpha-tested pass draws main pass packages, so every bin needs its main pass material.
                 CHECK( Params::RequiresMaterialForPreparation( { stage, RenderPassType::MAIN_PASS }, bin, false ) );
                 CHECK( Params::RequiresMaterialForPreparation( { stage, RenderPassType::PRE_PASS }, bin, true ) == inPrePass );
                 CHECK_FALSE( Params::RequiresMaterialForPreparation( { stage, RenderPassType::PRE_PASS }, bin, false ) );
+                // Only alpha-tested geometry without a depth pass stays out of it
+                CHECK( Params::SkipsPrePass( { stage, RenderPassType::PRE_PASS }, bin, false ) == ( bin == RenderBinType::ALPHA_TESTED ) );
+                CHECK_FALSE( Params::SkipsPrePass( { stage, RenderPassType::PRE_PASS }, bin, true ) );
+                CHECK_FALSE( Params::SkipsPrePass( { stage, RenderPassType::MAIN_PASS }, bin, false ) );
                 for ( const RenderPassType pass : { RenderPassType::OIT_PASS, RenderPassType::TRANSPARENCY_PASS } )
                 {
                     CHECK( Params::RequiresMaterialForPreparation( { stage, pass }, bin, true ) == translucent );
@@ -2466,6 +3159,106 @@ namespace Divide
         CHECK( composite._stencilMask == Config::Stencil::OIT_COVERAGE_BIT );
         CHECK( composite._stencilWriteMask == 0u );
         CHECK( composite._stencilPassOp == StencilOperation::KEEP );
+    }
+
+    TEST_CASE( "Highlight outlines surround marked nodes in any draw order", "[renderer][highlight][stencil]" )
+    {
+        const auto draw = []( const RenderStateBlock& state, U32& stencil )
+        {
+            REQUIRE( state._stencilEnabled );
+            const U32 ref = state._stencilRef & state._stencilMask;
+            const U32 current = stencil & state._stencilMask;
+            const bool pass = state._stencilFunc == ComparisonFunction::GREATER ? ref > current
+                            : state._stencilFunc == ComparisonFunction::GEQUAL  ? ref >= current
+                                                                                : ref == current;
+            if ( pass && state._stencilPassOp == StencilOperation::REPLACE )
+            {
+                stencil = (stencil & ~state._stencilWriteMask) | (state._stencilRef & state._stencilWriteMask);
+            }
+            return pass;
+        };
+        const auto filled = [&draw]( U32 stencil )
+        {
+            U8 result = Config::Stencil::NO_HIGHLIGHT_CHANNEL;
+            for ( U8 channel = 1u; channel < Config::Stencil::HIGHLIGHT_CHANNEL_COUNT; ++channel )
+            {
+                RenderStateBlock fill{};
+                RenderPassExecutor::ConfigureHighlightFill( fill, channel );
+                if ( draw( fill, stencil ) )
+                {
+                    CHECK( result == Config::Stencil::NO_HIGHLIGHT_CHANNEL );
+                    result = channel;
+                }
+            }
+            return result;
+        };
+
+        for ( const U32 initial : { 0x00u, 0x05u, 0x80u, 0x8Fu } )
+        {
+            CHECK( filled( initial ) == Config::Stencil::NO_HIGHLIGHT_CHANNEL );
+
+            for ( U8 low = 1u; low < Config::Stencil::HIGHLIGHT_CHANNEL_COUNT; ++low )
+            {
+                for ( U8 high = low; high < Config::Stencil::HIGHLIGHT_CHANNEL_COUNT; ++high )
+                {
+                    std::array<RenderStateBlock, 2> marks{};
+                    std::array<RenderStateBlock, 2> outlines{};
+                    RenderPassExecutor::ConfigureHighlightMark( marks[0], low );
+                    RenderPassExecutor::ConfigureHighlightMark( marks[1], high );
+                    RenderPassExecutor::ConfigureHighlightOutline( outlines[0], low );
+                    RenderPassExecutor::ConfigureHighlightOutline( outlines[1], high );
+
+                    for ( const size_t first : { 0u, 1u } )
+                    {
+                        const size_t second = 1u - first;
+
+                        U32 inside = initial;
+                        draw( marks[first], inside );
+                        draw( marks[second], inside );
+                        draw( outlines[first], inside );
+                        draw( outlines[second], inside );
+                        CHECK( filled( inside ) == Config::Stencil::NO_HIGHLIGHT_CHANNEL );
+
+                        U32 edges = initial;
+                        draw( outlines[first], edges );
+                        draw( outlines[second], edges );
+                        CHECK( filled( edges ) == high );
+
+                        U32 higherInside = initial;
+                        draw( marks[1], higherInside );
+                        draw( outlines[first], higherInside );
+                        draw( outlines[second], higherInside );
+                        CHECK( filled( higherInside ) == Config::Stencil::NO_HIGHLIGHT_CHANNEL );
+
+                        U32 interleaved = initial;
+                        draw( marks[first], interleaved );
+                        draw( outlines[first], interleaved );
+                        draw( marks[second], interleaved );
+                        draw( outlines[second], interleaved );
+                        CHECK( filled( interleaved ) == Config::Stencil::NO_HIGHLIGHT_CHANNEL );
+
+                        U32 lateMark = initial;
+                        draw( outlines[first], lateMark );
+                        draw( marks[second], lateMark );
+                        CHECK( filled( lateMark ) == ((first == 1u && high > low) ? high : Config::Stencil::NO_HIGHLIGHT_CHANNEL) );
+
+                        for ( const U32 result : { inside, edges, higherInside, interleaved, lateMark } )
+                        {
+                            CHECK( (result & Config::Stencil::GAME_BITS_MASK) == (initial & Config::Stencil::GAME_BITS_MASK) );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    TEST_CASE( "Selection outranks hover and hover outranks team outlines", "[renderer][highlight]" )
+    {
+        constexpr U8 TEAM = Config::Stencil::TEAM_HIGHLIGHT_CHANNEL_COUNT;
+        CHECK( SelectionComponent::PickHighlightChannel( false, false, Config::Stencil::NO_HIGHLIGHT_CHANNEL ) == Config::Stencil::NO_HIGHLIGHT_CHANNEL );
+        CHECK( SelectionComponent::PickHighlightChannel( false, false, TEAM ) == TEAM );
+        CHECK( SelectionComponent::PickHighlightChannel( false, true, TEAM ) == Config::Stencil::HOVER_HIGHLIGHT_CHANNEL );
+        CHECK( SelectionComponent::PickHighlightChannel( true, true, TEAM ) == Config::Stencil::SELECTION_HIGHLIGHT_CHANNEL );
     }
 
     TEST_CASE( "Vulkan MSAA state defaults to per-pixel shading", "[render_smoke][pipeline][msaa]" )
@@ -2593,6 +3386,10 @@ namespace Divide
             const Pipeline changed{ bakedStates[i] };
             CHECK( VKPipelineCacheKey::From( changed, rendering ) != baseKey );
         }
+        PipelineDescriptor movedAttribute = descriptor;
+        movedAttribute._vertexFormat._attributes[1] = bakedStates[6]._vertexFormat._attributes[0];
+        CHECK( GetHash( movedAttribute ) != GetHash( bakedStates[6] ) );
+        CHECK( Pipeline{ movedAttribute }.vertexFormatHash() != Pipeline{ bakedStates[6] }.vertexFormatHash() );
         CHECK( descriptor != bakedStates[4] );
         CHECK_FALSE( descriptor == bakedStates[4] );
 
@@ -2647,6 +3444,51 @@ namespace Divide
         CHECK( loaded == saved );
     }
 
+    TEST_CASE( "Every render state field is compared, copied and saved", "[renderer][pipeline]" )
+    {
+        RenderStateBlock changed{};
+        // Names every field, so a new one fails to compile here until ForEachField in RenderStateBlock.cpp has it too
+        auto& [colourWrite, zBias, zUnits, tessControlPoints, stencilRef, stencilMask, stencilWriteMask,
+               zFunc, stencilFailOp, stencilPassOp, stencilZFailOp, stencilFunc, cullMode, fillMode,
+               frontFaceCCW, scissorTestEnabled, depthTestEnabled, depthWriteEnabled, stencilEnabled,
+               primitiveRestartEnabled, rasterizationEnabled] = changed;
+        colourWrite.b[2]        = U8_ZERO;
+        zBias                   = 1.f;
+        zUnits                  = 2.f;
+        tessControlPoints       = 3u;
+        stencilRef              = 4u;
+        stencilMask             = 5u;
+        stencilWriteMask        = 6u;
+        zFunc                   = ComparisonFunction::GREATER;
+        stencilFailOp           = StencilOperation::ZERO;
+        stencilPassOp           = StencilOperation::REPLACE;
+        stencilZFailOp          = StencilOperation::INCR;
+        stencilFunc             = ComparisonFunction::ALWAYS;
+        cullMode                = CullMode::FRONT;
+        fillMode                = FillMode::WIREFRAME;
+        frontFaceCCW            = !frontFaceCCW;
+        scissorTestEnabled      = !scissorTestEnabled;
+        depthTestEnabled        = !depthTestEnabled;
+        depthWriteEnabled       = !depthWriteEnabled;
+        stencilEnabled          = !stencilEnabled;
+        primitiveRestartEnabled = !primitiveRestartEnabled;
+        rasterizationEnabled    = !rasterizationEnabled;
+
+        const U32 fields = ChangedFields( changed, RenderStateBlock{} );
+        RenderStateBlock copied{};
+        CopyFields( changed, fields, copied );
+        CHECK( copied == changed );
+        CHECK( FieldAt( changed, &colourWrite.b[3] ) == FieldAt( changed, &colourWrite ) );
+        CHECK( FieldAt( changed, &cullMode ) == ChangedFields( RenderStateBlock{ ._cullMode = CullMode::FRONT }, RenderStateBlock{} ) );
+
+        XML::Document tree;
+        const XML::Node state = tree.root().appendChild( "state" );
+        SaveToXML( changed, state );
+        RenderStateBlock loaded{};
+        CHECK( LoadFromXML( state, loaded ) == fields );
+        CHECK( loaded == changed );
+    }
+
     TEST_CASE( "Vulkan depth-stencil views attach both aspects and sample depth only", "[renderer][render_target][stencil]" )
     {
         TextureDescriptor depthStencil{};
@@ -2689,6 +3531,38 @@ namespace Divide
         const Pipeline positivePipeline{ positiveDescriptor };
         const Pipeline negativePipeline{ negativeDescriptor };
         CHECK( negativePipeline.stateHash() != positivePipeline.stateHash() );
+    }
+
+    TEST_CASE( "Pipelines of different shader programs never share a key", "[render_smoke][pipeline]" )
+    {
+        // A reloaded program often takes a slot near a released one, whose pipelines stay in the cache
+        std::unordered_set<size_t> descriptorKeys;
+        std::unordered_set<size_t> compiledKeys;
+        std::unordered_set<size_t> stateKeys;
+        size_t pipelineCount = 0u;
+
+        PipelineDescriptor descriptor{};
+        descriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
+        for ( const U8 sampleCount : { to_U8( 0u ), to_U8( 4u ) } )
+        {
+            descriptor._multiSampleCount = sampleCount;
+            for ( U32 generation = 0u; generation < 4u; ++generation )
+            {
+                for ( U32 index = 0u; index < 512u; ++index )
+                {
+                    descriptor._shaderProgramHandle = Handle<ShaderProgram>{ ._generation = generation, ._index = index };
+                    const Pipeline pipeline{ descriptor };
+                    descriptorKeys.insert( GetHash( descriptor ) );
+                    compiledKeys.insert( pipeline.compiledPipelineHash() );
+                    stateKeys.insert( pipeline.stateHash() );
+                    ++pipelineCount;
+                }
+            }
+        }
+
+        CHECK( descriptorKeys.size() == pipelineCount );
+        CHECK( compiledKeys.size() == pipelineCount );
+        CHECK( stateKeys.size() == pipelineCount );
     }
 
     TEST_CASE( "Vulkan rebinds retained graphics pipelines when pass compatibility changes", "[render_smoke][pipeline]" )
@@ -3705,6 +4579,83 @@ namespace Divide
         CHECK( commands.commands().empty() );
     }
 
+    TEST_CASE( "Batching keeps viewport and scissor commands that the previous state does not cover", "[renderer][command_buffer]" )
+    {
+        const Rect<I32> area{ 10, 20, 30, 40 };
+        const auto countOf = []( const GFX::CommandBuffer& buffer, const GFX::CommandType type )
+        {
+            return std::ranges::count_if( buffer.commands(), [type]( const GFX::CommandBase* cmd )
+            {
+                return cmd->type() == type;
+            } );
+        };
+
+        // Batching validates the buffer, and a draw needs a pipeline
+        PipelineDescriptor descriptor{};
+        descriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
+        const Pipeline pipeline{ descriptor };
+        GFX::CommandBuffer commands;
+        const auto draw = [&pipeline, &commands]
+        {
+            commands.add<GFX::BindPipelineCommand>()->_pipeline = &pipeline;
+            commands.add<GFX::DrawCommand>()->_drawCommands.emplace_back()._cmd.indexCount = 3u;
+        };
+
+        SECTION( "Each render pass resets them, so every pass keeps its own" )
+        {
+            for ( U8 pass = 0u; pass < 2u; ++pass )
+            {
+                commands.add<GFX::BeginRenderPassCommand>();
+                commands.add<GFX::SetViewportCommand>()->_viewport = area;
+                commands.add<GFX::SetScissorCommand>()->_rect = area;
+                draw();
+                commands.add<GFX::EndRenderPassCommand>();
+            }
+            commands.batch();
+            CHECK( countOf( commands, GFX::CommandType::SET_VIEWPORT ) == 2 );
+            CHECK( countOf( commands, GFX::CommandType::SET_SCISSOR ) == 2 );
+        }
+        SECTION( "A pushed viewport is not the one set before it" )
+        {
+            commands.add<GFX::BeginRenderPassCommand>();
+            commands.add<GFX::SetViewportCommand>()->_viewport = area;
+            commands.add<GFX::PushViewportCommand>()->_viewport = Rect<I32>{ 0, 0, 5, 5 };
+            commands.add<GFX::SetViewportCommand>()->_viewport = area;
+            draw();
+            commands.add<GFX::PopViewportCommand>();
+            commands.add<GFX::EndRenderPassCommand>();
+            commands.batch();
+            CHECK( countOf( commands, GFX::CommandType::SET_VIEWPORT ) == 2 );
+        }
+        SECTION( "Repeats within one pass are still dropped" )
+        {
+            commands.add<GFX::BeginRenderPassCommand>();
+            commands.add<GFX::SetViewportCommand>()->_viewport = area;
+            draw();
+            commands.add<GFX::SetViewportCommand>()->_viewport = area;
+            draw();
+            commands.add<GFX::EndRenderPassCommand>();
+            commands.batch();
+            CHECK( countOf( commands, GFX::CommandType::SET_VIEWPORT ) == 1 );
+        }
+    }
+
+    TEST_CASE( "Commands added after a clear or a batch are still batched", "[renderer][command_buffer]" )
+    {
+        const Rect<I32> area{ 10, 20, 30, 40 };
+        GFX::CommandBuffer commands;
+        commands.clear( "Pooled", 4u );
+
+        commands.add<GFX::SetViewportCommand>()->_viewport = area;
+        commands.add<GFX::SetViewportCommand>()->_viewport = area;
+        commands.batch();
+        CHECK( commands.commands().size() == 1u );
+
+        commands.add<GFX::SetViewportCommand>()->_viewport = area;
+        commands.batch();
+        CHECK( commands.commands().size() == 1u );
+    }
+
     namespace
     {
         template<size_t... Indices>
@@ -3967,6 +4918,108 @@ namespace Divide
         const size_t inner = text.find( "inner" );
         REQUIRE( inner != string::npos );
         CHECK( outer < inner );
+    }
+
+    TEST_CASE( "Command buffer batching joins the draws of neighbouring commands", "[renderer][command_buffer]" )
+    {
+        PipelineDescriptor descriptor{};
+        descriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
+        const Pipeline pipeline{ descriptor };
+        const std::array<PoolHandle, 2u> buffers{ PoolHandle{ 1u, 1u }, PoolHandle{ 2u, 1u } };
+        GFX::CommandBuffer commands;
+        GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( commands );
+        GFX::EnqueueCommand<GFX::BindPipelineCommand>( commands )->_pipeline = &pipeline;
+
+        const auto addDraw = [&commands, &buffers]( const U32 offset, const U32 firstIndex ) -> GenericDrawCommand&
+        {
+            GenericDrawCommand& draw = GFX::EnqueueCommand<GFX::DrawCommand>( commands )->_drawCommands.emplace_back();
+            draw._sourceBuffers      = buffers.data();
+            draw._sourceBuffersCount = to_U16( buffers.size() );
+            draw._commandOffset      = offset;
+            draw._cmd.indexCount     = 3u;
+            draw._cmd.firstIndex     = firstIndex;
+            return draw;
+        };
+        const auto finish = [&commands]() -> const GFX::CommandBuffer::CommandList&
+        {
+            GFX::EnqueueCommand<GFX::EndRenderPassCommand>( commands );
+            commands.batch();
+            CHECK( std::get<0>( commands.validate() ) == GFX::ErrorType::NONE );
+            return commands.commands();
+        };
+
+        // Past the size where the sort stops keeping equal elements in order
+        constexpr U32 drawCount = 64u;
+
+        SECTION( "contiguous offsets submitted out of order become one draw" )
+        {
+            for ( U32 i = 0u; i < drawCount; ++i )
+            {
+                // 37 shares no factor with the draw count, so every offset appears once
+                enableOption( addDraw( 100u + ( i * 37u ) % drawCount, 0u ), CmdRenderOptions::RENDER_INDIRECT );
+            }
+
+            const auto& list = finish();
+            REQUIRE( list.size() == 4u );
+            const auto& draws = list[2]->As<GFX::DrawCommand>()->_drawCommands;
+            REQUIRE( draws.size() == 1u );
+            CHECK( draws.front()._commandOffset == 100u );
+            CHECK( draws.front()._drawCount == drawCount );
+        }
+
+        SECTION( "a gap in the offsets keeps the draws on each side apart" )
+        {
+            for ( const U32 offset : { 7u, 3u, 8u, 2u, 1u } )
+            {
+                enableOption( addDraw( offset, 0u ), CmdRenderOptions::RENDER_INDIRECT );
+            }
+
+            const auto& list = finish();
+            REQUIRE( list.size() == 4u );
+            const auto& draws = list[2]->As<GFX::DrawCommand>()->_drawCommands;
+            REQUIRE( draws.size() == 2u );
+            CHECK( draws[0]._commandOffset == 1u );
+            CHECK( draws[0]._drawCount == 3u );
+            CHECK( draws[1]._commandOffset == 7u );
+            CHECK( draws[1]._drawCount == 2u );
+        }
+
+        SECTION( "draws do not join across another command" )
+        {
+            enableOption( addDraw( 2u, 0u ), CmdRenderOptions::RENDER_INDIRECT );
+            enableOption( addDraw( 1u, 0u ), CmdRenderOptions::RENDER_INDIRECT );
+            GFX::EnqueueCommand<GFX::SetScissorCommand>( commands )->_rect = { 0, 0, 16, 16 };
+            enableOption( addDraw( 4u, 0u ), CmdRenderOptions::RENDER_INDIRECT );
+            enableOption( addDraw( 3u, 0u ), CmdRenderOptions::RENDER_INDIRECT );
+
+            const auto& list = finish();
+            REQUIRE( list.size() == 6u );
+            for ( const auto& [index, offset] : { std::pair{ 2u, 1u }, std::pair{ 4u, 3u } } )
+            {
+                REQUIRE( list[index]->type() == GFX::CommandType::DRAW_COMMANDS );
+                const auto& draws = list[index]->As<GFX::DrawCommand>()->_drawCommands;
+                REQUIRE( draws.size() == 1u );
+                CHECK( draws.front()._commandOffset == offset );
+                CHECK( draws.front()._drawCount == 2u );
+            }
+        }
+
+        SECTION( "direct draws keep their submission order" )
+        {
+            for ( U32 i = 0u; i < drawCount; ++i )
+            {
+                addDraw( 0u, i );
+            }
+
+            const auto& list = finish();
+            REQUIRE( list.size() == 4u );
+            const auto& draws = list[2]->As<GFX::DrawCommand>()->_drawCommands;
+            REQUIRE( draws.size() == drawCount );
+            for ( U32 i = 0u; i < drawCount; ++i )
+            {
+                CHECK( draws[i]._cmd.firstIndex == i );
+            }
+        }
     }
 
     TEST_CASE( "Command buffer copies own readback callbacks independently", "[renderer][command_buffer]" )
@@ -4278,6 +5331,59 @@ namespace Divide
         CHECK( ordinary.pushConstantsCmd()._fastData.dataFlags() == PushConstantsStruct::DataFlags::NONE );
     }
 
+    TEST_CASE( "Render packages keep their node index after their recorded draws are merged", "[renderer][indirection][uniforms]" )
+    {
+        constexpr U64 INDEX_BINDING = _ID( "INDIRECT_DATA_IDX" );
+        const auto storedIndex = []( const RenderPackage& package )
+        {
+            for ( const UniformData::Entry& entry : package.pushConstantsCmd()._uniformData->entries() )
+            {
+                if ( entry._bindingHash == INDEX_BINDING && entry._type != PushConstantType::COUNT )
+                {
+                    U32 stored = U32_MAX;
+                    std::memcpy( &stored, package.pushConstantsCmd()._uniformData->data( entry._range._startOffset ), sizeof( stored ) );
+                    return stored;
+                }
+            }
+            return U32_MAX;
+        };
+
+        UniformDataSnapshots snapshots{ 2u };
+        std::array<RenderPackage, 2u> packages;
+        std::array<GFX::SendPushConstantsCommand, 2u> recorded{};
+        for ( U32 frame = 1u; frame <= 3u; ++frame )
+        {
+            CAPTURE( frame );
+            for ( U32 i = 0u; i < 2u; ++i )
+            {
+                // The second node moves to another slot in the last frame
+                const U32 nodeIndex = i == 0u ? 37u : frame < 3u ? 41u : 5u;
+                SetNodeIndirectionIndex( packages[i], true, nodeIndex );
+                CHECK( packages[i].nodeIndirectionIndex() == nodeIndex );
+                CHECK( storedIndex( packages[i] ) == nodeIndex );
+
+                recorded[i] = RecordPushConstants( packages[i], snapshots, frame );
+            }
+
+            // Merging empties the uniforms of the second command
+            REQUIRE( GFX::Merge( &recorded[0], &recorded[1] ) );
+            CHECK( recorded[1]._uniformData->entries().empty() );
+            CHECK( packages[1].pushConstantsCmd()._uniformData->contains( INDEX_BINDING ) );
+        }
+
+        // A node that starts to carry its index in the instance data drops the uniform, and gets it back afterwards
+        SetNodeIndirectionIndex( packages[0], false, 37u );
+        CHECK_FALSE( packages[0].pushConstantsCmd()._uniformData->contains( INDEX_BINDING ) );
+        CHECK( packages[0].nodeIndirectionIndex() == NodeIndirectionData::INVALID_IDX );
+        SetNodeIndirectionIndex( packages[0], true, 37u );
+        CHECK( storedIndex( packages[0] ) == 37u );
+
+        // Clearing a package keeps its uniforms, so the index stays known
+        Clear( packages[0] );
+        SetNodeIndirectionIndex( packages[0], true, 37u );
+        CHECK( storedIndex( packages[0] ) == 37u );
+    }
+
     TEST_CASE( "Buffer metrics support concurrent allocation accounting and snapshots", "[renderer][threading][metrics]" )
     {
         PerformanceMetrics metrics;
@@ -4382,6 +5488,18 @@ namespace Divide
                                                 { 0u, 2u }, range ) );
         CHECK_FALSE( Texture::GetViewLayerRange( TextureType::TEXTURE_2D_ARRAY, TextureType::TEXTURE_2D_ARRAY, 8u,
                                                 { 0u, 0u }, range ) );
+    }
+
+    TEST_CASE( "Only a request for every layer covers a whole texture", "[renderer][texture]" )
+    {
+        CHECK( Texture::CoversAllLayers( 8u, { 0u, ALL_LAYERS } ) );
+        CHECK( Texture::CoversAllLayers( 8u, { 0u, 8u } ) );
+        CHECK( Texture::CoversAllLayers( 1u, { 0u, 1u } ) );
+        // The first layer alone must leave the rest of the array untouched.
+        CHECK_FALSE( Texture::CoversAllLayers( 8u, { 0u, 1u } ) );
+        CHECK_FALSE( Texture::CoversAllLayers( 8u, { 0u, 7u } ) );
+        CHECK_FALSE( Texture::CoversAllLayers( 8u, { 3u, 1u } ) );
+        CHECK_FALSE( Texture::CoversAllLayers( 8u, { 1u, ALL_LAYERS } ) );
     }
 
     TEST_CASE( "RenderTarget attachment descriptors stay clean across resize and MSAA transitions", "[render_smoke][render_target]" )
@@ -5528,15 +6646,8 @@ namespace Divide
     {
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
-                                                ( "divide-vma-config-" + std::to_string( suffix ) );
-        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( ResourcePath{ directory } );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-vma-config" };
+        const std::filesystem::path directory = temporary._path.fileSystemPath();
         const ResourcePath path{ directory.string() };
         {
             std::ofstream missing{ directory / "missing.xml" };
@@ -5893,6 +7004,40 @@ namespace Divide
             CHECK( noError == (debug ? 0 : 1) );
             CHECK( ((flags & SDL_GL_CONTEXT_DEBUG_FLAG) != 0) == debug );
         }
+    }
+
+    TEST_CASE( "Debug views are only listed while available", "[render_smoke][debug_views]" )
+    {
+        const auto listed = []( const DebugViewRegistry& registry )
+        {
+            vector<std::tuple<string, I16, I16, bool>> names;
+            registry.getNames( names );
+            return names;
+        };
+
+        DebugViewRegistry registry;
+        bool playing = false;
+
+        const DebugView_ptr conditional = std::make_shared<DebugView>();
+        conditional->_name = "conditional";
+        conditional->_availability = [&playing]() { return playing; };
+        registry.add( conditional );
+        conditional->_enabled = true;
+
+        const DebugView_ptr always = std::make_shared<DebugView>();
+        always->_name = "always";
+        registry.add( always );
+
+        REQUIRE( listed( registry ).size() == 1u );
+        CHECK( std::get<0>( listed( registry ).front() ) == "always" );
+
+        playing = true;
+        REQUIRE( listed( registry ).size() == 2u );
+        CHECK( std::get<0>( listed( registry ).front() ) == "conditional" );
+        CHECK( std::get<3>( listed( registry ).front() ) );
+
+        playing = false;
+        CHECK( listed( registry ).size() == 1u );
     }
 
     TEST_CASE( "Removed debug views retain queued uniform data until frame flush", "[render_smoke][debug_views]" )

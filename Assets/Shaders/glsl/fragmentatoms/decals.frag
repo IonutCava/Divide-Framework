@@ -49,6 +49,10 @@ DESCRIPTOR_SET_RESOURCE(PER_FRAME, DECAL_COLOUR_ARRAY) uniform sampler2DArray de
 DESCRIPTOR_SET_RESOURCE(PER_FRAME, DECAL_NORMAL_ARRAY) uniform sampler2DArray decalNormalArray;
 DESCRIPTOR_SET_RESOURCE(PER_FRAME, DECAL_SURFACE_ARRAY) uniform sampler2DArray decalSurfaceArray;
 
+#include "decalParallax.frag"
+
+#define DECAL_HAS_HEIGHT (1u << 24u)
+#define DECAL_PROJECTED_NORMAL (1u << 26u)
 #define DECAL_NO_LAYER 255u
 #define DECAL_CHANNEL_ALBEDO 0u
 #define DECAL_CHANNEL_NORMAL 1u
@@ -124,13 +128,37 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
             continue;
         }
 
-        const vec2 uv = DecalSubRectUV(DecalBoxUV(local), record._uvScaleOffset);
+        vec2 uv = DecalSubRectUV(DecalBoxUV(local), record._uvScaleOffset);
         const vec2 dUVdx = DecalUVGradient(row0, row1, row2, positionDx, record._uvScaleOffset);
         const vec2 dUVdy = DecalUVGradient(row0, row1, row2, positionDy, record._uvScaleOffset);
 
         const uint colourLayer = definition._layers & 0xFFu;
         const uint normalLayer = (definition._layers >> 8u) & 0xFFu;
         const uint surfaceLayer = (definition._layers >> 16u) & 0xFFu;
+
+        if (dvd_ParallaxQuality > 0 && normalLayer != DECAL_NO_LAYER && (definition._layers & DECAL_HAS_HEIGHT) != 0u)
+        {
+            const vec3 toEye = dvd_ProjectionMatrix[2][3] == 0.f ? dvd_InverseViewMatrix[2].xyz * cameraDistance
+                                                                  : dvd_CameraPosition - positionW;
+            const ParallaxHit hit = decalParallaxHit( uv,                             //uv
+                                                      dUVdx,                          //dx
+                                                      dUVdy,                          //dy
+                                                      record._uvScaleOffset,          //cell
+                                                      definition._parallax,           //settings
+                                                      positionDx,                     //px
+                                                      positionDy,                     //py
+                                                      toEye,                          //toEye
+                                                      cameraDistance,                 //distanceToEye
+                                                      normalLayer,                    //layer
+                                                      colourLayer != DECAL_NO_LAYER,  //hasColour
+                                                      surfaceLayer != DECAL_NO_LAYER, //hasSurface
+                                                      dvd_ParallaxQuality );          //quality
+            if (hit._clipped)
+            {
+                continue;
+            }
+            uv = hit._uv;
+        }
 
         vec4 colour = vec4(1.f);
         if (colourLayer != DECAL_NO_LAYER)
@@ -150,20 +178,30 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
                                         DecalChannelBlendMode(definition, DECAL_CHANNEL_ALBEDO));
         }
 
+        const float normalWeight = opacity * DecalChannelStrength(definition, DECAL_CHANNEL_NORMAL);
+        vec3 tangentNormal = vec3(0.f, 0.f, 1.f);
         if (normalLayer != DECAL_NO_LAYER)
         {
             const vec4 normalTexel = textureGrad(decalNormalArray, vec3(uv, float(normalLayer)), dUVdx, dUVdy);
             const vec2 normalXY = normalTexel.rg * 2.f - 1.f;
-            const vec3 tangentNormal = vec3(normalXY, sqrt(Saturate(1.f - dot(normalXY, normalXY))));
-            const float normalWeight = opacity * DecalChannelStrength(definition, DECAL_CHANNEL_NORMAL);
-            if (normalWeight > 0.f)
+            tangentNormal = vec3(normalXY, sqrt(Saturate(1.f - dot(normalXY, normalXY))));
+            result._roughness = DecalFold1(result._roughness, normalTexel.b, opacity * DecalChannelStrength(definition, DECAL_CHANNEL_ROUGHNESS),
+                                           DecalChannelBlendMode(definition, DECAL_CHANNEL_ROUGHNESS));
+        }
+        if (normalWeight > 0.f)
+        {
+            // A projected sheet flattens the receiver even without a normal texture
+            if ((definition._layers & DECAL_PROJECTED_NORMAL) != 0u)
+            {
+                normalW = DecalProjectedNormal(receiverNormalW, normalW, DecalAxis(row0), DecalAxis(row1), DecalAxis(row2), tangentNormal, normalWeight);
+                normalChanged = true;
+            }
+            else if (normalLayer != DECAL_NO_LAYER)
             {
                 const DecalTangentFrame frame = DecalBuildTangentFrame(normalW, DecalAxis(row0), DecalAxis(row1));
                 normalW = DecalBlendNormal(frame, tangentNormal, normalWeight);
                 normalChanged = true;
             }
-            result._roughness = DecalFold1(result._roughness, normalTexel.b, opacity * DecalChannelStrength(definition, DECAL_CHANNEL_ROUGHNESS),
-                                           DecalChannelBlendMode(definition, DECAL_CHANNEL_ROUGHNESS));
         }
 
         if (surfaceLayer != DECAL_NO_LAYER)

@@ -19,10 +19,16 @@ For source locations, use the [component map](Architecture/index.md).
 | Generated node | A scene graph node that a model creates for its own hierarchy on load. Saves mark it `generated="true"`, and loading applies the saved state to the model's node instead of creating another. |
 | `SGNComponent` | An ECS component attached to a scene graph node. |
 | Scene View | The editor viewport for the active scene. |
+| Gameplay camera | A player's camera, or the scene's override for it. Only gameplay writes it. |
+| Display camera | The camera a view renders and picks through: the editor camera while editing, otherwise the gameplay camera. |
 | Solution Explorer | The editor's tree of scene objects. |
 | `PXDevice` | The engine's physics service. |
-| Physics play tools | The editor build's tool for dragging, poking and spawning physics bodies in a running scene (`PhysicsPlayTools`). |
+| Non-blocking body | A simulated physics body that only static bodies stop, not moving platforms or doors, and that ray queries miss unless asked for it (`GROUP_NON_BLOCKING`). |
+| Ragdoll | A set of physics bodies held together by joints, which falls limp and never affects gameplay (`PhysicsRagdoll`). |
+| Physics play tools | The editor build's tool for dragging, poking and spawning physics bodies in a running scene that opts in (`PhysicsPlayTools`). |
 | Selection pick | A point or rectangle query that finds the nodes a player or the editor can select, with collision shapes hiding what is behind them (`SelectionPicker`). |
+| Highlight channel | The outline colour of a node: hover, selection or one a game assigns, such as a team (`Config::Stencil`). |
+| Unique material | A material that "Apply to all" on another object leaves alone (`Material::unique`). |
 | `SFXDevice` | The engine's sound and music service. |
 | `Script` | An isolated Luau environment for a script and its engine bindings. |
 
@@ -32,7 +38,12 @@ For source locations, use the [component map](Architecture/index.md).
 |---|---|
 | Fixed tick | One simulation interval, independent of the number of images displayed. |
 | Game time | The simulation clock, which can pause while application time advances. |
+| Simulation state | Stopped, Playing or Paused. Stopped and Paused are editor edit states; Stopped shows the scene defaults. |
+| Scene defaults | The authored scene: its XML plus every editor edit, never simulated values. |
+| Simulation baseline | A scene's stored defaults while its simulation runs. |
+| Simulation reset | Restoring a scene to its defaults in place, at the next frame start. |
 | Present | One displayed frame counted by the smoke runner. |
+| Input script | The `.inputscript` text form of recorded or authored keyboard and mouse input, replayed through the Kernel one fixed tick at a time. |
 | Frame arena | Temporary storage whose lifetime ends at its owner's next arena reset. |
 | Frame in flight | A submitted frame whose GPU work may still use its resources. |
 | Mid-frame allocation gate | The smoke check for allocation tracking coverage and disallowed allocations during measured frames. |
@@ -68,10 +79,12 @@ For source locations, use the [component map](Architecture/index.md).
 | `RenderBin` | A group of render items with a common ordering policy. |
 | `RenderPackage` | The draw or compute work and associated state prepared for submission. |
 | `GFXRTPool` | The graphics device's render target pool. |
+| `PlanarReflector` | Renders the scene mirrored about a plane into a planar reflection target, for water, mirrors and other flat reflectors. |
 | `DecalPool` | A scene's collection of projected decals and their shared definitions. |
 | Decal definition | The appearance and priority shared by a set of decals, described in one descriptor file. |
 | Decal placement | One oriented projection box that references a decal definition. |
 | `DecalComponent` | A scene node component that places one authored decal at the node's transform. |
+| Heat haze volume | A box or sphere of shimmering air that bends the picture behind it (`HeatHazeComponent`). |
 | Reveal | The transition from the startup splash to the scene. |
 | Diagnostic run | A targeted smoke run for investigation or a quick PR check. |
 | Acceptance run | A full smoke run for merge validation under normal rendering conditions. |

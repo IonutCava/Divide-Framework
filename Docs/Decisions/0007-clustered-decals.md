@@ -2,7 +2,7 @@
 
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 
-Adopted for [storage, culling, surface shading and authored decals](../Architecture/index.md#rendering). Editor authoring tools and runtime spawning remain design intent.
+Adopted for [storage, culling, surface shading, authored decals and their editor fields](../Architecture/index.md#rendering). The [shared picker](0015-selection-picking.md) uses the same oriented box as the editor gizmo. Runtime spawning remains design intent.
 
 ## Context
 
@@ -14,9 +14,9 @@ Let each scene own its decals. Keep placement rules and projection maths indepen
 
 At both view and cluster limits, keep higher priorities first and favour newer decals on ties. Skip decals on failed uploads to avoid stale projections.
 
-Describe each definition in its own descriptor under `Assets/Decals/`, shared by every project, and load the descriptors a scene names once at scene load. Cook their textures like other textures, without normal-map processing, into one fixed-size array per layer kind. Show broken or missing content as a placeholder and keep loading. Author placements as components on scene nodes, so scene data saves and loads them and the node transform is the box. Write component changes into the store from one thread after each fixed step's transforms. Register new placements in scene-graph path order, because parallel loading can change creation order.
+Describe each definition in its own descriptor under `Assets/Decals/`, shared by every project, and load the descriptors a scene names once at scene load. Cook their textures like other textures, without normal-map processing, into one fixed-size array per layer kind. Show broken or missing content as a placeholder and keep loading. Author placements as components on scene nodes, so scene data saves and loads them and the node transform is the box. Write component changes into the store from one thread after each fixed step's transforms. Register new placements in scene-graph path order, because parallel loading can change creation order. In editor builds, load a definition the scene did not start with when a placement first names it, on an asset loader thread, and add it after the loaded ones so their indices stay valid. Loaded definitions stay loaded until the scene reloads.
 
-Project boxes along [local −Z](0001-world-conventions.md) in forward colour passes. Blend lower priorities first, oldest first within a priority. Use texture arrays for portability across both backends. Set receiver masks per material and require skinned surfaces to opt in. Keep trees, grass, water, particles and sky out of decal shading.
+Project boxes along [local −Z](0001-world-conventions.md) in forward colour passes. Blend lower priorities first, oldest first within a priority. Use texture arrays for portability across both backends. Set receiver masks per material and require skinned surfaces to opt in. Give the solid parts of trees and undergrowth a layer of their own, so only definitions that name it reach them. Keep leaves, grass, water, particles and sky out of decal shading.
 
 ## Future intent
 
@@ -24,4 +24,4 @@ Order spawn requests on the fixed tick by stable caller keys because parallel lo
 
 ## Consequences
 
-Fixed lists trade memory for predictable work. Shared materials share acceptance. World projections can slide on animated meshes. Shading only in forward colour passes leaves decal detail out of depth, SSAO and screen-space reflections. Target zero steady-state allocations and at most 1 ms on minimum-tier GPUs at 1080p low settings with 256 visible decals.
+Fixed lists trade memory for predictable work. Shared materials share acceptance. World projections can slide on animated meshes, and on trunks by as much as the wind bends them at that height. Shading only in forward colour passes leaves decal detail out of depth, SSAO and screen-space reflections. Target zero steady-state allocations and at most 1 ms on minimum-tier GPUs at 1080p low settings with 256 visible decals.

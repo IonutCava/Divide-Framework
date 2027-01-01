@@ -39,12 +39,9 @@ namespace Divide::Animation
         /// Where one joint can be in model space
         struct JointReach
         {
-            /// Model transform, if the joint never moves
-            mat4<F32> _model{ MAT4_IDENTITY };
-            /// Around every position of the joint
-            BoundingBox _positions{};
-            /// Largest factor by which the joint and its ancestors can scale a distance
-            F32 _scale{ 1.f };
+            mat4<F32> _model{ MAT4_IDENTITY }; ///< Model transform for a fixed joint
+            BoundingBox _positions{};          ///< All possible positions of the joint
+            F32 _scale{ 1.f };                 ///< Maximum scale through the parent chain
             bool _isFixed{ false };
         };
 
@@ -108,6 +105,36 @@ namespace Divide::Animation
             }
             return ret;
         }
+
+        /// Upper limits for a point while a blend weight goes from 0 to 1. The rates are per unit of weight.
+        struct PointMotion
+        {
+            F32 _distance{ 0.f }; ///< From the origin
+            F32 _speed{ 0.f };
+            F32 _acceleration{ 0.f };
+        };
+
+        /// From a joint's space to its parent's, while the joint blends between two transforms
+        [[nodiscard]] PointMotion ThroughJoint( const PointMotion& point, const JointTransform& from, const JointTransform& to ) noexcept
+        {
+            const F32 scale        = std::max( LargestComponent( from._scale ), LargestComponent( to._scale ) );
+            const F32 scaleSpeed   = LargestComponent( to._scale - from._scale );
+            const F32 distance     = scale * point._distance;
+            const F32 speed        = scale * point._speed + scaleSpeed * point._distance;
+            const F32 acceleration = scale * point._acceleration + 2.f * scaleSpeed * point._speed;
+
+            // A normalised lerp turns fastest halfway, at four times the tangent of a quarter of the whole angle
+            const float4 start  = from._rotation._elements;
+            const float4 end    = to._rotation._elements * (from._rotation.dot( to._rotation ) < 0.f ? -1.f : 1.f);
+            const F32 turnSpeed = 4.f * (end - start).length() / (end + start).length();
+
+            return
+            {
+                ._distance     = distance + std::max( from._translation.length(), to._translation.length() ),
+                ._speed        = speed + turnSpeed * distance + (to._translation - from._translation).length(),
+                ._acceleration = acceleration + 2.f * turnSpeed * speed + turnSpeed * turnSpeed * distance
+            };
+        }
     } // namespace
 
     bool SkinBounds::hasHitVolumes() const noexcept
@@ -118,11 +145,10 @@ namespace Divide::Animation
         } );
     }
 
-    SkinBoundsBuilder::SkinBoundsBuilder( const std::span<const mat4<F32>> inverseBind, const bool useDualQuaternions )
+    SkinBoundsBuilder::SkinBoundsBuilder( const std::span<const mat4<F32>> inverseBind )
         : _inverseBind( InvertibleOrIdentity( inverseBind ) )
         , _bind( Inverses( _inverseBind ) )
         , _joints( std::span<const mat4<F32>>{ _inverseBind.data(), _inverseBind.size() } )
-        , _useDualQuaternions( useDualQuaternions )
     {
         _unskinned.reset();
     }
@@ -141,8 +167,7 @@ namespace Divide::Animation
             return;
         }
 
-        // With no weights the shader's dual quaternion is the identity, but its blended matrix is zero
-        _unskinned.add( _useDualQuaternions ? position : VECTOR3_ZERO );
+        _unskinned.add( position );
     }
 
     void SkinBoundsBuilder::finish( const F32 padding, const std::span<const U64> hitTags, SkinBounds& boundsOut )
@@ -189,37 +214,46 @@ namespace Divide::Animation
         return ret;
     }
 
+    BoundingBox TweenSkinBounds( const SkinBounds& bounds,
+                                 const Skeleton& skeleton,
+                                 const SkinnedPose& from,
+                                 const SkinnedPose& to ) noexcept
+    {
+        const std::span<const JointIndex> parents       = skeleton.parents();
+        const std::span<const JointIndex> paletteJoints = skeleton.paletteJoints();
+        const std::span<const mat4<F32>> inverseBind    = skeleton.inverseBind();
+        DIVIDE_ASSERT( from._local.size() == parents.size() && to._local.size() == parents.size() );
+
+        BoundingBox ret = bounds._unskinned;
+        for ( const SkinBounds::Entry& entry : bounds._entries )
+        {
+            const U32 palette = entry._paletteIndex;
+            DIVIDE_ASSERT( palette < from._palette.size() && palette < to._palette.size() );
+
+            BoundingBox inJoint, box, last;
+            inJoint.transform( entry._box, entry._bind * inverseBind[palette] );
+            box.transform( entry._box, entry._bind * from._palette[palette] );
+            last.transform( entry._box, entry._bind * to._palette[palette] );
+            box.add( last );
+
+            PointMotion motion{ ._distance = FarthestDistance( inJoint ) };
+            for ( JointIndex joint = paletteJoints[palette]; joint != INVALID_JOINT; joint = parents[joint] )
+            {
+                motion = ThroughJoint( motion, from._local[joint], to._local[joint] );
+            }
+            // A path strays from the straight line between its ends by at most an eighth of its largest acceleration
+            Inflate( box, motion._acceleration / 8.f );
+            ret.add( box );
+        }
+
+        Inflate( ret, bounds._padding );
+        return ret;
+    }
+
     BoundingBox ClipSkinBounds( const SkinBounds& bounds, const Skeleton& skeleton, const AnimationClip& clip )
     {
-        PoseEvaluator evaluator;
-        const auto boundsAt = [&]( const ClipCursor& cursor )
-        {
-            const PoseLayer layer{ ._current = { ._clip = &clip, ._cursor = cursor, ._weight = 1.f } };
-            evaluator.evaluate( skeleton, { &layer, 1u } );
-            return PoseSkinBounds( bounds, evaluator.palette() );
-        };
-
-        BoundingBox from = boundsAt( {} );
-        BoundingBox ret  = from;
-        F32 overshoot    = 0.f;
-        for ( U32 sample = 1u; sample < clip.sampleCount(); ++sample )
-        {
-            const BoundingBox to     = boundsAt( { ._from = sample, ._to = sample } );
-            const BoundingBox middle = boundsAt( { ._from = sample - 1u, ._to = sample, ._weight = 0.5f } );
-            // Limbs swing past the straight line between two samples, most of all halfway. What is left between the poses that are
-            // measured here is a fraction of the largest such step.
-            for ( U8 axis = 0u; axis < 3u; ++axis )
-            {
-                overshoot = std::max( { overshoot,
-                                        std::min( from._min[axis], to._min[axis] ) - middle._min[axis],
-                                        middle._max[axis] - std::max( from._max[axis], to._max[axis] ) } );
-            }
-            ret.add( to );
-            ret.add( middle );
-            from = to;
-        }
-        Inflate( ret, overshoot );
-        return ret;
+        // Rotating limbs can reach an extreme anywhere between consecutive samples.
+        return BlendSkinBounds( bounds, skeleton, { &clip, 1u } );
     }
 
     BoundingBox BlendSkinBounds( const SkinBounds& bounds, const Skeleton& skeleton, const std::span<const AnimationClip> clips )

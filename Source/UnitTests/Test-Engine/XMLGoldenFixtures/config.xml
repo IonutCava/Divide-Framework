@@ -73,6 +73,7 @@
 		<simSpeed>1</simSpeed>
 		<cameraViewDistance>1000</cameraViewDistance>
 		<horizontalFOV>90</horizontalFOV>
+		<splitScreenLayout>0</splitScreenLayout>
 	</runtime>
 	<GUI>
 		<CEGUI>
@@ -85,8 +86,6 @@
 		<textureQuality>1</textureQuality>
 		<!-- higher => better (less tilling, more parallax effects, etc) -->
 		<detailLevel>2</detailLevel>
-		<!-- higher => better -->
-		<parallaxMode>0</parallaxMode>
 		<!-- The following debug settings work in cascade mode. The topmost enabled option is the only one considered-->
 		<wireframe>false</wireframe>
 		<showNormals>false</showNormals>
@@ -95,6 +94,10 @@
 		<showBlendMap>false</showBlendMap>
 	</terrain>
 	<rendering>
+		<parallax>
+			<!-- Display mesh and terrain relief. 0 off, 1 low, 2 high. -->
+			<quality>0</quality>
+		</parallax>
 		<MSAASamples>4</MSAASamples>
 		<maxAnisotropicFilteringLevel>16</maxAnisotropicFilteringLevel>
 		<!-- Environment probe resolution. Clamped between 16 and 4096 and rounded to a power of 2 -->
@@ -112,7 +115,6 @@
 			<enabled>true</enabled>
 			<decalsPerCluster>32</decalsPerCluster>
 			<visibleCap>1024</visibleCap>
-			<parallaxQuality>2</parallaxQuality>
 		</decals>
 		<enableFog>true</enableFog>
 		<fogDensity>0.0700000003</fogDensity>
@@ -165,6 +167,16 @@
 				<debugFocus>false</debugFocus>
 				<!-- Manual dof calculation -->
 				<manualDoF>false</manualDoF>
+				<!-- STANDARD: an even blur. BOKEH: bright points open into discs in the shape of the lens -->
+				<blurType>STANDARD</blurType>
+				<!-- BOKEH: how much bright points win over darker surroundings, 0 to 1 -->
+				<highlights>0.5</highlights>
+				<!-- BOKEH: how much brighter discs are at their edge, 0 to 1 -->
+				<discRim>0</discRim>
+				<!-- BOKEH: how much discs narrow towards the corners of the view, 0 to 1 -->
+				<catEye>0</catEye>
+				<!-- BOKEH: aperture blades, 5 to 8, or 0 for round discs -->
+				<blades>0</blades>
 			</dof>
 			<ssr>
 				<enabled>true</enabled>
@@ -233,6 +245,15 @@
 					<FadeDistance>0.99000001</FadeDistance>
 				</HalfRes>
 			</ssao>
+			<screenSpaceShadows>
+				<enabled>true</enabled>
+				<sampleCount>24</sampleCount>
+				<rayCount>6</rayCount>
+				<strength>0.75</strength>
+				<reach>0.349999994</reach>
+				<thickness>0.0500000007</thickness>
+				<fadeDistance>30</fadeDistance>
+			</screenSpaceShadows>
 		</postFX>
 		<shadowMapping>
 			<enabled>true</enabled>

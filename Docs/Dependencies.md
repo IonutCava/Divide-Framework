@@ -34,8 +34,15 @@ below.
 | `sse2neon` | https://github.com/DLTcollab/sse2neon | `92f6de174717aef09033ad21568d5bb9e5470404` (`v1.9.1`) | MIT (`LICENSE`) | `sse2neon.h` |
 | `imgui-node-editor` | https://github.com/thedmd/imgui-node-editor | `c24a8a80484568ce85bd92cfcb5c24646b951ac4` (`v0.9.3`) | MIT (`LICENSE`) | Four implementation files and their headers |
 
-When updating SimpleFileWatcher, retain the [Linux destructor fix](../Source/ThirdParty/SimpleFileWatcher/source/FileWatcherLinux.cpp)
-that closes the inotify descriptor when a directory watcher shuts down.
+SimpleFileWatcher has these local changes. Retain them when updating it. The
+[watcher tests](../Source/UnitTests/Test-Platform/FileWatcherTests.cpp) cover the last three.
+
+- [Linux](../Source/ThirdParty/SimpleFileWatcher/source/FileWatcherLinux.cpp): the destructor closes the inotify descriptor.
+- Linux: events of a removed watch are skipped, and a listener can remove its own watch.
+- [Windows](../Source/ThirdParty/SimpleFileWatcher/source/FileWatcherWin32.cpp): a watch is freed only after its last callback has
+  run, also when a listener or another watcher removes it. An assert checks that this happens on the thread that added it.
+- Windows: a watch goes on after more changes than its buffer holds and reports them through the new
+  `FileWatchListener::handleMissedChanges` in [FileWatcher.h](../Source/ThirdParty/SimpleFileWatcher/include/FileWatcher/FileWatcher.h).
 
 ## Patched vcpkg ports
 
@@ -64,6 +71,18 @@ mixing it ([SDL_mixer#869](https://github.com/libsdl-org/SDL_mixer/issues/869)).
 3.2.4 read a track's format and spatialisation without that lock while other
 threads changed them.
 
+## Project icons
+
+The following project icons are unmodified 3D PNGs from
+[Microsoft Fluent Emoji](https://github.com/microsoft/fluentui-emoji/tree/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets)
+under the [MIT licence](../Projects/FluentEmoji-LICENSE.txt). Include the notice when redistributing them.
+
+| Project | Upstream file |
+|---|---|
+| [Feature Tests](../Projects/Feature%20Tests/icon.png) | `Test tube/3D/test_tube_3d.png` |
+| [Games](../Projects/Games/icon.png) | `Video game/3D/video_game_3d.png` |
+| [Rendering Experiments](../Projects/Rendering%20Experiments/icon.png) | `Artist palette/3D/artist_palette_3d.png` |
+
 ## Legacy character assets
 
 - [Bob](../Assets/Models/bob.source.txt) by Ken Beyer (kat), © 2009 KatsBits.
@@ -74,6 +93,35 @@ threads changed them.
   Compared with the [Irrlicht sample](https://github.com/zaki/irrlicht/blob/97472da9c22ae4a49dfcefb9da5156601fa6a82a/media/dwarf-Read-Me.txt),
   `dwarf.x` has different material data and two additional animation sets.
   The mesh geometry and `dwarf.jpg` match.
+
+## Grass card textures
+
+- `Assets/MiscImages/grass_knee_{dense,tall,short,mixed}.png` are composed from the
+  [Grass Medium 02](https://polyhaven.com/a/grass_medium_02) blade atlas by Rico Cilliers (Poly Haven,
+  [CC0](https://polyhaven.com/license)): its 1k diffuse, dry diffuse and alpha maps. The cards are for knee-height
+  grass, drawn three to three and a half times as wide as they are high. Blades were cut out, tinted and arranged
+  into clumps of 275 to 560 on a canvas of each card's drawn shape, 512 texels high. Blade tips follow an uneven
+  skyline that falls towards the card's ends. Each canvas was narrowed to 1024x512 with alpha-weighted colour, and
+  alpha was scaled so as many texels pass the alpha test as before. The blades were then darkened towards the root
+  and to two thirds of their brightness in linear light, and their colour was spread into transparent texels.
+- `Assets/MiscImages/grass_knee_*_normal.png` and `grass_knee_*_orm.png` place the same blades from that
+  atlas's 1k OpenGL normal, roughness and ambient occlusion maps. The normals follow each blade's mirror and
+  lean. The packed maps hold occlusion in red, roughness in green and no metalness in blue.
+- `Assets/MiscImages/meadow_clutter_{yellow,pale,weeds,dry}.png` and their `_normal.png` and `_orm.png` maps are
+  composed the same way, each on a canvas of its own drawn shape (2.4 to 3.6 times as wide as high), from the 1k
+  diffuse, alpha or opacity, OpenGL normal, roughness and ambient occlusion maps of these Poly Haven atlases, all
+  [CC0](https://polyhaven.com/license). Shrub Sorrel 01 ships no occlusion map, so
+  its pieces use full occlusion. Flower heads were desaturated and lightened, leaves tinted, the dead leaves and
+  blades browned, and the stalks drawn in. The grass blades in them are darkened as on the grass cards.
+
+  | Card | Atlas | Authors | Pieces used |
+  |---|---|---|---|
+  | `yellow` | [Dandelion 01](https://polyhaven.com/a/dandelion_01) | Rob Tuytel, Rico Cilliers | Flower heads, leaves |
+  | `yellow` | [Celandine 01](https://polyhaven.com/a/celandine_01) | Rob Tuytel, Rico Cilliers | Flower heads, leaves |
+  | `pale`, `dry` | [Periwinkle Plant](https://polyhaven.com/a/periwinkle_plant) | Amal Kumar | Flower heads, yellowed leaves |
+  | `pale`, `weeds` | [Shrub Sorrel 01](https://polyhaven.com/a/shrub_sorrel_01) | Rico Cilliers | Petals, trefoil leaves |
+  | `weeds`, `dry` | [Weed Plant 02](https://polyhaven.com/a/weed_plant_02) | Rob Tuytel, Rico Cilliers | Broad leaves, dead leaf |
+  | all | [Grass Medium 02](https://polyhaven.com/a/grass_medium_02) | Rico Cilliers | Green and dry blades |
 
 ## Terrain ground textures
 

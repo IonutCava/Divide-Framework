@@ -43,11 +43,15 @@ namespace Divide {
 
         for (AnimationComponent* comp : _componentCache)
         {
-            if ( !comp->_characterSettingsApplied )
+            if ( _simulating && !comp->_simulationStart )
             {
-                // Runs once the scene has loaded, so the character root's settings have been read from XML
+                comp->capturePlayback();
+            }
+            else if ( !comp->_characterSettingsApplied )
+            {
                 comp->applyCharacterRootSettings();
             }
+            comp->joinLivePose();
 
             if (comp->animationIndex() == U32_MAX)
             {
@@ -81,6 +85,7 @@ namespace Divide {
 
                 if ( comp->animationIndex() != U32_MAX )
                 {
+                    comp->_holdingFrame   = false;
                     comp->_sampledReverse = comp->playInReverse();
                     comp->_frameIndex     = animator->frameIndexForTimeStamp( comp->animationIndex(),
                                                                               timeStampSec,
@@ -214,6 +219,58 @@ namespace Divide {
         }
 
         return false;
+    }
+
+    void AnimationSystem::onSimulationBegin() noexcept
+    {
+        _simulating = true;
+        refreshComponentCache();
+        for ( AnimationComponent* comp : _componentCache )
+        {
+            comp->capturePlayback();
+        }
+    }
+
+    void AnimationSystem::onSimulationReset()
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+        _simulating = false;
+        refreshComponentCache();
+        for ( AnimationComponent* comp : _componentCache )
+        {
+            if ( comp->parentSGN()->isDetached() )
+            {
+                continue;
+            }
+
+            if ( comp->_simulationStart )
+            {
+                const auto& start = *comp->_simulationStart;
+                comp->playAnimations( start._playing );
+                comp->setPlaybackDirection( start._reverse );
+                comp->animationSpeed( start._speed );
+                comp->timeOffset( start._offset );
+                const U32 startIndex = start._clip == U32_MAX ? 0u : start._clip;
+                if ( comp->animationIndex() != U32_MAX && comp->animationIndex() != startIndex )
+                {
+                    comp->playAnimation( startIndex );
+                }
+                comp->_simulationStart.reset();
+            }
+
+            if ( comp->_blendedPose != nullptr || comp->_livePose != nullptr )
+            {
+                comp->leaveSuppliedPoses();
+                comp->markLocalChange();
+            }
+            // Every sibling is switched back by this loop, so a pending change must not fan out again
+            comp->_resyncAllSiblings = false;
+            comp->resetTimers( 0.0 );
+
+            DIVIDE_UNUSED( comp->takeAnimationChange() );
+            UpdatePoseBounds( *comp );
+        }
     }
 
     void AnimationSystem::toggleAnimationState(const bool state) noexcept

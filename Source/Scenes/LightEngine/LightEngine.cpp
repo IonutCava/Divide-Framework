@@ -26,6 +26,7 @@
 #include "ECS/Components/Headers/PointLightComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -52,7 +53,7 @@ namespace
     const float3 g_bindingCheckEmission(0.25f, 0.5f, 2.f);
     constexpr F32 g_bindingCheckParallax = 0.375f;
     // A queued deletion is marked at the next frame end and leaves the graph in the following fixed
-    // step's scene update; a frame runs at most a few fixed steps (Kernel's MAX_FRAME_SKIP), so
+    // step's scene update; a frame runs at most a few fixed steps (MAX_TICKS_PER_FRAME), so
     // waiting longer than this means removal is broken
     constexpr U16 g_bindingCheckMaxWaitSteps = 16u;
 
@@ -156,7 +157,7 @@ bool LightEngine::load()
     return loadState;
 }
 
-void LightEngine::loadLightAnimationScript()
+bool LightEngine::loadLightAnimationScript()
 {
     _animateLights = {};
     _lightAnimationScript.reset();
@@ -165,8 +166,8 @@ void LightEngine::loadLightAnimationScript()
     const ResourcePath scriptPath = GetSceneFullPath(*this) / g_animationScriptFile;
     if (!fileExists(scriptPath))
     {
-        Console::errorfn("LightEngine: light animation script missing [ {} ]", scriptPath.string());
-        return;
+        Console::errorfn(LOCALE_STR( "ERROR_SCENE_LIGHTENGINE_LIGHT_ANIMATION_SCRIPT_MISSING" ), scriptPath.string());
+        return false;
     }
 
     _scriptBindings = std::make_unique<SceneScriptBindings>(_sceneGraph.get());
@@ -181,17 +182,17 @@ void LightEngine::loadLightAnimationScript()
     _lightAnimationScript->setGlobal("lightGridSpacing", g_lightGridSpacing);
     _lightAnimationScript->setGlobal("lightGridHeight", g_lightGridHeight);
 
-    _lightAnimationScript->onReload([this](Script& script)
-    {
-        _animateLights = script.findFunction("animateLights");
-    });
+    _animateLights = _lightAnimationScript->followFunction("animateLights");
 
-    if (_lightAnimationScript->eval())
-    {
-        _animateLights = _lightAnimationScript->findFunction("animateLights");
-    }
+    const bool evaluated = _lightAnimationScript->eval();
 
-    Console::printfn("LightEngine: light animation script VM uses [ {} ] bytes", _lightAnimationScript->memoryBytes());
+    Console::printfn(LOCALE_STR( "LOG_SCENE_LIGHTENGINE_LIGHT_ANIMATION_SCRIPT_VM_USES" ), _lightAnimationScript->memoryBytes());
+    return evaluated;
+}
+
+bool LightEngine::onSimulationReset()
+{
+    return Scene::onSimulationReset() && loadLightAnimationScript();
 }
 
 void LightEngine::postLoadMainThread()
@@ -205,7 +206,7 @@ void LightEngine::postLoadMainThread()
     camera->setHorizontalFoV(78);
 
     // Every scene node exists by now, so the script can resolve any of them
-    loadLightAnimationScript();
+    DIVIDE_UNUSED(loadLightAnimationScript());
 
     if (BindingCheckEnabled())
     {
@@ -213,7 +214,7 @@ void LightEngine::postLoadMainThread()
     }
     else if (RenderSmokeTest::Enabled())
     {
-        Console::printfn("LightEngine: binding self-check skipped, the simulation starts paused");
+        Console::printfn(LOCALE_STR( "LOG_SCENE_LIGHTENGINE_BINDING_SELF_CHECK_SKIPPED_SIMULATION" ));
     }
 }
 
@@ -232,6 +233,8 @@ void LightEngine::loadBindingCheck()
     }
     _bindingCheck._destroyedNodeGUID = destroyedNode->getGUID();
 
+    // A script calls into its bindings when it is destroyed, so a repeated load must drop the script first
+    _bindingCheck._script.reset();
     _bindingCheck._bindings = std::make_unique<SceneScriptBindings>(_sceneGraph.get());
     _bindingCheck._script = std::make_unique<Script>(scriptPath.string());
     if (!_bindingCheck._bindings->registerWith(*_bindingCheck._script) ||
@@ -253,7 +256,7 @@ void LightEngine::loadBindingCheck()
 
 void LightEngine::failBindingCheck(const std::string_view detail) const
 {
-    Console::errorfn("LightEngine binding self-check failed: {}", detail);
+    Console::errorfn(LOCALE_STR( "ERROR_SCENE_LIGHTENGINE_BINDING_SELF_CHECK_FAILED" ), detail);
     const string message = Util::StringFormat("LightEngine binding self-check failed: {}", detail);
     RenderSmokeTest::Fail("scene_check", message.c_str(), RenderSmokeTest::SCENE_CHECK_FAILURE_EXIT);
 }
@@ -300,6 +303,20 @@ void LightEngine::runBindingCheckStep()
         if (data._emissiveAndParallax != float4(g_bindingCheckEmission * 4.f, g_bindingCheckParallax))
         {
             failBindingCheck("the node's render data has incorrect emission or parallax");
+        }
+
+        ViewEffects expectedEffects{};
+        expectedEffects._noise        = 0.25f;
+        expectedEffects._fadeStrength = 0.75f;
+        expectedEffects._fadeColour   = { 0.f, 0.f, 1.f };
+        const ViewEffects& effects = state()->playerState(0u).viewEffects();
+        if (!script.call(script.findFunction("setEffects")) || effects != expectedEffects)
+        {
+            failBindingCheck("the player effect calls did not set player 0's effects");
+        }
+        if (!script.call(script.findFunction("clearEffects")) || effects != ViewEffects{})
+        {
+            failBindingCheck("clearPlayerEffects did not unset player 0's effects");
         }
 
         // Applied at frame end, so the next steps see the node gone and the rotations committed
@@ -350,7 +367,7 @@ void LightEngine::runBindingCheckStep()
     if (_bindingCheck._stage == BindingCheckStage::DONE)
     {
         RenderSmokeTest::EndSceneCheck();
-        Console::printfn("LightEngine: binding self-check passed");
+        Console::printfn(LOCALE_STR( "LOG_SCENE_LIGHTENGINE_BINDING_SELF_CHECK_PASSED" ));
     }
 }
 
@@ -358,6 +375,11 @@ void LightEngine::updateSceneStateInternal(const U64 deltaTimeUS)
 {
     if (_lightAnimationScript != nullptr)
     {
+        // Game time stands still while the editor is paused, and so do sounds
+        if (deltaTimeUS > 0u)
+        {
+            _scriptBindings->onTick();
+        }
         // Errors are logged once by the script; a broken step leaves the lights where they are
         _lightAnimationScript->call(_animateLights, Time::MicrosecondsToSeconds<D64>(deltaTimeUS));
     }
