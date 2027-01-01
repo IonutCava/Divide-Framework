@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/OutputWindow.h"
+#include "Utility/Headers/Localization.h"
 #include "Editor/Headers/Editor.h"
 #include "Editor/Headers/Utils.h"
 
@@ -45,11 +46,8 @@ namespace Divide
 
     OutputWindow::OutputWindow( Editor& parent, const Descriptor& descriptor )
         : DockedWindow( parent, descriptor ),
-        _log( g_maxLogEntries ),
-        _inputBuf{}
+        _log( g_maxLogEntries )
     {
-        memset( _inputBuf, 0, sizeof _inputBuf );
-
         _output.reserve( g_maxLogEntries * (OutputLogQueue::MAX_TEXT_LENGTH + 1u) );
         _consoleCallbackIndex = Console::BindConsoleOutput( [this]( const Console::OutputEntry& entry )
                                                             {
@@ -137,17 +135,17 @@ namespace Divide
             ImGui::Text( ICON_FK_SEARCH ); tooltip = tooltip || ImGui::IsItemHovered();
             ImGui::SameLine();
             ImGui::PushStyleVar( ImGuiStyleVar_FramePadding, ImVec2( 0, 0 ) );
-            _filter.Draw( "##Filter", 180 ); tooltip = tooltip || ImGui::IsItemHovered();
+            Util::DrawTextFilter( _filter, "##Filter", 180.f ); tooltip = tooltip || ImGui::IsItemHovered();
             if ( tooltip )
             {
-                ImGui::SetTooltip( "Search/Filter (\"incl,-excl\") (\"error\")" );
+                ImGui::SetTooltip( "%s", LOCALE_TEXT( "EDITOR_OUTPUT_TOOLTIP_FILTER" ) );
             }
             ImGui::SameLine(0.f, 30.f);
-            ImGui::Text( "Max log entries: ");
+            ImGui::TextUnformatted( LOCALE_TEXT( "EDITOR_OUTPUT_MAX_LOG_ENTRIES" ) );
             ImGui::SameLine();
             ImGui::SetNextItemWidth( 100 );
             U16 logSize = _logEntries;
-            ImGui::InputScalar( "##MaxLogEntries", ImGuiDataType_U16, &logSize, nullptr, nullptr, nullptr );
+            Util::InputScalar( "##MaxLogEntries", ImGuiDataType_U16, &logSize, nullptr, nullptr, nullptr );
             if ( ImGui::IsItemDeactivatedAfterEdit() && logSize != _logEntries)
             {
                 _logEntries = CLAMPED<U16>( logSize, 1u, g_maxLogEntries );
@@ -162,9 +160,11 @@ namespace Divide
         }
         ImGui::PopStyleVar();
         ImGuiWindow* window = ImGui::GetCurrentWindow();
+        const char* clearLabel = LOCALE_TEXT( "EDITOR_COMMON_CLEAR" );
+        const char* copyLabel = LOCALE_TEXT( "EDITOR_COMMON_COPY" );
         {
             const ImGuiStyle& style = ImGui::GetStyle();
-            const F32 buttonsWidth = ImGui::CalcTextSize( "Clear" ).x + ImGui::CalcTextSize( "Copy" ).x + style.FramePadding.x * 4.f + style.ItemSpacing.x;
+            const F32 buttonsWidth = ImGui::CalcTextSize( clearLabel ).x + ImGui::CalcTextSize( copyLabel ).x + style.FramePadding.x * 4.f + style.ItemSpacing.x;
             const F32 rightEdge = window->ContentRegionRect.Max.x - window->Pos.x;
             const F32 prevItemRight = ImGui::GetItemRectMax().x - window->Pos.x;
             if ( rightEdge - buttonsWidth > prevItemRight + style.ItemSpacing.x )
@@ -172,36 +172,43 @@ namespace Divide
                 ImGui::SameLine();
             }
         }
-        if ( ImGui::SmallButton( "Clear" ) )
+        if ( ImGui::SmallButton( clearLabel ) )
         {
             clearLog();
         }
         ImGui::SameLine();
-        const bool copy_to_clipboard = ImGui::SmallButton( "Copy" );
+        const bool copy_to_clipboard = ImGui::SmallButton( copyLabel );
         ImGui::PushStyleVar( ImGuiStyleVar_FramePadding, ImVec2( 0, 0 ) );
-        const auto drawSeverityFilter = [this, window]( const char* name, const size_t index )
+        const auto startToolbarItem = [window]( const F32 width )
         {
-            char label[48];
-            ImFormatString( label, IM_ARRAYSIZE( label ), "%s (%zu)###%s", name, _severityCounts[index], name );
-            const ImGuiStyle& style = ImGui::GetStyle();
-            const F32 width = ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + ImGui::CalcTextSize( label ).x;
-            const F32 rightEdge = window->ContentRegionRect.Max.x;
-            if ( ImGui::GetItemRectMax().x + style.ItemSpacing.x + width <= rightEdge )
+            if ( ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + width <= window->ContentRegionRect.Max.x )
             {
                 ImGui::SameLine();
             }
+        };
+        const auto drawSeverityFilter = [this, &startToolbarItem]( const char* displayName, const char* stableID, const size_t index )
+        {
+            char label[64];
+            ImFormatString( label, IM_ARRAYSIZE( label ), "%s (%zu)###%s", displayName, _severityCounts[index], stableID );
+            startToolbarItem( ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize( label ).x );
             if ( ImGui::Checkbox( label, &_severityEnabled[index] ) )
             {
                 _scrollToBottom = true;
             }
             if ( ImGui::IsItemHovered() )
             {
-                ImGui::SetTooltip( "Retained entries before search and severity filters; commands count as Info." );
+                ImGui::SetTooltip( "%s", LOCALE_TEXT( "EDITOR_OUTPUT_TOOLTIP_SEVERITY" ) );
             }
         };
-        drawSeverityFilter( "Info", 0u );
-        drawSeverityFilter( "Warning", 1u );
-        drawSeverityFilter( "Error", 2u );
+        drawSeverityFilter( LOCALE_TEXT( "EDITOR_OUTPUT_INFO" ), "Info", 0u );
+        drawSeverityFilter( LOCALE_TEXT( "EDITOR_OUTPUT_WARNING" ), "Warning", 1u );
+        drawSeverityFilter( LOCALE_TEXT( "EDITOR_OUTPUT_ERROR" ), "Error", 2u );
+        const char* autoScrollLabel = LOCALE_TEXT( "EDITOR_OUTPUT_AUTO_SCROLL" );
+        startToolbarItem( ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize( autoScrollLabel ).x );
+        if ( ImGui::Checkbox( autoScrollLabel, &_autoScroll ) )
+        {
+            _scrollToBottom = _autoScroll;
+        }
         ImGui::PopStyleVar();
         ImGui::Separator();
 
@@ -215,11 +222,11 @@ namespace Divide
             }
         }
         _expiredRows = 0u;
-        ImGui::BeginChild( "ScrollingRegion", ImVec2( 0, -ImGui::GetFrameHeightWithSpacing() ), false, ImGuiWindowFlags_HorizontalScrollbar );
+        ImGui::BeginChild( "ScrollingRegion", ImVec2( 0.f, 0.f ), false, ImGuiWindowFlags_HorizontalScrollbar );
         _scrollingRegion = ImGui::GetCurrentWindow()->ID;
         if ( ImGui::BeginPopupContextWindow() )
         {
-            if ( ImGui::Selectable( "Clear" ) )
+            if ( ImGui::Selectable( clearLabel ) )
             {
                 clearLog();
             }
@@ -302,89 +309,12 @@ namespace Divide
         ImGui::PopStyleVar();
         ImGui::PopFont();
         ImGui::EndChild();
-        ImGui::Separator();
-
-        const ImGuiStyle& style = ImGui::GetStyle();
-        const F32 autoScrollWidth = ImGui::CalcTextSize( ICON_FK_ARROW_CIRCLE_DOWN ).x + ImGui::GetFrameHeight() + style.ItemSpacing.x;
-        ImGui::Text( "Input:" ); ImGui::SameLine();
-        // The input gives way to Auto-scroll, so both stay on the one row the log's height leaves free
-        ImGui::SetNextItemWidth( -(autoScrollWidth + style.ItemSpacing.x) );
-        if ( ImGui::InputText( "##Input:",
-                               _inputBuf,
-                               IM_ARRAYSIZE( _inputBuf ),
-                               ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackCompletion | ImGuiInputTextFlags_CallbackHistory,
-                               []( ImGuiInputTextCallbackData* data ) noexcept
-                               {
-                                   const OutputWindow* console = static_cast<OutputWindow*>(data->UserData);
-                                   return console->TextEditCallback( data );
-                               },
-                               (void*)this ) )
-        {
-            char* input_end = _inputBuf + strlen( _inputBuf );
-            while ( input_end > _inputBuf && input_end[-1] == ' ' )
-            {
-                input_end--;
-            }
-            *input_end = 0;
-
-            if ( _inputBuf[0] )
-            {
-                executeCommand( _inputBuf );
-            }
-            strcpy( _inputBuf, "" );
-        }
-        {
-            bool tooltip = false;
-            ImGui::SameLine();
-            ImGui::Text( ICON_FK_ARROW_CIRCLE_DOWN ); tooltip = tooltip || ImGui::IsItemHovered();
-            ImGui::SameLine();
-            ImGui::PushID( ICON_FK_ARROW_CIRCLE_DOWN"_ID" );
-            if ( ImGui::Checkbox( "", &_autoScroll ) )
-            {
-                _scrollToBottom = _autoScroll;
-            }
-            tooltip = tooltip || ImGui::IsItemHovered();
-            ImGui::PopID();
-            if ( tooltip )
-            {
-                ImGui::SetTooltip( "Auto-scroll to bottom" );
-            }
-        }
-        // Demonstrate keeping auto focus on the input box
-        if ( ImGui::IsItemHovered() || 
-            (ImGui::IsWindowFocused( ImGuiFocusedFlags_RootAndChildWindows ) && !ImGui::IsAnyItemActive() && !ImGui::IsMouseClicked( 0 )) )
-        {
-            ImGui::SetKeyboardFocusHere( -1 ); // Auto focus previous widget
-        }
         ImGui::PopStyleColor();
     }
 
     void OutputWindow::PrintText( const Console::OutputEntry& entry )
     {
         _pendingLog.push(entry);
-    }
-
-    void OutputWindow::executeCommand( const char* command_line )
-    {
-        PrintText(
-            {
-                Util::StringFormat( "# {}\n", command_line ).c_str(),
-                Console::EntryType::COMMAND
-            }
-        );
-        _scrollToBottom = true;
-    }
-
-    I32 OutputWindow::TextEditCallback( const ImGuiInputTextCallbackData* data ) noexcept
-    {
-        switch ( data->EventFlag )
-        {
-            case ImGuiInputTextFlags_CallbackCompletion:
-            case ImGuiInputTextFlags_CallbackHistory:
-            default: break;
-        }
-
-        return -1;
     }
 
 } //namespace Divide

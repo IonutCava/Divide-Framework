@@ -8,6 +8,7 @@
 #include "Geometry/Material/Headers/Material.h"
 #include "Geometry/Shapes/Headers/Object3D.h"
 #include "Managers/Headers/ProjectManager.h"
+#include "Physics/Headers/CollisionGeometry.h"
 #include "Utility/Headers/XMLNode.h"
 
 #include "ECS/Components/Headers/BoundsComponent.h"
@@ -218,6 +219,11 @@ void SceneNode::flushSceneData( [[maybe_unused]] SceneGraphNode* sgn, [[maybe_un
 {
 }
 
+CollisionGeometry SceneNode::collisionGeometry() const
+{
+    return {};
+}
+
 bool SceneNode::extractWaterBodyData( [[maybe_unused]] const SceneGraphNode* sgn, [[maybe_unused]] WaterBodyData& dataOut ) const
 {
     return false;
@@ -249,6 +255,11 @@ void SceneNode::loadFromXML(const XML::Node& pt)
 
     _pendingEditorXML = std::make_unique<XML::Document>();
     _pendingEditorXML->root().appendCopy( block );
+}
+
+bool SceneNode::matchesXML( [[maybe_unused]] const XML::Node& pt ) const
+{
+    return true;
 }
 
 void SceneNode::finishPostLoad()

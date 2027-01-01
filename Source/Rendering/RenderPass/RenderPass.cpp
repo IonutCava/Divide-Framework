@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/RenderPass.h"
+#include "Rendering/RenderPass/Headers/PassFeatures.h"
 #include "Headers/NodeBufferedData.h"
 
 #include "Core/Headers/Kernel.h"
@@ -121,9 +122,10 @@ namespace Divide
 
                 GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "Main Display Pass";
 
-                Camera* playerCamera = Attorney::ProjectManagerCameraAccessor::playerCamera( _parent.parent().projectManager().get() );
-                _parent.doCustomPass( playerCamera, params, bufferInOut, memCmdInOut );
-                const CameraSnapshot& camSnapshot = playerCamera->snapshot();
+                const auto& manager   = _parent.parent().projectManager();
+                Camera* displayCamera = Attorney::ProjectManagerCameraAccessor::DisplayCamera( manager.get() );
+                _parent.doCustomPass( displayCamera, params, bufferInOut, memCmdInOut );
+                const CameraSnapshot& camSnapshot = displayCamera->snapshot();
 
                 GFX::EnqueueCommand<GFX::PushCameraCommand>( bufferInOut )->_cameraSnapshot = camSnapshot;
 
@@ -153,26 +155,44 @@ namespace Divide
                 {
                     PROFILE_SCOPE( "RenderPass - Node Preview", Profiler::Category::Scene );
                     const Editor& editor = _context.context().editor();
-                    if (editor.running() && editor.nodePreviewWindowVisible())
+                    const PreviewView& view = editor.previewView();
+                    if ( editor.running() && view._camera != nullptr )
                     {
                         RenderPassParams params = {};
                         SetDefaultDrawDescriptor(params);
 
                         params._singleNodeRenderGUID = renderState.singleNodeRenderGUID();
-                        params._singleNodeIncludeSky = editor.nodePreviewRenderSky();
+                        params._singleNodeRoot       = view._detachedRoot;
+                        params._singleNodeIncludeSky = false;
+                        params._refreshLightData     = FeaturesForStage( _stageFlag )._sceneLighting;
                         params._minExtents.set( 1.0f );
                         params._stagePass = { _stageFlag, RenderPassType::COUNT };
-                        params._target = editor.getNodePreviewTarget()._targetID;
+                        params._target = view._target;
+                        params._pendingShaderOut = view._pendingShaderOut;
                         params._passName = "Node Preview";
                         params._clearDescriptorPrePass[RT_DEPTH_ATTACHMENT_IDX] = DEFAULT_DEPTH_CLEAR_ENTRY;
-                        params._clearDescriptorMainPass[to_base( RTColourAttachmentSlot::SLOT_0 )] = {editor.nodePreviewBGColour(), true};
+                        RTClearEntry& background = params._clearDescriptorMainPass[to_base( RTColourAttachmentSlot::SLOT_0 )];
+                        background = { view._background, true };
                         params._targetDescriptorPrePass._keepMSAADataAfterResolve = true;
                         params._targetDescriptorMainPass._autoResolveMSAA = false; ///< We use a custom GBuffer resolve for this
                         params._targetDescriptorMainPass._keepMSAADataAfterResolve = true;
 
-                        _parent.doCustomPass( editor.nodePreviewCamera(), params, bufferInOut, memCmdInOut );
+                        if ( view._checker != nullptr )
+                        {
+                            GFX::BeginRenderPassCommand* checkerPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut );
+                            checkerPassCmd->_name = "NODE_PREVIEW_CHECKER";
+                            checkerPassCmd->_target = params._target;
+                            checkerPassCmd->_descriptor._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
+                            checkerPassCmd->_clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = std::exchange( background, {} );
+                            GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = view._checker;
+                            GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData.data[0]._vec[0].x = view._checkerCell;
+                            GFX::EnqueueCommand<GFX::DrawCommand>( bufferInOut )->_drawCommands.emplace_back();
+                            GFX::EnqueueCommand<GFX::EndRenderPassCommand>( bufferInOut );
+                        }
 
-                        const CameraSnapshot& camSnapshot = editor.nodePreviewCamera()->snapshot();
+                        _parent.doCustomPass( view._camera, params, bufferInOut, memCmdInOut );
+
+                        const CameraSnapshot& camSnapshot = view._camera->snapshot();
                         GFX::EnqueueCommand<GFX::PushCameraCommand>( bufferInOut )->_cameraSnapshot = camSnapshot;
 
                         GFX::BeginRenderPassCommand* beginRenderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut );
@@ -196,7 +216,7 @@ namespace Divide
                     ProjectManager* mgr = _parent.parent().projectManager().get();
                     LightPool& lightPool = Attorney::ProjectManagerRenderPass::lightPool( mgr );
 
-                    const Camera* camera = Attorney::ProjectManagerCameraAccessor::playerCamera( mgr );
+                    const Camera* camera = Attorney::ProjectManagerCameraAccessor::DisplayCamera( mgr );
 
                     GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "Shadow Render Stage";
                     lightPool.sortLightData( RenderStage::SHADOW, camera->snapshot() );
@@ -208,8 +228,8 @@ namespace Divide
 
             case RenderStage::REFLECTION:
             {
-                ProjectManager* mgr = _parent.parent().projectManager().get();
-                Camera* camera = Attorney::ProjectManagerCameraAccessor::playerCamera( mgr );
+                ProjectManager* mgr    = _parent.parent().projectManager().get();
+                Camera*         camera = Attorney::ProjectManagerCameraAccessor::DisplayCamera( mgr );
 
                 _parent.beginViewBatch( _stageFlag, idx, bufferInOut );
                 GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "Reflection Pass";
@@ -268,6 +288,8 @@ namespace Divide
                         }
                     }
                 }
+                // The views are only queued so far, but every reflector has its texture, which is all the later stages wait for.
+                _parent.releaseDependentStages( _stageFlag );
                 _parent.finishViewBatch( _stageFlag, memCmdInOut );
                 GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
 
@@ -281,8 +303,8 @@ namespace Divide
                 GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "Refraction Pass";
 
                 PROFILE_SCOPE( "RenderPass - Refraction", Profiler::Category::Scene );
-                const ProjectManager* mgr = _parent.parent().projectManager().get();
-                Camera* camera = Attorney::ProjectManagerCameraAccessor::playerCamera( mgr );
+                const ProjectManager* mgr    = _parent.parent().projectManager().get();
+                Camera*               camera = Attorney::ProjectManagerCameraAccessor::DisplayCamera( mgr );
                 {
                     mgr->getSortedRefractiveNodes( camera, true, s_Nodes );
                     // While in budget, update refractions
@@ -317,6 +339,8 @@ namespace Divide
                     }
                 }
 
+                // As for reflections: every refractor has its texture now.
+                _parent.releaseDependentStages( _stageFlag );
                 _parent.finishViewBatch( _stageFlag, memCmdInOut );
                 GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
 
