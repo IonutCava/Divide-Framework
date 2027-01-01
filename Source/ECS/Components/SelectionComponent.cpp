@@ -1,6 +1,7 @@
 
 
 #include "Headers/SelectionComponent.h"
+#include "Headers/RenderingComponent.h"
 
 #include "Graphs/Headers/SceneGraphNode.h"
 
@@ -44,7 +45,11 @@ namespace Divide
         EditorComponentField selectWidgetField = {};
         selectWidgetField._name = "Show Select Widget";
         selectWidgetField._dataGetter = [this](void* dataOut, [[maybe_unused]] void* user_data) { *static_cast<bool*>(dataOut) = selectionWidgetEnabled(); };
-        selectWidgetField._dataSetter = [this](const void* data, [[maybe_unused]] void* user_data) { selectionWidgetEnabled(*static_cast<const bool*>(data)); };
+        selectWidgetField._dataSetter = [this](const void* data, [[maybe_unused]] void* user_data)
+        {
+            selectionWidgetEnabled(*static_cast<const bool*>(data));
+            RefreshSelectionWidget(*_parentSGN);
+        };
         selectWidgetField._type = EditorComponentFieldType::SWITCH_TYPE;
         selectWidgetField._basicType = PushConstantType::BOOL;
         selectWidgetField._readOnly = false;
@@ -92,6 +97,20 @@ namespace Divide
         {
             s_highlightChannelUsers.fetch_sub(1u, std::memory_order_relaxed);
         }
+    }
+
+    void SelectionComponent::RefreshSelectionWidget(const SceneGraphNode& node)
+    {
+        RenderingComponent* rendering = node.get<RenderingComponent>();
+        if (rendering == nullptr)
+        {
+            return;
+        }
+
+        const SelectionComponent* selection = node.get<SelectionComponent>();
+        const bool isEnabled = selection == nullptr || selection->selectionWidgetEnabled();
+        const bool isShown   = isEnabled && node.hasFlag(SceneGraphNode::Flags::SELECTED);
+        rendering->toggleRenderOption(RenderingComponent::RenderOptions::RENDER_SELECTION, isShown, false);
     }
 
     U8 SelectionComponent::ActiveHighlightChannel(const SceneGraphNode& node)

@@ -225,11 +225,14 @@ namespace Divide
 
         SECTION( "A field that is all region or none of it is far from any outline" )
         {
-            for ( const F32 texel : SignedDistanceField( ScalarField( 3u, 3u, 1.f ), 0.5f ).texels() )
+            const ScalarField allRegion = SignedDistanceField( ScalarField( 3u, 3u, 1.f ), 0.5f );
+            for ( const F32 texel : allRegion.texels() )
             {
                 CHECK( texel == SCALAR_FIELD_NO_DISTANCE );
             }
-            for ( const F32 texel : SignedDistanceField( ScalarField( 3u, 3u ), 0.5f ).texels() )
+
+            const ScalarField noRegion = SignedDistanceField( ScalarField( 3u, 3u ), 0.5f );
+            for ( const F32 texel : noRegion.texels() )
             {
                 CHECK( texel == -SCALAR_FIELD_NO_DISTANCE );
             }

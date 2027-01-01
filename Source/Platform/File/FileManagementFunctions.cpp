@@ -1,6 +1,8 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "Headers/FileManagement.h"
 
+#include <SDL3/SDL_stdinc.h>
+
 #include <cstdio>
 #if defined(IS_WINDOWS_BUILD)
 #include <io.h>
@@ -552,6 +554,11 @@ U64 filePathKey( const std::string_view filePath ) noexcept
 #else //IS_WINDOWS_BUILD || IS_MACOS_BUILD
     return _ID( filePath );
 #endif //IS_WINDOWS_BUILD || IS_MACOS_BUILD
+}
+
+bool FileNameLess::operator()( const string& lhs, const string& rhs ) const noexcept
+{
+    return SDL_strcasecmp( lhs.c_str(), rhs.c_str() ) < 0;
 }
 
 FileError fileLastWriteTime(const ResourcePath& filePathAndName, I64& timeOutSec)

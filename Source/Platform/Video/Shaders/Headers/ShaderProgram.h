@@ -298,6 +298,11 @@ namespace Divide
 
         bool recompile( bool& skipped );
 
+        [[nodiscard]] virtual ShaderResult requestPrelink( Handle<ShaderProgram> ) ///< Any thread. PENDING until the program can draw
+        {
+            return ShaderResult::OK;
+        }
+
         virtual ShaderResult validatePreBind( const Configuration& config, bool rebind = true );
 
         void uploadUniformData( const UniformData& data ) noexcept;

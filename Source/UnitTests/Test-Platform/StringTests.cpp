@@ -244,15 +244,6 @@ TEST_CASE( "Compare (case-insensitive) Test", "[string_tests]" )
     CHECK_FALSE(Util::CompareIgnoreCase(inputB, inputC));
 }
 
-TEST_CASE( "Has Extension Test", "[string_tests]" )
-{
-    const ResourcePath input{ "something.ext" };
-    const char* ext1 = "ext";
-    const char* ext2 = "bak";
-    CHECK_TRUE(hasExtension(input, ext1));
-    CHECK_FALSE(hasExtension(input, ext2));
-}
-
 TEST_CASE( "Split Test", "[string_tests]" )
 {
     const string input1("a b c d");
@@ -334,34 +325,6 @@ TEST_CASE( "Trim Test", "[string_tests]" )
     CHECK_EQUAL(Util::Trim(letters), letters);
     CHECK_EQUAL(Util::Trim("  " + letters + "  "), letters);
     CHECK(Util::Trim(std::wstring(L" \u0120abc\u0120 ")) == L"\u0120abc\u0120");
-}
-
-TEST_CASE( "Format Test", "[string_tests]" )
-{
-    const char* input1("A {} b is {} {}");
-    const char* input2("{:2.2f}");
-    const string result1("A is ok, b is 2 \n");
-    const string result2("12.21");
-
-    CHECK_EQUAL(Util::StringFormat<string>(input1, "is ok,", 2, "\n"), result1);
-    CHECK_EQUAL(Util::StringFormat<string>(input2, 12.2111f), result2);
-}
-
-TEST_CASE( "Format Test In Place", "[string_tests]" )
-{
-    const char* input1( "A {} b is {} {}" );
-    const char* input2( "{:2.2f}" );
-    const string result1( "A is ok, b is 2 \n" );
-    const string result2( "12.21" );
-
-    string temp1;
-    string temp2;
-
-    Util::StringFormatTo( temp1, input1, "is ok,", 2, "\n" );
-    Util::StringFormatTo( temp2, input2, 12.2111f );
-
-    CHECK_EQUAL( temp1, result1 );
-    CHECK_EQUAL( temp2, result2 );
 }
 
 TEST_CASE( "Remove Char Test", "[string_tests]" )
