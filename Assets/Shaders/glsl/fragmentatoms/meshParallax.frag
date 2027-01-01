@@ -26,7 +26,7 @@ vec2 meshHitPixels( vec2 uv, vec3 positionWV, float scale )
         return vec2( 0.f );
     }
 
-    const vec3 viewTS = meshParallaxView( dx, dy, px, py, -positionWV / distanceToEye );
+    const vec3 viewTS = surfaceParallaxView( dx, dy, px, py, -positionWV / distanceToEye );
     if ( viewTS.z <= 0.f )
     {
         return vec2( 0.f );
