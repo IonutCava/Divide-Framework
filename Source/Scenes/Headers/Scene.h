@@ -266,6 +266,8 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] bool physicsToolsCanSpawn() const;
         /// Returns true if the gesture left the player with a selection it made or confirmed.
         bool endDragSelection(PlayerIndex idx, bool applySelection);
+        /// For a player that no longer has the mouse: its button releases won't arrive anymore
+        void endMouseGestures(PlayerIndex idx);
         void pickDragRectangle(PlayerIndex idx, DragSelectData& data);
         /// Called only when a drag-select input gesture ends with a selection it made.
         virtual void onSelectionGestureComplete(PlayerIndex idx, bool simulationPaused);
@@ -765,6 +767,10 @@ class SceneGUI {
 class SceneInput {
     static bool mouseMoved(Scene* scene, const Input::MouseMoveEvent& arg) {
         return scene->mouseMoved(arg);
+    }
+
+    static void endMouseGestures(Scene* scene, const PlayerIndex idx) {
+        scene->endMouseGestures(idx);
     }
 
     friend class Divide::SceneInput;

@@ -15,7 +15,9 @@
 #include "Networking/Headers/Client.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Scenes/Headers/PhysicsPlayTools.h"
 #include "Scenes/Headers/Scene.h"
+#include "Scenes/Headers/SceneInput.h"
 #include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
 #include "Utility/Headers/XMLParser.h"
@@ -56,6 +58,21 @@ namespace Divide
                 removePlayerInternal( slot );
                 _parent.parent().idle();
                 REQUIRE( _scenePlayers[slot] == nullptr );
+            }
+
+            void startMouseGestures( const PlayerIndex idx )
+            {
+                REQUIRE( lockCameraToPlayerMouse( idx, true ) );
+                _dragSelectData[idx]._isDragging = true;
+                PhysicsPlayTools::PlayerState& tools = physicsPlayTools()->player( idx );
+                tools.enable( true );
+                tools.pressGrab( int2( 1, 1 ) );
+                REQUIRE( hasMouseGesture( idx ) );
+            }
+
+            [[nodiscard]] bool hasMouseGesture( const PlayerIndex idx ) const
+            {
+                return cameraLookLock().isLocked( idx ) || _dragSelectData[idx]._isDragging || physicsGrabActive( idx );
             }
 
             using Scene::load;
@@ -290,6 +307,54 @@ namespace Divide
             last->setEye( float3{ 9.f, 9.f, 9.f } );
             REQUIRE( scene.load( state ) );
             CHECK( last->snapshot()._eye == savedEye );
+        } );
+    }
+
+    TEST_CASE( "A player who loses the mouse or leaves stops looking, selecting and grabbing", "[scene][input]" )
+    {
+        WithProjectManager( []( ProjectManager& manager )
+        {
+            using ManagerAccess = Attorney::ProjectManagerTestAccess;
+            using Input::InputDeviceType;
+
+            const ProjectID projectID{ ._name = "MouseOwnerTest" };
+            ManagerAccess::SetProject( manager, std::make_unique<Project>( manager, projectID ) );
+            SCOPE_EXIT
+            {
+                ManagerAccess::SetProject( manager, nullptr );
+            };
+
+            PlayerScene scene{ manager.platformContext(), *manager.activeProject() };
+            ManagerAccess::SetActiveScene( manager, scene );
+            DIVIDE_UNUSED( scene.addPlayer() );
+
+            SECTION( "The only player leaves" )
+            {
+                scene.startMouseGestures( 0u );
+                scene.removePlayer( 0u );
+                CHECK_FALSE( scene.hasMouseGesture( 0u ) );
+            }
+            SECTION( "Another player gets the mouse" )
+            {
+                DIVIDE_UNUSED( scene.addPlayer() );
+                scene.startMouseGestures( 0u );
+                REQUIRE( scene.input()->bindDevice( 1u, InputDeviceType::MOUSE, 0u ) );
+                CHECK_FALSE( scene.hasMouseGesture( 0u ) );
+            }
+            SECTION( "The mouse is taken away" )
+            {
+                DIVIDE_UNUSED( scene.addPlayer() );
+                scene.startMouseGestures( 0u );
+                scene.input()->unbindDevice( InputDeviceType::MOUSE, 0u );
+                CHECK_FALSE( scene.hasMouseGesture( 0u ) );
+            }
+            SECTION( "Another device or player changes nothing" )
+            {
+                scene.startMouseGestures( 0u );
+                DIVIDE_UNUSED( scene.addPlayer() );
+                REQUIRE( scene.input()->bindDevice( 1u, InputDeviceType::GAMEPAD, 0u ) );
+                CHECK( scene.hasMouseGesture( 0u ) );
+            }
         } );
     }
 } // namespace Divide
