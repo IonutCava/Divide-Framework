@@ -1266,18 +1266,6 @@ namespace Divide
         };
     } //namespace Attorney
 
-    struct ScopedReadOnly final : NonCopyable
-    {
-        ScopedReadOnly()
-        {
-            ImGui::BeginDisabled();
-        }
-        ~ScopedReadOnly()
-        {
-            ImGui::EndDisabled();
-        }
-    };
-
     void PushImGuiContext(ImGuiContext* ctx);
     void PopImGuiContext();
 

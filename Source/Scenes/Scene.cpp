@@ -498,6 +498,7 @@ namespace Divide
         setTimeOfDay( defaults._timeOfDay );
         setSunDate( defaults._sunDate );
         setDayNightCycleTimeFactor( defaults._dayNightSpeedFactor );
+        setCloudClock( std::nullopt );
 
         updateDayNight( 0u );
         _sceneGraph->GetECSManager().onSimulationReset();
@@ -2705,6 +2706,7 @@ namespace Divide
         {
             bool updateSun = false, updateProbes = false;
 
+            const SunClock previousClock = _dayNightData._sunClock;
             if ( _dayNightData._resetTime )
             {
                 updateProbes = true;
@@ -2716,22 +2718,47 @@ namespace Divide
                 _dayNightData._sunClock.set( _dayNightData._date, _dayNightData._time );
             }
 
-            if (!updateSun && !updateProbes)
+            const std::optional<D64> exactSeconds = std::exchange( _dayNightData._exactSecondsOfDay, std::nullopt );
+            if ( exactSeconds.has_value() )
             {
-                const F32 speedFactor = dayNightCycleEnabled() ? _dayNightData._speedFactor : 0.f;
-                const F32 deltaSeconds = Time::MicrosecondsToSeconds<F32>( gameDeltaTimeUS );
+                updateSun = _dayNightData._sunClock.follow( _dayNightData._date, *exactSeconds ) || updateSun;
+
+                const F32 passedSeconds = to_F32( _dayNightData._sunClock.secondsSince( previousClock ) );
+                _dayNightData._timeAccumulatorHour += passedSeconds;
+                if ( std::abs( passedSeconds ) > Config::DayNight::CLOCK_JUMP_SECONDS )
+                {
+                    _dayNightData._skyInstance->redrawCloudShadows();
+                }
+            }
+            _dayNightData._skyInstance->setCloudClock( _dayNightData._cloudSeconds );
+
+            const bool wasReset = updateProbes;
+            const F32 deltaSeconds = Time::MicrosecondsToSeconds<F32>( gameDeltaTimeUS );
+            if ( !wasReset )
+            {
+                const F32 speedFactor = dayNightCycleEnabled() && !exactSeconds.has_value() ? _dayNightData._speedFactor : 0.f;
                 const F32 addTime = speedFactor * deltaSeconds;
                 // Negative factors are supported (see setDayNightCycleTimeFactor).
                 _dayNightData._timeAccumulatorHour += addTime;
-                updateSun = _dayNightData._sunClock.advance( addTime );
+                updateSun = _dayNightData._sunClock.advance( addTime ) || updateSun;
+            }
 
-                // Real-time cloud drift, independent of the day/night speed factor
-                if ( _dayNightData._cloudDrift._coveragePerSecond > 0.f )
+            // Real-time cloud drift, independent of the day/night speed factor
+            const bool cloudsDriven = _dayNightData._cloudSeconds.has_value();
+            if ( _dayNightData._cloudDrift._coveragePerSecond > 0.f && ( cloudsDriven || !wasReset ) )
+            {
+                Atmosphere atmosphere = _dayNightData._skyInstance->atmosphere();
+                if ( cloudsDriven )
                 {
-                    Atmosphere atmosphere = _dayNightData._skyInstance->atmosphere();
-                    atmosphere._cloudCoverage = DriftCloudCoverage( atmosphere._cloudCoverage, _dayNightData._cloudDrift, _dayNightData._increaseWeatherScale, deltaSeconds );
-                    _dayNightData._skyInstance->setAtmosphere( atmosphere );
+                    atmosphere._cloudCoverage = CloudCoverageAt( _dayNightData._cloudDrift,
+                                                                 *_dayNightData._cloudSeconds,
+                                                                 _dayNightData._increaseWeatherScale );
                 }
+                else
+                {
+                    atmosphere._cloudCoverage = DriftCloudCoverage( atmosphere._cloudCoverage, _dayNightData._cloudDrift, _dayNightData._increaseWeatherScale, deltaSeconds );
+                }
+                _dayNightData._skyInstance->setAtmosphere( atmosphere );
             }
 
             if ( updateSun )
@@ -2747,8 +2774,11 @@ namespace Divide
                 std::tm timeOfDay = _dayNightData._sunClock.dateTime();
                 _dayNightData._time._hour = to_U8( timeOfDay.tm_hour );
                 _dayNightData._time._minutes = to_U8( timeOfDay.tm_min );
-                _dayNightData._date._day = to_U8( timeOfDay.tm_mday );
-                _dayNightData._date._month = to_U8( timeOfDay.tm_mon + 1 );
+                if ( !exactSeconds.has_value() )
+                {
+                    _dayNightData._date._day = to_U8( timeOfDay.tm_mday );
+                    _dayNightData._date._month = to_U8( timeOfDay.tm_mon + 1 );
+                }
 
                 const SunInfo details = _dayNightData._skyInstance->setDateTimeAndLocation( &timeOfDay, _dayNightData._location, _dayNightData._sunClock.secondFraction() );
 
@@ -3435,11 +3465,28 @@ namespace Divide
     {
         _dayNightData._time = time;
         _dayNightData._resetTime = true;
+        _dayNightData._exactSecondsOfDay.reset();
     }
 
     const SimpleTime& Scene::getTimeOfDay() const noexcept
     {
         return _dayNightData._time;
+    }
+
+    void Scene::setSecondsOfDay( const D64 seconds ) noexcept
+    {
+        if ( std::isfinite( seconds ) )
+        {
+            _dayNightData._exactSecondsOfDay = seconds;
+        }
+    }
+
+    void Scene::setCloudClock( const std::optional<D64> seconds ) noexcept
+    {
+        if ( !seconds.has_value() || std::isfinite( *seconds ) )
+        {
+            _dayNightData._cloudSeconds = seconds;
+        }
     }
 
     void Scene::setSunDate( const SimpleDate& date ) noexcept

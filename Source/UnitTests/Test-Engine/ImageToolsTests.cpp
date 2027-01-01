@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "UnitTests/Test-Platform/TemporaryDirectory.h"
 #include "Core/Headers/Application.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Platform/File/Headers/FileManagement.h"
@@ -251,15 +252,8 @@ namespace Divide
             ImageTools::OnStartup( false );
         };
 
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
-                                                ( "divide-bmp-cache-" + std::to_string( suffix ) );
-        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( ResourcePath{ directory } );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-bmp-cache" };
+        const std::filesystem::path directory = temporary._path.fileSystemPath();
 
         Application app;
         PlatformContext context{ app };
@@ -331,15 +325,8 @@ namespace Divide
             ImageTools::OnStartup( false );
         };
 
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
-                                                ( "divide-dds-layers-" + std::to_string( suffix ) );
-        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( ResourcePath{ directory } );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-dds-layers" };
+        const std::filesystem::path directory = temporary._path.fileSystemPath();
         REQUIRE( WriteBitmap( directory / "first.bmp", MakeBitmap( 32u, false, 16u ) ) );
         REQUIRE( WriteBitmap( directory / "second.bmp", MakeBitmap( 32u, false, 16u ) ) );
         REQUIRE( Texture::UseTextureDDSCache() );
@@ -846,15 +833,8 @@ namespace Divide
             Attorney::TextureCacheTestAccess::UseTextureDDSCache( true );
         };
 
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
-                                                ( "divide-cache-identity-" + std::to_string( suffix ) );
-        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( ResourcePath{ directory } );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-cache-identity" };
+        const std::filesystem::path directory = temporary._path.fileSystemPath();
 
         Application app;
         PlatformContext context{ app };
@@ -1182,15 +1162,8 @@ namespace Divide
             ImageTools::OnStartup( false );
         };
 
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
-                                                ( "divide-alpha-layers-" + std::to_string( suffix ) );
-        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( ResourcePath{ directory } );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-alpha-layers" };
+        const std::filesystem::path directory = temporary._path.fileSystemPath();
         const ResourcePath path{ directory.string() };
         const std::filesystem::path cacheDirectory = ImageTools::DDSCache::CacheDirectory( path ).fileSystemPath();
         SCOPE_EXIT
@@ -1487,14 +1460,8 @@ namespace Divide
 
     TEST_CASE( "Image averages are the mean of the stored RGB values", "[image_data][materials]" )
     {
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const ResourcePath directory{ ( getTemporaryDirectory().fileSystemPath() / ( "divide-image-average-" + std::to_string( suffix ) ) ).string() };
-        REQUIRE( createDirectory( directory ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( directory );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-image-average" };
+        const ResourcePath& directory = temporary._path;
 
         constexpr std::array<Byte, 16u> texels{ {
             Byte{ 0u },   Byte{ 51u },  Byte{ 255u }, Byte{ 255u },
@@ -1807,15 +1774,8 @@ namespace Divide
 
     TEST_CASE( "DDS writes reject chains longer than the full mip chain", "[image_data][texture_compression]" )
     {
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
-                                                ( "divide-dds-write-" + std::to_string( suffix ) );
-        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( ResourcePath{ directory } );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-dds-write" };
+        const std::filesystem::path directory = temporary._path.fileSystemPath();
         const ResourcePath path{ directory.string() };
 
         const vector<vector<Byte>> overlong( 33u, vector<Byte>( 8u, Byte{ 0u } ) );
@@ -1896,15 +1856,8 @@ namespace Divide
             ImageTools::OnStartup( false );
         };
 
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
-                                                ( "divide-dds-authored-" + std::to_string( suffix ) );
-        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( ResourcePath{ directory } );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-dds-authored" };
+        const std::filesystem::path directory = temporary._path.fileSystemPath();
 
         Application app;
         PlatformContext context{ app };
@@ -2283,15 +2236,8 @@ namespace Divide
     {
         using namespace ImageTools::DDSCache;
 
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
-                                                ( "divide-dds-cache-" + std::to_string( suffix ) );
-        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( ResourcePath{ directory } );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-dds-cache" };
+        const std::filesystem::path directory = temporary._path.fileSystemPath();
 
         const ResourcePath cachePath{ directory.string() };
         const string cacheName = "nested/image.jpg.dds";
@@ -2708,14 +2654,8 @@ namespace Divide
             SourceIndex::Reset();
         };
 
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const ResourcePath directory{ getTemporaryDirectory().fileSystemPath() / ("divide-source-index-flush-" + std::to_string( suffix )) };
-        REQUIRE( createDirectory( directory ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( directory );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-source-index-flush" };
+        const ResourcePath& directory = temporary._path;
 
         constexpr U32 fileCount = Config::SourceIndex::FLUSH_INTERVAL + 8u;
         std::atomic_uint failures{ 0u };
@@ -2769,14 +2709,8 @@ namespace Divide
 
     TEST_CASE( "Source hashes of recently written files are never reused", "[image_data][cooked_assets]" )
     {
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const ResourcePath directory{ getTemporaryDirectory().fileSystemPath() / ("divide-source-index-" + std::to_string( suffix )) };
-        REQUIRE( createDirectory( directory ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( directory );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-source-index" };
+        const ResourcePath& directory = temporary._path;
         const ResourcePath file = directory / "source.txt";
         // Same size, same write time: what a file system with a coarse timestamp reports for two quick edits
         const auto writeAt = [&]( const std::string_view text, const I64 timeSeconds )
