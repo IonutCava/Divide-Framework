@@ -294,7 +294,7 @@ namespace Divide
             ImGui::GetWindowDrawList()->AddLine( min, max, ImGui::GetColorU32( ImGuiCol_Text ), 1.0f );
         }
 
-        void BeginPropertyTable( const I32 numComponents, const char* label, const F32 otherItemsWidth )
+        void BeginPropertyTable( const I32 numComponents, const char* label, const F32 otherItemsWidth, const U64 labelKey )
         {
             ImFont*   boldFont       = ImGui::GetIO().Fonts->Fonts[1];
             const F32 rowWidth       = ImGui::GetContentRegionAvail().x;
@@ -303,12 +303,13 @@ namespace Divide
 
             ImGui::PushID( label );
             ImGui::PushFont( boldFont, 0.f );
+            const char* const text = labelKey != 0u ? Locale::Get( labelKey, false ) : label;
             // In a narrow row, a short label leaves its room to the fields
-            const F32 textWidth = ImGui::CalcTextSize( label ).x + ImGui::GetStyle().ItemSpacing.x;
+            const F32 textWidth = ImGui::CalcTextSize( text ).x + ImGui::GetStyle().ItemSpacing.x;
             const F32 widthLeft = std::max( textWidth, rowWidth - otherItemsWidth - minFieldsWidth );
             ImGui::Columns( 2 );
             ImGui::SetColumnWidth( 0, std::min( { labelWidth, rowWidth * LABEL_MAX_SHARE, widthLeft } ) );
-            ImGui::TextUnformatted( label );
+            ImGui::TextUnformatted( text );
             if ( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
             {
                 if ( Util::IsPushedTooltip() )
@@ -317,7 +318,7 @@ namespace Divide
                 }
                 else
                 {
-                    ImGui::SetTooltip( "%s", label );
+                    ImGui::SetTooltip( "%s", text );
                 }
             }
 
