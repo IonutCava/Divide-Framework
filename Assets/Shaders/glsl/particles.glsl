@@ -125,7 +125,8 @@ void main()
 #endif //MAIN_DISPLAY_PASS
     if (dvd_NearFade.y > 0.f)
     {
-        colour.a *= smoothstep(dvd_NearFade.x, max(dvd_NearFade.y, dvd_NearFade.x + 1e-4f), length(VAR._vertexWV.xyz));
+        const float fade = Saturate((length(VAR._vertexWV.xyz) - dvd_NearFade.x) / max(dvd_NearFade.y - dvd_NearFade.x, 1e-4f));
+        colour.a *= fade * fade * (3.f - 2.f * fade);
     }
     colour.rgb *= lighting;
     writeScreenColour(colour, vec3(0.f), vec3(0.f, 0.f, 1.f));

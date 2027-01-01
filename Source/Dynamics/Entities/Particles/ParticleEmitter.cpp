@@ -488,6 +488,14 @@ void ParticleEmitter::sceneUpdate(const U64 deltaTimeUS,
                 aabb.add(particle.xyz - extent);
                 aabb.add(particle.xyz + extent);
             }
+            if (streaks)
+            {
+                // Packing moves each velocity component by up to half a byte step
+                const F32 travel = 0.5f * std::sqrt(3.f) * _velocityRange / g_velocityByteRange * _appliedSettings._velocityShutter;
+                const F32 margin = _geometryRadius * travel;
+                const float3 extent{margin, margin, margin};
+                aabb.set(aabb._min - extent, aabb._max + extent);
+            }
             setBounds(aabb);
         }
     }
