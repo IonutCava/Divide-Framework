@@ -21,9 +21,11 @@ BEGIN_SCENE(LightEngine)
    protected:
     /// Runs on the fixed simulation step, so the animation speed does not depend on frame rate
     void updateSceneStateInternal(U64 deltaTimeUS) override;
+    bool onSimulationReset() override;
 
    private:
-    void loadLightAnimationScript();
+    /// Returns true if the script ran without an error
+    bool loadLightAnimationScript();
     void loadBindingCheck();
     void runBindingCheckStep();
     [[noreturn]] void failBindingCheck(std::string_view detail) const;
