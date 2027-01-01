@@ -413,7 +413,7 @@ namespace Divide
                ( !hasEdit || tryKeepPlace( &AuthoredTransform::_edit ) );
     }
 
-    void Scene::onNodeReparented( const SceneGraphNode& node, const AuthoredTransform& authored )
+    void Scene::onNodeReparented( SceneGraphNode& node, const AuthoredTransform& authored )
     {
         if ( _context.hasEditor() )
         {
