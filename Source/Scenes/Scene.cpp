@@ -476,8 +476,11 @@ namespace Divide
 
         const D64 startMS = Time::App::ElapsedMilliseconds();
 
-        // Before the hook, which may start its own fade
-        _context.gfx().getRenderer().postFX().clearSceneFade( getGUID() );
+        // A scene can run before graphics initialisation. Once initialised, clear the fade before the hook starts its own.
+        if ( _context.gfx().renderAPI() != RenderAPI::COUNT )
+        {
+            _context.gfx().getRenderer().postFX().clearSceneFade( getGUID() );
+        }
         for ( U8 i = 0u; i < Config::MAX_LOCAL_PLAYER_COUNT; ++i )
         {
             state()->playerState( i ).viewEffects( {} );
@@ -488,6 +491,7 @@ namespace Divide
 
         // Scripts can cache the restored pose, so restore before their hook and again after it
         const size_t restored = restoreSimulationTransforms();
+        _sceneGraph->GetECSManager().resetAnimationPlayback();
         if ( !onSimulationReset() )
         {
             Console::errorfn( LOCALE_STR( "ERROR_SCENE_RESET_HOOK_FAILED_SCENE_CONTINUES" ) );
@@ -501,7 +505,7 @@ namespace Divide
         setCloudClock( std::nullopt );
 
         updateDayNight( 0u );
-        _sceneGraph->GetECSManager().onSimulationReset();
+        _sceneGraph->GetECSManager().resetPhysics();
         _context.pfx().resetSimulationState();
         _sceneGraph->GetECSManager().resolveTransformsNow();
         _sceneGraph->invalidateStaticGeometryBounds();

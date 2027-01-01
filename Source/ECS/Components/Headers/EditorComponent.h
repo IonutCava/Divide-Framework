@@ -139,6 +139,9 @@ namespace XML
         DELEGATE_STD<void, void*, void*> _dataGetter = {};
         DELEGATE_STD<void, const void*, void*> _dataSetter = {};
         UndoSetterFactory _undoDataSetterFactory = {};
+        /// Optional numeric edit session. Capture dependent values before previewing the first write.
+        bool _captureBeforeEdit = false;
+        std::shared_ptr<UndoSetter> _activeNumericEdit{};
         DELEGATE_STD<const char*, U32, void*> _displayNameGetter = {};
         DELEGATE<void, std::string_view> _onUndoRedo = {};
         I64 _undoOwnerGUID = -1;
@@ -147,6 +150,7 @@ namespace XML
         void* _data = nullptr;
         float2 _range = { 0.0f, 0.0f }; ///< Used by slider_type as a min / max range or dropdown as selected_index / count
         Str<32>  _name = "";
+        U64 _labelKey = 0u; ///< Optional numeric field label. XML, callbacks and widget IDs use _name.
         F32 _step = 0.0f; ///< 0.0f == no +- buttons
         F32 _resetValue = 0.f;
         const char* _format = "";
@@ -162,6 +166,7 @@ namespace XML
 
         bool _readOnly         = false;
         bool _serialise        = true;
+        bool _clampOnLoad      = true;
         bool _hexadecimal      = false;
         bool _hidden           = false; ///< From the property panel only
         bool _buttonEditsScene = true;  ///< False for action buttons that leave the saved scene data alone
