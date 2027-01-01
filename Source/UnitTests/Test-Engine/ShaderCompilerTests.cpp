@@ -1862,6 +1862,10 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         constexpr char fragmentHost[] = R"(
             #include "decalMath.cmn"
             layout(binding = 0) uniform sampler2DArray decalTextures;
+            #define decalSurfaceArray decalTextures
+            #define decalColourArray decalTextures
+            #define decalNormalArray decalTextures
+            #include "decalParallax.frag"
             #define PARALLAX_HEIGHT_ARRAY decalTextures
             #include "parallax.frag"
             layout(location = 0) in vec4 row0;
@@ -1904,7 +1908,20 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                 const float shadow = ParallaxShadow(ray, hit, ParallaxShiftUV(normalize(vec3(0.3f, 0.2f, 0.9f)), vec2(1.f), 0.05f), 8);
                 const vec2 uv = ParallaxReconstructUV(ray._uv, ray._shift, hit._t);
                 const float depthOffset = ParallaxDepthOffsetView(hit._t, 0.05f, viewTS);
-                const vec4 texel = textureGrad(decalTextures, vec3(uv, positionAndLayer.w), dUVdx, dUVdy);
+                const ParallaxHit projected = decalParallaxHit( uv,                       //uv
+                                                                dUVdx,                    //dx
+                                                                dUVdy,                    //dy
+                                                                sheetCell,                //cell
+                                                                vec4(0.03, 8, 4, 16),     //settings
+                                                                dFdx(positionW),          //px
+                                                                dFdy(positionW),          //py
+                                                                -positionW,               //toEye
+                                                                length(positionW),        //distanceToEye
+                                                                uint(positionAndLayer.w), //layer
+                                                                true,                     //hasColour
+                                                                true,                     //hasSurface
+                                                                2 );                      //quality
+                const vec4 texel = textureGrad(decalTextures, vec3(projected._uv, positionAndLayer.w), dUVdx, dUVdy);
                 const float weight = texel.a * DecalAngleFade(normal, DecalAxis(row2), 0.8f, 0.2f) *
                                      DecalRangeFade(length(positionW), 20.f, 40.f) *
                                      DecalLifetimeFade(normalAndTime.w, 0.f, 4000.f, 1000.f);
@@ -1941,6 +1958,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                 eastl::vector_set<U64> atoms;
                 compiler.expandIncludes( source, atoms );
                 CHECK( atoms.contains( _ID( "decalMath.cmn" ) ) );
+                CHECK( atoms.contains( _ID( "decalParallax.frag" ) ) == ( stage == ShaderType::FRAGMENT ) );
                 CHECK( atoms.contains( _ID( "parallax.frag" ) ) == ( stage == ShaderType::FRAGMENT ) );
 
                 source.insert( 0, "#version 460 core\n" );
@@ -1962,6 +1980,9 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
             layout(binding = 1) uniform sampler2D blendTexture;
             #define texHeight heightTextures
             #define dvd_ParallaxQuality 2
+            #define dvd_ParallaxSelfShadow true
+            #define MESH_POM
+            #define SURFACE_RELIEF_SHADOW
             #include "meshParallax.frag"
 
             float blendWeight = 0.5f;
@@ -1992,7 +2013,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                 parallaxLayer = uvAndGradient.z;
                 parallaxChannel = vec4(1.f, 0.f, 0.f, 0.f);
                 const ParallaxHit meshHit = ParallaxMarch(ray);
-                const float meshShadow = ParallaxShadow(ray, meshHit, lightShift, 4);
+                const float meshShadow = ParallaxShadow(ray, meshHit, lightShift, 4) * surfaceShadow( viewTS );
 
                 blendWeight = uvAndGradient.w;
                 const ParallaxHit blendedHit = BlendedMarch(ray);
@@ -2038,6 +2059,11 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         constexpr char HOST[] = R"(
             #define _NODE_BUFFERED_INPUT_CMN_
             #define dvd_ParallaxQuality 2
+            #define dvd_ParallaxSelfShadow true
+            #define MAIN_DISPLAY_PASS
+            #if defined( TERRAIN_POM )
+                #define SURFACE_RELIEF_SHADOW
+            #endif
             #define TERRAIN_FINE_RADIUS 6.000000000e+00
             #define MAX_TEXTURE_LAYERS 2
             const vec2 CURRENT_TILE_FACTORS[8] = vec2[8](
@@ -2062,6 +2088,10 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                                              0.f,                        //submerged
                                              length( eyeTS ),            //distanceToEye
                                              0u );                       //ring
+            #if defined( TERRAIN_POM )
+                g_terrainFrameWV = mat3( 1.f );
+                _detailUV *= surfaceShadow( normalize( eyeTS ) );
+            #endif
             }
         )";
 

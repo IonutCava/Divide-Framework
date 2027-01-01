@@ -42,6 +42,12 @@ TEST_CASE("Particle authoring accepts empty XML and round-trips versioned settin
                 settings._floorHeight = 3.5f;
                 settings._restitution = 0.25f;
                 settings._softDistance = 1.5f;
+                settings._spawnSpacing = {0.5f, 0.f, 0.25f};
+                settings._velocityShutter = 0.022f;
+                settings._nearFade = {1.f, 4.f};
+                settings._skyMask = true;
+                settings._emissionGain = 6.f;
+                settings._localLightGain = 1.75f;
                 settings._texture = "particle.dds";
                 XML::Document saved;
                 SaveParticleEmitterSettings(settings, saved.root());
@@ -54,7 +60,7 @@ TEST_CASE("Particle authoring accepts empty XML and round-trips versioned settin
                 CHECK(reopened._shape == shape);
                 CHECK(reopened._velocityMode == velocity);
                 CHECK(reopened._collision == collision);
-                CHECK(reopened._softDistance == 1.5f);
+                CHECK(reopened == settings);
             }
         }
     }
@@ -66,7 +72,8 @@ TEST_CASE("Particle XML covers every supported authoring field", "[particles][au
     {
         "capacity", "enabled", "seed", "rate", "burstCount", "burstPeriodUS", "burstDelayUS", "shape", "position",
         "halfExtent", "radius", "velocityMode", "velocityMin", "velocityMax", "speed", "lifetime", "size",
-        "colourStart", "colourEnd", "gravityScale", "acceleration", "collision", "floorHeight", "restitution", "softDistance", "texture"
+        "colourStart", "colourEnd", "gravityScale", "acceleration", "collision", "floorHeight", "restitution", "softDistance",
+        "spawnSpacing", "velocityShutter", "nearFade", "skyMask", "emissionGain", "localLightGain", "texture"
     };
     XML::Document saved;
     SaveParticleEmitterSettings({}, saved.root());
@@ -157,6 +164,16 @@ TEST_CASE("Particle XML rejects malformed settings without changing the descript
     checkRejected("particles.softDistance", "-0.1");
     checkRejected("particles.softDistance", "inf");
     checkRejected("particles.softDistance", "100.5");
+    checkRejected("particles.spawnSpacing@y", "-0.1");
+    checkRejected("particles.velocityShutter", "-0.01");
+    checkRejected("particles.velocityShutter", "0.2");
+    checkRejected("particles.nearFade@x", "-1");
+    checkRejected("particles.nearFade@x", "1");
+    checkRejected("particles.skyMask", "perhaps");
+    checkRejected("particles.emissionGain", "-1");
+    checkRejected("particles.emissionGain", "inf");
+    checkRejected("particles.localLightGain", "129");
+    checkRejected("particles.localLightGain", "nan");
     checkRejected("particles.texture", std::string(256u, 'x').c_str());
     checkRejected("particles.operations.operation", "velocity");
 

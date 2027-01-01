@@ -28,6 +28,7 @@
 #include "Physics/Headers/CollisionGeometry.h"
 
 #include "Geometry/Material/Headers/Material.h"
+#include "Geometry/Material/Headers/SurfaceHeight.h"
 #include "Platform/Headers/PlatformDefines.h"
 #include "Platform/Headers/PlatformRuntime.h"
 #include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
@@ -572,11 +573,7 @@ bool Terrain::load( PlatformContext& context )
     normalDescriptor._textureOptions._alphaChannelTransparency = false; //not really needed
     normalDescriptor._textureOptions._isNormalMap = true;
 
-    TextureDescriptor& extraDescriptor = textureExtraMaps._propertyDescriptor;
-    extraDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
-    extraDescriptor._layerCount = extraMapCount;
-    extraDescriptor._textureOptions._alphaChannelTransparency = false; //who knows what we pack here?
-    extraDescriptor._textureOptions._isNormalMap = false;
+    textureExtraMaps._propertyDescriptor = SurfaceHeightDescriptor( extraMapCount );
 
     ResourceDescriptor<Material> terrainMaterialDescriptor("terrainMaterial_" + name);
     Handle<Material> terrainMaterialHandle = CreateResource(terrainMaterialDescriptor);
@@ -629,6 +626,7 @@ bool Terrain::load( PlatformContext& context )
     terrainMaterial->properties().metallic(0.0f);
     terrainMaterial->properties().roughness(0.8f);
     terrainMaterial->properties().parallaxFactor(0.3f);
+    terrainMaterial->properties().parallaxSelfShadow( GetVariableF( _descriptor, "parallaxSelfShadow" ) > 0.f );
     terrainMaterial->properties().toggleTransparency(false);
 
     const TerrainDescriptor::LayerData& layerTileData = _descriptor._layerDataEntries;
@@ -714,7 +712,7 @@ bool Terrain::load( PlatformContext& context )
         terrainMaterial->addShaderDefine(ShaderType::FRAGMENT, "DISABLE_SHADOW_MAPPING");
     }
 
-    terrainMaterial->computeShaderCBK([name, terrainConfig]([[maybe_unused]] Material* material, const RenderStagePass stagePass) {
+    terrainMaterial->computeShaderCBK([name, terrainConfig, useHeight](Material* material, const RenderStagePass stagePass) {
         
         const Terrain::WireframeMode wMode = terrainConfig.wireframe 
                                                     ? Terrain::WireframeMode::EDGES 
@@ -814,6 +812,10 @@ bool Terrain::load( PlatformContext& context )
                 }
                 shaderDescriptor._name = ("Terrain_PrePass-" + name + propName).c_str();
             } else {
+                if ( useHeight && material->properties().parallaxSelfShadow() )
+                {
+                    shaderDescriptor._globalDefines.emplace_back( "SURFACE_RELIEF_SHADOW", true );
+                }
                 shaderDescriptor._name = ("Terrain_Colour-" + name + propName).c_str();
             }
         } else { // Not RenderStage::DISPLAY
