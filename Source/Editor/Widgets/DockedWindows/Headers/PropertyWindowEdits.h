@@ -2,10 +2,29 @@
 
 #pragma once
 
+#include "ECS/Components/Headers/EditorComponent.h"
+#include "Graphs/Headers/SceneGraphNode.h"
 #include "Rendering/Camera/Headers/Camera.h"
 
 namespace Divide
 {
+    /// Capture undo before the setter replaces the current value. An open combo may have no selection.
+    template<typename RegisterUndo>
+    [[nodiscard]] bool ApplyDropdownSelection( EditorComponentField& fieldInOut,
+                                               const U32 current,
+                                               const std::optional<U32> selection,
+                                               RegisterUndo&& registerUndo )
+    {
+        if ( !selection || *selection == current || fieldInOut._readOnly )
+        {
+            return false;
+        }
+
+        registerUndo( current, *selection );
+        fieldInOut.set( *selection );
+        return true;
+    }
+
     struct CameraEditTarget
     {
         U64 _nameHash;
@@ -25,9 +44,18 @@ namespace Divide
         }
     };
 
+    /// A node whose parent can move stays dynamic
+    inline void SetUsageUnderParent( SceneGraphNode& node, const NodeUsageContext usage )
+    {
+        const SceneGraphNode* parent = node.parent();
+        if ( usage == NodeUsageContext::NODE_DYNAMIC || parent == nullptr || parent->usageContext() == NodeUsageContext::NODE_STATIC )
+        {
+            node.changeUsageContext( usage );
+        }
+    }
+
     [[nodiscard]] inline FColour3 WithEmissiveStrength( const FColour3& colour, const F32 requested ) noexcept
     {
-        constexpr F32 minTintedStrength = 1e-4f;
         const F32 strength = std::max( requested, 0.f );
         const F32 previous = std::max( { colour.r, colour.g, colour.b } );
         if ( previous <= 0.f )
@@ -35,9 +63,9 @@ namespace Divide
             return FColour3{ strength };
         }
 
-        const auto scaled = [previous, peak = std::max( strength, minTintedStrength )]( const F32 channel )
+        const auto scaled = [previous, strength]( const F32 channel )
         {
-            return to_F32( (to_D64( channel ) / previous) * peak );
+            return to_F32( (to_D64( channel ) / previous) * strength );
         };
         return FColour3{ scaled( colour.r ), scaled( colour.g ), scaled( colour.b ) };
     }

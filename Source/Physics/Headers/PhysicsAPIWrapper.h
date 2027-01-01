@@ -36,6 +36,8 @@
 #include "PhysicsRayQueryScratch.h"
 #include "PhysicsSceneSettings.h"
 #include "Core/Headers/PlatformContextComponent.h"
+#include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
+#include "Core/Math/Headers/Ray.h"
 
 #include <concepts>
 
@@ -43,7 +45,6 @@ namespace Divide
 {
 
 struct SGNRayResult;
-struct Ray;
 struct TransformValues;
 class TransformComponent;
 
@@ -51,17 +52,6 @@ enum class PhysicsQueryStatus : U8
 {
     UNAVAILABLE,
     EXECUTED
-};
-
-enum class RigidBodyShape : U8 {
-    SHAPE_SPHERE = 0,
-    SHAPE_PLANE,
-    SHAPE_CAPSULE,
-    SHAPE_BOX,
-    SHAPE_CONVEXMESH,
-    SHAPE_TRIANGLEMESH,
-    SHAPE_HEIGHTFIELD,
-    SHAPE_COUNT
 };
 
 class Scene;
@@ -79,6 +69,34 @@ FWD_DECLARE_MANAGED_CLASS(SceneGraphNode);
 enum class ErrorCode : I8;
 enum class PhysicsGroup : U8;
 class RigidBodyComponent;
+
+/// Distances are in lengths of the ray's direction, which are metres when it is a unit vector
+struct PhysicsCast
+{
+    Ray                  _ray{};
+    std::span<const I64> _ignoredNodes{}; ///< Scene node GUIDs, borrowed for the call
+    float2               _range{ 0.f, 0.f };
+    F32                  _radius            = 0.f; ///< 0 casts a ray, more sweeps a sphere
+    bool                 _includeStatic     = true;
+    bool                 _includeKinematic  = true;
+    bool                 _includeDynamic    = true;
+    bool                 _includeCharacters = true;  ///< Characters count as no other type
+    bool                 _skipAroundOrigin  = false; ///< Skip hits at the start of the range on a body around the ray's origin
+};
+
+struct PhysicsCastHit
+{
+    I64    _nodeGUID = -1;
+    float3 _position{};     ///< World-space contact point; the start of the range for a ray that starts in the body
+    float3 _normal{};       ///< Outward surface normal; zero for a ray, approximate for a sphere, when the range starts in the body
+    F32    _distance = 0.f; ///< Travel of the ray or the sphere's centre from the ray's origin
+};
+
+struct PhysicsCastResult
+{
+    std::optional<PhysicsCastHit> _hit{};
+    PhysicsQueryStatus            _status = PhysicsQueryStatus::UNAVAILABLE;
+};
 
 /// How a play-mode drag moves its body toward the target
 enum class PhysicsDragMode : U8
@@ -105,6 +123,15 @@ enum class PhysicsDragMode : U8
         std::max(std::abs(localHalfExtent.y * worldScale.y), minHalfExtent),
         std::max(std::abs(localHalfExtent.z * worldScale.z), minHalfExtent)
     };
+}
+
+/// Collider shape offset from the body origin: the local bounds centre scaled by the (possibly mirrored) world scale,
+/// so mirrored offsets stay mirrored. Returns false when the scaled offset is within minOffset on every axis. The test
+/// runs after scaling because a large scale turns a negligible local offset into a visible one.
+[[nodiscard]] inline bool ScaledShapeOffset(const float3& localCenter, const float3& worldScale, const F32 minOffset, float3& offsetOut) noexcept
+{
+    offsetOut = float3{ localCenter.x * worldScale.x, localCenter.y * worldScale.y, localCenter.z * worldScale.z };
+    return std::abs(offsetOut.x) > minOffset || std::abs(offsetOut.y) > minOffset || std::abs(offsetOut.z) > minOffset;
 }
 
 /// Pose comparison tolerance at a world position: 1 mm near the origin, growing with distance because a
@@ -189,7 +216,7 @@ struct PhysicsBodyCounts
     U32 _contactCap = 0u;
     U32 _tempAllocatorMiB = 0u;
     /// Buoyancy volumes that are active and have a valid box
-    U32 _waterVolumes = 0u;
+    U32 _fluidVolumes = 0u;
     /// Character controllers in the world, and how many of them stand on ground or steep ground
     U32 _characters = 0u;
     U32 _groundedCharacters = 0u;
@@ -201,7 +228,8 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
     explicit PhysicsAPIWrapper( PlatformContext& context );
 
     [[nodiscard]] virtual PhysicsBodyCounts bodyCounts() const = 0;
-    virtual void debugDraw(const float3&, GFX::CommandBuffer&, GFX::MemoryBarrierCommand&) {}
+    /// Draws every collider, or only those of the components that ask for it
+    virtual void debugDraw( const float3&, [[maybe_unused]] bool allColliders, GFX::CommandBuffer&, GFX::MemoryBarrierCommand& ) {}
 
     /// Impulse (N*s) at a world point on the node's dynamic body. False when the node has no dynamic body in the world.
     [[nodiscard]] virtual bool applyImpulse(const SceneGraphNode& node, const float3& impulse, const float3& worldPoint);
@@ -218,6 +246,9 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
     virtual void endDrag(U8 slot);
     /// World position of the slot's grab point. False when the slot has no drag, including after its body left the world.
     [[nodiscard]] virtual bool dragGrabPoint(U8 slot, float3& pointOut) const;
+    /// Nearest body with a scene node. An empty range, a zero direction or a negative radius hits nothing.
+    /// Triangle meshes and terrain are hollow: a sphere hits back faces only at the start of the range, a ray never.
+    [[nodiscard]] virtual PhysicsCastResult castClosest( const PhysicsCast& query ) const;
 
     void noteSyncMatched() noexcept { ++_perfSyncMatched; }
     void noteSyncTeleported() noexcept { ++_perfSyncTeleported; }
@@ -229,6 +260,12 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
     void noteWriteBackReparentFail() noexcept { ++_perfWriteBackReparentFail; }
     void noteBuoyantBodies(const U32 count) noexcept { _perfBuoyantBodies += count; }
     void noteSyncUS(const U64 syncUS) noexcept;
+    /// Simulation work done outside fixedUpdate, counted into the same step time
+    void noteStepUS(U64 stepUS) noexcept;
+    void noteCharacterContactOverflow() noexcept { ++_perfCharacterContactOverflow; }
+    void noteCharacterContactReject() noexcept { ++_perfCharacterContactReject; }
+    /// True from the start of a physics step until its results are written back. Read it on the game thread.
+    [[nodiscard]] bool isStepping() const noexcept { return _isStepping; }
 
    protected:
     friend class PXDevice;
@@ -239,7 +276,10 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
     virtual bool destroyPhysicsScene(const Scene& scene) = 0;
     /// Applies the active scene's settings to the shared world. Backends sanitize before use.
     virtual void applySceneSettings(const PhysicsSceneSettings& settings) = 0;
-   
+    virtual void resetSimulationState()
+    {
+    }
+
     virtual void frameStartedInternal( const U64 deltaTimeGameUS ) = 0;
     virtual void frameEndedInternal( const U64 deltaTimeGameUS ) = 0;
 
@@ -298,6 +338,11 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
        U32 _perfWriteBackReparentFail = 0u;
        /// Bodies that received a buoyancy impulse, summed over ticks
        U32 _perfBuoyantBodies = 0u;
+       /// Character states saved without contacts because they did not fit
+       U32 _perfCharacterContactOverflow = 0u;
+       /// Character states restored without their contacts because those were damaged or from another physics world
+       U32 _perfCharacterContactReject = 0u;
+       bool _isStepping = false;
 };
 
 FWD_DECLARE_MANAGED_CLASS(PhysicsAPIWrapper);

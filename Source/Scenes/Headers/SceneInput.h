@@ -34,9 +34,8 @@
 #define DVD_SCENE_INPUT_H_
 
 #include "SceneInputActions.h"
+#include "Platform/Input/Headers/GamepadSlots.h"
 #include "Platform/Input/Headers/InputAggregatorInterface.h"
-
-#include <EASTL/bonus/fixed_ring_buffer.h>
 
 namespace Divide
 {
@@ -68,9 +67,15 @@ namespace Divide
         {
             fixed_vector<Input::KeyCode, to_base( PressReleaseActions::Modifier::COUNT ), true> _modifiers;
             std::array<vector<DELEGATE<void, InputParams>>, to_base( PressReleaseActions::Action::COUNT )> _actions;
+
+            /// Tests the event's KeyModifier bits, not the live keyboard, so replays match
+            [[nodiscard]] bool modifiersHeld( U16 modifierMask ) const noexcept;
         };
 
         vector<Entry> _entries;
+
+        /// Runs the first entry whose modifiers are held and that has actions. True if one ran.
+        bool run( const InputParams& params, U16 modifierMask, bool onPress ) const;
 
         void from( const PressReleaseActions& actions, const InputActionList& actionList );
     };
@@ -124,30 +129,12 @@ namespace Divide
         using JoystickMapEntry = ska::bytell_hash_map<JoystickMapKey, PressReleaseActions, JoystickMapKeyHash>;
         using JoystickMap = ska::bytell_hash_map<BaseType<Input::Joystick>, JoystickMapEntry>;
 
-        struct KeyLogState
-        {
-            Input::KeyCode _key{ Input::KeyCode::KC_SLEEP };
-            Input::InputState _state{ Input::InputState::COUNT };
-        };
+        using PlayerIdMap = std::array<U32, Config::MAX_LOCAL_PLAYER_COUNT>;
 
-        struct MouseLogState
-        {
-            int2 _position{ VECTOR2_ZERO };
-            Input::MouseButton _button{ Input::MouseButton::COUNT };
-            Input::InputState _state{ Input::InputState::COUNT };
-        };
-
-        static constexpr size_t INPUT_LOG_CAPACITY = 128u;
-
-        /// Keeps the newest INPUT_LOG_CAPACITY events; older ones are overwritten
-        template<typename T>
-        struct InputLog
-        {
-            eastl::fixed_ring_buffer<T, INPUT_LOG_CAPACITY> _entries = eastl::fixed_ring_buffer<T, INPUT_LOG_CAPACITY>( INPUT_LOG_CAPACITY );
-        };
-
-        using KeyLog = InputLog<KeyLogState>;
-        using MouseBtnLog = InputLog<MouseLogState>;
+        /// Gives the device the first free player entry unless it already has one. Returns true if it took an entry.
+        static bool AssignDeviceToPlayer( PlayerIdMap& idMap, U32 deviceIndex ) noexcept;
+        /// Frees the entries of devices that are not open gamepads and returns their players, one bit each
+        static U32 ReleaseClosedGamepads( PlayerIdMap& idMap, const Input::GamepadSlots& gamepads ) noexcept;
 
         explicit SceneInput( Scene& parentScene );
 
@@ -198,15 +185,13 @@ namespace Divide
         /// Called from an input callback, running dispatches keep their callbacks and later lookups see the current mappings
         void flushCache();
 
-        void onPlayerAdd( U8 index );
-        void onPlayerRemove( U8 index );
-
         void onSetActive();
         void onRemoveActive();
 
         protected:
         bool handleCallbacks( const PressReleaseActionCbks* cbks,
                               const InputParams& params,
+                              U16 modifierMask,
                               bool onPress );
 
         void onInputEvent(const Input::InputEvent& event);
@@ -223,10 +208,6 @@ namespace Divide
 
         InputActionList _actionList;
 
-        std::array<KeyLog, Config::MAX_LOCAL_PLAYER_COUNT> _keyLog;
-        std::array<MouseBtnLog, Config::MAX_LOCAL_PLAYER_COUNT> _mouseBtnLog;
-
-        using PlayerIdMap = std::array<U32, Config::MAX_LOCAL_PLAYER_COUNT>;
         using DeviceIdMap = std::array<PlayerIdMap, to_base(Input::InputDeviceType::COUNT)>;
         DeviceIdMap _playerDeviceMap;
 
