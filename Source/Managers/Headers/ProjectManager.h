@@ -549,6 +549,11 @@ namespace Divide
                 manager->currentPlayerPass( idx );
             }
 
+            [[nodiscard]] static Camera* displayCamera( const Divide::ProjectManager* manager, const PlayerIndex idx ) noexcept
+            {
+                return manager->displayCamera( idx );
+            }
+
             static bool networkUpdate( Divide::ProjectManager* manager, const U64 frameCount )
             {
                 return manager->networkUpdate( frameCount );
