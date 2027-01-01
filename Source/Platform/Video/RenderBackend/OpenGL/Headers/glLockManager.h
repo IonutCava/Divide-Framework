@@ -49,7 +49,6 @@ struct glSyncObject final : SyncObject
     gl46core::GLsync _syncObject{ nullptr };
 };
 
-// --------------------------------------------------------------------------------------------------------------------
 class glLockManager final : public LockManager {
   public:
       static bool InitLockPoolEntry( BufferLockPoolEntry& entry, U8 flag, U64 frameIdx );

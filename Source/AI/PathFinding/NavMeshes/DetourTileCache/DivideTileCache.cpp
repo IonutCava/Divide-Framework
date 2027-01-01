@@ -32,6 +32,10 @@
 #include "AI/PathFinding/NavMeshes/Headers/NavMeshLoader.h"
 #include "AI/PathFinding/NavMeshes/Headers/NavMeshAtomicFile.h"
 
+#include <lz4.h>
+#include <lz4hc.h>
+#include "Utility/Headers/Localization.h"
+
 namespace Divide::AI::Navigation
 {
     namespace
@@ -45,36 +49,39 @@ namespace Divide::AI::Navigation
             void free( void* ptr ) override { dtFree( ptr ); }
         };
 
-        /// Stores layers uncompressed: keeps the cache format dependency free at the cost of memory.
-        class PassThroughCompressor final : public dtTileCacheCompressor
+        /// LZ4 HC when baking, the fast LZ4 decoder when a tile is rebuilt. See decision 0041.
+        class Lz4TileCompressor final : public dtTileCacheCompressor
         {
           public:
             int maxCompressedSize( const int bufferSize ) override
             {
-                return bufferSize;
+                return LZ4_compressBound( bufferSize );
             }
 
             dtStatus compress( const unsigned char* buffer, const int bufferSize, unsigned char* compressed, const int maxCompressedSize, int* compressedSize ) override
             {
-                if ( bufferSize < 0 || maxCompressedSize < bufferSize )
+                const I32 written = LZ4_compress_HC( reinterpret_cast<const char*>( buffer ), reinterpret_cast<char*>( compressed ),
+                                                     bufferSize, maxCompressedSize, Config::Navigation::TILE_CACHE_LZ4HC_LEVEL );
+                // The output holds LZ4_compressBound bytes, so only a failed encoder state allocation lands here.
+                if ( written <= 0 )
                 {
-                    return DT_FAILURE | DT_BUFFER_TOO_SMALL;
+                    return DT_FAILURE | DT_OUT_OF_MEMORY;
                 }
 
-                std::memcpy( compressed, buffer, to_size( bufferSize ) );
-                *compressedSize = bufferSize;
+                *compressedSize = written;
                 return DT_SUCCESS;
             }
 
             dtStatus decompress( const unsigned char* compressed, const int compressedSize, unsigned char* buffer, const int maxBufferSize, int* bufferSize ) override
             {
-                if ( compressedSize < 0 || maxBufferSize < compressedSize )
+                const I32 read = LZ4_decompress_safe( reinterpret_cast<const char*>( compressed ), reinterpret_cast<char*>( buffer ),
+                                                      compressedSize, maxBufferSize );
+                if ( read < 0 )
                 {
-                    return DT_FAILURE | DT_BUFFER_TOO_SMALL;
+                    return DT_FAILURE | DT_INVALID_PARAM;
                 }
 
-                std::memcpy( buffer, compressed, to_size( compressedSize ) );
-                *bufferSize = compressedSize;
+                *bufferSize = read;
                 return DT_SUCCESS;
             }
         };
@@ -221,6 +228,23 @@ namespace Divide::AI::Navigation
         return to_U16( SamplePolyFlags::SAMPLE_POLYFLAGS_DISABLED );
     }
 
+    bool ErodeWalkableArea( rcContext& ctx,
+                            const NavModelData& data,
+                            const I32 walkableRadius,
+                            rcCompactHeightfield& heightfieldInOut )
+    {
+        for ( const BoundingBox& volume : data._blockedVolumes )
+        {
+            // rcMarkBoxArea rounds both ends down to whole cells
+            float3 bottom = volume._min;
+            float3 top    = volume._max;
+            bottom.y += heightfieldInOut.ch * (1.f - Config::Navigation::BLOCKED_VOLUME_MARGIN);
+            top.y    -= heightfieldInOut.ch * Config::Navigation::BLOCKED_VOLUME_MARGIN;
+            rcMarkBoxArea( &ctx, bottom._v, top._v, RC_NULL_AREA, heightfieldInOut );
+        }
+        return rcErodeWalkableArea( &ctx, walkableRadius, heightfieldInOut );
+    }
+
     bool CalcTileGrid( const F32* bmin, const F32* bmax, const F32 cellSize, const F32 cellHeight, const I32 tileSize, const I32 borderSize, TileGridInfo& gridOut ) noexcept
     {
         if ( !(cellSize > 0.f) || !(cellHeight > 0.f) || !std::isfinite( cellSize ) || !std::isfinite( cellHeight ) ||
@@ -270,12 +294,16 @@ namespace Divide::AI::Navigation
             return false;
         }
 
-        const I64 slots = to_I64( grid._tilesX ) * to_I64( grid._tilesY ) * EXPECTED_LAYERS_PER_TILE;
-        if ( slots > (I64{ 1 } << (DETOUR_TILE_PLUS_POLY_BITS - MIN_POLY_BITS)) )
+        constexpr I64 MAX_SLOTS = I64{ 1 } << (DETOUR_TILE_PLUS_POLY_BITS - MIN_POLY_BITS);
+        const I64 cells = to_I64( grid._tilesX ) * to_I64( grid._tilesY );
+        if ( cells > MAX_SLOTS )
         {
             return false;
         }
 
+        // Most outdoor tiles have one layer. Share spare slots across the grid.
+        // commitTiles checks the actual layer count before replacing any tiles.
+        const I64 slots = std::min( MAX_SLOTS, cells * EXPECTED_LAYERS_PER_TILE );
         I32 tileBits = 0;
         while ( (I64{ 1 } << tileBits) < slots )
         {
@@ -434,20 +462,20 @@ namespace Divide::AI::Navigation
 
         if ( !CalcTileGrid( config.bmin, config.bmax, config.cs, config.ch, config.tileSize, _config.borderSize, _grid ) )
         {
-            Console::errorfn( "Navigation tile grid is invalid: tile size {} (allowed {} - {}), cell size {}.",
+            Console::errorfn( LOCALE_STR( "ERROR_NAV_NAVIGATION_TILE_GRID_INVALID_TILE_SIZE" ),
                               config.tileSize, MIN_TILE_SIZE, MAX_TILE_SIZE, config.cs );
             return false;
         }
 
         if ( !CalcNavMeshTileBudget( _grid, _maxTiles, _maxPolysPerTile ) )
         {
-            Console::errorfn( "Navigation tile grid {} x {} is too large for Detour polygon references; increase the tile or cell size.",
+            Console::errorfn( LOCALE_STR( "ERROR_NAV_NAVIGATION_TILE_GRID_X_TOO_LARGE" ),
                               _grid._tilesX, _grid._tilesY );
             return false;
         }
 
         _allocator = std::make_unique<HeapTileCacheAllocator>();
-        _compressor = std::make_unique<PassThroughCompressor>();
+        _compressor = std::make_unique<Lz4TileCompressor>();
         _meshProcess = std::make_unique<TileMeshProcess>();
 
         dtTileCacheParams params{};
@@ -466,7 +494,7 @@ namespace Divide::AI::Navigation
         _cache.reset( dtAllocTileCache() );
         if ( !_cache || dtStatusFailed( _cache->init( &params, _allocator.get(), _compressor.get(), _meshProcess.get() ) ) )
         {
-            Console::errorfn( "Failed to initialise the navigation tile cache." );
+            Console::errorfn( LOCALE_STR( "ERROR_NAV_FAILED_INITIALISE_NAVIGATION_TILE_CACHE" ) );
             return false;
         }
 
@@ -562,7 +590,7 @@ namespace Divide::AI::Navigation
              !rcCreateHeightfield( &ctx, *solid, tileConfig.width, tileConfig.height, tileConfig.bmin, tileConfig.bmax, tileConfig.cs, tileConfig.ch ) ||
              !rcRasterizeTriangles( &ctx, data.getVerts(), vertexCount, _scratchTriangles.data(), _scratchAreas.data(), localTriangleCount, *solid, tileConfig.walkableClimb ) )
         {
-            Console::errorfn( "Navigation tile ({}, {}): failed to rasterize the heightfield.", tx, ty );
+            Console::errorfn( LOCALE_STR( "ERROR_NAV_NAVIGATION_TILE_FAILED_RASTERIZE_HEIGHTFIELD" ), tx, ty );
             return false;
         }
 
@@ -573,9 +601,9 @@ namespace Divide::AI::Navigation
         CompactHeightfieldPtr compact( rcAllocCompactHeightfield(), &rcFreeCompactHeightfield );
         if ( !compact ||
              !rcBuildCompactHeightfield( &ctx, tileConfig.walkableHeight, tileConfig.walkableClimb, *solid, *compact ) ||
-             !rcErodeWalkableArea( &ctx, tileConfig.walkableRadius, *compact ) )
+             !ErodeWalkableArea( ctx, data, tileConfig.walkableRadius, *compact ) )
         {
-            Console::errorfn( "Navigation tile ({}, {}): failed to build the compact heightfield.", tx, ty );
+            Console::errorfn( LOCALE_STR( "ERROR_NAV_NAVIGATION_TILE_FAILED_BUILD_COMPACT_HEIGHTFIELD" ), tx, ty );
             return false;
         }
         solid.reset();
@@ -584,13 +612,13 @@ namespace Divide::AI::Navigation
         if ( !layerSet ||
              !rcBuildHeightfieldLayers( &ctx, *compact, tileConfig.borderSize, tileConfig.walkableHeight, *layerSet ) )
         {
-            Console::errorfn( "Navigation tile ({}, {}): failed to build heightfield layers.", tx, ty );
+            Console::errorfn( LOCALE_STR( "ERROR_NAV_NAVIGATION_TILE_FAILED_BUILD_HEIGHTFIELD_LAYERS" ), tx, ty );
             return false;
         }
 
         if ( layerSet->nlayers > MAX_TILE_LAYERS )
         {
-            Console::errorfn( "Navigation tile ({}, {}) has {} vertical layers; the maximum is {}.", tx, ty, layerSet->nlayers, MAX_TILE_LAYERS );
+            Console::errorfn( LOCALE_STR( "ERROR_NAV_NAVIGATION_TILE_HAS_VERTICAL_LAYERS_MAXIMUM" ), tx, ty, layerSet->nlayers, MAX_TILE_LAYERS );
             return false;
         }
 
@@ -620,11 +648,20 @@ namespace Divide::AI::Navigation
             I32 layerSize = 0;
             if ( dtStatusFailed( dtBuildTileCacheLayer( _compressor.get(), &header, layer.heights, layer.areas, layer.cons, &layerData, &layerSize ) ) )
             {
-                Console::errorfn( "Navigation tile ({}, {}): failed to compress layer {}.", tx, ty, i );
+                Console::errorfn( LOCALE_STR( "ERROR_NAV_NAVIGATION_TILE_FAILED_COMPRESS_LAYER" ), tx, ty, i );
                 return false;
             }
 
-            tileOut._layers.push_back( StagedTileLayer{ TileDataPtr( layerData ), layerSize } );
+            // Detour sizes the buffer for incompressible data and the cache keeps it. Store only the compressed bytes.
+            const TileDataPtr worstCase( layerData );
+            TileDataPtr fitted( static_cast<U8*>( dtAlloc( to_size( layerSize ), DT_ALLOC_PERM ) ) );
+            if ( !fitted )
+            {
+                Console::errorfn( LOCALE_STR( "ERROR_NAV_NAVIGATION_TILE_FAILED_STORE_LAYER" ), tx, ty, i );
+                return false;
+            }
+            std::memcpy( fitted.get(), worstCase.get(), to_size( layerSize ) );
+            tileOut._layers.push_back( StagedTileLayer{ MOV( fitted ), layerSize } );
         }
 
         return true;
@@ -637,7 +674,7 @@ namespace Divide::AI::Navigation
              range._minX < 0 || range._minY < 0 || range._maxX >= _grid._tilesX || range._maxY >= _grid._tilesY ||
              data.getAreaTypes().size() != data.getTriCount() )
         {
-            Console::errorfn( "Navigation tile staging rejected an invalid tile range or geometry." );
+            Console::errorfn( LOCALE_STR( "ERROR_NAV_NAVIGATION_TILE_STAGING_REJECTED_INVALID_TILE" ) );
             return false;
         }
 
@@ -669,26 +706,22 @@ namespace Divide::AI::Navigation
         return true;
     }
 
-    bool DivideTileCache::commitTiles( StagedTiles& staged, dtNavMesh& navMesh, Mutex* navMeshLock )
+    TileCommitResult DivideTileCache::commitTiles( StagedTiles& staged, dtNavMesh& navMesh, Mutex* navMeshLock )
     {
-        size_t replacedTileCount = 0u;
-        size_t stagedTileCount = 0u;
+        // A growing tile cannot borrow slots from a later replacement.
+        size_t occupied = to_size( compressedTileCount() );
         for ( const StagedTile& tile : staged )
         {
             dtCompressedTileRef oldTiles[MAX_TILE_LAYERS];
-            replacedTileCount += to_size( _cache->getTilesAt( tile._tx, tile._ty, oldTiles, MAX_TILE_LAYERS ) );
-            stagedTileCount += tile._layers.size();
-        }
-
-        const size_t currentTileCount = to_size( compressedTileCount() );
-        if ( replacedTileCount > currentTileCount ||
-             stagedTileCount > to_size( _maxTiles ) ||
-             currentTileCount - replacedTileCount > to_size( _maxTiles ) - stagedTileCount )
-        {
-            Console::errorfn( "Navigation tile cache capacity ({}) is insufficient for this tile replacement; increase the tile size or cell size.",
-                              _maxTiles );
-            staged.clear();
-            return false;
+            const size_t removed = to_size( _cache->getTilesAt( tile._tx, tile._ty, oldTiles, MAX_TILE_LAYERS ) );
+            if ( removed > occupied || tile._layers.size() > to_size( _maxTiles ) - (occupied - removed) )
+            {
+                Console::errorfn( LOCALE_STR( "ERROR_NAV_NAVIGATION_TILE_CACHE_CAPACITY_INSUFFICIENT_THIS" ),
+                                  _maxTiles );
+                staged.clear();
+                return TileCommitResult::REJECTED;
+            }
+            occupied = occupied - removed + tile._layers.size();
         }
 
         const auto lockIfNeeded = [navMeshLock]() -> std::unique_lock<Mutex>
@@ -712,7 +745,7 @@ namespace Divide::AI::Navigation
                 dtCompressedTileRef ref = 0u;
                 if ( dtStatusFailed( _cache->addTile( layer._data.get(), layer._size, DT_COMPRESSEDTILE_FREE_DATA, &ref ) ) )
                 {
-                    Console::errorfn( "Navigation tile ({}, {}): failed to store layer {} in the tile cache.", tile._tx, tile._ty, layerCount );
+                    Console::errorfn( LOCALE_STR( "ERROR_NAV_NAVIGATION_TILE_FAILED_STORE_LAYER_TILE" ), tile._tx, tile._ty, layerCount );
                     success = false;
                     break;
                 }
@@ -722,7 +755,7 @@ namespace Divide::AI::Navigation
                     const std::unique_lock<Mutex> lock = lockIfNeeded();
                     if ( dtStatusFailed( _cache->buildNavMeshTile( ref, &navMesh ) ) )
                     {
-                        Console::errorfn( "Navigation tile ({}, {}): failed to build layer {}.", tile._tx, tile._ty, layerCount );
+                        Console::errorfn( LOCALE_STR( "ERROR_NAV_NAVIGATION_TILE_FAILED_BUILD_LAYER" ), tile._tx, tile._ty, layerCount );
                         success = false;
                         break;
                     }
@@ -747,7 +780,7 @@ namespace Divide::AI::Navigation
         }
 
         staged.clear();
-        return success;
+        return success ? TileCommitResult::COMMITTED : TileCommitResult::PARTIAL;
     }
 
     bool DivideTileCache::buildAllNavMeshTiles( dtNavMesh& navMesh, const std::atomic_bool* cancel )
@@ -840,7 +873,7 @@ namespace Divide::AI::Navigation
         U64 cacheFileSize = 0u;
         if ( fileSize( ResourcePath{ filePath }, cacheFileSize ) != FileError::NONE )
         {
-            Console::printfn( "Navigation tile cache '{}' not found; a full tiled rebuild is required.", filePath );
+            Console::printfn( LOCALE_STR( "LOG_NAV_NAVIGATION_TILE_CACHE_NOT_FOUND_FULL" ), filePath );
             return nullptr;
         }
 
@@ -848,14 +881,14 @@ namespace Divide::AI::Navigation
         TileCacheFileHeader header{};
         if ( !file || std::fread( &header, sizeof( header ), 1u, file.get() ) != 1u )
         {
-            Console::warnfn( "Navigation tile cache '{}' could not be read; a full tiled rebuild is required.", filePath );
+            Console::warnfn( LOCALE_STR( "WARN_NAV_NAVIGATION_TILE_CACHE_COULD_NOT_BE" ), filePath );
             return nullptr;
         }
 
         const TileCacheHeaderStatus status = ValidateTileCacheHeader( header, configHash, geometryHash, cacheFileSize );
         if ( status != TileCacheHeaderStatus::VALID )
         {
-            Console::warnfn( "Navigation tile cache '{}' rejected ({}); a full tiled rebuild is required.", filePath, TileCacheHeaderStatusName( status ) );
+            Console::warnfn( LOCALE_STR( "WARN_NAV_NAVIGATION_TILE_CACHE_REJECTED_FULL_TILED" ), filePath, TileCacheHeaderStatusName( status ) );
             return nullptr;
         }
 
@@ -873,7 +906,7 @@ namespace Divide::AI::Navigation
                  std::abs( target->_grid._cellSize - header._cellSize ) > 0.f ||
                  std::abs( target->_grid._cellHeight - header._cellHeight ) > 0.f )
             {
-                Console::warnfn( "Navigation tile cache '{}' does not match the current tile grid; a full tiled rebuild is required.", filePath );
+                Console::warnfn( LOCALE_STR( "WARN_NAV_NAVIGATION_TILE_CACHE_DOES_NOT_MATCH" ), filePath );
                 return false;
             }
 
@@ -888,14 +921,14 @@ namespace Divide::AI::Navigation
                      record._dataSize > MAX_TILE_DATA_BYTES ||
                      to_U64( record._dataSize ) > header._payloadBytes - consumed - sizeof( record ) )
                 {
-                    Console::warnfn( "Navigation tile cache '{}' has a corrupt tile record; a full tiled rebuild is required.", filePath );
+                    Console::warnfn( LOCALE_STR( "WARN_NAV_NAVIGATION_TILE_CACHE_HAS_CORRUPT_TILE" ), filePath );
                     return false;
                 }
 
                 TileDataPtr tileData( static_cast<U8*>(dtAlloc( to_size( record._dataSize ), DT_ALLOC_PERM )) );
                 if ( !tileData || std::fread( tileData.get(), to_size( record._dataSize ), 1u, file.get() ) != 1u )
                 {
-                    Console::warnfn( "Navigation tile cache '{}' is truncated; a full tiled rebuild is required.", filePath );
+                    Console::warnfn( LOCALE_STR( "WARN_NAV_NAVIGATION_TILE_CACHE_TRUNCATED_FULL_TILED" ), filePath );
                     return false;
                 }
 
@@ -910,7 +943,7 @@ namespace Divide::AI::Navigation
                      layerHeader->tlayer < 0 || layerHeader->tlayer >= MAX_TILE_LAYERS ||
                      dtStatusFailed( target->_cache->addTile( tileData.get(), record._dataSize, DT_COMPRESSEDTILE_FREE_DATA, &addedRef ) ) )
                 {
-                    Console::warnfn( "Navigation tile cache '{}' contains an invalid tile layer; a full tiled rebuild is required.", filePath );
+                    Console::warnfn( LOCALE_STR( "WARN_NAV_NAVIGATION_TILE_CACHE_CONTAINS_INVALID_TILE" ), filePath );
                     return false;
                 }
                 tileData.release();
@@ -918,7 +951,7 @@ namespace Divide::AI::Navigation
 
             if ( consumed != header._payloadBytes || checksum != header._payloadChecksum )
             {
-                Console::warnfn( "Navigation tile cache '{}' failed its checksum; a full tiled rebuild is required.", filePath );
+                Console::warnfn( LOCALE_STR( "WARN_NAV_NAVIGATION_TILE_CACHE_FAILED_ITS_CHECKSUM" ), filePath );
                 return false;
             }
             return true;

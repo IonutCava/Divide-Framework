@@ -56,8 +56,15 @@ public:
     void PreUpdate(F32 dt) override;
     void Update(F32 dt) override;
     void PostUpdate(F32 dt) override;
+    /// Main thread only, outside the scene update
+    void resolveDirtyBounds();
 
 private:
+    void flagChangedBounds();
+    /// Captures changed source bounds as reference boxes, then lets parents aggregate their children's boxes
+    void refreshReferenceBounds();
+    void updateDirtyBounds( bool collectDebugDraw );
+
     friend class Attorney::BoundsSystemSceneGraph;
     void (*_beforeBoundsUpdate)(void*) = nullptr;
     void* _beforeBoundsContext = nullptr;
