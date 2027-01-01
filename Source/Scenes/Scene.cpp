@@ -714,6 +714,7 @@ namespace Divide
             pt.ensureChild("physicsPlayTools").setAttribute("enabled", state()->physicsPlayToolsEnabled());
             SaveSceneToneMapSettings( pt, state()->renderState().toneMapSettings() );
             ScreenSpaceShadows::SaveSceneScreenSpaceShadowSettings( pt, state()->renderState().screenSpaceShadowSettings() );
+            SaveSceneReflectionSettings( pt, state()->renderState().reflectionSettings() );
             for ( U8 i = 0u; i < Config::MAX_LOCAL_PLAYER_COUNT; ++i )
             {
                 if ( _scenePlayers[i] == nullptr )
@@ -834,6 +835,7 @@ namespace Divide
             state()->renderState().toneMapSettings( SceneToneMapSettings{} );
             state()->renderState().worldAOCeiling( F32_MAX );
             state()->renderState().screenSpaceShadowSettings( SceneScreenSpaceShadowSettings{} );
+            state()->renderState().reflectionSettings( SceneReflectionSettings{} );
             sceneGraph()->loadFromXML( ResourcePath{ "assets.xml" });
             loadMusicPlaylist( sceneLocation, "musicPlaylist.xml", this, config );
             return true;
@@ -859,6 +861,7 @@ namespace Divide
         state()->renderState().toneMapSettings( LoadSceneToneMapSettings( pt ) );
         state()->renderState().worldAOCeiling( LoadSceneWorldAOCeiling( pt ) );
         state()->renderState().screenSpaceShadowSettings( ScreenSpaceShadows::LoadSceneScreenSpaceShadowSettings( pt ) );
+        state()->renderState().reflectionSettings( LoadSceneReflectionSettings( pt ) );
         state()->lightBleedBias( pt.child("shadowing").attribute("lightBleedBias", state()->lightBleedBias()) );
         state()->minShadowVariance( pt.child("shadowing").attribute("minShadowVariance", state()->minShadowVariance()) );
 
