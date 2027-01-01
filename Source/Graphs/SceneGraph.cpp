@@ -1234,7 +1234,11 @@ namespace Divide
         SharedLock<SharedMutex> r_lock( _nodesByTypeLock );
         nodesOut = _nodesDrawingViews;
         nodesOut.insert( nodesOut.end(), _mirrorNodes.begin(), _mirrorNodes.end() );
-        erase_if( nodesOut, []( const SceneGraphNode* node ) noexcept { return node->simulationRemoved(); } );
+        erase_if( nodesOut, []( const SceneGraphNode* node ) noexcept
+        {
+            return node->simulationRemoved() ||
+                   !node->get<RenderingComponent>()->renderOptionEnabled( RenderingComponent::RenderOptions::IS_VISIBLE );
+        } );
     }
 
     ECS::EntityManager* SceneGraph::GetEntityManager()
