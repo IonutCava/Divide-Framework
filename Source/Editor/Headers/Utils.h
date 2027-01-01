@@ -35,14 +35,13 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include "UndoManager.h"
 #include "Editor/Headers/Editor.h"
+#include "Utility/Headers/Localization.h"
+
+#include <IconsForkAwesome.h>
 
 enum class PushConstantType;
 
 namespace ImGui {
-    bool InputDoubleN(const char* label, double* v, int components, const char* display_format, ImGuiInputTextFlags extra_flags);
-    bool InputDouble2(const char* label, double v[2], const char* display_format, ImGuiInputTextFlags extra_flags);
-    bool InputDouble3(const char* label, double v[3], const char* display_format, ImGuiInputTextFlags extra_flags);
-    bool InputDouble4(const char* label, double v[4], const char* display_format, ImGuiInputTextFlags extra_flags);
     typedef int ImGuiPopupFlags;
 
 } // namespace ImGui
@@ -50,11 +49,12 @@ namespace ImGui {
 namespace Divide {
 
     [[nodiscard]] ImGuiKey DivideKeyToImGuiKey(const Input::KeyCode key) noexcept;
+    /// Ctrl, Shift, Alt and Super stay down until both sides are released
+    void AddImGuiKeyEvent( ImGuiIO& io, Input::KeyCode key, bool pressed, const KeyRouting& routing );
+    /// Releases every key and mouse button, drops the waiting events and forgets the mouse position
+    void ClearImGuiInput( ImGuiIO& io );
 
 namespace Util {
-    constexpr F32 LabelColumnWidth = 200.f;
-    constexpr F32 LabelColumnWidthNarrow = 110.f;
-
     static const ImVec4 Colours[] = {
          {0.8f, 0.1f, 0.15f, 1.f},
          {0.2f, 0.7f, 0.2f, 1.f},
@@ -69,10 +69,6 @@ namespace Util {
     constexpr const char* FieldLabels[] = {
         "X", "Y", "Z", "W", "U", "V", "T"
     };
-    // Separate activate is used for stuff that do continuous value changes, e.g. colour selectors, but you only want to register the old val once
-    template<typename T, bool SeparateActivate, typename Pred>
-    void RegisterUndo(Editor& editor, PushConstantType type, const T& oldVal, const T& newVal, const char* name, Pred&& dataSetter,
-                      const DELEGATE<void, std::string_view>& onChanged = {}, I64 ownerGUID = -1);
 
     template<typename T>
     void RegisterFieldUndo(Editor& editor, const EditorComponentField& field, const char* name, const T& oldValue, const T& newValue);
@@ -120,18 +116,13 @@ namespace Util {
                                      ImVec4 buttonColourHovered,
                                      ImVec4 buttonColourActive,
                                      ImGuiInputTextFlags flags,
-                                     const char* format = "%.2f");
+                                     const char* format = "%.2f",
+                                     bool boldLabel = true); // The bold font has no icons
 
     const char* GetFormat(ImGuiDataType dataType, const char* input, bool hex);
+    [[nodiscard]] string FormatFieldValue(ImGuiDataType dataType, const void* value, const char* format);
     bool colourInput4(Editor& parent, EditorComponentField& field);
     bool colourInput3(Editor& parent, EditorComponentField& field);
-
-    template<typename Pred>
-    bool colourInput4(Editor& parent, const char* name, FColour4& col, const bool readOnly, Pred&& dataSetter, I64 ownerGUID = -1);
-    template<typename Pred>
-    bool colourInput3(Editor& parent, const char* name, FColour3& col, const bool readOnly, Pred&& dataSetter, I64 ownerGUID = -1);
-    template<typename Pred>
-    bool colourInput3(Editor& parent, const char* name, FColour3& col, const bool readOnly, const ImGuiColorEditFlags flags, Pred&& dataSetter, I64 ownerGUID = -1);
 
     template<typename FieldDataType, typename ComponentType, size_t num_comp>
     bool inputOrSlider(Editor& parent, const bool isSlider, const char* label, const F32 stepIn, ImGuiDataType data_type, EditorComponentField& field, ImGuiInputTextFlags flags, const char* format);
@@ -143,9 +134,13 @@ namespace Util {
     bool inputMatrix(Editor& parent, const char* label, const F32 stepIn, const ImGuiDataType data_type, EditorComponentField& field, const ImGuiInputTextFlags flags, const char* format);
 
     [[nodiscard]] F32 GetLineHeight() noexcept;
+    [[nodiscard]] ImVec2 ResetButtonSize() noexcept;
     void AddUnderLine();
 
-    void BeginPropertyTable(I32 numComponents, const char* label);
+    /// otherItemsWidth is what the row needs next to its fields. The fields share the rest of the column if they don't fit otherwise
+    void BeginPropertyTable( I32 numComponents, const char* label, F32 otherItemsWidth = 0.f );
+    /// The colour field gets the room its channels need, up to the whole column
+    void BeginColourPropertyTable( I32 numChannels, const char* label );
     void EndPropertyTable();
 
     void PushButtonStyle(bool bold,
@@ -153,29 +148,8 @@ namespace Util {
                         ImVec4 buttonColourHovered,
                         ImVec4 buttonColourActive);
     void PopButtonStyle();
-    // Semantic colours shared by editor widgets that show simulation state or destructive actions.
-    namespace ThemeColours
-    {
-        struct Palette
-        {
-            ImVec4 _accent;
-            ImVec4 _playing;
-            ImVec4 _paused;
-            ImVec4 _danger;
-        };
-
-        [[nodiscard]] const Palette& Current() noexcept;
-    }
-
-    // themeIndex is a resolved style index.
-    void ApplyEditorTheme( I32 themeIndex );
-
     // Green while `used` is at most half of `budget`, amber at three quarters, red once the budget is spent.
     [[nodiscard]] ImVec4 BudgetColour( F32 used, F32 budget );
-
-    // Dialog buttons share two colours: red declines (Cancel, No), green accepts (Yes, OK, Save, ...).
-    bool CancelButton( const char* label, const ImVec2& size = ImVec2( 0.f, 0.f ) );
-    bool ConfirmButton( const char* label, const ImVec2& size = ImVec2( 0.f, 0.f ) );
 
     struct AnchoredSliderState
     {
@@ -204,7 +178,91 @@ namespace Util {
     [[nodiscard]] bool IsPushedTooltip();
     const char* PushedToolTip();
 
-    void CenterNextWindow();
+    // ImGui fields with their text centred
+    bool InputText(const char* label,
+                   char* buffer,
+                   size_t bufferSize,
+                   ImGuiInputTextFlags flags = 0,
+                   ImGuiInputTextCallback callback = nullptr,
+                   void* userData = nullptr);
+    bool InputTextWithHint(const char* label, const char* hint, std::string& text, ImGuiInputTextFlags flags = 0);
+    bool InputScalar(const char* label,
+                     ImGuiDataType dataType,
+                     void* data,
+                     const void* step = nullptr,
+                     const void* stepFast = nullptr,
+                     const char* format = nullptr,
+                     ImGuiInputTextFlags flags = 0);
+    bool InputScalarN(const char* label,
+                      ImGuiDataType dataType,
+                      void* data,
+                      I32 components,
+                      const void* step = nullptr,
+                      const void* stepFast = nullptr,
+                      const char* format = nullptr,
+                      ImGuiInputTextFlags flags = 0);
+    bool InputFloat(const char* label,
+                    F32* value,
+                    F32 step = 0.f,
+                    F32 stepFast = 0.f,
+                    const char* format = "%.3f",
+                    ImGuiInputTextFlags flags = 0);
+    bool DragScalar(const char* label,
+                    ImGuiDataType dataType,
+                    void* data,
+                    F32 speed,
+                    const void* min,
+                    const void* max,
+                    const char* format,
+                    ImGuiSliderFlags flags = 0);
+    bool SliderScalar(const char* label,
+                      ImGuiDataType dataType,
+                      void* data,
+                      const void* min,
+                      const void* max,
+                      const char* format = nullptr,
+                      ImGuiSliderFlags flags = 0);
+    bool ColorEdit3(const char* label, FColour3& colour, ImGuiColorEditFlags flags = ImGuiColorEditFlags_DefaultOptions_);
+    bool ColorEdit4(const char* label, FColour4& colour, ImGuiColorEditFlags flags = ImGuiColorEditFlags_DefaultOptions_);
+    bool SliderFloat(const char* label,
+                     F32* value,
+                     F32 min,
+                     F32 max,
+                     const char* format = "%.3f",
+                     ImGuiSliderFlags flags = 0);
+    bool SliderFloat2(const char* label,
+                      F32 values[2],
+                      F32 min,
+                      F32 max,
+                      const char* format = "%.3f",
+                      ImGuiSliderFlags flags = 0);
+    bool SliderFloat3(const char* label,
+                      F32 values[3],
+                      F32 min,
+                      F32 max,
+                      const char* format = "%.3f",
+                      ImGuiSliderFlags flags = 0);
+    bool SliderInt(const char* label,
+                   I32* value,
+                   I32 min,
+                   I32 max,
+                   const char* format = "%d",
+                   ImGuiSliderFlags flags = 0);
+    bool DrawTextFilter(ImGuiTextFilter& filter, const char* label, F32 width = 0.f);
+    bool BeginCombo(const char* label, const char* preview, ImGuiComboFlags flags = 0);
+    bool Combo(const char* label, I32* selection, const char* const items[], I32 itemCount);
+
+    /// The image files that a material can use
+    inline constexpr const char* IMAGE_FILE_EXTENSIONS = "png;jpg;jpeg;tga;bmp;dds";
+    [[nodiscard]] bool IsImageFile(const ResourcePath& file);
+    /// Lets the user drag the last item as this image file
+    void DragImageFile(const ResourcePath& file);
+    /// The image file that was dropped on the current table row in this frame. Empty if there is none
+    [[nodiscard]] ResourcePath ImageFileDroppedOnRow();
+
+    /// Stays on the line unless the next item needs more room
+    void SameLineIfRoom( F32 width );
+    void CenterNextWindow( ImGuiCond condition = ImGuiCond_Always );
     void OpenCenteredPopup(const char* name, ImGui::ImGuiPopupFlags popup_flags = 0);
     void PrintColouredText(const std::string_view text, const ImVec4& colour);
 

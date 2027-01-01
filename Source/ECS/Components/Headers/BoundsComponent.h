@@ -59,6 +59,7 @@ BEGIN_COMPONENT_EXT1(Bounds, ComponentType::BOUNDS, GUIDWrapper)
         void setWorldBoundsOverride(const BoundingBox& worldBounds) noexcept { _worldBoundsOverride.set(worldBounds); }
 
         void collisionsEnabled(bool enabled);
+        void onNodeReplaced() noexcept;
 
         PROPERTY_R(bool, collisionsEnabled, true);
         PROPERTY_RW(bool, showAABB, false);
@@ -87,6 +88,8 @@ BEGIN_COMPONENT_EXT1(Bounds, ComponentType::BOUNDS, GUIDWrapper)
         BoundingBox _boundingBox{};
         BoundingBox _refBoundingBox{};
         BoundingSphere _boundingSphere{};
+        /// The BoundsUpdated event that follows every change reports it to the light pool, on a worker
+        PreviousBounds _previousBounds;
         U64 _sourceBoundsRevision = U64_MAX;
         bool _containsWorldSpaceBounds = false;
         bool _rebuildChildBounds = false;

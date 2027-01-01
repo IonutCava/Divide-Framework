@@ -19,6 +19,7 @@
 #include "GUI/Headers/SceneGUIElements.h"
 #include "Platform/Headers/DisplayWindow.h"
 #include "Managers/Headers/RenderPassManager.h"
+#include "Utility/Headers/Localization.h"
 
 
 namespace Divide 
@@ -40,7 +41,7 @@ bool DefaultScene::load() {
                  [this]( [[maybe_unused]] const U64 elapsedTimeUS )
                  {
                      static Str<128> line;
-                     Util::StringFormatTo( line, "Number of items in Render Bin: {}.", _context.kernel().renderPassManager()->getLastTotalBinSize( RenderStage::DISPLAY ) );
+                     Util::StringFormatTo( line, LOCALE_TEXT( "SCENE_HUD_RENDER_BIN_COUNT_UPDATED" ), _context.kernel().renderPassManager()->getLastTotalBinSize( RenderStage::DISPLAY ) );
                      _GUI->modifyText( "RenderBinCount", line.c_str(), false );
                  });
 
@@ -49,7 +50,7 @@ bool DefaultScene::load() {
                  [this]( const U64 elapsedTimeUS )
                  {
                      static Str<64> line;
-                     Util::StringFormatTo( line, "Elapsed time: {:5.0f}", Time::MicrosecondsToSeconds(elapsedTimeUS) );
+                     Util::StringFormatTo( line, LOCALE_TEXT( "SCENE_HUD_ELAPSED_TIME" ), Time::MicrosecondsToSeconds(elapsedTimeUS) );
                      _GUI->modifyText( "timeDisplay", line.c_str(), false );
                  });
 
@@ -62,13 +63,13 @@ void DefaultScene::postLoadMainThread()
                    pixelPosition( 60, 80 ),
                    Font::DIVIDE_DEFAULT,
                    UColour4( 64, 64, 355, 255 ),
-                   "Elapsed time: 0.0f" );
+                   LOCALE_TEXT( "SCENE_HUD_ELAPSED_TIME_INIT" ) );
 
     _GUI->addText( "RenderBinCount",
                    pixelPosition( 60, 135 ),
                    Font::BATANG,
                    UColour4( 164, 32, 32, 255 ),
-                   "Number of items in Render Bin: 0" );
+                   Util::StringFormat( LOCALE_TEXT( "SCENE_HUD_RENDER_BIN_COUNT" ), 0 ) );
     Scene::postLoadMainThread();
 }
 

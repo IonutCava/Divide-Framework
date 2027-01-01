@@ -2,10 +2,10 @@
 
 // Copyright (c) 2026 DIVIDE-Studio
 
-#if !defined(ALPHA_TEST_PASS)
+#if !defined(ALPHA_TEST_PASS) || defined(ALPHA_TEST_DEPTH_READY)
 // Forced early tests would write depth before an alpha test could discard the fragment
 layout(early_fragment_tests) in;
-#endif //!ALPHA_TEST_PASS
+#endif //!ALPHA_TEST_PASS || ALPHA_TEST_DEPTH_READY
 
 #include "output.frag"
 #include "BRDF.frag"
@@ -27,7 +27,10 @@ void main (void) {
 #endif
     const vec3 texCoord = vec3( VAR._texCoord, 0 );
 
-#if defined(ALPHA_TEST_PASS)
+#if defined(ALPHA_TEST_DEPTH_READY)
+    // Its depth pass already cut this geometry out
+    vec4 albedo = vec4(getTextureColour(data, texCoord).rgb, 1.f);
+#elif defined(ALPHA_TEST_PASS)
     // Cut out before fetching colour: most of a foliage card is discarded
     const float coverage = alphaTestCoverage(getAlpha(data, texCoord), dvd_AlphaCutoff(data));
     #if !defined( MESH_POM )
@@ -65,11 +68,17 @@ void main (void) {
     const vec3 transmissionCoefficient = vec3(0.f);
 #endif //USE_TRANSMISSION
     const vec3 iblNormalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
+#if defined(USE_SHARED_FACE_NORMAL)
+    // Reflections look the BRDF table up at |N.V| where the face in view lies behind the shared normal (ApplyIBL), so
+    // the lookup's footprint comes from the same coordinate. The clamped N.V is constant there.
+    const vec2 iblBRDFCoords = vec2(abs(dot(normalWV, viewVec)), material._roughness);
+#else //USE_SHARED_FACE_NORMAL
     const vec2 iblBRDFCoords = vec2(NdotV, material._roughness);
+#endif //USE_SHARED_FACE_NORMAL
     const IBLGradients gradients = IBL_GRADIENTS(iblNormalW, iblBRDFCoords);
 
 // Each displaced slot needs the original quad derivatives, including cutout edges.
-#if defined( MESH_POM ) && defined( ALPHA_TEST_PASS )
+#if defined( MESH_POM ) && defined( ALPHA_TEST_PASS ) && !defined( ALPHA_TEST_DEPTH_READY )
     if ( coverage <= 0.f )
     {
         discard;

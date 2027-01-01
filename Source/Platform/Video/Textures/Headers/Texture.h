@@ -174,6 +174,8 @@ NOINITVTABLE_CLASS(Texture) : public CachedResource, public GraphicsResource
         [[nodiscard]] static U16 ResolveMipCount( const vec3<U16>& dimensions, MipMappingState state, U16 suppliedMipCount ) noexcept;
         [[nodiscard]] static bool GetViewLayerRange( TextureType sourceType, TextureType targetType, U16 textureLayers,
                                                      SubRange requested, SubRange& rangeOut ) noexcept;
+        /// textureLayers counts whole cubes for cube arrays, like the layer ranges of the texture commands.
+        [[nodiscard]] static bool CoversAllLayers( U16 textureLayers, SubRange requested ) noexcept;
 
         /// API-dependent loading function that uploads ptr data to the GPU using the specified parameters
         ImageUsage createWithData( const ImageTools::ImageData& imageData, const PixelAlignment& pixelUnpackAlignment );
@@ -222,13 +224,15 @@ NOINITVTABLE_CLASS(Texture) : public CachedResource, public GraphicsResource
         /// True when the inspected alpha contains a meaningful non-opaque region.
         PROPERTY_R( bool, hasTransparency, false );
         PROPERTY_R( bool, loadedFromFile, false );
+        /// True if the file couldn't be read, so that the texture shows MissingTextureFileName() instead
+        PROPERTY_R( bool, isPlaceholder, false );
         [[nodiscard]] U8 numChannels() const noexcept;
 
         bool load( PlatformContext& context ) override;
         bool postLoad() override;
      protected:
         bool loadFile( const ResourcePath& path, std::string_view name, ImageTools::ImageData& fileData, TextureTransparencyInfo& transparency, bool decodedOnly );
-        bool loadInternal();
+        virtual bool loadInternal();
 
         void validateDescriptor( bool makeImmutable, U16 suppliedMipCount );
 

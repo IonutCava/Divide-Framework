@@ -17,6 +17,7 @@
 #include "Physics/Headers/PXDevice.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Utility/Headers/Localization.h"
 #include "Utility/Headers/TextLabel.h"
 
 namespace Divide
@@ -160,9 +161,11 @@ namespace Divide
         return velocity + change - gravityStep;
     }
 
-    const char* PhysicsPlayTools::ModeName(const PhysicsDragMode mode) noexcept
+    const char* PhysicsPlayTools::ModeName(const PhysicsDragMode mode)
     {
-        return mode == PhysicsDragMode::CARRY ? "Carry" : "Spring";
+        return mode == PhysicsDragMode::CARRY
+            ? Locale::Get( _ID( "PHYSICS_TOOLS_DRAG_CARRY" ), false, "Carry" )
+            : Locale::Get( _ID( "PHYSICS_TOOLS_DRAG_SPRING" ), false, "Spring" );
     }
 
     PhysicsPlayTools::PhysicsPlayTools(Scene& parentScene) noexcept
@@ -172,7 +175,7 @@ namespace Divide
 
     bool PhysicsPlayTools::cursorRay(const PlayerIndex idx, const int2 cursor, float3& originOut, float3& directionOut) const
     {
-        const Camera* camera = _parentScene.playerCamera(idx);
+        const Camera* camera = _parentScene.displayCamera( idx );
         if (camera == nullptr)
         {
             return false;
@@ -194,28 +197,18 @@ namespace Divide
             return nullptr;
         }
 
-        const Camera* camera = _parentScene.playerCamera(idx);
-        if (_parentScene.context().pfx().intersect(Ray{ origin, rayDirectionOut }, camera->snapshot()._zPlanes, _hits, _rayScratch) != PhysicsQueryStatus::EXECUTED)
+        const Camera* camera = _parentScene.displayCamera( idx );
+        const PhysicsCast query{ ._ray              = Ray{ origin, rayDirectionOut },
+                                 ._range            = camera->snapshot()._zPlanes,
+                                 ._skipAroundOrigin = true };
+        const std::optional<PhysicsCastHit> hit = _parentScene.context().pfx().castClosest( query )._hit;
+        if ( !hit.has_value() )
         {
             return nullptr;
         }
 
-        const SGNRayResult* nearest = nullptr;
-        for (const SGNRayResult& hit : _hits)
-        {
-            if (!hit.inside && hit.dist >= 0.f && (nearest == nullptr || hit.dist < nearest->dist))
-            {
-                nearest = &hit;
-            }
-        }
-
-        if (nearest == nullptr)
-        {
-            return nullptr;
-        }
-
-        hitPointOut = origin + rayDirectionOut * nearest->dist;
-        return _parentScene.sceneGraph()->findNodeByGUID(nearest->sgnGUID);
+        hitPointOut = hit->_position;
+        return _parentScene.sceneGraph()->findNodeByGUID( hit->_nodeGUID );
     }
 
     void PhysicsPlayTools::beginGrab(const PlayerIndex idx, PlayerState& state)
@@ -425,7 +418,7 @@ namespace Divide
             {
                 ++_queuedRemovalBodies;
             }
-            DIVIDE_UNUSED(_parentScene.sceneGraph()->removeNode(slot._guid));
+            DIVIDE_UNUSED(_parentScene.sceneGraph()->removeNode(slot._guid, true));
             --_spawnedCount;
         }
         slot = {};
@@ -570,6 +563,7 @@ namespace Divide
         SceneGraphNodeDescriptor nodeDescriptor{};
         nodeDescriptor._name = nodeName.c_str();
         nodeDescriptor._serialize = false;
+        nodeDescriptor._restoreOnReset = false;
         nodeDescriptor._usageContext = NodeUsageContext::NODE_DYNAMIC;
         nodeDescriptor._nodeHandle = handle;
         nodeDescriptor._componentMask = to_base(ComponentType::TRANSFORM) |
@@ -662,16 +656,16 @@ namespace Divide
         if (state.grabbing())
         {
             const SceneGraphNode* node = _parentScene.sceneGraph()->findNodeByGUID(state._grabbedNode);
-            status = Util::StringFormat("Holding [ {} ] at {:.1f} m", node != nullptr ? node->name().c_str() : "?", state._holdDistance);
+            status = Util::StringFormat(LOCALE_TEXT("PHYSICS_TOOLS_STATUS_HOLDING"), node != nullptr ? node->name().c_str() : "?", state._holdDistance);
         }
         else if (_lastExplosionBodies != U32_MAX)
         {
-            status = Util::StringFormat("Last grenade pushed {} bodies", _lastExplosionBodies);
+            status = Util::StringFormat(LOCALE_TEXT("PHYSICS_TOOLS_STATUS_GRENADE"), _lastExplosionBodies);
         }
 
-        const string text = Util::StringFormat("Physics tools: {} (G toggles) | Drag: {} | Impulse: {:.0f} N*s | Spawned: {}\n"
-                                               "Left mouse: grab and throw | Right mouse: push | Wheel: strength or distance | T: drag mode | B: box | N: ball | H: grenade\n{}",
-                                               state._enabled ? "ON" : "OFF", ModeName(state._mode), state._impulse, _spawnedCount, status);
+        const string text = Util::StringFormat(LOCALE_TEXT("PHYSICS_TOOLS_HUD"),
+                                               state._enabled ? LOCALE_TEXT("PHYSICS_TOOLS_STATE_ON") : LOCALE_TEXT("PHYSICS_TOOLS_STATE_OFF"),
+                                               ModeName(state._mode), state._impulse, _spawnedCount, status);
 
         SceneGUIElements* gui = _parentScene.GUI().get();
         if (gui == nullptr)
@@ -709,6 +703,31 @@ namespace Divide
         {
             _players[i].enable(false);
             endPlayer(i);
+        }
+    }
+
+    void PhysicsPlayTools::onSimulationReset()
+    {
+        for ( U8 i = 0u; i < Config::MAX_LOCAL_PLAYER_COUNT; ++i )
+        {
+            PlayerState& state              = _players[i];
+            state._grabRequested            = false;
+            state._pokeRequested            = false;
+            state._pendingWheel             = 0;
+            state._pendingSpawn             = SpawnShape::COUNT;
+            state._spawnAwaitingReplacement = false;
+            endPlayer( i );
+        }
+
+        for ( SpawnedNode& slot : _spawned )
+        {
+            // The node is deleted at frame end, after this frame's fixed ticks, so its collider goes now
+            if ( SceneGraphNode* node =
+                     slot._guid != -1 ? _parentScene.sceneGraph()->findNodeByGUID( slot._guid ) : nullptr )
+            {
+                node->RemoveComponents( to_U32( ComponentType::RIGID_BODY ) );
+            }
+            releaseSpawnSlot( slot );
         }
     }
 

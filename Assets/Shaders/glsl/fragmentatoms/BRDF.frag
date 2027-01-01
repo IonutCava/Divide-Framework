@@ -33,7 +33,8 @@ vec3 ApplyFog(in vec3 rgb) // original color of the pixel
         const float fogAmount = abs(opticalHeight) > 1e-3f
                               ? c * exp(min(peakExponent, 80.f)) * (exp(cameraExponent - peakExponent) - exp(pointExponent - peakExponent)) / rayDir
                               : c * exp(min(cameraExponent, 80.f)) * cameraDistance * b * (1.f - 0.5f * opticalHeight);
-        return mix(rgb, dvd_fogDetails._colourAndDensity.rgb, Saturate(fogAmount));
+        const vec3 fogColour = dvd_fogDetails._colourAndDensity.rgb * getHazeLight( cameraToPoint, fogAmount );
+        return mix( rgb, fogColour, Saturate( fogAmount ) );
     }
 
     return rgb;
@@ -48,43 +49,30 @@ vec3 ApplyFog(in vec3 rgb) // original color of the pixel
 vec4 getPixelColour(in vec4 albedo, in NodeMaterialData materialData, in vec3 normalWV,
                     in PBRMaterial material, in vec3 viewVec, in IBLGradients gradients,
                     in vec4 positionDx, in vec4 positionDy) {
-    const float NdotV = max(dot(normalWV, viewVec), 0.f);
-
     vec3 radianceOut = vec3(0.f);
-#if defined(MAIN_DISPLAY_PASS)
 #if defined(MATERIAL_DEBUG_VIEWS)
-    if (getDebugColour(material, materialData, VAR._texCoord, normalWV, positionDx, positionDy, gradients, radianceOut))
-    {
-        return vec4(radianceOut, albedo.a);
-    }
-#endif //MATERIAL_DEBUG_VIEWS
-#if !defined(PRE_PASS)
-    if (VAR._SelectionFlag != SELECTION_FLAG_NONE)
-    {
-        const vec3 selection_colors[4] = vec3[](
-            vec3( 1.00f, 0.00f, 0.00f ), // HOVERED
-            vec3( 0.75f, 0.25f, 0.00f ), // PARENT_HOVERED
-            vec3( 0.00f, 1.00f, 0.00f ), // SELECTED
-            vec3( 0.00f, 0.75f, 0.25f )  // PARENT_SELECTED
-        );
+    getDebugColour( material,      //material
+                    materialData,  //materialData
+                    VAR._texCoord, //uv
+                    normalWV,      //normalWV
+                    positionDx,    //positionDx
+                    positionDy,    //positionDy
+                    gradients,     //gradients
+                    radianceOut ); //debugColour
+    return vec4( radianceOut, DebugColourAlpha( albedo.a ) );
+#else //MATERIAL_DEBUG_VIEWS
+    const float NdotV = max( dot( normalWV, viewVec ), 0.f );
 
-        const float NdotV2 = max(dot(normalWV, viewVec), 0.f);
-        radianceOut = mix( selection_colors[VAR._SelectionFlag - 1u], radianceOut, smoothstep(0.25f, 0.45f, NdotV2));
-    }
-    else
-    {
-        radianceOut += ApplyIBL(material, viewVec, normalWV, NdotV, VAR._vertexW.xyz, dvd_ProbeIndex(materialData), positionDx, positionDy, gradients);
-    }
-#endif //!PRE_PASS
-#else // MAIN_DISPLAY_PASS
+#if !defined(MAIN_DISPLAY_PASS) || !defined(PRE_PASS)
     radianceOut += ApplyIBL(material, viewVec, normalWV, NdotV, VAR._vertexW.xyz, dvd_ProbeIndex(materialData), positionDx, positionDy, gradients);
-#endif //MAIN_DISPLAY_PASS
+#endif //!MAIN_DISPLAY_PASS || !PRE_PASS
 
     radianceOut = getLightContribution(material, normalWV, viewVec, dvd_ReceivesShadows(materialData), positionDx, positionDy, radianceOut);
     radianceOut = min(radianceOut, vec3(MAX_LIT_RADIANCE));
     radianceOut = ApplyFog(radianceOut);
 
     return vec4(radianceOut, albedo.a);
+#endif //MATERIAL_DEBUG_VIEWS
 }
 
 #endif //_BRDF_FRAG_

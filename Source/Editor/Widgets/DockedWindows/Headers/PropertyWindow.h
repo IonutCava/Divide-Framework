@@ -60,9 +60,11 @@ class PropertyWindow final : public DockedWindow, public PlatformContextComponen
 
     protected:
         void onRemoveComponent(const EditorComponent& comp) override;
-        [[nodiscard]] bool printComponent(SceneGraphNode* sgnNode, EditorComponent* comp, F32 xOffset, F32 smallButtonWidth);
+        [[nodiscard]] bool printComponent( SceneGraphNode* sgnNode, EditorComponent* comp );
 
         [[nodiscard]] bool drawCamera( Camera* cam);
+        [[nodiscard]] bool drawStaticToggle( const SceneGraphNode& sgnNode );
+        [[nodiscard]] bool drawSunToggle( const SceneGraphNode& sgnNode );
 
         [[nodiscard]] const Selections& selections() const;
         [[nodiscard]] SceneGraphNode* node(I64 guid) const;
@@ -71,16 +73,14 @@ class PropertyWindow final : public DockedWindow, public PlatformContextComponen
         [[nodiscard]] bool processField(EditorComponentField& field);
         [[nodiscard]] bool processBasicField(EditorComponentField& field);
         [[nodiscard]] bool processTransform(TransformComponent* transform, bool readOnly, bool hex);
-        [[nodiscard]] bool processMaterial(Material* material, bool readOnly, bool hex, I64 undoOwnerGUID);
+        /// The material itself is edited in the MaterialWindow
+        void drawMaterialCard(const SceneGraphNode& node, Material& material);
 
     private:
         struct LockedComponent {
             EditorComponent* _editorComp = nullptr;
             SceneGraphNode* _parentSGN = nullptr;
         } _lockedComponent;
-
-        Handle<Texture> _previewTexture = INVALID_HANDLE<Texture>;
-        
 };
 
 } //namespace Divide

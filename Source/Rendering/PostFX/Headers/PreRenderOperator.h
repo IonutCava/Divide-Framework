@@ -2,6 +2,7 @@
 #ifndef DVD_PRE_RENDER_OPERATOR_H_
 #define DVD_PRE_RENDER_OPERATOR_H_
 
+#include "Core/Resources/Headers/ResourceCache.h"
 #include "Platform/Video/Buffers/RenderTarget/Headers/RenderTarget.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 
@@ -27,8 +28,10 @@ enum class FilterType : U16 {
     FILTER_SS_ANTIALIASING,
     FILTER_SS_AMBIENT_OCCLUSION,
     FILTER_SS_REFLECTIONS,
+    FILTER_SS_SHADOWS,
     // HDR operators run in enum order: volumetric scattering must precede DoF, motion blur and bloom.
     FILTER_VOLUMETRIC_SCATTERING,
+    FILTER_HEAT_HAZE,
     FILTER_DEPTH_OF_FIELD,
     FILTER_MOTION_BLUR,
     FILTER_BLOOM,
@@ -43,6 +46,8 @@ enum class FilterType : U16 {
 enum class FilterSpace : U8 {
     // HDR Space: operators that work AND MODIFY the HDR screen target (e.g. SSAO, SSR)
     FILTER_SPACE_PRE_PASS = 0,
+    // Operators that feed direct lighting. They run once the depth buffer also holds alpha-tested geometry.
+    FILTER_SPACE_LIGHTING,
     // HDR Space: operators that work on the HDR target (e.g. Bloom, DoF)
     FILTER_SPACE_HDR,
     // LDR Space: operators that work on the post-tonemap target (e.g. Post-AA)
@@ -72,9 +77,19 @@ NOINITVTABLE_CLASS(PreRenderOperator)
 
     virtual void onToggle(bool state);
 
+    /// The view's last image came from another camera or an earlier time. Drop whatever was kept from it
+    virtual void onCameraCut([[maybe_unused]] PlayerIndex idx) {}
+
+    /// False after loading means that a shader or texture failed
     [[nodiscard]] virtual bool ready() const noexcept { return true; }
 
    protected:
+    template<typename T>
+    [[nodiscard]] static bool IsLoaded(const Handle<T> handle) noexcept
+    {
+        return ResourceCache::Inspect(handle)._state == ResourceState::RES_LOADED;
+    }
+
     GFXDevice& _context;
 
     PreRenderBatch& _parent;
