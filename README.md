@@ -57,6 +57,8 @@ If you plan to use any parts of this code in a commercial product, a couple of t
 | ![glTF PBR camera orbit](https://divide-studio.co.uk/images/divide_framework/showcase-camera-orbit.webp) | ![TestPBR materials](https://divide-studio.co.uk/images/divide_framework/showcase-testpbr.webp) |
 | **God rays · Sponza** | **Volumetric lighting · Sponza** |
 | ![God rays Sponza](https://divide-studio.co.uk/images/divide_framework/showcase-god-rays.webp) | ![Volumetric lighting Sponza](https://divide-studio.co.uk/images/divide_framework/showcase-volumetrics.webp) |
+| **Bokeh depth of field · Neon Alley** | **Mirrors, reflection probe & polished floor** |
+| ![Bokeh depth of field](https://divide-studio.co.uk/images/divide_framework/showcase-bokeh.webp) | ![Mirrors, reflection probe and polished floor](https://divide-studio.co.uk/images/divide_framework/showcase-reflections.webp) |
 | **Night sky & detailed moonlight** | **GPU-tessellated terrain wireframe** |
 | ![Moonlight](https://divide-studio.co.uk/images/divide_framework/showcase-moonlight.webp) | ![Terrain tessellated triangles](https://divide-studio.co.uk/images/divide_framework/showcase-triangles.webp) |
 | **Recast/Detour navigation mesh & pathfinding** | **Parallax occlusion mapping** |
