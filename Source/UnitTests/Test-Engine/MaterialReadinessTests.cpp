@@ -1548,6 +1548,71 @@ namespace Divide
         CHECK( MaterialTestAccess::ExtensionOffset( *instanceMaterial ) == MaterialTestAccess::ExtensionOffset( *sourceMaterial ) );
     }
 
+    TEST_CASE( "A texture slot's label names its texture until the slot is rebound", "[materials][texture]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath directory{ getTemporaryDirectory().fileSystemPath() / ("divide-slot-label-" + std::to_string( suffix )) };
+        REQUIRE( createDirectory( directory / "Editor" ) == FileError::NONE );
+        const ResourcePath previousXML = Paths::g_xmlDataLocation;
+        Paths::g_xmlDataLocation = directory;
+        SCOPE_EXIT
+        {
+            Paths::g_xmlDataLocation = previousXML;
+            const FileError removeError = removeDirectory( directory );
+            DIVIDE_UNUSED( removeError );
+        };
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& context = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            context.terminate();
+        };
+        Attorney::GFXDeviceTestAccess::InitializeShaderQueue( context.gfx() );
+        TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
+        REQUIRE( loader.init( 1u ) );
+        SCOPE_EXIT { loader.shutdown(); };
+        InitConditionalWait( context );
+        ResourceCache::Init( RenderAPI::None, context );
+        SCOPE_EXIT { ResourceCache::Stop(); };
+
+        constexpr std::string_view mask = "P5\n1 1\n255\nA";
+        REQUIRE( writeFile( directory, "mask.pgm", mask.data(), mask.size(), FileType::BINARY ) == FileError::NONE );
+        ResourceDescriptor<Texture> descriptor{ "slot-label-mask" };
+        descriptor.assetLocation( directory );
+        descriptor.assetName( "mask.pgm" );
+        descriptor._propertyDescriptor._textureOptions._alphaChannelTransparency = false;
+
+        Handle<Material> source = CreateResource( ResourceDescriptor<Material>{ "slot-label-template-test" } );
+        Handle<Material> instance = INVALID_HANDLE<Material>;
+        SCOPE_EXIT
+        {
+            DestroyResource( instance );
+            DestroyResource( source );
+        };
+        REQUIRE( source != INVALID_HANDLE<Material> );
+        Material* sourceMaterial = Get( source );
+
+        constexpr TextureSlot slot = TextureSlot::OCCLUSION;
+        REQUIRE( sourceMaterial->setTexture( slot, descriptor, {}, TextureOperation::NONE ) );
+        CHECK( sourceMaterial->getTextureInfo( slot )._label == nullptr );
+
+        constexpr const char* label = "Test mask";
+        sourceMaterial->setTextureLabel( slot, label );
+        CHECK( sourceMaterial->getTextureInfo( slot )._label == label );
+
+        // An instance binds the same texture, so the label still describes it
+        REQUIRE( Material::Clone( source, instance, "_labelled-instance", false ) );
+        CHECK( Get( instance )->getTextureInfo( slot )._label == label );
+
+        REQUIRE( sourceMaterial->setTexture( slot, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE ) );
+        CHECK( sourceMaterial->getTextureInfo( slot )._label == nullptr );
+        CHECK( Get( instance )->getTextureInfo( slot )._label == label );
+    }
+
     TEST_CASE( "A material cloned before its source applies a global shader rebuild still applies it", "[materials][startup]" )
     {
         platformInitRunListener::PlatformInit();

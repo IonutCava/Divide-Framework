@@ -400,6 +400,10 @@ namespace Terrain
     constexpr U32 PARALLEL_TRIANGLE_VERTEX_THRESHOLD = 32u * 1024u;
     /// Approximate vertices covered by each task when generating triangles in parallel
     constexpr U32 TRIANGLE_PARTITION_VERTICES = 8u * 1024u;
+    /// Texels per side of a terrain's ground colour map (RGBA8, 1 MiB at 512)
+    constexpr U16 GROUND_COLOUR_MAP_SIZE = 512u;
+    /// Texels per side of the coverage map handed to a terrain's coverage tint (R8, 256 KiB at 512)
+    constexpr U16 COVERAGE_TINT_MAP_SIZE = 512u;
     constexpr U16 LAYER_MAP_SIZE = 1024u; // texels per side
     /// Times a layer's texture repeats along each side of a terrain at a tile factor of one, whatever its resolution
     constexpr U16 TEXTURE_TILE_REPEATS = 512u;
