@@ -67,6 +67,7 @@ namespace Divide
             function( NORMAL_SCALE,            []( auto& p, const auto&... value ) { return p.normalScale( value... ); } );
             function( BUMP_METHOD,             []( auto& p, const auto&... value ) { return p.bumpMethod( value... ); } );
             function( PARALLAX_FACTOR,         []( auto& p, const auto&... value ) { return p.parallaxFactor( value... ); } );
+            function( PARALLAX_SELF_SHADOW,    []( auto& p, const auto&... value ) { return p.parallaxSelfShadow( value... ); } );
             function( TRANSMISSION,            []( auto& p, const auto&... value ) { return p.transmission( value... ); } );
             function( ALPHA_CUTOFF,            []( auto& p, const auto&... value ) { return p.alphaCutoff( value... ); } );
             function( ALBEDO_ALPHA_IS_OPACITY, []( auto& p, const auto&... value ) { return p.albedoAlphaIsOpacity( value... ); } );
