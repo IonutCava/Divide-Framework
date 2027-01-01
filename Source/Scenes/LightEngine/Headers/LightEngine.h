@@ -33,7 +33,7 @@ BEGIN_SCENE(LightEngine)
     std::unique_ptr<SceneScriptBindings> _scriptBindings;
     std::unique_ptr<Script> _lightAnimationScript;
     /// The script's animateLights function; re-resolved when the script reloads
-    Script::FunctionHandle _animateLights{};
+    Script::NamedFunction _animateLights{};
 
     enum class BindingCheckStage : U8
     {

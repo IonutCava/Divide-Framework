@@ -17,6 +17,15 @@ float transmissionCoverage(in vec3 transmissionCoefficient)
 
 layout(location = TARGET_ALBEDO) out vec4 _colourOut;
 
+#if defined(NODE_PREVIEW_STUDIO)
+vec4 studioLDRColour( in vec4 colour )
+{
+    const vec3 linearColour = max( colour.rgb, vec3( 0.f ) );
+    const vec3 mappedColour = linearColour / ( vec3( 1.f ) + linearColour );
+    return vec4( mappedColour, colour.a );
+}
+#endif
+
 #if defined(ALPHA_TEST_PASS) && defined(MAIN_DISPLAY_PASS)
 
 #include "utility.frag"
@@ -37,13 +46,21 @@ void writeScreenColour(in vec4 colour, in vec3 transmissionCoefficient, in vec3 
 // dst * (1 - colour.a * coverage). The background shows through untinted, as the average of the transmission colour
 void writeScreenColour(in vec4 colour, in vec3 transmissionCoefficient, in vec3 normalWV)
 {
-    const float coverage = transmissionCoverage(transmissionCoefficient);
-    _colourOut = vec4(colour.rgb / coverage, colour.a * coverage);
+#if defined(NODE_PREVIEW_STUDIO)
+    // Map reflected radiance before compensating for the blend's coverage factor.
+    colour = studioLDRColour( colour );
+#endif
+    const float coverage = transmissionCoverage( transmissionCoefficient );
+    _colourOut = vec4( colour.rgb / coverage, colour.a * coverage );
 }
 
 #else //ALPHA_TEST_PASS && MAIN_DISPLAY_PASS
 
+#if defined(NODE_PREVIEW_STUDIO)
+#define writeScreenColour(COLOUR, TRANSMIT, NORMAL) _colourOut = studioLDRColour(COLOUR)
+#else
 #define writeScreenColour(COLOUR, TRANSMIT, NORMAL) _colourOut = COLOUR
+#endif
 
 #endif //ALPHA_TEST_PASS && MAIN_DISPLAY_PASS
 

@@ -6,6 +6,9 @@
 #include "Physics/Jolt/Headers/Jolt.h"
 #include "Physics/Jolt/Headers/JoltRayTest.h"
 #include "Physics/None/Headers/None.h"
+#include "ECS/Components/Headers/CharacterControllerComponent.h"
+#include "ECS/Components/Headers/TransformComponent.h"
+#include "Environment/Vegetation/Headers/Vegetation.h"
 #include "Graphs/Headers/SceneNodeFwd.h"
 #include "Geometry/Shapes/Predefined/Headers/Quad3D.h"
 #include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
@@ -14,6 +17,9 @@
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/LoopTimingData.h"
 #include "Core/Headers/PlatformContext.h"
+#include "Scenes/Headers/SceneState.h"
+#include "UnitTests/Test-Engine/AllocationTrackerTestAccess.h"
+#include "UnitTests/Test-Engine/BoxTestNode.h"
 #include "UnitTests/Test-Engine/XMLTestHelpers.h"
 
 namespace Divide
@@ -41,7 +47,7 @@ namespace Divide
             void frameEndedInternal(U64 stepUS) override { _writeBackUS = stepUS; }
             PhysicsAsset* createRigidActor(SceneGraphNode*, RigidBodyComponent&) override { return nullptr; }
             bool supportsRigidActor(const SceneGraphNode*) const override { return false; }
-            PhysicsQueryStatus intersect(const Ray&, float2, vector<SGNRayResult>&, PhysicsRayQueryScratch&) const override { return PhysicsQueryStatus::UNAVAILABLE; }
+            PhysicsQueryStatus intersect(const Ray&, float2, vector<SGNRayResult>&, PhysicsRayQueryScratch&, PhysicsQueryScope) const override { return PhysicsQueryStatus::UNAVAILABLE; }
         };
     }
 
@@ -382,11 +388,13 @@ namespace Divide
         hits.push_back({ 42, 1.f, false, false, "stale" });
         CHECK(none.intersect(ray, float2{0.f, 10.f}, hits, scratch) == PhysicsQueryStatus::UNAVAILABLE);
         CHECK(hits.empty());
+        CHECK( none.castClosest( {} )._status == PhysicsQueryStatus::UNAVAILABLE );
 
         PhysicsJolt jolt{ context };
         hits.push_back({ 42, 1.f, false, false, "stale" });
         CHECK(jolt.intersect(ray, float2{0.f, 10.f}, hits, scratch) == PhysicsQueryStatus::UNAVAILABLE);
         CHECK(hits.empty());
+        CHECK( jolt.castClosest( {} )._status == PhysicsQueryStatus::UNAVAILABLE );
         REQUIRE(jolt.initPhysicsAPI(1.f) == ErrorCode::NO_ERR);
         SCOPE_EXIT { CHECK(jolt.closePhysicsAPI()); };
         hits.push_back({ 42, 1.f, false, false, "stale" });
@@ -395,6 +403,255 @@ namespace Divide
         hits.push_back({ 42, 1.f, false, false, "stale" });
         CHECK(jolt.intersect(ray, float2{10.f, 0.f}, hits, scratch) == PhysicsQueryStatus::EXECUTED);
         CHECK(hits.empty());
+    }
+
+    namespace
+    {
+        /// A unit box with a scene node and a body in the world
+        class CastTarget
+        {
+        public:
+            CastTarget( PhysicsJolt& jolt,
+                        const float3& position,
+                        const PhysicsGroup group,
+                        const Angle::DEGREES_F yaw = Angle::DEGREES_F{ 0.f } )
+                : _box( jolt.context() )
+            {
+                _box.node().get<TransformComponent>()->setPosition( position );
+                _box.node().get<TransformComponent>()->setRotationY( yaw );
+                _box.body().physicsCollisionGroup( group );
+                _asset.reset( jolt.createRigidActor( &_box.node(), _box.body() ) );
+                REQUIRE( _asset != nullptr );
+            }
+
+            [[nodiscard]] I64 guid() const { return _box.node().getGUID(); }
+
+        private:
+            BoxTestNode _box;
+            std::unique_ptr<PhysicsAsset> _asset;
+        };
+
+        /// A closed triangle mesh of a 2 m cube around the world origin with a scene node and a body in the world
+        class CastMeshTarget
+        {
+        public:
+            explicit CastMeshTarget( PhysicsJolt& jolt )
+                : _mesh( jolt.context(), CollisionGeometry{ ._bounds     = BoundingBox{ float3{ -1.f }, float3{ 1.f } },
+                                                            ._vertices   = &_vertices,
+                                                            ._indices    = &_indices,
+                                                            ._indexCount = _indices.size(),
+                                                            ._shape      = CollisionShape::MESH } )
+            {
+                _mesh.body().physicsCollisionGroup( PhysicsGroup::GROUP_STATIC );
+                _mesh.body().staticSubmeshCollider( StaticSubmeshCollider::TRIANGLE_MESH );
+                const ResourcePath cacheLocation    = Paths::g_collisionMeshCacheLocation;
+                Paths::g_collisionMeshCacheLocation = ResourcePath{};
+                _asset.reset( jolt.createRigidActor( &_mesh.node(), _mesh.body() ) );
+                Paths::g_collisionMeshCacheLocation = cacheLocation;
+                REQUIRE( _asset != nullptr );
+            }
+
+            [[nodiscard]] I64 guid() const { return _mesh.node().getGUID(); }
+
+        private:
+            const vector<VertexBuffer::Vertex> _vertices
+            {
+                { ._position = { -1.f, -1.f, -1.f } },
+                { ._position = {  1.f, -1.f, -1.f } },
+                { ._position = {  1.f, -1.f,  1.f } },
+                { ._position = { -1.f, -1.f,  1.f } },
+                { ._position = { -1.f,  1.f, -1.f } },
+                { ._position = {  1.f,  1.f, -1.f } },
+                { ._position = {  1.f,  1.f,  1.f } },
+                { ._position = { -1.f,  1.f,  1.f } }
+            };
+            const vector<U32> _indices
+            {
+                4u, 6u, 5u, 4u, 7u, 6u, 0u, 1u, 2u, 0u, 2u, 3u,
+                0u, 5u, 1u, 0u, 4u, 5u, 3u, 2u, 6u, 3u, 6u, 7u,
+                0u, 3u, 7u, 0u, 7u, 4u, 1u, 5u, 6u, 1u, 6u, 2u
+            };
+            BoxTestNode _mesh;
+            std::unique_ptr<PhysicsAsset> _asset;
+        };
+
+        [[nodiscard]] PhysicsCast CastAlongX( const float3& origin, const float2 range, const F32 radius )
+        {
+            PhysicsCast query{};
+            query._ray._origin    = float4{ origin, 1.f };
+            query._ray._direction = float4{ 1.f, 0.f, 0.f, 0.f };
+            query._range          = range;
+            query._radius         = radius;
+            return query;
+        }
+
+        [[nodiscard]] PhysicsCastHit RequireCastHit( const PhysicsJolt& jolt, const PhysicsCast& query )
+        {
+            const PhysicsCastResult result = jolt.castClosest( query );
+            REQUIRE( result._status == PhysicsQueryStatus::EXECUTED );
+            REQUIRE( result._hit.has_value() );
+            return *result._hit;
+        }
+    }
+
+    TEST_CASE( "A closest cast returns the nearest node that its filter accepts", "[physics][jolt][raycast]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application app;
+        PlatformContext context{ app };
+        PhysicsJolt jolt{ context };
+        REQUIRE( jolt.initPhysicsAPI( 1.f ) == ErrorCode::NO_ERR );
+        SCOPE_EXIT { CHECK( jolt.closePhysicsAPI() ); };
+
+        // Added out of order, with a box in front that has no scene node
+        const CastTarget dynamicBox( jolt, { 9.f, 0.f, 0.f }, PhysicsGroup::GROUP_DYNAMIC );
+        const CastTarget staticBox( jolt, { 3.f, 0.f, 0.f }, PhysicsGroup::GROUP_STATIC );
+        const CastTarget kinematicBox( jolt, { 6.f, 0.f, 0.f }, PhysicsGroup::GROUP_KINEMATIC );
+        PhysicsJoltRayTestAccess::CharacterProbeBox nodelessBox{};
+        nodelessBox._center = { 1.5f, 0.f, 0.f };
+        PhysicsJoltRayTestAccess::CharacterRigSetup character{};
+        character._start = { 12.f, -0.9f, 0.f };
+        const PhysicsJoltRayTestAccess::CharacterRig rig( jolt, { nodelessBox }, { character } );
+
+        for ( const F32 radius : { 0.f, 0.25f } )
+        {
+            CAPTURE( radius );
+            PhysicsCast query = CastAlongX( {}, { 0.f, 20.f }, radius );
+            const PhysicsCastHit nearest = RequireCastHit( jolt, query );
+            CHECK( nearest._nodeGUID == staticBox.guid() );
+            CHECK( nearest._distance == Catch::Approx( 2.5f - radius ).margin( 0.01f ) );
+            CHECK( nearest._position.x == Catch::Approx( 2.5f ).margin( 0.01f ) );
+            CHECK( nearest._position.y == Catch::Approx( 0.f ).margin( 0.01f ) );
+            CHECK( nearest._normal.x == Catch::Approx( -1.f ).margin( 0.01f ) );
+
+            const I64 ignored   = staticBox.guid();
+            query._ignoredNodes = std::span<const I64>{ &ignored, 1u };
+            const PhysicsCastHit behindIgnored = RequireCastHit( jolt, query );
+            CHECK( behindIgnored._nodeGUID == kinematicBox.guid() );
+            CHECK( behindIgnored._distance == Catch::Approx( 5.5f - radius ).margin( 0.01f ) );
+
+            query._ignoredNodes  = {};
+            query._includeStatic = false;
+            CHECK( RequireCastHit( jolt, query )._nodeGUID == kinematicBox.guid() );
+            query._includeKinematic = false;
+            CHECK( RequireCastHit( jolt, query )._nodeGUID == dynamicBox.guid() );
+            query._includeDynamic = false;
+            CHECK( RequireCastHit( jolt, query )._nodeGUID == rig.nodeGUID() );
+
+            query._includeCharacters = false;
+            const PhysicsCastResult none = jolt.castClosest( query );
+            CHECK( none._status == PhysicsQueryStatus::EXECUTED );
+            CHECK_FALSE( none._hit.has_value() );
+        }
+    }
+
+    TEST_CASE( "A closest cast covers its range and sphere only", "[physics][jolt][raycast]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application app;
+        PlatformContext context{ app };
+        PhysicsJolt jolt{ context };
+        REQUIRE( jolt.initPhysicsAPI( 1.f ) == ErrorCode::NO_ERR );
+        SCOPE_EXIT { CHECK( jolt.closePhysicsAPI() ); };
+
+        const CastTarget first( jolt, { 3.f, 0.f, 0.f }, PhysicsGroup::GROUP_STATIC );
+        const CastTarget second( jolt, { 6.f, 0.f, 0.f }, PhysicsGroup::GROUP_STATIC );
+
+        SECTION( "A range that starts in a body hits it there, and skips it only around the ray's origin" )
+        {
+            for ( const F32 radius : { 0.f, 0.25f } )
+            {
+                CAPTURE( radius );
+                PhysicsCast query = CastAlongX( { 3.f, 0.f, 0.f }, { 0.25f, 20.f }, radius );
+                const PhysicsCastHit around = RequireCastHit( jolt, query );
+                CHECK( around._nodeGUID == first.guid() );
+                CHECK( around._distance == 0.25f );
+                query._skipAroundOrigin = true;
+                const PhysicsCastHit next = RequireCastHit( jolt, query );
+                CHECK( next._nodeGUID == second.guid() );
+                CHECK( next._distance == Catch::Approx( 2.5f - radius ).margin( 0.01f ) );
+
+                query = CastAlongX( {}, { 3.f, 20.f }, radius );
+                query._skipAroundOrigin = true;
+                const PhysicsCastHit outside = RequireCastHit( jolt, query );
+                CHECK( outside._nodeGUID == first.guid() );
+                CHECK( outside._distance == 3.f );
+            }
+            CHECK( RequireCastHit( jolt, CastAlongX( { 3.f, 0.f, 0.f }, { 0.f, 20.f }, 0.f ) )._normal == float3{} );
+        }
+
+        SECTION( "A sphere that starts inside a box touches its closest face" )
+        {
+            const PhysicsCast query       = CastAlongX( { 3.f, 0.f, 0.f }, { 0.25f, 20.f }, 0.25f );
+            const PhysicsCastHit embedded = RequireCastHit( jolt, query );
+            CHECK( embedded._nodeGUID == first.guid() );
+            CHECK( embedded._position.x == Catch::Approx( 3.5f ).margin( 0.01f ) );
+            CHECK( embedded._position.y == Catch::Approx( 0.f ).margin( 0.02f ) );
+            CHECK( embedded._position.z == Catch::Approx( 0.f ).margin( 0.02f ) );
+            CHECK( embedded._normal.x == Catch::Approx( 1.f ).margin( 0.01f ) );
+        }
+
+        SECTION( "A ray's normal comes from the pose of the nearest body" )
+        {
+            const CastTarget behind( jolt, { 6.f, 0.f, 5.f }, PhysicsGroup::GROUP_STATIC );
+            const CastTarget turned( jolt, { 3.f, 0.f, 5.f }, PhysicsGroup::GROUP_STATIC, Angle::DEGREES_F{ 30.f } );
+            const PhysicsCastHit face = RequireCastHit( jolt, CastAlongX( { 0.f, 0.f, 5.f }, { 0.f, 20.f }, 0.f ) );
+            CHECK( face._nodeGUID == turned.guid() );
+            CHECK( face._position.x == Catch::Approx( 2.4226f ).margin( 0.01f ) );
+            CHECK( face._normal.x == Catch::Approx( -0.866f ).margin( 0.01f ) );
+            CHECK( std::abs( face._normal.z ) == Catch::Approx( 0.5f ).margin( 0.01f ) );
+        }
+
+        SECTION( "A sphere touches what a ray passes beside" )
+        {
+            const float3 beside{ 0.f, 0.f, 0.6f };
+            CHECK_FALSE( jolt.castClosest( CastAlongX( beside, { 0.f, 20.f }, 0.f ) )._hit.has_value() );
+            const PhysicsCastHit edge = RequireCastHit( jolt, CastAlongX( beside, { 0.f, 20.f }, 0.25f ) );
+            CHECK( edge._nodeGUID == first.guid() );
+            CHECK( edge._position.z == Catch::Approx( 0.5f ).margin( 0.02f ) );
+            CHECK( edge._normal.z > 0.3f );
+        }
+
+        SECTION( "A body past the range and malformed casts hit nothing" )
+        {
+            CHECK_FALSE( jolt.castClosest( CastAlongX( {}, { 0.f, 2.f }, 0.25f ) )._hit.has_value() );
+            CHECK_FALSE( jolt.castClosest( CastAlongX( {}, { 20.f, 0.f }, 0.f ) )._hit.has_value() );
+            CHECK_FALSE( jolt.castClosest( CastAlongX( {}, { 0.f, 20.f }, -1.f ) )._hit.has_value() );
+            PhysicsCast query     = CastAlongX( {}, { 0.f, 20.f }, 0.25f );
+            query._ray._direction = float4{ 0.f, 0.f, 0.f, 0.f };
+            CHECK_FALSE( jolt.castClosest( query )._hit.has_value() );
+        }
+    }
+
+    TEST_CASE( "A sphere cast hits a mesh it leaves only where it starts in contact", "[physics][jolt][raycast]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application app;
+        PlatformContext context{ app };
+        PhysicsJolt jolt{ context };
+        REQUIRE( jolt.initPhysicsAPI( 1.f ) == ErrorCode::NO_ERR );
+        SCOPE_EXIT { CHECK( jolt.closePhysicsAPI() ); };
+
+        const CastMeshTarget mesh( jolt );
+
+        const PhysicsCast    leaving  = CastAlongX( { 1.25f, 0.3f, -0.3f }, { 0.f, 20.f }, 0.5f );
+        const PhysicsCastHit touching = RequireCastHit( jolt, leaving );
+        CHECK( touching._nodeGUID == mesh.guid() );
+        CHECK( touching._distance == 0.f );
+        CHECK( touching._position.x == Catch::Approx( 1.f ).margin( 0.01f ) );
+        CHECK( touching._position.y == Catch::Approx( 0.3f ).margin( 0.01f ) );
+        CHECK( touching._normal.x == Catch::Approx( 1.f ).margin( 0.01f ) );
+
+        CHECK_FALSE( jolt.castClosest( CastAlongX( { 0.f, 0.3f, -0.3f }, { 0.f, 20.f }, 0.25f ) )._hit.has_value() );
+        CHECK_FALSE( jolt.castClosest( CastAlongX( { 1.75f, 0.3f, -0.3f }, { 0.f, 20.f }, 0.5f ) )._hit.has_value() );
+
+        const PhysicsCast    towards  = CastAlongX( { -5.f, 0.3f, -0.3f }, { 0.f, 20.f }, 0.5f );
+        const PhysicsCastHit entering = RequireCastHit( jolt, towards );
+        CHECK( entering._distance == Catch::Approx( 3.5f ).margin( 0.01f ) );
+        CHECK( entering._normal.x == Catch::Approx( -1.f ).margin( 0.01f ) );
     }
 
     TEST_CASE( "A paused game tick simulates no time", "[physics]" )
@@ -470,6 +727,7 @@ namespace Divide
     TEST_CASE( "Scene physics settings are sanitized before saving", "[physics][scene-settings]" )
     {
         platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         PhysicsSceneSettings invalid;
         invalid._gravity.x = std::numeric_limits<F32>::quiet_NaN();
         invalid._collisionStepsPerSecond = 0u;
@@ -488,6 +746,7 @@ namespace Divide
     TEST_CASE( "Scene physics settings clamp counts and reject malformed values without wrapping", "[physics][scene-settings]" )
     {
         platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         XML::Document tree;
         UnitTests::PutXML( tree.root(), "physics.collisionStepsPerSecond", -5 );
         UnitTests::PutXML( tree.root(), "physics.velocitySteps", "999999999999999999999" );
@@ -512,6 +771,7 @@ namespace Divide
     TEST_CASE( "Scene physics gravity resets to the default when malformed or non-finite", "[physics][scene-settings]" )
     {
         platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         XML::Document tree;
         UnitTests::PutXML( tree.root(), "physics.gravity@y", -2.f );
         CHECK( LoadPhysicsSceneSettings( tree.root() )._gravity == float3{ DEFAULT_GRAVITY.x, -2.f, DEFAULT_GRAVITY.z } );
@@ -623,7 +883,7 @@ namespace Divide
         SECTION( "A flat quad's collider is the thin clamp around its plane" )
         {
             const BoundingBox renderBounds{ float3{ -0.5f, -0.5f, 0.f }, float3{ 0.5f, 0.5f, margin } };
-            const BoundingBox collider = QuadColliderBounds( renderBounds, margin );
+            const BoundingBox collider = Quad3D::ColliderBounds( renderBounds );
             const float3 half = ScaledBoxHalfExtents( collider.getHalfExtent(), groundScale, minHalfExtent );
             const F32 top = collider.getCenter().z * groundScale.z + half.z;
             CHECK( top == Catch::Approx( minHalfExtent ) );
@@ -633,7 +893,7 @@ namespace Divide
         SECTION( "A quad with depth between its corners keeps that depth" )
         {
             const BoundingBox renderBounds{ float3{ -0.5f, -0.5f, -0.25f }, float3{ 0.5f, 0.5f, 0.25f + margin } };
-            const BoundingBox collider = QuadColliderBounds( renderBounds, margin );
+            const BoundingBox collider = Quad3D::ColliderBounds( renderBounds );
             CHECK( collider._min.z == Catch::Approx( -0.25f ) );
             CHECK( collider._max.z == Catch::Approx( 0.25f ) );
         }
@@ -642,7 +902,7 @@ namespace Divide
         {
             // A flat quad at local z = 0.0005 under a 400x scale renders at z = 0.2
             const BoundingBox renderBounds{ float3{ -0.5f, -0.5f, 0.0005f }, float3{ 0.5f, 0.5f, 0.0005f + margin } };
-            const BoundingBox collider = QuadColliderBounds( renderBounds, margin );
+            const BoundingBox collider = Quad3D::ColliderBounds( renderBounds );
             float3 offset;
             REQUIRE( ScaledShapeOffset( collider.getCenter(), groundScale, 0.001f, offset ) );
             CHECK( offset.z == Catch::Approx( 0.2f ).margin( 1e-4f ) );
@@ -854,6 +1114,30 @@ namespace Divide
             CHECK( counts._contactCap == 300u );
             CHECK( context.config().physics.maxBodies == 1u );
             CHECK( context.config().physics.maxBodyPairs == Config::Physics::MAX_CAPACITY );
+        }
+
+        SECTION( "a raised contact limit can be stepped" )
+        {
+            // Every step reserves scratch memory for the whole contact limit, however few contacts there are
+            context.config().physics.maxContactConstraints = 32768u;
+
+            PhysicsJolt jolt{ context };
+            const ErrorCode initResult = jolt.initPhysicsAPI( 1.f );
+            SCOPE_EXIT
+            {
+                if ( initResult == ErrorCode::NO_ERR )
+                {
+                    CHECK( jolt.closePhysicsAPI() );
+                }
+            };
+            REQUIRE( initResult == ErrorCode::NO_ERR );
+            CHECK( jolt.bodyCounts()._contactCap == 32768u );
+            // The contacts alone take 15 MiB. Check the size here because the heap fallback would hide a smaller block.
+            CHECK( jolt.bodyCounts()._tempAllocatorMiB > 15u );
+
+            PhysicsJoltRayTestAccess::FluidProbeSetup setup{};
+            setup._ticks = 2u;
+            CHECK( PhysicsJoltRayTestAccess::probeFluidVolume( jolt, setup )._valid );
         }
     }
     namespace
@@ -1281,7 +1565,7 @@ namespace Divide
 
     TEST_CASE( "Water volume slots are reused and only usable boxes count as active", "[physics][jolt][water]" )
     {
-        JoltWaterVolumes volumes;
+        JoltFluidVolumes volumes;
         const U32 first = volumes.acquire();
         const U32 second = volumes.acquire();
         CHECK(first != second);
@@ -1312,14 +1596,14 @@ namespace Divide
         const ScopedCacheDirectory directory;
         WithJolt(directory.path(), false, [&](PhysicsJolt& jolt)
         {
-            using Setup = PhysicsJoltRayTestAccess::WaterProbeSetup;
+            using Setup = PhysicsJoltRayTestAccess::FluidProbeSetup;
 
             SECTION("A body lighter than the fluid rises and settles at its floating depth")
             {
                 Setup setup{};
                 setup._fluid._linearDrag = Config::Physics::MAX_FLUID_DRAG;
                 setup._ticks = 1200u;
-                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto result = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 REQUIRE(result._valid);
                 CHECK(result._activeVolumes == 1u);
                 CHECK(result._buoyantImpulses > 0u);
@@ -1335,7 +1619,7 @@ namespace Divide
                 setup._ticks = 1200u;
                 setup._raiseSurfaceBy = 1.f;
                 setup._ticksAfterRaise = 1200u;
-                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto result = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 REQUIRE(result._valid);
                 REQUIRE(result._asleepBeforeRaise);
                 CHECK(result._finalPosition.y == Catch::Approx(1.5f - 1.f / 1.1f).margin(0.05f));
@@ -1345,7 +1629,7 @@ namespace Divide
                 Setup setup{};
                 setup._fluid._buoyancy = 0.5f;
                 setup._ticks = 60u;
-                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto result = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 REQUIRE(result._valid);
                 CHECK(result._finalPosition.y < setup._bodyStart.y - 0.5f);
                 CHECK(result._finalVelocity.y < 0.f);
@@ -1360,9 +1644,9 @@ namespace Divide
                 setup._volumeMax.x = 100.f;
                 setup._ticks = 60u;
                 setup._fluid._linearDrag = 0.f;
-                const auto free = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto free = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 setup._fluid._linearDrag = 2.f;
-                const auto dragged = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto dragged = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 REQUIRE(free._valid);
                 REQUIRE(dragged._valid);
                 CHECK(free._finalVelocity.x == Catch::Approx(4.f).margin(0.05f));
@@ -1378,7 +1662,7 @@ namespace Divide
                 setup._volumeMin.x = -100.f;
                 setup._volumeMax.x = 100.f;
                 setup._ticks = 300u;
-                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto result = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 REQUIRE(result._valid);
                 CHECK(result._finalVelocity.x > 1.f);
                 CHECK(result._finalVelocity.x < 2.05f);
@@ -1389,7 +1673,7 @@ namespace Divide
                 Setup setup{};
                 setup._volumeActive = false;
                 setup._ticks = 60u;
-                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto result = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 REQUIRE(result._valid);
                 CHECK(result._activeVolumes == 0u);
                 CHECK(result._buoyantImpulses == 0u);
@@ -1400,12 +1684,12 @@ namespace Divide
                 Setup setup{};
                 setup._ticks = 10u;
                 setup._volumeMax.y = setup._volumeMin.y;
-                const auto flat = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto flat = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 REQUIRE(flat._valid);
                 CHECK(flat._activeVolumes == 0u);
                 CHECK(flat._buoyantImpulses == 0u);
                 setup._volumeMax = { 5.f, std::numeric_limits<F32>::quiet_NaN(), 5.f };
-                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto result = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 REQUIRE(result._valid);
                 CHECK(result._activeVolumes == 0u);
                 CHECK(result._buoyantImpulses == 0u);
@@ -1415,7 +1699,7 @@ namespace Divide
                 Setup setup{};
                 setup._bodyStart = { 20.f, -2.f, 0.f };
                 setup._ticks = 60u;
-                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto result = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 REQUIRE(result._valid);
                 CHECK(result._buoyantImpulses == 0u);
                 CHECK(result._finalVelocity.y == Catch::Approx(-9.81f).margin(0.2f));
@@ -1426,7 +1710,7 @@ namespace Divide
                 setup._kinematic = true;
                 setup._bodyVelocity = { 1.f, 0.f, 0.f };
                 setup._ticks = 30u;
-                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto result = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 REQUIRE(result._valid);
                 CHECK(result._buoyantImpulses == 0u);
                 CHECK(result._finalVelocity == float3{ 1.f, 0.f, 0.f });
@@ -1436,7 +1720,7 @@ namespace Divide
                 Setup setup{};
                 setup._tickUS = 0u;
                 setup._ticks = 10u;
-                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto result = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 REQUIRE(result._valid);
                 CHECK(result._buoyantImpulses == 0u);
                 CHECK(result._finalPosition == setup._bodyStart);
@@ -1523,6 +1807,610 @@ namespace Divide
             CHECK_FALSE(SanitizePhysicsCharacterSettings(box));
             CHECK(box._height == 1.f);
         }
+    }
+
+    namespace
+    {
+        using CharacterRig = PhysicsJoltRayTestAccess::CharacterRig;
+        using CharacterRigSetup = PhysicsJoltRayTestAccess::CharacterRigSetup;
+
+        constexpr U64 CHARACTER_TICK_US = 16'666u;
+        constexpr F32 CHARACTER_STAND_HEIGHT = 1.8f;
+        constexpr F32 CHARACTER_CROUCH_HEIGHT = 1.1f;
+
+        /// Flat ground, a walkable ramp ahead, a steep one behind it, a step and a wall to the right and a low ceiling to the left
+        vector<CharacterBox> CharacterCourse()
+        {
+            CharacterBox steep = CharacterRamp(60.f);
+            steep._center.x -= 14.f;
+            return
+            {
+                CharacterGround(),
+                CharacterRamp(30.f),
+                steep,
+                CharacterBox{ ._center = { 9.f, -0.7f, -6.f }, ._halfExtents = { 3.f, 1.f, 5.f } },
+                CharacterBox{ ._center = { 14.f, 1.5f, -6.f }, ._halfExtents = { 0.5f, 1.5f, 5.f } },
+                CharacterBox{ ._center = { -8.f, 1.9f, -6.f }, ._halfExtents = { 3.f, 0.5f, 3.f } }
+            };
+        }
+
+        struct CharacterCommand
+        {
+            float3 _walk{};
+            bool _jump = false;
+            bool _crouch = false;
+        };
+
+        /// A 600-tick tour of the course: up and off the ramp, over the step into the wall, under the ceiling, onto the steep ramp
+        CharacterCommand CourseCommand(const U32 tick)
+        {
+            CharacterCommand command{};
+            command._jump = tick % 97u == 40u;
+            command._crouch = tick >= 260u && tick < 400u;
+            if (tick < 90u)       { command._walk = { 0.5f, 0.f, 6.f }; }
+            else if (tick < 180u) { command._walk = { 1.f, 0.f, -9.f }; }
+            else if (tick < 250u) { command._walk = { 9.f, 0.f, 0.f }; }
+            else if (tick < 400u) { command._walk = { -9.f, 0.f, 0.f }; }
+            else                  { command._walk = { -2.f, 0.f, 7.f }; }
+            return command;
+        }
+
+        /// What a game does before a step: ask for a height, a horizontal velocity and maybe a jump
+        void ApplyCommand(CharacterControllerComponent& controller, const CharacterCommand& command)
+        {
+            PhysicsCharacterSettings settings = controller.settings();
+            settings._height = command._crouch ? CHARACTER_CROUCH_HEIGHT : CHARACTER_STAND_HEIGHT;
+            controller.settings(settings);
+
+            float3 velocity = controller.velocity();
+            velocity.x = command._walk.x;
+            velocity.z = command._walk.z;
+            if (command._jump && controller.isOnGround())
+            {
+                velocity.y = 5.f;
+            }
+            controller.velocity(velocity);
+        }
+
+        /// Bit-exact outcome of one tick
+        struct CharacterTick
+        {
+            std::array<U32, 12> _bits{};
+            bool operator==(const CharacterTick& other) const = default;
+        };
+
+        CharacterTick ObserveTick(CharacterRig& rig)
+        {
+            const CharacterControllerComponent& controller = rig.controller();
+            // Not the node's position: write-back skips changes too small to matter
+            PhysicsCharacterState state{};
+            REQUIRE(controller.saveState(state));
+            const float3& position = state._position;
+            const auto bits = [](const F32 value) { return std::bit_cast<U32>(value); };
+            return CharacterTick{ ._bits =
+            {
+                bits(position.x), bits(position.y), bits(position.z),
+                bits(controller.velocity().x), bits(controller.velocity().y), bits(controller.velocity().z),
+                bits(controller.groundNormal().x), bits(controller.groundNormal().y), bits(controller.groundNormal().z),
+                bits(controller.appliedSettings()._height),
+                to_U32(controller.groundState()),
+                controller.shapeChangeRejected() ? 1u : 0u
+            } };
+        }
+
+        void StepCourse(CharacterRig& rig, const U32 tick)
+        {
+            ApplyCommand(rig.controller(), CourseCommand(tick));
+            REQUIRE(rig.controller().step(CHARACTER_TICK_US));
+        }
+    }
+
+    TEST_CASE( "A character stepped on demand moves as the physics step would move it", "[physics][jolt][character]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt(directory.path(), false, [&](PhysicsJolt& jolt)
+        {
+            constexpr U32 TICKS = 600u;
+            const auto run = [&](const CharacterStepMode mode)
+            {
+                CharacterRig rig(jolt, CharacterCourse(), { CharacterRigSetup{ ._stepMode = mode } });
+                vector<CharacterTick> trace;
+                for (U32 tick = 0u; tick < TICKS; ++tick)
+                {
+                    ApplyCommand(rig.controller(), CourseCommand(tick));
+                    CHECK(rig.controller().step(CHARACTER_TICK_US) == (mode == CharacterStepMode::ON_DEMAND));
+                    const CharacterTick stepped = ObserveTick(rig);
+                    rig.frameStart();
+                    rig.physicsTick(CHARACTER_TICK_US);
+                    trace.push_back(ObserveTick(rig));
+                    if (mode == CharacterStepMode::ON_DEMAND)
+                    {
+                        // Neither the frame nor the physics step moves it again
+                        REQUIRE(trace.back() == stepped);
+                    }
+                }
+                return trace;
+            };
+
+            const vector<CharacterTick> automatic = run(CharacterStepMode::PHYSICS_STEP);
+            const vector<CharacterTick> onDemand = run(CharacterStepMode::ON_DEMAND);
+            U32 firstDifference = 0u;
+            while (firstDifference < TICKS && automatic[firstDifference] == onDemand[firstDifference])
+            {
+                ++firstDifference;
+            }
+            CHECK(firstDifference == TICKS);
+
+            // The tour has to visit what makes stepping stateful
+            std::array<U32, to_base(CharacterGroundState::COUNT)> visits{};
+            U32 blocked = 0u;
+            for (const CharacterTick& tick : onDemand)
+            {
+                ++visits[tick._bits[10]];
+                blocked += tick._bits[11];
+            }
+            CHECK(visits[to_base(CharacterGroundState::ON_GROUND)] > 0u);
+            CHECK(visits[to_base(CharacterGroundState::ON_STEEP_GROUND)] > 0u);
+            CHECK(visits[to_base(CharacterGroundState::IN_AIR)] > 0u);
+            CHECK(blocked > 0u);
+        });
+    }
+
+    TEST_CASE( "Restoring a saved character replays the same ticks", "[physics][jolt][character]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt(directory.path(), false, [&](PhysicsJolt& jolt)
+        {
+            constexpr U32 TICKS = 600u;
+            constexpr U32 REPLAYED_TICKS = 20u;
+
+            SECTION("A state saved in this process continues bit for bit")
+            {
+                CharacterRig rig(jolt, CharacterCourse(), { CharacterRigSetup{} });
+                vector<PhysicsCharacterState> states(TICKS);
+                vector<CharacterTick> trace;
+                for (U32 tick = 0u; tick < TICKS; ++tick)
+                {
+                    REQUIRE(rig.controller().saveState(states[tick]));
+                    REQUIRE(states[tick].isExact());
+                    StepCourse(rig, tick);
+                    trace.push_back(ObserveTick(rig));
+                }
+
+                U32 differences = 0u;
+                for (U32 start = 0u; start + REPLAYED_TICKS <= TICKS; ++start)
+                {
+                    REQUIRE(rig.controller().restoreState(states[start]));
+                    for (U32 tick = start; tick < start + REPLAYED_TICKS; ++tick)
+                    {
+                        StepCourse(rig, tick);
+                        differences += ObserveTick(rig) == trace[tick] ? 0u : 1u;
+                    }
+                }
+                CHECK(differences == 0u);
+            }
+            SECTION("A state without contacts is exact on walkable ground and in the air, and close against steep ground")
+            {
+                CharacterRig rig(jolt, CharacterCourse(), { CharacterRigSetup{} });
+                vector<PhysicsCharacterState> states(TICKS);
+                for (U32 tick = 0u; tick < TICKS; ++tick)
+                {
+                    REQUIRE(rig.controller().saveState(states[tick]));
+                    StepCourse(rig, tick);
+                }
+
+                F32 largestError = 0.f;
+                U32 inexactAwayFromSteepGround = 0u;
+                for (U32 start = 0u; start + REPLAYED_TICKS < TICKS; ++start)
+                {
+                    PhysicsCharacterState received = states[start];
+                    received.makePortable();
+                    CHECK_FALSE(received.isExact());
+                    REQUIRE(rig.controller().restoreState(received));
+                    for (U32 tick = start; tick < start + REPLAYED_TICKS; ++tick)
+                    {
+                        StepCourse(rig, tick);
+                    }
+                    const F32 error = (rig.nodePosition() - states[start + REPLAYED_TICKS]._position).length();
+                    largestError = std::max(largestError, error);
+                    const bool usesContacts = received._groundState == CharacterGroundState::ON_STEEP_GROUND || received._groundState == CharacterGroundState::NOT_SUPPORTED;
+                    inexactAwayFromSteepGround += error > 0.f && !usesContacts ? 1u : 0u;
+                }
+                CHECK(inexactAwayFromSteepGround == 0u);
+                CHECK(largestError < 0.1f);
+            }
+            SECTION("Contacts that cannot be trusted are searched for again")
+            {
+                CharacterRig rig(jolt, CharacterCourse(), { CharacterRigSetup{} });
+                vector<PhysicsCharacterState> states(TICKS);
+                for (U32 tick = 0u; tick < TICKS; ++tick)
+                {
+                    REQUIRE(rig.controller().saveState(states[tick]));
+                    StepCourse(rig, tick);
+                }
+
+                const auto replay = [&](const PhysicsCharacterState& state, const U32 start)
+                {
+                    REQUIRE(rig.controller().restoreState(state));
+                    vector<CharacterTick> trace;
+                    for (U32 tick = start; tick < start + REPLAYED_TICKS; ++tick)
+                    {
+                        StepCourse(rig, tick);
+                        trace.push_back(ObserveTick(rig));
+                    }
+                    return trace;
+                };
+
+                // A start where the contacts matter, so that using them and searching for them again can be told apart
+                U32 start = 0u;
+                vector<CharacterTick> exact;
+                vector<CharacterTick> rebuilt;
+                for (; start + REPLAYED_TICKS <= TICKS; ++start)
+                {
+                    PhysicsCharacterState portable = states[start];
+                    portable.makePortable();
+                    exact   = replay(states[start], start);
+                    rebuilt = replay(portable, start);
+                    if (exact != rebuilt)
+                    {
+                        break;
+                    }
+                }
+                REQUIRE(exact != rebuilt);
+
+                // Neither good contacts nor none at all count as rejected
+                CHECK(rig.contactRejects() == 0u);
+
+                const PhysicsCharacterState& good = states[start];
+                const auto isRejected = [&](const auto& damage)
+                {
+                    PhysicsCharacterState state = good;
+                    damage(state._contacts);
+                    const U32 rejects = rig.contactRejects();
+                    return replay(state, start) == rebuilt && rig.contactRejects() == rejects + 1u;
+                };
+
+                const U32 byteCount = good._contacts._byteCount;
+                for (const U32 truncated : { 1u, byteCount / 2u, byteCount - 1u })
+                {
+                    CAPTURE(truncated);
+                    CHECK(isRejected([truncated](PhysicsCharacterContacts& contacts) { contacts._byteCount = truncated; }));
+                }
+                for (const U32 tooMany : { byteCount + 1u, to_U32(good._contacts._bytes.size()) + 1u, std::numeric_limits<U32>::max() })
+                {
+                    CAPTURE(tooMany);
+                    CHECK(isRejected([tooMany](PhysicsCharacterContacts& contacts) { contacts._byteCount = tooMany; }));
+                }
+                CHECK(isRejected([](PhysicsCharacterContacts& contacts) { contacts._bytes.fill(Byte{ 0xFFu }); }));
+                CHECK(isRejected([](PhysicsCharacterContacts& contacts) { contacts._bytes.fill(Byte{ 0u }); }));
+                U32 acceptedFlips = 0u;
+                for (U32 i = 0u; i < byteCount; ++i)
+                {
+                    acceptedFlips += isRejected([i](PhysicsCharacterContacts& contacts) { contacts._bytes[i] ^= Byte{ 0x10u }; }) ? 0u : 1u;
+                }
+                CHECK(acceptedFlips == 0u);
+                CHECK(isRejected([](PhysicsCharacterContacts& contacts) { ++contacts._layout; }));
+                CHECK(isRejected([](PhysicsCharacterContacts& contacts) { ++contacts._worldID; }));
+
+                // None of it wore off on the character
+                const U32 rejects = rig.contactRejects();
+                CHECK(replay(good, start) == exact);
+                CHECK(rig.contactRejects() == rejects);
+            }
+            SECTION("Saving over a longer state leaves nothing of it behind")
+            {
+                CharacterRig rig(jolt, CharacterCourse(), { CharacterRigSetup{} });
+                StepCourse(rig, 0u);
+                PhysicsCharacterState fresh{};
+                REQUIRE(rig.controller().saveState(fresh));
+                REQUIRE(fresh.isExact());
+                REQUIRE(fresh._contacts._byteCount < fresh._contacts._bytes.size());
+                PhysicsCharacterState reused{};
+                reused._contacts._bytes.fill(Byte{ 0xFFu });
+                REQUIRE(rig.controller().saveState(reused));
+                CHECK(reused._contacts._byteCount == fresh._contacts._byteCount);
+                CHECK(reused._contacts._bytes == fresh._contacts._bytes);
+            }
+            SECTION("A state saved on a body that is gone falls to the ground below")
+            {
+                const CharacterBox platform{ ._center = { 0.f, 1.f, 0.f }, ._halfExtents = { 1.f, 1.f, 1.f } };
+                CharacterRig rig(jolt, { CharacterGround(), platform }, { CharacterRigSetup{ ._start = { 0.f, 2.f, 0.f } } });
+                StepCourse(rig, 0u);
+                REQUIRE(rig.controller().isOnGround());
+                PhysicsCharacterState state{};
+                REQUIRE(rig.controller().saveState(state));
+                REQUIRE(state.isExact());
+
+                rig.removeBox(1u);
+                REQUIRE(rig.controller().restoreState(state));
+                rig.controller().velocity(VECTOR3_ZERO);
+                REQUIRE(rig.controller().step(CHARACTER_TICK_US));
+                CHECK(rig.controller().groundState() == CharacterGroundState::IN_AIR);
+                for (U32 tick = 0u; tick < 90u; ++tick)
+                {
+                    rig.controller().velocity({ 0.f, rig.controller().velocity().y, 0.f });
+                    REQUIRE(rig.controller().step(CHARACTER_TICK_US));
+                }
+                CHECK(rig.controller().isOnGround());
+                CHECK(rig.nodePosition().y == Catch::Approx(0.f).margin(0.05f));
+            }
+            SECTION("A state with more contacts than fit is saved without them")
+            {
+                vector<CharacterBox> tiles;
+                for (I32 x = -5; x <= 5; ++x)
+                {
+                    for (I32 z = -5; z <= 5; ++z)
+                    {
+                        tiles.push_back(CharacterBox{ ._center = { x * 0.15f, -0.5f, z * 0.15f }, ._halfExtents = { 0.07f, 0.5f, 0.07f } });
+                    }
+                }
+                PhysicsCharacterSettings settings{};
+                settings._shape = CharacterShape::BOX;
+                settings._radius = 0.6f;
+                CharacterRig rig(jolt, tiles, { CharacterRigSetup{ ._settings = settings } });
+                for (U32 tick = 0u; tick < 5u; ++tick)
+                {
+                    rig.controller().velocity(VECTOR3_ZERO);
+                    REQUIRE(rig.controller().step(CHARACTER_TICK_US));
+                }
+                REQUIRE(rig.controller().isOnGround());
+                PhysicsCharacterState state{};
+                const U32 overflows = rig.contactOverflows();
+                REQUIRE(rig.controller().saveState(state));
+                CHECK_FALSE(state.isExact());
+                CHECK(rig.contactOverflows() == overflows + 1u);
+                REQUIRE(rig.controller().restoreState(state));
+                REQUIRE(rig.controller().step(CHARACTER_TICK_US));
+                CHECK(rig.controller().isOnGround());
+            }
+            SECTION("The node, the component and the ray target follow the restored state")
+            {
+                CharacterRig rig(jolt, CharacterCourse(), { CharacterRigSetup{} });
+                PhysicsCharacterState saved{};
+                REQUIRE(rig.controller().saveState(saved));
+                for (U32 tick = 0u; tick < 60u; ++tick)
+                {
+                    CharacterCommand command = CourseCommand(tick);
+                    command._crouch = true;
+                    ApplyCommand(rig.controller(), command);
+                    REQUIRE(rig.controller().step(CHARACTER_TICK_US));
+                }
+                REQUIRE(rig.nodePosition().z > 3.f);
+                REQUIRE(rig.controller().appliedSettings()._height == CHARACTER_CROUCH_HEIGHT);
+
+                REQUIRE(rig.controller().restoreState(saved));
+                CHECK(rig.nodePosition() == saved._position);
+                CHECK(rig.controller().velocity() == saved._velocity);
+                CHECK(rig.controller().settings() == saved._settings);
+                CHECK(rig.controller().appliedSettings()._height == CHARACTER_STAND_HEIGHT);
+
+                Ray ray{};
+                ray._origin = { 0.f, 20.f, 0.f, 1.f };
+                ray._direction = { 0.f, -1.f, 0.f, 0.f };
+                PhysicsRayQueryScratch scratch;
+                vector<SGNRayResult> hits;
+                REQUIRE(jolt.intersect(ray, { 0.f, 19.f }, hits, scratch) == PhysicsQueryStatus::EXECUTED);
+                REQUIRE(hits.size() == 1u);
+                CHECK(hits.front().sgnGUID == rig.nodeGUID());
+            }
+            SECTION("A malformed state is refused")
+            {
+                CharacterRig rig(jolt, CharacterCourse(), { CharacterRigSetup{} });
+                PhysicsCharacterState state{};
+                REQUIRE(rig.controller().saveState(state));
+                const CharacterTick before = ObserveTick(rig);
+                PhysicsCharacterState broken = state;
+                broken._position.y = std::numeric_limits<F32>::quiet_NaN();
+                CHECK_FALSE(rig.controller().restoreState(broken));
+                broken = state;
+                broken._groundState = CharacterGroundState::COUNT;
+                CHECK_FALSE(rig.controller().restoreState(broken));
+                CHECK(ObserveTick(rig) == before);
+            }
+        });
+    }
+
+    TEST_CASE( "A height change belongs to a tick at every frame rate", "[physics][jolt][character]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt(directory.path(), false, [&](PhysicsJolt& jolt)
+        {
+            constexpr U32 TICKS = 90u;
+            constexpr U32 CROUCH_TICK = 31u;
+            constexpr U32 STAND_TICK = 62u;
+
+            const auto run = [&](const U32 framesPerSecond)
+            {
+                CharacterRig rig(jolt, { CharacterGround() }, { CharacterRigSetup{} });
+                vector<CharacterTick> trace;
+                U64 elapsedUS = 0u;
+                for (U32 frame = 1u; trace.size() < TICKS; ++frame)
+                {
+                    rig.frameStart();
+                    for (const U64 frameEndUS = Time::SecondsToMicroseconds<U64>(1u) * frame / framesPerSecond;
+                         elapsedUS + CHARACTER_TICK_US <= frameEndUS && trace.size() < TICKS;
+                         elapsedUS += CHARACTER_TICK_US)
+                    {
+                        const U32 tick = to_U32(trace.size());
+                        ApplyCommand(rig.controller(), { ._walk = { 3.f, 0.f, 0.f }, ._crouch = tick >= CROUCH_TICK && tick < STAND_TICK });
+                        REQUIRE(rig.controller().step(CHARACTER_TICK_US));
+                        trace.push_back(ObserveTick(rig));
+                        rig.physicsTick(CHARACTER_TICK_US);
+                    }
+                }
+                return trace;
+            };
+
+            const vector<CharacterTick> reference = run(60u);
+            for (U32 tick = 0u; tick < TICKS; ++tick)
+            {
+                CAPTURE(tick);
+                const F32 expected = tick >= CROUCH_TICK && tick < STAND_TICK ? CHARACTER_CROUCH_HEIGHT : CHARACTER_STAND_HEIGHT;
+                CHECK(std::bit_cast<F32>(reference[tick]._bits[9]) == expected);
+            }
+            CHECK(run(30u) == reference);
+            CHECK(run(144u) == reference);
+
+            SECTION("A frame start leaves the pending height of an on-demand character alone, applySettings does not")
+            {
+                CharacterRig rig(jolt, { CharacterGround() }, { CharacterRigSetup{} });
+                ApplyCommand(rig.controller(), { ._crouch = true });
+                rig.frameStart();
+                CHECK(rig.controller().appliedSettings()._height == CHARACTER_STAND_HEIGHT);
+                CHECK(rig.controller().applySettings());
+                CHECK(rig.controller().appliedSettings()._height == CHARACTER_CROUCH_HEIGHT);
+            }
+            SECTION("applySettings reports a blocked stand-up")
+            {
+                PhysicsCharacterSettings crouched{};
+                crouched._height = CHARACTER_CROUCH_HEIGHT;
+                CharacterRig rig(jolt, CharacterCourse(), { CharacterRigSetup{ ._settings = crouched, ._start = { -8.f, 0.f, -6.f } } });
+                ApplyCommand(rig.controller(), {});
+                CHECK_FALSE(rig.controller().applySettings());
+                CHECK(rig.controller().shapeChangeRejected());
+                CHECK(rig.controller().appliedSettings()._height == CHARACTER_CROUCH_HEIGHT);
+            }
+
+            SECTION("A height that was asked for but not tried yet is not refused after a restore")
+            {
+                CharacterRig rig(jolt, { CharacterGround() }, { CharacterRigSetup{} });
+                ApplyCommand(rig.controller(), { ._crouch = true });
+
+                PhysicsCharacterState waiting{};
+                REQUIRE(rig.controller().saveState(waiting));
+                REQUIRE(rig.controller().restoreState(waiting));
+                CHECK_FALSE(rig.controller().shapeChangeRejected());
+                CHECK(rig.controller().applySettings());
+                CHECK(rig.controller().appliedSettings()._height == CHARACTER_CROUCH_HEIGHT);
+            }
+            SECTION("Giving up a refused stand-up after a restore clears the refusal")
+            {
+                PhysicsCharacterSettings crouched{};
+                crouched._height = CHARACTER_CROUCH_HEIGHT;
+                CharacterRig rig(jolt, CharacterCourse(), { CharacterRigSetup{ ._settings = crouched, ._start = { -8.f, 0.f, -6.f } } });
+                CharacterControllerComponent& controller = rig.controller();
+                ApplyCommand(controller, {});
+                REQUIRE_FALSE(controller.applySettings());
+
+                PhysicsCharacterState refused{};
+                REQUIRE(controller.saveState(refused));
+                REQUIRE(controller.restoreState(refused));
+                REQUIRE(controller.shapeChangeRejected());
+
+                controller.settings(controller.appliedSettings());
+                CHECK(controller.applySettings());
+                CHECK_FALSE(controller.shapeChangeRejected());
+            }
+        });
+    }
+
+    TEST_CASE( "Characters pass through ignored nodes and characters without a body", "[physics][jolt][character]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt(directory.path(), false, [&](PhysicsJolt& jolt)
+        {
+            const auto walkInto = [&](const bool ignore, const bool innerBody)
+            {
+                CharacterRig rig(jolt, { CharacterGround() }, { CharacterRigSetup{}, CharacterRigSetup{ ._start = { 2.f, 0.f, 0.f }, ._innerBody = innerBody } });
+                if (ignore)
+                {
+                    const std::array<I64, 1> ignored{ rig.nodeGUID(1u) };
+                    REQUIRE(rig.controller().ignoredNodes(ignored));
+                }
+                for (U32 tick = 0u; tick < 60u; ++tick)
+                {
+                    rig.controller().velocity({ 4.f, 0.f, 0.f });
+                    REQUIRE(rig.controller().step(CHARACTER_TICK_US));
+                }
+                return rig.nodePosition().x;
+            };
+
+            CHECK(walkInto(false, true) < 1.6f);
+            CHECK(walkInto(true, true) == Catch::Approx(4.f).margin(0.05f));
+            CHECK(walkInto(false, false) == Catch::Approx(4.f).margin(0.05f));
+
+            SECTION("A character without an inner body adds no body and still stands")
+            {
+                CharacterRig rig(jolt, { CharacterGround() }, { CharacterRigSetup{ ._start = { 0.f, 0.2f, 0.f }, ._innerBody = false } });
+                CHECK(rig.bodyCount() == 1u);
+                for (U32 tick = 0u; tick < 30u; ++tick)
+                {
+                    ApplyCommand(rig.controller(), { ._crouch = tick > 10u });
+                    REQUIRE(rig.controller().step(CHARACTER_TICK_US));
+                }
+                CHECK(rig.controller().isOnGround());
+                CHECK(rig.controller().appliedSettings()._height == CHARACTER_CROUCH_HEIGHT);
+            }
+            SECTION("A list that is too long is refused and the old one kept")
+            {
+                CharacterRig rig(jolt, { CharacterGround() }, { CharacterRigSetup{} });
+                const std::array<I64, 1> one{ 7 };
+                REQUIRE(rig.controller().ignoredNodes(one));
+                const std::array<I64, Config::Physics::MAX_CHARACTER_IGNORED_NODES + 1u> tooMany{};
+                CHECK_FALSE(rig.controller().ignoredNodes(tooMany));
+                REQUIRE(rig.controller().ignoredNodes().size() == 1u);
+                CHECK(rig.controller().ignoredNodes().front() == 7);
+                CHECK(rig.controller().ignoredNodes(std::span<const I64>{}));
+                CHECK(rig.controller().ignoredNodes().empty());
+            }
+        });
+    }
+
+    TEST_CASE( "Stepping, crouching, saving and restoring a character does not allocate", "[physics][jolt][character]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt(directory.path(), false, [&](PhysicsJolt& jolt)
+        {
+            CharacterRig rig(jolt, CharacterCourse(), { CharacterRigSetup{} });
+            CharacterControllerComponent& controller = rig.controller();
+            PhysicsCharacterState start{};
+            PhysicsCharacterState state{};
+            REQUIRE(controller.saveState(start));
+
+            U32 failures = 0u;
+            const auto tour = [&]()
+            {
+                failures += controller.restoreState(start) ? 0u : 1u;
+                for (U32 tick = 0u; tick < 600u; ++tick)
+                {
+                    ApplyCommand(controller, CourseCommand(tick));
+                    failures += controller.saveState(state) ? 0u : 1u;
+                    failures += controller.step(CHARACTER_TICK_US) ? 0u : 1u;
+                    failures += controller.restoreState(state) ? 0u : 1u;
+                    failures += controller.step(CHARACTER_TICK_US) ? 0u : 1u;
+                }
+            };
+            // The first tour builds the crouched shape and grows Jolt's contact list to its working size
+            tour();
+
+            Attorney::AllocationTrackerTest::ResetSession();
+            SCOPE_EXIT { Attorney::AllocationTrackerTest::ResetSession(); };
+            U64 joltAllocations = 0u;
+            const U32 epoch = Attorney::AllocationTrackerTest::BeginMidFrameTracking();
+            {
+                const PhysicsJoltRayTestAccess::JoltAllocationCounter counter;
+                tour();
+                joltAllocations = counter.count();
+            }
+            const Memory::FrameAllocationSnapshot engine = Attorney::AllocationTrackerTest::EndMidFrameTracking();
+
+            CHECK(failures == 0u);
+            CHECK(joltAllocations == 0u);
+            if (epoch != 0u)
+            {
+                CHECK(engine._disallowed._count == 0u);
+            }
+        });
     }
 
     TEST_CASE( "Character controllers stand, walk, climb and collide", "[physics][jolt][character]" )
@@ -1691,6 +2579,22 @@ namespace Divide
                 CHECK(holding._groundState == CharacterGroundState::ON_STEEP_GROUND);
                 CHECK(holding._finalPosition.y > RampHeightAt(60.f, startZ) - 0.3f);
             }
+            SECTION("A character standing still on a walkable slope stays put")
+            {
+                for (const F32 degrees : { 10.f, 20.f, 35.f })
+                {
+                    const F32 startZ = 6.f;
+                    CharacterSetup setup{};
+                    setup._boxes = { CharacterGround(), CharacterRamp(degrees) };
+                    setup._start = { 0.f, RampHeightAt(degrees, startZ) + 0.05f, startZ };
+                    setup._ticks = 300u;
+                    const auto standing = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                    REQUIRE(standing._valid);
+                    INFO("ramp " << degrees << " degrees, final z " << standing._finalPosition.z);
+                    CHECK(standing._groundState == CharacterGroundState::ON_GROUND);
+                    CHECK(std::abs(standing._finalPosition.z - startZ) < 0.02f);
+                }
+            }
             SECTION("Floor stick distance keeps a fast character on descending ground")
             {
                 const F32 startZ = 17.f;
@@ -1775,9 +2679,9 @@ namespace Divide
                     CharacterSetup setup{};
                     // A 1000 kg raft floating at buoyancy 1.1 can carry about 100 kg before it sinks
                     setup._boxes = { CharacterGround(), CharacterBox{ ._center = { 0.f, 2.f, 0.f }, ._halfExtents = { 1.f, 0.25f, 1.f }, ._dynamic = true } };
-                    setup._water = true;
-                    setup._waterMin = { -5.f, 0.f, -5.f };
-                    setup._waterMax = { 5.f, 3.f, 5.f };
+                    setup._hasFluid = true;
+                    setup._fluidMin = { -5.f, 0.f, -5.f };
+                    setup._fluidMax = { 5.f, 3.f, 5.f };
                     setup._fluid._linearDrag = Config::Physics::MAX_FLUID_DRAG;
                     setup._settings._mass = mass;
                     setup._start = { 0.f, 2.3f, 0.f };
@@ -1794,15 +2698,15 @@ namespace Divide
             {
                 CharacterSetup setup{};
                 setup._boxes = { CharacterGround() };
-                setup._water = true;
-                setup._waterMin = { -5.f, -1.f, -5.f };
-                setup._waterMax = { 5.f, 0.9f, 5.f };
+                setup._hasFluid = true;
+                setup._fluidMin = { -5.f, -1.f, -5.f };
+                setup._fluidMax = { 5.f, 0.9f, 5.f };
                 setup._ticks = 10u;
                 const auto wading = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
                 REQUIRE(wading._valid);
                 CHECK(wading._submergedFraction == Catch::Approx(0.5f).margin(0.02f));
 
-                setup._waterMax.y = 5.f;
+                setup._fluidMax.y = 5.f;
                 const auto under = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
                 REQUIRE(under._valid);
                 CHECK(under._submergedFraction == 1.f);
@@ -2112,6 +3016,246 @@ namespace Divide
             CHECK(result._farSpeed == Catch::Approx(5.f).margin(0.1f));
             CHECK(result._outsideSpeed == 0.f);
             CHECK(result._cappedSpeed == Catch::Approx(1.f).margin(0.01f));
+        });
+    }
+
+    namespace
+    {
+        void CheckNear( const float3& actual, const float3& expected, const F32 margin )
+        {
+            CHECK( actual.x == Catch::Approx( expected.x ).margin( margin ) );
+            CHECK( actual.y == Catch::Approx( expected.y ).margin( margin ) );
+            CHECK( actual.z == Catch::Approx( expected.z ).margin( margin ) );
+        }
+    }
+
+    TEST_CASE( "A simulation reset puts a fallen dynamic body back on its node", "[physics][jolt][simulation_reset]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt( directory.path(), false, []( PhysicsJolt& jolt )
+        {
+            PhysicsJoltRayTestAccess::SimulationResetSetup setup{};
+            setup._angularVelocity = float3{ 0.f, 2.f, 1.f };
+            const auto result = PhysicsJoltRayTestAccess::ProbeSimulationReset( jolt, setup );
+            REQUIRE( result._valid );
+            REQUIRE( result._bodyCount == 1u );
+            // Exercise the next write-back on the same backend after the probe destroyed its bodies.
+            REQUIRE( PhysicsJoltRayTestAccess::ProbeSimulationReset( jolt, setup )._valid );
+            const auto& body = result._bodies[0];
+
+            REQUIRE(body._positionAfterFall.y < setup._start.y - 0.5f);
+            CHECK(body._linearVelocityAfterFall.y < -1.f);
+            REQUIRE(body._angularVelocityAfterFall.y > 1.f);
+
+            CheckNear(body._nodeWorld, setup._start, 1e-5f);
+            CheckNear(body._positionAfterReset, body._nodeWorld, 1e-4f);
+            CHECK(body._linearVelocityAfterReset == float3{});
+            CHECK(body._angularVelocityAfterReset == float3{});
+            CHECK(body._activeAfterReset);
+
+            // One more sync without a step leaves both the body and the node where the reset put them
+            CheckNear(body._positionAfterSync, body._nodeWorld, 1e-4f);
+            CHECK(body._nodeLocalAfterSync == setup._start);
+            CHECK(result._writeBackDuringSync == 0u);
+            CHECK(result._syncRebased == 0u);
+            CHECK(result._syncTeleported == 0u);
+
+            // It falls again from the start pose, as it did the first time
+            CHECK(body._positionAfterRun.y < setup._start.y);
+            CHECK(body._positionAfterRun.y == Catch::Approx(body._referenceAfterRun.y).margin(1e-3f));
+            CHECK(body._positionAfterRun.x == Catch::Approx(setup._start.x).margin(1e-4f));
+        });
+    }
+
+    TEST_CASE( "A simulation reset does not re-base a dynamic child onto its body", "[physics][jolt][simulation_reset]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt( directory.path(), false, []( PhysicsJolt& jolt )
+        {
+            PhysicsJoltRayTestAccess::SimulationResetSetup setup{};
+            setup._withChild = true;
+            const auto result = PhysicsJoltRayTestAccess::ProbeSimulationReset( jolt, setup );
+            REQUIRE(result._valid);
+            REQUIRE(result._bodyCount == 2u);
+            const auto& parent = result._bodies[0];
+            const auto& child = result._bodies[1];
+
+            CheckNear(child._nodeWorld, setup._start + setup._childOffset, 1e-5f);
+            for (const auto& body : result._bodies)
+            {
+                REQUIRE(body._positionAfterFall.y < body._nodeWorld.y - 0.5f);
+                CheckNear(body._positionAfterReset, body._nodeWorld, 1e-4f);
+                CHECK(body._linearVelocityAfterReset == float3{});
+                CHECK(body._angularVelocityAfterReset == float3{});
+                CHECK(body._activeAfterReset);
+                CheckNear(body._positionAfterSync, body._nodeWorld, 1e-4f);
+                CHECK(body._positionAfterRun.y == Catch::Approx(body._referenceAfterRun.y).margin(1e-3f));
+            }
+
+            CHECK(parent._nodeLocalAfterSync == setup._start);
+            CHECK(child._nodeLocalAfterSync == setup._childOffset);
+            CHECK(result._writeBackDuringSync == 0u);
+            CHECK(result._syncRebased == 0u);
+            CHECK(result._syncTeleported == 0u);
+            CHECK(child._positionAfterRun.y - parent._positionAfterRun.y == Catch::Approx(setup._childOffset.y).margin(1e-3f));
+        });
+    }
+
+    TEST_CASE( "Manual colliders form one static body in world space", "[physics][jolt][simulation_reset]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt( directory.path(), false, []( PhysicsJolt& jolt )
+        {
+            const BoxTestNode box{ jolt.context() };
+            box.node().get<TransformComponent>()->setPosition( float3{ 100.f, 0.f, 0.f } );
+            box.node().get<TransformComponent>()->setScale( float3{ 2.f } );
+            box.body().physicsCollisionGroup( PhysicsGroup::GROUP_DYNAMIC );
+            box.body().manualColliders( {
+                ManualCollider{ ._centre = { 3.f, 6.f, 5.f }, ._radius = 0.5f, ._halfCylinderHeight = 1.5f },
+                ManualCollider{ ._centre = { 3.f, 5.f, 9.f }, ._radius = 0.25f, ._halfCylinderHeight = 0.75f },
+            } );
+            REQUIRE( jolt.supportsRigidActor( &box.node() ) );
+            std::unique_ptr<PhysicsAsset> asset{ jolt.createRigidActor( &box.node(), box.body() ) };
+            REQUIRE( asset != nullptr );
+            CHECK( jolt.bodyCounts()._bodies == 1u );
+
+            PhysicsRayQueryScratch scratch;
+            vector<SGNRayResult> hits;
+            const auto distanceAlongX = [&jolt, &scratch, &hits]( const F32 y, const F32 z )
+            {
+                Ray ray{};
+                ray._origin    = float4{ 0.f, y, z, 1.f };
+                ray._direction = float4{ 1.f, 0.f, 0.f, 0.f };
+                REQUIRE( jolt.intersect( ray, { 0.f, 200.f }, hits, scratch ) == PhysicsQueryStatus::EXECUTED );
+                return hits.empty() ? -1.f : hits.front().dist;
+            };
+            const auto checkShapes = [&distanceAlongX]()
+            {
+                CHECK( distanceAlongX( 5.f, 5.f ) == Catch::Approx( 2.5f ) );
+                CHECK( distanceAlongX( 5.f, 7.f ) == -1.f );
+                CHECK( distanceAlongX( 5.f, 9.f ) == Catch::Approx( 2.75f ) );
+                CHECK( distanceAlongX( 7.f, 9.f ) == -1.f );
+                CHECK( distanceAlongX( 0.f, 0.f ) == -1.f );
+            };
+            checkShapes();
+
+            asset->syncFromSceneNode();
+            asset->resetSimulationState();
+            asset->sceneActive( false );
+            asset->sceneActive( true );
+            checkShapes();
+
+            box.body().physicsCollisionGroup( PhysicsGroup::GROUP_DYNAMIC );
+            CHECK( box.body().physicsCollisionGroup() == PhysicsGroup::GROUP_STATIC );
+            asset->physicsCollisionGroup( PhysicsGroup::GROUP_DYNAMIC );
+            CHECK( asset->dynamicBodyHandle() == U32_MAX );
+
+            asset.reset();
+            box.body().manualColliders( {} );
+            asset.reset( jolt.createRigidActor( &box.node(), box.body() ) );
+            REQUIRE( asset != nullptr );
+            CHECK( distanceAlongX( 5.f, 5.f ) == -1.f );
+            CHECK( distanceAlongX( 0.f, 0.f ) == Catch::Approx( 99.f ) );
+        } );
+    }
+
+    TEST_CASE( "Trunk colliders follow the water that is moved over their trees", "[physics][jolt][vegetation][water]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt( directory.path(), false, []( PhysicsJolt& jolt )
+        {
+            const auto trunkAt = []( const float3& base )
+            {
+                VegetationData tree{};
+                tree._positionAndScale = float4{ base, 1.f };
+                return BuildTrunkCollider( tree, { 0.5f, 10.f } ).value();
+            };
+            const std::array trunks{ trunkAt( { 3.f, -1.f, 0.f } ),    // In the lake
+                                     trunkAt( { 3.f, 1.f, 3.f } ),     // Above its surface
+                                     trunkAt( { 3.f, -1.f, 20.f } ),   // Beside it
+                                     trunkAt( { 3.f, -1.f, 100.f } ) };// In water without a size
+            std::array<WaterBodyData, 2u> water{};
+            water[0]._positionW = { 3.f, 0.f, 100.f, 0.f };
+            water[1]._positionW = { 3.f, 0.f, 0.f, 0.f };
+            water[1]._extents   = { 10.f, 4.f, 10.f, 0.f };
+
+            const BoxTestNode chunk{ jolt.context() };
+            std::unique_ptr<PhysicsAsset> asset;
+            PhysicsRayQueryScratch scratch;
+            vector<SGNRayResult> hits;
+            const auto solidTrunks = [&jolt, &trunks, &chunk, &asset, &scratch, &hits]()
+            {
+                asset.reset();
+                asset.reset( jolt.createRigidActor( &chunk.node(), chunk.body() ) );
+                REQUIRE( asset != nullptr );
+                std::array<bool, 4u> solid{};
+                for ( size_t i = 0u; i < trunks.size(); ++i )
+                {
+                    Ray ray{};
+                    ray._origin    = float4{ -5.f, 5.f, trunks[i]._centre.z, 1.f };
+                    ray._direction = float4{ 1.f, 0.f, 0.f, 0.f };
+                    REQUIRE( jolt.intersect( ray, { 0.f, 20.f }, hits, scratch ) == PhysicsQueryStatus::EXECUTED );
+                    solid[i] = !hits.empty();
+                }
+                return solid;
+            };
+
+            UpdateTrunkColliders( chunk.body(), trunks, water );
+            CHECK( solidTrunks() == std::array{ false, true, true, true } );
+
+            const ManualCollider* colliders = chunk.body().manualColliders().data();
+            water[1]._positionW.x = 4.f;
+            UpdateTrunkColliders( chunk.body(), trunks, water );
+            CHECK( chunk.body().manualColliders().data() == colliders );
+
+            water[1]._positionW.z = 20.f;
+            UpdateTrunkColliders( chunk.body(), trunks, water );
+            CHECK( solidTrunks() == std::array{ true, true, false, true } );
+
+            water[1] = {};
+            UpdateTrunkColliders( chunk.body(), trunks, water );
+            CHECK( solidTrunks() == std::array{ true, true, true, true } );
+        } );
+    }
+
+    TEST_CASE( "A simulation reset puts a character back on its node with no velocity or ground state", "[physics][jolt][character][simulation_reset]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt( directory.path(), false, []( PhysicsJolt& jolt )
+        {
+            CharacterSetup setup{};
+            setup._boxes = { CharacterGround() };
+            setup._sceneNode = true;
+            setup._resetToStart = true;
+            setup._walkVelocity = { 2.f, 0.f, 0.f };
+            setup._ticks = 30u;
+            const auto result = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+            REQUIRE(result._valid);
+
+            REQUIRE(result._positionBeforeReset.x > 1.f);
+            CHECK(result._velocityBeforeReset.x == Catch::Approx(2.f).margin(0.05f));
+            CHECK(result._groundStateBeforeReset == CharacterGroundState::ON_GROUND);
+
+            CheckNear(result._positionAfterReset, setup._start, 1e-4f);
+            CHECK(result._velocityAfterReset == float3{});
+            CHECK(result._groundStateAfterReset == CharacterGroundState::IN_AIR);
+            CHECK(result._groundNormalAfterReset == float3{});
+            CHECK(result._groundVelocityAfterReset == float3{});
+            CHECK(result._submergedFractionAfterReset == 0.f);
+
+            CHECK(result._teleportsAfterReset == 0u);
+            CHECK_FALSE(result._writeBackMovedNodeAfterReset);
+            CheckNear(result._nodeAfterReset, setup._start, 1e-4f);
         });
     }
 } //namespace Divide

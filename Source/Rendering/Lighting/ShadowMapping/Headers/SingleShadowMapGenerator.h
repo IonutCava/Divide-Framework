@@ -50,7 +50,13 @@ class SingleShadowMapGenerator final : public ShadowMapGenerator {
     explicit SingleShadowMapGenerator(GFXDevice& context);
     ~SingleShadowMapGenerator() override;
 
-    void render(const Camera& playerCamera, Light& light, U16 lightIndex, bool& pendingCastersOut, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut, const ShadowRefreshPlan& refreshPlan) override;
+    [[nodiscard]] U32 render( const Camera& playerCamera,
+                              Light& light,
+                              U16 lightIndex,
+                              ShadowRefreshFeedback& feedbackOut,
+                              GFX::CommandBuffer& bufferInOut,
+                              GFX::MemoryBarrierCommand& memCmdInOut,
+                              const ShadowRefreshPlan& refreshPlan ) override;
 
     void updateMSAASampleCount(U8 sampleCount) override;
     void finishRender() override;
@@ -65,8 +71,6 @@ class SingleShadowMapGenerator final : public ShadowMapGenerator {
         bool _rebuilt = false;
     };
     std::array<StaticCacheLayer, Config::Lighting::MAX_SHADOW_CASTING_SPOT_LIGHTS> _staticLayers{};
-
-    void blurTarget(U16 layerOffset, GFX::CommandBuffer& bufferInOut );
 
   protected:
     Pipeline* _blurPipeline = nullptr;

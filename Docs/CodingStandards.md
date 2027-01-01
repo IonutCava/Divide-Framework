@@ -121,6 +121,7 @@ Prefer supported C++23 facilities when they improve clarity, correctness or perf
 - Declare one variable per statement. Attach `*`, `&` and `&&` to the type. Make locals, pointers, referred-to data, member functions and captures const where practical. Preserve intended moves.
 - Omit top-level `const` on by-value parameters in separate declarations. Add it to unchanged inputs in definitions. Keep pointee and reference constness consistent in both.
 - Pass cheap values by value, expensive read-only inputs by `const T&`, required mutable objects by `T&` and optional borrows by pointer. Prefer returning results. Use `std::span<const T>` and `std::string_view` or engine equivalents for borrowed ranges and strings. Keep the backing storage alive.
+- Handle colours as whole `FColour3` or `FColour4` values through their `r`, `g`, `b`, `a` and `rgb` members, not `x`, `y`, `z` and `w`. Give colour conversion functions overloads for both types.
 - Initialise members in class where practical. Initialise scalars explicitly, use `nullptr` for null pointers and braces for aggregates and default construction. Justify deliberate uninitialised storage. Match literal types, use a leading zero for fractions and avoid implicit narrowing.
 - Follow the engine numeric and conversion rules in [AGENTS.md](../AGENTS.md#engineering-rules). Use named C++ casts when helpers do not apply. Prohibit C-style casts. Justify `reinterpret_cast` and `const_cast`. Prefer `std::bit_cast` for valid representation conversions.
 
@@ -186,6 +187,14 @@ Explain non-obvious intent and constraints. Use `///` for public contracts needi
 Avoid exceptions in shipped game and engine code. Follow subsystem contracts. Return explicit results or error codes for expected failures, `std::optional` for absence and existing error types or `std::expected` for detailed failures. Contain unavoidable third-party exceptions at integration boundaries.
 
 Follow [engine assertion and content recovery policy](../AGENTS.md#engineering-rules). When continuing is unsafe, log the fatal failure and perform controlled teardown where possible. Use engine logging for diagnostics with operation and resource context. Avoid repeated frame messages, unnecessary formatting and direct console or standard stream output.
+
+## Localisation
+
+- **Files and ownership**: Engine, editor, Project Manager and engine-log text under `Source/` must use keys in [Assets/Localisation/enGB.ini](../Assets/Localisation/enGB.ini). Game- and scene-specific text goes in `Projects/<Project>/Localisation/enGB.ini`, which layers over the engine table when that project loads so projects can be translated without exposing engine internals. Only game/scene code and project scripts may reference project-only keys.
+- **Lookups**: Use `LOCALE_STR( "KEY" )` for console logs (prepends `[ Section ] `) and `LOCALE_TEXT( "KEY" )` for UI, HUD, tooltips and dialogs (value only). In the Project Manager launcher use `PM_TEXT` / `PM_FORMAT`. In Luau scripts call `getLocaleString( "KEY" )`.
+- **Naming and placeholders**: Group entries under a subsystem `[Section]` (e.g. `[EditorMaterial]`, `[Rendering]`, `[WarScene]`) and use uppercase `SNAKE_CASE` keys (`LOG_`, `WARN_`, `ERROR_`, `EDITOR_<AREA>_`, `PM_`, or a scene/feature prefix). Use `{}` (`fmt`) placeholders for `Console::*fn`, `Util::StringFormat`, `PM_FORMAT` and `fmt::format`, and `%` (`printf`) specifiers only for `ImGui::Text*` / `ImGui::SetTooltip` varargs (escape literal `%` as `%%` there, and pass plain translated strings as `"%s"` or `TextUnformatted`). Translations and project overrides must preserve the base entry's placeholder count, order and kinds.
+- **ImGui IDs**: Keep ImGui `###` / `##` suffixes out of `.ini` files. Use `ImGui::LocalisedLabel` or `ImGui::LocalisedIconLabel` ([ImGuiExtensions.h](../Source/Editor/Widgets/Headers/ImGuiExtensions.h)) for widgets whose text can repeat in one window or whose open/docking state must survive a translation.
+- **What stays a literal**: Developer assertions, pre-`Locale` startup errors, lower-level `FileManagement` diagnostics, machine-parsed telemetry and smoke output, XML/config/ECS serialisation names, internal GPU/debug scope labels, and unit-test strings. Every key referenced in code must exist in the engine's or the project's `enGB.ini` (verified by [LocalizationTests.cpp](../Source/UnitTests/Test-Engine/LocalizationTests.cpp)).
 
 ## Shaders and scripts
 

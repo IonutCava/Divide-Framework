@@ -129,15 +129,23 @@ namespace Divide {
         /// Change the current viewport area. Redundancy check is performed in GFXDevice class
         bool setViewport(const Rect<I32>& viewport);
         bool setViewport(const I32 x, const I32 y, const I32 width, const I32 height) { return setViewport({ x, y, width, height }); }
+        /// See RenderAPIWrapper::setFrontFaceFlipped
+        bool setFrontFaceFlipped( bool flipped );
         bool setClearColour(const FColour4& colour);
         bool setClearColour(const UColour4& colour) { return setClearColour(Util::ToFloatColour(colour)); }
         bool setClearDepth(F32 value);
+
+        /// Contexts do not share pixel store state, so a worker thread gets the values of its own context here, not those of
+        /// the tracked one.
+        [[nodiscard]] PixelAlignment& packAlignment() noexcept;
+        [[nodiscard]] PixelAlignment& unpackAlignment() noexcept;
 
         inline const RenderStateBlock& getActiveState() const { return _activeState; }
 
         bool setAlphaToCoverage(bool state);
         bool setDepthWrite(bool state);
         bool setStencilWriteMask(U32 mask);
+        bool setColourWrite(P32 mask);
 
         [[nodiscard]] gl46core::GLuint getBoundTextureHandle(U8 slot) const noexcept;
         [[nodiscard]] gl46core::GLuint getBoundSamplerHandle(U8 slot) const noexcept;
@@ -179,13 +187,15 @@ namespace Divide {
         std::array<gl46core::GLuint, 13> _activeBufferID = create_array<13, gl46core::GLuint>(GL_NULL_HANDLE);
         gl46core::GLuint _activeVAOIB{GL_NULL_HANDLE};
         size_t _drawIndirectBufferOffset{0u};
+        bool _hasDrawIndirectBuffer{false}; // False also if the bound one has no memory
 
-        PixelAlignment _packAlignment{};
-        PixelAlignment _unpackAlignment{};
+        PixelAlignment _mainPackAlignment{}; // of the main context, use packAlignment() instead
+        PixelAlignment _mainUnpackAlignment{};
 
         gl46core::GLuint _activeShaderProgramHandle{ 0u };
         gl46core::GLuint _activeShaderPipelineHandle{ 0u };
         bool _alphaToCoverageEnabled{ false };
+        bool _frontFaceFlipped{ false };
         BlendingSettings _blendPropertiesGlobal;
         gl46core::GLboolean _blendEnabledGlobal{ gl46core::GL_FALSE };
 

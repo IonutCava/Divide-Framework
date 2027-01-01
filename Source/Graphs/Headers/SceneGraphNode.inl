@@ -70,6 +70,24 @@ namespace Divide
         return _data[idx];
     }
 
+    template<typename Visitor>
+    bool SceneGraphNode::visitDescendants( const Visitor& visitor ) const
+    {
+        SharedLock<SharedMutex> r_lock( _children._lock );
+        const U32 childCount = _children._count;
+        for ( U32 i = 0u; i < childCount; ++i )
+        {
+            SceneGraphNode& child = *_children._data[i];
+            const VisitResult result = visitor( child );
+            if ( result == VisitResult::STOP ||
+                 (result == VisitResult::CONTINUE && !child.visitDescendants( visitor )) )
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     template<class E, class... ARGS>
     void SceneGraphNode::SendEvent( ARGS&&... eventArgs ) const
     {

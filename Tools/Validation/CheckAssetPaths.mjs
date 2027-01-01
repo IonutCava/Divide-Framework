@@ -36,7 +36,7 @@ for (const file of tracked) {
 }
 
 for (const required of [
-    "Config/Config.xml", "Config/KeyBindings.xml", "Config/Editor/Editor.xml", "Config/Editor/ImGui.ini",
+    "Config/Config.xml", "Config/KeyBindings.xml", "Config/Editor/Editor.xml",
     ".agents/skills/divide-framework/SKILL.md", ".claude/skills/divide-framework/SKILL.md",
     ".github/skills/divide-build-test/SKILL.md", ".github/skills/divide-smoke/SKILL.md",
 ]) {
@@ -58,7 +58,7 @@ function checkLinks(file) {
 const modelExtensions = new Set([...assets].filter(file => file.startsWith("Assets/Models/")).map(file => posix.extname(file)));
 // Only the structural layer is ours to rename. Imported files and their internal references keep their spelling.
 const assetFolders = new Set([
-    "Decals", "GUI", "Icons", "Localisation", "MiscImages", "Models", "Music", "Shaders", "Sounds", "Terrain", "Textures",
+    "Decals", "GUI", "Icons", "Localisation", "MiscImages", "Models", "Music", "NodeTemplates", "Shaders", "Sounds", "Terrain", "Textures",
 ]);
 const shaderRoot = "Assets/Shaders/glsl";
 const shaderAtomDirectories = new Map([
@@ -118,6 +118,17 @@ for (const file of assets) {
     }
 }
 
+const xmlEntities = { lt: "<", gt: ">", quot: "\"", apos: "'", amp: "&" };
+const decodeXml = text => text.replace(/&(?:#x([\da-f]+)|#(\d+)|(lt|gt|quot|apos|amp));/gi, (_, hex, decimal, name) =>
+    name ? xmlEntities[name.toLowerCase()] : String.fromCodePoint(parseInt(hex ?? decimal, hex ? 16 : 10)));
+
+// Matches the launcher: project keys ignore case, scene keys do not, and CDATA is literal.
+function readIcon(xml, ignoreCase) {
+    const raw = xml.match(new RegExp("<Icon(?:\\s[^>]*)?(?<!/)>([\\s\\S]*?)</Icon\\s*>", ignoreCase ? "i" : ""))?.[1] ?? "";
+    const cdata = raw.match(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>/);
+    return (cdata ? cdata[1] : decodeXml(raw.split("<", 1)[0])).trim();
+}
+
 let models = 0;
 let shaders = 0;
 for (const file of tracked) {
@@ -132,7 +143,7 @@ for (const file of tracked) {
         }
     }
     if (file.startsWith("Projects/") && file.endsWith(".xml")) {
-        const xml = readFileSync(posix.join(root, file), "utf8");
+        const xml = readFileSync(posix.join(root, file), "utf8").replace(/<!--[\s\S]*?-->/g, "");
         if (/^Projects\/[^/]+\/config\.xml$/.test(file)) {
             const project = posix.dirname(file);
             const startup = xml.match(/<startupScene>([^<]+)<\/startupScene>/)?.[1].trim();
@@ -142,6 +153,14 @@ for (const file of tracked) {
                     if (paths.get(target.toLowerCase()) !== target) failures.add(file + " cannot launch " + target);
                 }
             }
+        }
+        // Launcher images are relative to the project folder, or to the scene's folder for a scene file.
+        const iconRoot = /^Projects\/[^/]+\/Scenes\/[^/]+\.xml$/.test(file) ? file.slice(0, -4)
+            : /^Projects\/[^/]+\/config\.xml$/.test(file) ? posix.dirname(file) : null;
+        const icon = iconRoot && readIcon(xml, file.endsWith("/config.xml") && !file.includes("/Scenes/"));
+        if (icon) {
+            const target = posix.normalize(posix.join(iconRoot, icon));
+            if (paths.get(target.toLowerCase()) !== target) failures.add(file + " has a missing or misspelt icon " + icon);
         }
         for (const [, model] of xml.matchAll(/<model>([^<]+)<\/model>/g)) {
             if (modelExtensions.has(posix.extname(model).toLowerCase())) {

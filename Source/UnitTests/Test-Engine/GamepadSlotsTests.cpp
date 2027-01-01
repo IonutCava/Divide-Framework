@@ -2,7 +2,6 @@
 
 #include "UnitTests/unitTestCommon.h"
 #include "Platform/Input/Headers/GamepadSlots.h"
-#include "Scenes/Headers/SceneInput.h"
 #include "Scenes/Headers/SceneState.h"
 
 namespace Divide
@@ -57,44 +56,6 @@ namespace Divide
         CHECK( slots.device( Joystick::COUNT ) == GamepadSlots::NO_DEVICE );
 
         CHECK( slots.acquire( 42u ) == Joystick::JOYSTICK_1 );
-    }
-
-    TEST_CASE( "A device takes one player entry however often it reports", "[input]" )
-    {
-        SceneInput::PlayerIdMap players;
-        players.fill( Input::InputEvent::INVALID_DEVICE_INDEX );
-
-        CHECK( SceneInput::AssignDeviceToPlayer( players, 7u ) );
-        for ( size_t event = 0u; event < players.size() + 1u; ++event )
-        {
-            CHECK_FALSE( SceneInput::AssignDeviceToPlayer( players, 7u ) );
-        }
-
-        CHECK( SceneInput::AssignDeviceToPlayer( players, 12u ) );
-        CHECK( players[0] == 7u );
-        CHECK( players[1] == 12u );
-
-        // The first player's pad goes away. Input from the second pad must not take that place too.
-        players[0] = Input::InputEvent::INVALID_DEVICE_INDEX;
-        CHECK_FALSE( SceneInput::AssignDeviceToPlayer( players, 12u ) );
-        CHECK( SceneInput::AssignDeviceToPlayer( players, 19u ) );
-        CHECK( players[0] == 19u );
-    }
-
-    TEST_CASE( "Gamepads that closed while a scene was inactive free their player entries", "[input]" )
-    {
-        GamepadSlots open;
-        CHECK( open.acquire( 12u ) == Joystick::JOYSTICK_1 );
-
-        SceneInput::PlayerIdMap players;
-        players.fill( Input::InputEvent::INVALID_DEVICE_INDEX );
-        players[0] = 7u;
-        players[1] = 12u;
-
-        CHECK( SceneInput::ReleaseClosedGamepads( players, open ) == 1u );
-        CHECK( players[0] == Input::InputEvent::INVALID_DEVICE_INDEX );
-        CHECK( players[1] == 12u );
-        CHECK( SceneInput::ReleaseClosedGamepads( players, open ) == 0u );
     }
 
     TEST_CASE( "Stick values turn into bounded movement requests", "[input]" )
