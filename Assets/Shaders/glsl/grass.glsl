@@ -342,7 +342,6 @@ void main (void){
 #include "alphaTestDepth.frag"
 #else //ALPHA_TEST_DEPTH_PASS
 #define USE_CUSTOM_TEXTURE_OMR
-#define USE_SHARED_FACE_NORMAL
 #include "prePass.frag"
 #endif //ALPHA_TEST_DEPTH_PASS
 #include "texturing.frag"
@@ -364,17 +363,13 @@ void main() {
 #else //ALPHA_TEST_DEPTH_PASS
 void main() {
     const float normalDerivativesSq = vertexNormalDerivativesSq();
-    const mat2 pixelXZ = rainPixelXZ();
     readGrassSurfaceMaps( VAR._texCoord );
     if (texture(texDiffuse0, vec3(VAR._texCoord, _layer)).a * _alphaFactor < ALPHA_DISCARD_THRESHOLD) {
         discard;
     }
     prepareGrassRootBlend(VAR._texCoord);
     const NodeMaterialData data = dvd_Materials[MATERIAL_IDX];
-    vec3 normalWV = grassNormalWV();
-    float roughness = getRoughness(data, VAR._texCoord, 0.f, normalDerivativesSq);
-    applyRainGBuffer(data, normalWV, roughness, pixelXZ, normalDerivativesSq);
-    writeGBuffer(normalWV, roughness);
+    writeGBuffer(grassNormalWV(), getRoughness(data, VAR._texCoord, 0.f, normalDerivativesSq));
 }
 #endif //ALPHA_TEST_DEPTH_PASS
 

@@ -304,7 +304,7 @@ float applySpecularAA(in float roughness, in float normalDerivativesSq)
 #define applySpecularAA(roughness, normalDerivativesSq) roughness
 #endif //USE_SPECULAR_AA
 
-float getRoughness(in NodeMaterialData matData, in vec2 uv, in float normalVariation, in float normalDerivativesSq) {
+float getUnfilteredRoughness(in NodeMaterialData matData, in vec2 uv, in float normalVariation) {
     float roughness = 0.f;
 
 #if defined(SHADING_MODE_PBR_SG)
@@ -314,9 +314,11 @@ float getRoughness(in NodeMaterialData matData, in vec2 uv, in float normalVaria
     getTextureOMR(dvd_UsePackedOMR(matData), vec3(uv, 0), dvd_TexOperationsB(matData).xyz, OMR.rgb);
     roughness = OMR.b;
 #endif //SHADING_MODE_PBR_SG
-    roughness = mix(roughness, 1.f, normalVariation);
+    return mix(roughness, 1.f, normalVariation);
+}
 
-    return applySpecularAA(roughness, normalDerivativesSq);
+float getRoughness(in NodeMaterialData matData, in vec2 uv, in float normalVariation, in float normalDerivativesSq) {
+    return applySpecularAA(getUnfilteredRoughness(matData, uv, normalVariation), normalDerivativesSq);
 }
 
 // The decal pairs (decalMath.cmn) apply after the material's own values are read and before the BRDF inputs derive from them

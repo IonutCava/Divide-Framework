@@ -35,8 +35,9 @@ void writeGBuffer(in NodeMaterialData data, in float normalDerivativesSq, in mat
 #if defined(MAIN_DISPLAY_PASS)
     float normalVariation = 0.f;
     vec3 normalWV = getNormalWV(data, vec3(VAR._texCoord, 0), normalVariation);
-    float roughness = getRoughness(data, VAR._texCoord, normalVariation, normalDerivativesSq);
-    applyRainGBuffer(data, normalWV, roughness, pixelXZ, normalDerivativesSq);
+    float roughness = getUnfilteredRoughness(data, VAR._texCoord, normalVariation);
+    applyRainGBuffer(data, normalWV, roughness, pixelXZ);
+    roughness = applySpecularAA(roughness, normalDerivativesSq);
 
     writeGBuffer(normalWV, roughness);
 #endif //MAIN_DISPLAY_PASS

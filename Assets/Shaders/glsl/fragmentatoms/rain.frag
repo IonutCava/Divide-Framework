@@ -38,11 +38,7 @@ float rainValueNoise(in vec2 p)
 // Faces the camera on double-sided materials, like the shading normal, so the underside of a thin roof stays dry.
 vec3 rainGeometricNormalW(in NodeMaterialData data)
 {
-#if defined(USE_SHARED_FACE_NORMAL)
-    const float side = 1.f;
-#else //USE_SHARED_FACE_NORMAL
     const float side = dvd_IsDoubleSided(data) && !gl_FrontFacing ? -1.f : 1.f;
-#endif //USE_SHARED_FACE_NORMAL
     return normalize(mat3(dvd_InverseViewMatrix) * VAR._normalWV) * side;
 }
 
@@ -64,6 +60,10 @@ float rainWetness(in vec3 positionW, in vec3 geometricNormalW, out float flatnes
 // Take the derivatives before an alpha discard: GLSL makes them undefined after it.
 mat2 rainPixelXZ()
 {
+    if (!RAIN_ENABLED())
+    {
+        return mat2(0.f);
+    }
     return mat2(dFdx(VAR._vertexW.xz), dFdy(VAR._vertexW.xz));
 }
 
@@ -136,7 +136,8 @@ float rainWallStreaks(in float axis, in float height, in float timeS)
 }
 
 // Prepass: turns the normal and roughness wet before they are written to the scene normals target.
-void applyRainGBuffer(in NodeMaterialData data, inout vec3 normalWV, inout float roughness, in mat2 pixelXZ, in float normalDerivativesSq)
+// Filter the roughness for specular AA after this: wetting sharpens the highlight, and thin wet edges would flicker.
+void applyRainGBuffer(in NodeMaterialData data, inout vec3 normalWV, inout float roughness, in mat2 pixelXZ)
 {
     if (!RAIN_ENABLED())
     {
@@ -176,8 +177,6 @@ void applyRainGBuffer(in NodeMaterialData data, inout vec3 normalWV, inout float
         const float wallWet = (1.f - flatness) * wetness * (0.45f + 0.55f * streaks);
         roughness = mix(roughness, roughness * 0.35f + 0.05f, wallWet);
     }
-    // Wetting sharpens the highlight again, so filter it once more or thin wet edges break into flickering dots
-    roughness = applySpecularAA(roughness, normalDerivativesSq);
     normalWV = normalize(mat3(dvd_ViewMatrix) * normalW);
 }
 
@@ -196,7 +195,7 @@ float rainDiffuseScale(in NodeMaterialData data)
 #else //!DISABLE_WORLD_AO && MAIN_DISPLAY_PASS
 
 #define rainPixelXZ() mat2(0.f)
-#define applyRainGBuffer(DATA, NORMAL, ROUGHNESS, PIXEL_XZ, NORMAL_DERIVATIVES_SQ)
+#define applyRainGBuffer(DATA, NORMAL, ROUGHNESS, PIXEL_XZ)
 #define rainDiffuseScale(DATA) 1.f
 
 #endif //!DISABLE_WORLD_AO && MAIN_DISPLAY_PASS
