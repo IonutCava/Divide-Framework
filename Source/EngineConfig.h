@@ -1054,6 +1054,7 @@ namespace Networking {
 namespace Scripting {
     /// Distinct error messages one script logs before it stops logging new ones until its body runs again
     constexpr size_t MAX_LOGGED_ERRORS = 32u;
+    constexpr size_t MAX_FAILED_SOUNDS = 32u; ///< Names one scene remembers after they failed to load. Later ones fail without a log message
     /// Upper bound for a Luau VM with the standard libraries after a trivial body ran (measured about 330 KB)
     constexpr size_t EMPTY_VM_MEMORY_BUDGET_BYTES = 384u * 1024u;
     /// How often hot reload checks again for a script directory that does not exist yet
@@ -1065,6 +1066,8 @@ namespace Audio {
     constexpr I32 MIN_MIX_CHANNELS = 2;
     /// Highest rate the SDL mixer mixes at. FluidSynth renders MIDI at 96 kHz at most
     constexpr I32 MAX_MIX_FREQUENCY_HZ = 48000;
+    /// Positional sounds play at full volume up to this distance from the listener, in metres, and fade with 1/distance beyond it
+    constexpr F32 REFERENCE_DISTANCE_M = 4.f;
 } // namespace Audio
 
 namespace Sky {
