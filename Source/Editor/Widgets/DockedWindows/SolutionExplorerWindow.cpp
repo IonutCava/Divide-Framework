@@ -166,10 +166,10 @@ namespace Divide {
             ImGui::Separator();
 
             if (ImGui::Selectable(ImGui::LocalisedIconLabel(ICON_FK_FLOPPY_O, LOCALE_TEXT("EDITOR_SE_SAVE_CHANGES")).c_str())) {
-                saveNode(sgn);
+                _nodeToSave = sgn;
             }
             if (ImGui::Selectable(ImGui::LocalisedIconLabel(ICON_FK_FILE, LOCALE_TEXT("EDITOR_SE_LOAD_FROM_FILE")).c_str())) {
-                loadNode(sgn);
+                _nodeToLoad = sgn;
             }
             ImGui::NewLine();
             ImGui::Separator();
@@ -462,6 +462,15 @@ namespace Divide {
                     }
                     printSceneGraphNode(projectManager, root, 0, true, false, modifierPressed);
                     _nodeToReveal = nullptr;
+                    // These lock lists of children, which stay locked while the nodes are drawn
+                    if (const SceneGraphNode* savedNode = std::exchange(_nodeToSave, nullptr))
+                    {
+                        saveNode(savedNode);
+                    }
+                    if (SceneGraphNode* loadedNode = std::exchange(_nodeToLoad, nullptr))
+                    {
+                        loadNode(loadedNode);
+                    }
                     if (std::exchange(_removeSelection, false))
                     {
                         removeSelectedNodes();

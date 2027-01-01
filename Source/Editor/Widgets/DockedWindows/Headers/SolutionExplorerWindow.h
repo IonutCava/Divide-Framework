@@ -145,6 +145,8 @@ class SolutionExplorerWindow final : public DockedWindow, public PlatformContext
       Str<64> _lostNodeName; ///< The confirmation names it
       I64 _lastAddedGUID = -1;
       const SceneGraphNode* _nodeToReveal = nullptr; ///< Only while drawing the hierarchy
+      const SceneGraphNode* _nodeToSave = nullptr;   ///< Only while drawing the hierarchy
+      SceneGraphNode* _nodeToLoad = nullptr;         ///< Only while drawing the hierarchy
       bool _removeSelection = false;                 ///< Only while drawing the hierarchy
       bool _treeFocused = false;
       /// Used when changing parents

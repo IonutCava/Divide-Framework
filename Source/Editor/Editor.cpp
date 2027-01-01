@@ -3351,9 +3351,7 @@ namespace Divide
             previewWheel = _previewMouse.ownsMotion( argInOut._deviceIndex );
             if ( !previewWheel && running() && !WindowManager::IsRelativeMouseMode( _mainWindow ) )
             {
-                float2 posGlobal{};
-                WindowManager::GetMouseState( posGlobal, true );
-                previewWheel = isOverNodePreview( { posGlobal.x, posGlobal.y }, argInOut._sourceWindow ) && !sceneGestureActive( argInOut );
+                previewWheel = isOverNodePreview( MouseEventPosition( argInOut ), argInOut._sourceWindow ) && !sceneGestureActive( argInOut );
             }
         }
 
@@ -4172,9 +4170,19 @@ namespace Divide
         _undoManager->removeEntriesForOwner( ownerGUID );
     }
 
-    void Editor::onNodeReparented( const SceneGraphNode& node )
+    void Editor::onNodeReparented( SceneGraphNode& node )
     {
         unsavedSceneChanges( true );
+
+        const Str<64> oldName = node.name();
+        NodeCreator::SeparateSavedFiles( *node.sceneGraph(), node );
+        if ( node.name() != oldName )
+        {
+            showStatusMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_SE_REPARENT_RENAMED" ), oldName, node.name() ),
+                               Time::SecondsToMilliseconds<F32>( 5.f ),
+                               false );
+        }
+
         if ( const TransformComponent* transform = node.get<TransformComponent>() )
         {
             _undoManager->removeEntriesForOwner( transform->editorComponent().getGUID() );

@@ -219,6 +219,9 @@ namespace Divide
         /// The inverse of findGeneratedChild: how many earlier generated siblings share this generated node's name
         [[nodiscard]] U32 generatedOccurrence() const;
 
+        /// Scripts and scene code that look the node up need the new name too
+        void rename( const Str<64>& name );
+
         [[nodiscard]] NodeSaveLocation saveLocation() const;
         /// The node file name without extension (see NodeSaveLocation)
         [[nodiscard]] string saveFileName() const;

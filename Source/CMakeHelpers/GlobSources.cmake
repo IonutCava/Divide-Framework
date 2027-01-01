@@ -68,6 +68,8 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Headers/Hashable.h
                          Core/Headers/ImGUICustomConfig.h
                          Core/Headers/InputConsumerLock.h
+                         Core/Headers/InputRecording.h
+                         Core/Headers/InputScript.h
                          Core/Headers/KeyRouting.h
                          Core/Headers/Kernel.h
                          Core/Headers/KernelComponent.h
@@ -159,6 +161,8 @@ set( CORE_SOURCE Core/Application.cpp
                  Core/FrameListener.cpp
                  Core/GUIDWrapper.cpp
                  Core/Hashable.cpp
+                 Core/InputRecording.cpp
+                 Core/InputScript.cpp
                  Core/Kernel.cpp
                  Core/LoopTimingData.cpp
                  Core/Memory/AllocationTracker.cpp
@@ -329,6 +333,7 @@ set( ECS_SOURCE ECS/Components/AnimationComponent.cpp
 set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
                            Editor/Headers/EditorAppearance.h
                            Editor/Headers/Editor.inl
+                           Editor/Headers/DecalDefinitionPicker.h
                            Editor/Headers/EditorCameraControl.h
                            Editor/Headers/FieldEditStarts.h
                            Editor/Headers/GizmoSelectionRefresh.h
@@ -367,6 +372,7 @@ set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
 )
 
 set( EDITOR_SOURCE Editor/Editor.cpp
+                   Editor/DecalDefinitionPicker.cpp
                    Editor/EditorAppearance.cpp
                    Editor/EditorCameraControl.cpp
                    Editor/NodeCatalogue.cpp
@@ -647,6 +653,7 @@ set( PHYSICS_SOURCE_HEADERS ${PHYSICS_SOURCE_HEADERS}
 set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Audio/Headers/AudioAPIWrapper.h
                              Platform/Audio/Headers/AudioDescriptor.h
+                             Platform/Audio/Headers/OfflineAudio.h
                              Platform/Audio/Headers/SFXDevice.h
                              Platform/Audio/openAl/Headers/ALWrapper.h
                              Platform/Audio/sdl_mixer/Headers/SDLWrapper.h
@@ -1119,6 +1126,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/SceneSelectionTests.cpp
                         UnitTests/Test-Engine/SavedStateSettingTests.cpp
                         UnitTests/Test-Engine/SceneFogTests.cpp
+                        UnitTests/Test-Engine/SceneReflectionTests.cpp
                         UnitTests/Test-Engine/CameraFoVTests.cpp
                         UnitTests/Test-Engine/CameraTargetTests.cpp
                         UnitTests/Test-Engine/CameraTrackTests.cpp
@@ -1192,6 +1200,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/SceneStateCacheTests.cpp
                         UnitTests/Test-Engine/SeededRandomTests.cpp
                         UnitTests/Test-Engine/SmokeCameraScriptTests.cpp
+                        UnitTests/Test-Engine/InputScriptTests.cpp
                         UnitTests/Test-Engine/ShaderCompilerTests.cpp
                         UnitTests/Test-Engine/ScriptingTests.cpp
                         UnitTests/Test-Engine/OpenGLChunkPoolTests.cpp
@@ -1236,6 +1245,7 @@ set( TEST_PLATFORM_SOURCE UnitTests/unitTestCommon.h
                           UnitTests/Test-Platform/DataTypeTests.cpp
                           UnitTests/Test-Platform/EnumFlagsTests.cpp
                           UnitTests/Test-Platform/HashTests.cpp
+                          UnitTests/Test-Platform/OfflineAudioTests.cpp
                           UnitTests/Test-Platform/StringTests.cpp
                           UnitTests/Test-Platform/TemporaryDirectory.h
                           UnitTests/Test-Platform/ThreadingTests.cpp
