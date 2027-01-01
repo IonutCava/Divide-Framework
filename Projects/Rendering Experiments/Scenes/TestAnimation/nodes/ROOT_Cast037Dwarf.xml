@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>false</static>
+<model>dwarf.x</model>
+<MESH />
+<ANIMATION>
+    <Time__Offset>4.853</Time__Offset>
+</ANIMATION>
+<TRANSFORM>
+    <Transform>
+        <position x="6.095" y="0" z="-7.328" />
+        <orientation x="0" y="-176.10" z="0" />
+        <scale x="1.268327" y="1.268327" z="1.268327" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />
+<RENDERING />
+<NETWORKING />
+<SELECTION />
