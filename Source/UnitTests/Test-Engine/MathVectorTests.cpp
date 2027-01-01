@@ -2,87 +2,19 @@
 
 #include "UnitTests/unitTestCommon.h"
 
+#include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
+#include "Core/Math/BoundingVolumes/Headers/OBB.h"
+#include "Core/Math/Headers/Ray.h"
 #include "Core/Math/Headers/TransformInterface.h"
 
 namespace Divide
 {
 
-TEST_CASE( "Vec Size Tests", "[math_vectors_test]" )
-{   
-    const vec2<I8>  a1;
-    const vec2<U8>  a2;
-    const vec2<I16> a3;
-    const vec2<U16> a4;
-    const int2 a5;
-    const uint2 a6;
-    const vec2<I64> a7;
-    const vec2<U64> a8;
-    const float2 a9;
-    const vec2<D64> a10;
-
-    CHECK_EQUAL(sizeof(a5), (32 * 2) / 8);
-
-    CHECK_EQUAL(sizeof(a1),  sizeof(I8)  * 2);
-    CHECK_EQUAL(sizeof(a2),  sizeof(U8)  * 2);
-    CHECK_EQUAL(sizeof(a3),  sizeof(I16) * 2);
-    CHECK_EQUAL(sizeof(a4),  sizeof(U16) * 2);
-    CHECK_EQUAL(sizeof(a5),  sizeof(I32) * 2);
-    CHECK_EQUAL(sizeof(a6),  sizeof(U32) * 2);
-    CHECK_EQUAL(sizeof(a7),  sizeof(I64) * 2);
-    CHECK_EQUAL(sizeof(a8),  sizeof(U64) * 2);
-    CHECK_EQUAL(sizeof(a9),  sizeof(F32) * 2);
-    CHECK_EQUAL(sizeof(a10), sizeof(D64) * 2);
-    CHECK_EQUAL(sizeof(a10), sizeof(a9)  * 2);
-
-    const vec3<I8>  b1;
-    const vec3<U8>  b2;
-    const vec3<I16> b3;
-    const vec3<U16> b4;
-    const int3 b5;
-    const uint3 b6;
-    const vec3<I64> b7;
-    const vec3<U64> b8;
-    const float3 b9;
-    const vec3<D64> b10;
-
-    CHECK_EQUAL(sizeof(b5), (32 * 3) / 8);
-
-    CHECK_EQUAL(sizeof(b1),  sizeof(I8)  * 3);
-    CHECK_EQUAL(sizeof(b2),  sizeof(U8)  * 3);
-    CHECK_EQUAL(sizeof(b3),  sizeof(I16) * 3);
-    CHECK_EQUAL(sizeof(b4),  sizeof(U16) * 3);
-    CHECK_EQUAL(sizeof(b5),  sizeof(I32) * 3);
-    CHECK_EQUAL(sizeof(b6),  sizeof(U32) * 3);
-    CHECK_EQUAL(sizeof(b7),  sizeof(I64) * 3);
-    CHECK_EQUAL(sizeof(b8),  sizeof(U64) * 3);
-    CHECK_EQUAL(sizeof(b9),  sizeof(F32) * 3);
-    CHECK_EQUAL(sizeof(b10), sizeof(D64) * 3);
-    CHECK_EQUAL(sizeof(b10), sizeof(b9)  * 2);
-
-    const vec4<I8>  c1;
-    const vec4<U8>  c2;
-    const vec4<I16> c3;
-    const vec4<U16> c4;
-    const int4 c5;
-    const uint4 c6;
-    const vec4<I64> c7;
-    const vec4<U64> c8;
-    const float4 c9;
-    const vec4<D64> c10;
-
-    CHECK_EQUAL(sizeof(c5), (32 * 4) / 8);
-
-    CHECK_EQUAL(sizeof(c1),  sizeof(I8)  * 4);
-    CHECK_EQUAL(sizeof(c2),  sizeof(U8)  * 4);
-    CHECK_EQUAL(sizeof(c3),  sizeof(I16) * 4);
-    CHECK_EQUAL(sizeof(c4),  sizeof(U16) * 4);
-    CHECK_EQUAL(sizeof(c5),  sizeof(I32) * 4);
-    CHECK_EQUAL(sizeof(c6),  sizeof(U32) * 4);
-    CHECK_EQUAL(sizeof(c7),  sizeof(I64) * 4);
-    CHECK_EQUAL(sizeof(c8),  sizeof(U64) * 4);
-    CHECK_EQUAL(sizeof(c9),  sizeof(F32) * 4);
-    CHECK_EQUAL(sizeof(c10), sizeof(D64) * 4);
-    CHECK_EQUAL(sizeof(c10), sizeof(c9)  * 2);
+TEMPLATE_TEST_CASE( "Vectors are tightly packed", "[math_vectors_test]", I8, U8, I16, U16, I32, U32, I64, U64, F32, D64 )
+{
+    STATIC_CHECK( sizeof(vec2<TestType>) == sizeof(TestType) * 2u );
+    STATIC_CHECK( sizeof(vec3<TestType>) == sizeof(TestType) * 3u );
+    STATIC_CHECK( sizeof(vec4<TestType>) == sizeof(TestType) * 4u );
 }
 
 TEST_CASE( "SIMD-backed vectors keep SIMD alignment inside packed declarations", "[math_vectors_test]" )
@@ -138,6 +70,117 @@ TEST_CASE( "Vec Length Tests", "[math_vectors_test]" )
     input2.set(4.0f, 3.0f, 2.0f);
     input3.set(4.0f, 3.0f, 2.0f, 0.0f);
     CHECK_TRUE(COMPARE(std::sqrt(input2.lengthSquared()), input3.length()));
+}
+
+TEST_CASE( "Normalizing a vector without a length leaves it unchanged", "[math_vectors_test]" )
+{
+    float4 zero( 0.f, 0.f, 0.f, 0.f );
+    zero.normalize();
+    CHECK( zero.x == 0.f );
+    CHECK( zero.y == 0.f );
+    CHECK( zero.z == 0.f );
+    CHECK( zero.w == 0.f );
+
+    quatf empty( 0.f, 0.f, 0.f, 0.f );
+    empty.normalize();
+    CHECK_FALSE( std::isnan( empty._elements.x ) );
+    CHECK_FALSE( std::isnan( empty._elements.y ) );
+    CHECK_FALSE( std::isnan( empty._elements.z ) );
+    CHECK_FALSE( std::isnan( empty._elements.w ) );
+
+    float4 tiny( 6e-8f, 0.f, -8e-8f, 0.f );
+    tiny.normalize();
+    CHECK( tiny.x == Catch::Approx( 0.6f ) );
+    CHECK( tiny.y == 0.f );
+    CHECK( tiny.z == Catch::Approx( -0.8f ) );
+    CHECK( tiny.w == 0.f );
+}
+
+TEST_CASE( "A box flattened by a zero scale keeps finite corners", "[math_vectors_test]" )
+{
+    const float3 boxMin{ -1.f, -2.f, -3.f };
+    const float3 boxMax{ 3.f, 2.f, 1.f };
+    const quatf rotation( Angle::to_RADIANS( vec3<Angle::DEGREES_F>( 20.f, 40.f, -60.f ) ) );
+
+    for ( U8 flatAxis = 0u; flatAxis < 3u; ++flatAxis )
+    {
+        CAPTURE( to_U32( flatAxis ) );
+
+        float3 scale{ 2.f, 3.f, 4.f };
+        scale[flatAxis] = 0.f;
+        const mat4<F32> world( float3{ 5.f, 6.f, 7.f }, scale, rotation );
+
+        OBB box{};
+        box.fromBoundingBox( BoundingBox{ boxMin, boxMax }, world );
+
+        for ( U8 i = 0u; i < 8u; ++i )
+        {
+            CAPTURE( to_U32( i ) );
+            const float3 corner = box.cornerPoint( i );
+            CHECK( std::isfinite( corner.x ) );
+            CHECK( std::isfinite( corner.y ) );
+            CHECK( std::isfinite( corner.z ) );
+        }
+        CHECK( box.cornerPoint( 0u ).compare( world * boxMin, 1e-4f ) );
+        CHECK( box.cornerPoint( 7u ).compare( world * boxMax, 1e-4f ) );
+    }
+}
+
+TEST_CASE( "A box flattened by a zero scale has no extent along that direction", "[math_vectors_test]" )
+{
+    constexpr F32 RAY_LENGTH = 100.f;
+
+    const quatf rotation( Angle::to_RADIANS( vec3<Angle::DEGREES_F>( 20.f, 40.f, -60.f ) ) );
+    const mat4<F32> turn( VECTOR3_ZERO, VECTOR3_UNIT, rotation );
+    const std::array<float3, 3> axes
+    {
+        ( turn * float4( WORLD_X_AXIS, 0.f ) ).xyz,
+        ( turn * float4( WORLD_Y_AXIS, 0.f ) ).xyz,
+        ( turn * float4( WORLD_Z_AXIS, 0.f ) ).xyz
+    };
+
+    const U8 flatAxes = to_U8( GENERATE( range( 1, 8 ) ) );
+    CAPTURE( to_U32( flatAxes ) );
+
+    float3 scale = VECTOR3_UNIT;
+    for ( U8 i = 0u; i < 3u; ++i )
+    {
+        if ( ( flatAxes & ( 1u << i ) ) != 0u )
+        {
+            scale[i] = 0.f;
+        }
+    }
+
+    OBB box{};
+    const mat4<F32> world( float3{ 5.f, 6.f, 7.f }, scale, rotation );
+    box.fromBoundingBox( BoundingBox{ float3{ -2.f }, float3{ 2.f } }, world );
+
+    CHECK( box.containsPoint( box.position() ) );
+    for ( U8 i = 0u; i < 3u; ++i )
+    {
+        CAPTURE( to_U32( i ) );
+        if ( scale[i] != 0.f )
+        {
+            continue;
+        }
+
+        const float3 beside = box.position() + axes[i];
+        CHECK_FALSE( box.containsPoint( beside ) );
+
+        const float3& along = axes[( i + 1u ) % 3u];
+        const Ray missing{ beside - along * 10.f, along };
+        CHECK_FALSE( box.intersect( GetIntersectionRay( missing ), 0.f, RAY_LENGTH ).hit );
+    }
+
+    const bool isPlane = flatAxes == 1u || flatAxes == 2u || flatAxes == 4u;
+    if ( isPlane )
+    {
+        const U8 flatAxis = to_U8( flatAxes / 2u );
+        const float3& normal = axes[flatAxis];
+        const float3 inside = box.position() + axes[( flatAxis + 1u ) % 3u];
+        const Ray hitting{ inside + normal * 10.f, normal * -1.f };
+        CHECK( box.intersect( GetIntersectionRay( hitting ), 0.f, RAY_LENGTH ).hit );
+    }
 }
 
 TEST_CASE( "Vec-Scalar Multiply Tests", "[math_vectors_test]" )
