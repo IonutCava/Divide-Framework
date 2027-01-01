@@ -309,6 +309,7 @@ class Material final : public CachedResource {
         UVTransform _uvTransform{};
         /// Mapping the material held after import; scene XML writes defaults only when they override this
         UVTransform _importedUvTransform{};
+        const char* _label{ nullptr }; ///< What the texture holds when it is not the slot's usual map
         U32 _revision{ 0u }; ///< Goes up with every new texture, and when it is removed
         TextureOperation _operation{ TextureOperation::NONE };
         U8 _uvSet{0u}; ///< The UV set the texture samples: 0 or 1
@@ -324,7 +325,13 @@ class Material final : public CachedResource {
    public:
     explicit Material( const ResourceDescriptor<Material>& descriptor );
 
-    static void OnStartup();
+    enum class DebugViewStatus : U8
+    {
+        PENDING,
+        FAILED
+    };
+    using DebugViewObserver = void (*)( DebugViewStatus ) noexcept;
+    static void OnStartup( MaterialDebugFlag flag, DebugViewObserver observer ) noexcept; ///< Draws wait for the view if there is an observer
     static void OnShutdown();
     static void RecomputeShaders();
     /// Display colour passes draw with the dedicated debug programs while a view that the material shaders draw is selected
@@ -376,6 +383,10 @@ class Material final : public CachedResource {
                           TextureOperation op,
                           bool useInGeometryPasses = false );
     void setTextureOperation(TextureSlot textureUsageSlot, TextureOperation op);
+    /// Names what the bound texture holds when its owner puts something other than the slot's usual map there, such
+    /// as a mask in a slot its shaders never read. The editor shows it in place of the slot's name. label must come from
+    /// the language file or have static storage duration. Binding another texture to the slot clears it.
+    void setTextureLabel(TextureSlot textureUsageSlot, const char* label);
     /// The UV set a texture samples and its UV transform. A set the mesh lacks falls back to the first one in the shader.
     void setTextureUVMapping(TextureSlot textureUsageSlot, U8 uvSet, const UVTransform& transform);
     /// Records the current UV mappings as the import baseline used when deciding which defaults to write to XML
@@ -537,6 +548,7 @@ class Material final : public CachedResource {
     [[nodiscard]] bool advanceShaderBuildLocked(ShaderProgramInfo& info, RenderStagePass stagePass, bool debugProgram);
     /// True when the pass draws with the debug program while a material debug view is selected
     [[nodiscard]] bool usesDebugProgram(RenderStagePass stagePass) const noexcept;
+    [[nodiscard]] MaterialDebugFlag shaderDebugView() const noexcept; ///< The view to draw with a debug program, COUNT for none
     /// True while a smoke run that requires a view must not capture: the pass will draw with a debug program that is not built yet
     [[nodiscard]] bool requiredViewPending(RenderStagePass stagePass) const;
 
@@ -622,6 +634,14 @@ class Material final : public CachedResource {
     StatePassesPerStage<ShaderProgramInfo> _shaderInfo{};
     /// Display colour programs with the material debug views compiled in, built the first time a view needs them
     StateVariantsPerPass<ShaderProgramInfo> _debugShaderInfo{};
+    StateVariantsPerPass<std::atomic<MaterialDebugFlag>> _debugViews{}; ///< The view each _debugShaderInfo slot is built for
+    struct CachedDebugView
+    {
+        const ShaderProgramInfo* _slot    = nullptr;
+        MaterialDebugFlag        _view    = MaterialDebugFlag::COUNT;
+        ShaderProgramInfo        _program{};
+    };
+    vector<CachedDebugView> _inactiveDebugViews;
     /// Serialises cold shader-build transitions only; READY/FAILED are read lock-free via ShaderProgramInfo::_shaderCompStage
     Mutex _shaderBuildLock;
     StatePassesPerStage<RenderStateBlockEntry> _defaultRenderStates{};
@@ -652,11 +672,10 @@ class Material final : public CachedResource {
 
     /// Counts global shader rebuilds. A material that is behind neither draws nor counts as up to date until it recomputes its shaders.
     static std::atomic<U32> s_shaderEpoch;
-    static std::atomic_bool s_debugViewActive;
+    static std::atomic<MaterialDebugFlag> s_debugView; ///< The scene-wide view, COUNT for none
+    static DebugViewObserver s_debugViewObserver;
     static std::atomic_bool s_hasDebugViews;
     static std::atomic<U32> s_debugViewEpoch; ///< Counts ClearDebugViews() calls
-    /// A smoke run that starts in a view waits for the debug programs instead of drawing with the main ones
-    static bool s_debugViewRequired;
     static MaterialExtensionPool s_extensionPool;
 };
 

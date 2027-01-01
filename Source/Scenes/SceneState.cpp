@@ -2,7 +2,9 @@
 
 #include "Headers/SceneState.h"
 #include "Platform/Video/Headers/RenderStagePass.h"
+#include "Utility/Headers/Localization.h"
 #include "Utility/Headers/XMLNode.h"
+#include "Core/Headers/Console.h"
 
 namespace Divide
 {
@@ -32,6 +34,36 @@ namespace Divide
         fogNode.ensureChild( "fogColour" ).setAttribute( "r", fog._colourAndDensity.r );
         fogNode.ensureChild( "fogColour" ).setAttribute( "g", fog._colourAndDensity.g );
         fogNode.ensureChild( "fogColour" ).setAttribute( "b", fog._colourAndDensity.b );
+    }
+
+    F32 LoadSceneWorldAOCeiling( const XML::Node& sceneTree )
+    {
+        const XML::Node node = sceneTree.child( "options" ).child( "worldAOCeiling" );
+        if ( !node )
+        {
+            return F32_MAX;
+        }
+
+        constexpr F32 MAX_CEILING_HEIGHT = 1e6f; // metres, beyond which F32 loses the detail below a metre
+        const std::optional<F32> ceiling = node.tryValue<F32>();
+        if ( !ceiling || !( std::abs( *ceiling ) <= MAX_CEILING_HEIGHT ) )
+        {
+            Console::warnfn( LOCALE_STR( "WARN_SCENE_INVALID_WORLD_AO_CEILING" ) );
+            return F32_MAX;
+        }
+        return *ceiling;
+    }
+
+    void SaveSceneWorldAOCeiling( const XML::Node& sceneTree, const F32 ceiling )
+    {
+        if ( ceiling < F32_MAX )
+        {
+            sceneTree.ensureChild( "options" ).ensureChild( "worldAOCeiling" ).setValue( ceiling );
+        }
+        else if ( const XML::Node previous = sceneTree.child( "options" ).child( "worldAOCeiling" ) )
+        {
+            sceneTree.child( "options" ).removeChild( previous );
+        }
     }
 
     std::optional<FColour3> LoadSceneNightFogColour( const XML::Node& sceneTree )
@@ -68,6 +100,42 @@ namespace Divide
     void SaveSavedStateEnabled( const XML::Node& sceneTree, const bool enabled )
     {
         sceneTree.ensureChild( "savedState" ).setAttribute( "enabled", enabled );
+    }
+
+    SceneReflectionSettings LoadSceneReflectionSettings( const XML::Node& sceneTree )
+    {
+        SceneReflectionSettings settings{};
+        const XML::Node reflection = sceneTree.child( "reflection" );
+        if ( !reflection )
+        {
+            return settings;
+        }
+
+        const XML::Node dynamicObjects = reflection.child( "includeDynamicObjects" );
+        settings._includeDynamicObjects = dynamicObjects.tryValue<bool>();
+        if ( dynamicObjects && !settings._includeDynamicObjects )
+        {
+            Console::warnfn( LOCALE_STR( "WARN_SCENE_INVALID_REFLECTION_FIELDS_WILL_INHERIT" ) );
+        }
+        return settings;
+    }
+
+    void SaveSceneReflectionSettings( const XML::Node& sceneTree, const SceneReflectionSettings& settings )
+    {
+        if ( const XML::Node previous = sceneTree.child( "reflection" ) )
+        {
+            sceneTree.removeChild( previous );
+        }
+        if ( settings == SceneReflectionSettings{} )
+        {
+            return;
+        }
+
+        const XML::Node reflection = sceneTree.ensureChild( "reflection" );
+        if ( settings._includeDynamicObjects )
+        {
+            reflection.ensureChild( "includeDynamicObjects" ).setValue( *settings._includeDynamicObjects );
+        }
     }
 
     void SceneStatePerPlayer::resetMoveDirections() noexcept

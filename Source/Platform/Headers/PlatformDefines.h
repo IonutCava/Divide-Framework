@@ -171,14 +171,20 @@ constexpr U32 prime_32_const = 0x1000193;
 constexpr U64 val_64_const = 0xcbf29ce484222325;
 constexpr U64 prime_64_const = 0x100000001b3;
 
+/// Saved files hold these hashes, so letters with accents keep the sign that char has on x64
+[[nodiscard]] constexpr U64 _ID_BYTE(const char c) noexcept
+{
+    return static_cast<U64>(static_cast<I8>(c));
+}
+
 [[nodiscard]] constexpr U64 _ID_VIEW(const char* const str, const size_t len, const U64 value = val_64_const) noexcept
 {
-    return len == 0 ? value : _ID_VIEW(&str[1], len - 1, (value ^ to_U64(str[0])) * prime_64_const);
+    return len == 0 ? value : _ID_VIEW(&str[1], len - 1, (value ^ _ID_BYTE(str[0])) * prime_64_const);
 }
 
 [[nodiscard]] constexpr U64 _ID(const char* const str, const U64 value = val_64_const) noexcept
 {
-    return str[0] == '\0' ? value : _ID(&str[1], (value ^ to_U64(str[0])) * prime_64_const);
+    return str[0] == '\0' ? value : _ID(&str[1], (value ^ _ID_BYTE(str[0])) * prime_64_const);
 }
 
 [[nodiscard]] constexpr U64 _ID( const std::string_view str, const U64 value = val_64_const ) noexcept
