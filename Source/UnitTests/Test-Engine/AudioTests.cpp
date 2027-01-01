@@ -739,6 +739,36 @@ namespace Divide
             sounds->onTick();
             CHECK( Access::VoiceCount( sfx ) == 0u );
         }
+        SECTION( "A name cannot leave the sounds folder" )
+        {
+            const ResourcePath inner{ fixture._directory / "inner" };
+            REQUIRE( createDirectory( inner ) == FileError::NONE );
+            WriteSilentWav( fixture._directory / "inner" / "drip.wav" );
+            Paths::g_soundsLocation = inner;
+
+            const std::string absolute = (fixture._directory / "hum.wav").string();
+            for ( const std::string_view name : { std::string_view{ "../hum.wav" }, std::string_view{ absolute }, std::string_view{ "drip.wav\0", 9u } } )
+            {
+                INFO( name );
+                sounds->preload( name );
+                CHECK_FALSE( sounds->play( name, nullptr, 1.f ) );
+                sounds->loop( name, nullptr, 1.f );
+                sounds->onTick();
+                CHECK( Access::VoiceCount( sfx ) == 0u );
+            }
+            CHECK( sounds->play( "drip.wav", nullptr, 1.f ) );
+        }
+        SECTION( "Many missing names do not block a valid one" )
+        {
+            for ( size_t i = 0u; i < 4u * Config::Scripting::MAX_FAILED_SOUNDS; ++i )
+            {
+                CHECK_FALSE( sounds->play( "missing" + std::to_string( i ), nullptr, 1.f ) );
+            }
+            sounds->loop( "hum.wav", nullptr, 1.f );
+            sounds->onTick();
+            CHECK( sounds->play( "click.wav", nullptr, 1.f ) );
+            CHECK( Access::PlayingCount( sfx ) == 2u );
+        }
 
         sounds.reset();
         CHECK( Access::VoiceCount( sfx ) == 0u );

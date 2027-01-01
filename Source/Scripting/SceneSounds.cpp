@@ -8,6 +8,7 @@
 #include "Platform/Audio/Headers/AudioDescriptor.h"
 #include "Platform/Audio/Headers/SFXDevice.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide {
 
@@ -38,18 +39,14 @@ SceneSounds::~SceneSounds()
 {
     for ( Voice& entry : _voices )
     {
-        release( entry );
+        release( entry._handle );
     }
 }
 
-void SceneSounds::release( Voice& voice )
+void SceneSounds::release( Handle<AudioDescriptor>& handle )
 {
-    if ( voice._handle != INVALID_HANDLE<AudioDescriptor> )
-    {
-        _sfx.releaseSound( voice._handle );
-        DestroyResource( voice._handle );
-        voice._handle = INVALID_HANDLE<AudioDescriptor>;
-    }
+    _sfx.releaseSound( handle );
+    DestroyResource( handle );
 }
 
 void SceneSounds::onTick()
@@ -85,37 +82,55 @@ SceneSounds::Voice* SceneSounds::voice( const std::string_view name, const Use u
     {
         if ( entry._key == key && entry._use == use )
         {
-            return entry._handle != INVALID_HANDLE<AudioDescriptor> ? &entry : nullptr;
+            return &entry;
         }
     }
-
-    Voice& entry = _voices.emplace_back( Voice{ ._key = key, ._use = use } );
-    const string fileName( name.data(), name.size() );
-    if ( !fileExists( Paths::g_soundsLocation, fileName ) )
+    if ( eastl::find( _failedKeys.cbegin(), _failedKeys.cend(), key ) != _failedKeys.cend() )
     {
-        Console::errorfn( "Script: sound [ {} ] does not exist", fileName );
         return nullptr;
     }
 
+    const string fileName( name.data(), name.size() );
+    const bool found = isPlainRelativePath( name ) && fileExists( Paths::g_soundsLocation, fileName );
+    const Handle<AudioDescriptor> handle = found ? load( fileName, use ) : INVALID_HANDLE<AudioDescriptor>;
+    if ( handle != INVALID_HANDLE<AudioDescriptor> )
+    {
+        return &_voices.emplace_back( Voice{ ._key = key, ._handle = handle, ._use = use } );
+    }
+
+    if ( _failedKeys.size() < Config::Scripting::MAX_FAILED_SOUNDS )
+    {
+        _failedKeys.push_back( key );
+        if ( !found )
+        {
+            Console::errorfn( LOCALE_STR( "ERROR_SCRIPT_SOUND_NOT_FOUND" ), fileName );
+        }
+        if ( _failedKeys.size() == Config::Scripting::MAX_FAILED_SOUNDS )
+        {
+            Console::errorfn( LOCALE_STR( "ERROR_SCRIPT_SOUND_ERRORS_SUPPRESSED" ) );
+        }
+    }
+    return nullptr;
+}
+
+Handle<AudioDescriptor> SceneSounds::load( const string& name, const Use use )
+{
     // Two scenes can use one file at the same time, and each needs its own voice
     static std::atomic<U32> s_voiceCount{ 0u };
-    ResourceDescriptor<AudioDescriptor> descriptor( Util::StringFormat( "SceneSound_{}_{}", s_voiceCount.fetch_add( 1u ), fileName ).c_str() );
-    descriptor.assetName( fileName.c_str() );
+    ResourceDescriptor<AudioDescriptor> descriptor( Util::StringFormat( "SceneSound_{}_{}", s_voiceCount.fetch_add( 1u ), name ).c_str() );
+    descriptor.assetName( name.c_str() );
     descriptor.assetLocation( Paths::g_soundsLocation );
     descriptor.waitForReady( true );
-    entry._handle = CreateResource( descriptor );
-    if ( entry._handle == INVALID_HANDLE<AudioDescriptor> )
+    Handle<AudioDescriptor> handle = CreateResource( descriptor );
+    if ( handle != INVALID_HANDLE<AudioDescriptor> )
     {
-        return nullptr;
+        Get( handle )->isLooping( use == Use::LOOP );
+        if ( !_sfx.preloadSound( handle ) )
+        {
+            release( handle );
+        }
     }
-
-    Get( entry._handle )->isLooping( use == Use::LOOP );
-    if ( !_sfx.preloadSound( entry._handle ) )
-    {
-        release( entry );
-        return nullptr;
-    }
-    return &entry;
+    return handle;
 }
 
 void SceneSounds::preload( const std::string_view name )
@@ -161,9 +176,9 @@ void SceneSounds::stopLoop( const std::string_view name )
     const U64 key = _ID( name );
     for ( auto it = _voices.begin(); it != _voices.end(); ++it )
     {
-        if ( it->_key == key && it->_use == Use::LOOP && it->_handle != INVALID_HANDLE<AudioDescriptor> )
+        if ( it->_key == key && it->_use == Use::LOOP )
         {
-            release( *it );
+            release( it->_handle );
             _voices.erase( it );
             return;
         }

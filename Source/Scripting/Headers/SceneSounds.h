@@ -8,7 +8,7 @@ namespace Divide {
 class AudioDescriptor;
 class SFXDevice;
 
-/// The sounds a scene's script plays, by file name under assets/sounds. A name has one voice as a one-shot and one as a
+/// The sounds a scene's script plays, by path under assets/sounds. A name has one voice as a one-shot and one as a
 /// loop. Voices are freed with this object, which the audio device must outlive.
 class SceneSounds
 {
@@ -37,17 +37,19 @@ private:
     {
         U64 _key{ 0u };
         Handle<AudioDescriptor> _handle{ INVALID_HANDLE<AudioDescriptor> };
-        /// Ticks until the next attempt to start a pending loop
-        U32 _retryTicks{ 0u };
+        U32 _retryTicks{ 0u }; ///< Ticks until the next attempt to start a pending loop
         Use _use{ Use::ONE_SHOT };
         bool _pending{ false };
         bool _playing{ false };
     };
 
-    /// Loads the voice on first use. One that cannot load keeps an invalid handle, so it reports only once.
+    /// Loads the voice on first use
     [[nodiscard]] Voice* voice( std::string_view name, Use use );
-    void release( Voice& voice );
+    /// Returns an invalid handle if the sound cannot be played
+    [[nodiscard]] Handle<AudioDescriptor> load( const string& name, Use use );
+    void release( Handle<AudioDescriptor>& handle );
 
+    fixed_vector<U64, Config::Scripting::MAX_FAILED_SOUNDS, false> _failedKeys; ///< Names that are not tried again
     vector<Voice> _voices;
     SFXDevice& _sfx;
 };

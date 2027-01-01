@@ -88,7 +88,8 @@ class TransformComponent;
 /// return false while the script body runs. Loops requested there start on the scene's first tick. A hot
 /// reload keeps loops that the new body does not mention. Unknown files log one error and stay silent.
 /// A body that fails to reload has still started or stopped its loops. Non-finite volumes and positions are
-/// ignored. Positional sounds are heard from the first player's camera.
+/// ignored. Positional sounds are heard from the first player's camera. A name can hold folders, but it cannot
+/// leave assets/sounds. Only the SDL_mixer backend plays these sounds.
 ///
 /// Fades take positive finite seconds of simulation time. Inactive scenes, calls
 /// during a project transition and calls while the script body runs (at load or
@@ -198,11 +199,9 @@ private:
     InitialWrites* _initialWrites{ nullptr };
     vector<NodeEntry> _nodes;
     FindPlayerEffects _findPlayerEffects;
-    /// Null without a scene graph
-    std::unique_ptr<SceneSounds> _sounds;
+    std::unique_ptr<SceneSounds> _sounds; ///< Null without a scene graph
     SceneGraph* _sceneGraph{ nullptr };
-    /// False until the first tick: the script body runs while the scene loads, before it has players or a camera
-    bool _ticked{ false };
+    bool _ticked{ false }; ///< The script body runs while the scene loads, before it has players or a camera
 };
 
 } //namespace Divide
