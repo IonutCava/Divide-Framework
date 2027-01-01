@@ -163,6 +163,7 @@ namespace OpenGL
 
 namespace Shaders
 {
+    constexpr size_t MAX_ACTIVE_GL_PRELINKS = 4u; ///< Debug view programs that the OpenGL driver links at once
     /// Shader cache variant folders kept per build type and backend: the one in use plus the most recently used others
     constexpr size_t MAX_CACHE_VARIANTS = 4u;
     /// A folder used more recently than this is never pruned, so another running instance keeps the folder it is using

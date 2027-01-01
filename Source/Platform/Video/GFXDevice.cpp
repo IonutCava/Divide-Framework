@@ -1678,11 +1678,7 @@ namespace Divide
         if ( _queuedMaterialDebugFlag.has_value() )
         {
             materialDebugFlag( *_queuedMaterialDebugFlag );
-            if ( RenderSmokeTest::FixedCaptureStepRequested() )
-            {
-                // The first captured pose has no simulation tick to publish the queued view.
-                _sceneData->setMaterialDebugFlag( *_queuedMaterialDebugFlag );
-            }
+            _sceneData->setMaterialDebugFlag( *_queuedMaterialDebugFlag ); // Not every frame has a simulation tick to publish it
             Material::SelectDebugView( *_queuedMaterialDebugFlag );
             _queuedMaterialDebugFlag.reset();
         }
