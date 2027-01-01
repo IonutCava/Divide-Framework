@@ -34,19 +34,30 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #define DVD_TRANSFORM_COMPONENT_H_
 
 #include "SGNComponent.h"
+#include "TransformEdit.h"
 #include "Core/Math/Headers/Transform.h"
 
 namespace Divide 
 {
+class Editor;
 class PhysicsAsset;
 class PhysicsAPIWrapper;
 class PhysicsCharacter;
 class SceneScriptBindings;
+class Scene;
+class Gizmo;
+class PropertyWindow;
+class NodeCreator;
 
 namespace Attorney {
+    class TransformComponentScene;
+    class TransformComponentGizmo;
+    class TransformComponentPropertyWindow;
+    class TransformComponentNodeCreator;
     class TransformComponentSGN;
     class TransformComponentPhysics;
     class TransformComponentScript;
+    class TransformComponentEditor;
     class TransformComponentTestAccess;
 }
 
@@ -58,14 +69,23 @@ enum class TransformType : U8 {
     SCALE = toBit(2),
     ROTATION = toBit(3),
     ALL = TRANSLATION | SCALE | ROTATION,
-    COUNT = 4
+    SNAP = toBit(4), //< Not a part of the pose, see TransformComponent::snap
+    COUNT = 5
 };
 DIVIDE_ENUM_FLAGS(TransformType);
 
+/// Copies the parts named by transformTypeMask (TransformType bits) from source to target, leaving the other parts as they are
+void CopyTransformParts( TransformValues& target, const TransformValues& source, U32 transformTypeMask ) noexcept;
+
 BEGIN_COMPONENT_EXT1(Transform, ComponentType::TRANSFORM, ITransform)
+    friend class Attorney::TransformComponentEditor;
     friend class Attorney::TransformComponentSGN;
     friend class Attorney::TransformComponentPhysics;
     friend class Attorney::TransformComponentScript;
+    friend class Attorney::TransformComponentScene;
+    friend class Attorney::TransformComponentGizmo;
+    friend class Attorney::TransformComponentPropertyWindow;
+    friend class Attorney::TransformComponentNodeCreator;
 
     public:
         enum class ScalingMode : U8
@@ -86,6 +106,7 @@ BEGIN_COMPONENT_EXT1(Transform, ComponentType::TRANSFORM, ITransform)
             mat4<F32> _matrix{ MAT4_IDENTITY };
             TransformValues _previousValues;
             TransformValues _values;
+            U32 _snapCount = 0u; //< Changes whenever the pose jumped instead of moving
             bool _computed = false;
             bool _historyInitialized = false;
             bool _historyNeedsAdvance = false;
@@ -161,7 +182,12 @@ BEGIN_COMPONENT_EXT1(Transform, ComponentType::TRANSFORM, ITransform)
 
      void setTransforms(const mat4<F32>& transform);
 
+     /// Draws this node and everything below it at the pose of the next transform update, without a blend from the last
+     /// one. Call it after the setters that move the node.
+     void snap() noexcept;
+
      [[nodiscard]] TransformValues getLocalValues() const;
+     [[nodiscard]] TransformValues getInterpolatedWorldValues( F32 factor ) const; ///< 0: previous tick, 1: current tick
 
      void pushTransforms();
      bool popTransforms();
@@ -217,6 +243,7 @@ BEGIN_COMPONENT_EXT1(Transform, ComponentType::TRANSFORM, ITransform)
     std::atomic_uint _transformUpdatedMask{};
     TransformStack   _transformStack{};
     Transform        _transformInterface;
+    TransformEdit    _edit{};
 
     NodeUsageContext _parentUsageContext;
 
@@ -231,11 +258,43 @@ END_COMPONENT(Transform);
 
 namespace Attorney
 {
+    class TransformComponentEditor
+    {
+        [[nodiscard]] static TransformValues pendingLocalValues(const TransformComponent& comp)
+        {
+            return comp.pendingLocalValues();
+        }
+        static void onEdited(TransformComponent& comp, const TransformValues& values, const U32 partsMask)
+        {
+            comp._edit.onEdited(values, partsMask);
+        }
+        /// The values are the exact numbers in the scene file
+        static void onFileRead(TransformComponent& comp, const float3& position, const vec3<Angle::DEGREES_F>& orientation, const float3& scale) noexcept
+        {
+            comp._edit.onFileRead(TransformEdit::FileID(position, orientation, scale));
+        }
+        static void onFileWriteStart(TransformComponent& comp, const TransformValues& values, const vec3<Angle::DEGREES_F>& orientation) noexcept
+        {
+            comp._edit.onFileWriteStart(TransformEdit::FileID(values._translation, orientation, values._scale), values);
+        }
+        friend class Divide::Editor;
+        friend class Divide::EditorComponent;
+    };
+
     class TransformComponentSGN
     {
         static void onParentUsageChanged(TransformComponent& comp, const NodeUsageContext context) noexcept
         {
             comp.onParentUsageChanged(context);
+        }
+        /// The transform that was last collected for the scene file
+        [[nodiscard]] static U64 pendingFileID(const TransformComponent& comp) noexcept
+        {
+            return comp._edit.pendingFileID();
+        }
+        [[nodiscard]] static bool edited(const TransformComponent& comp) noexcept
+        {
+            return comp._edit.edited();
         }
         
         [[nodiscard]] static bool prepareParentChange(const TransformComponent& comp, const SceneGraphNode* oldParent,
@@ -270,6 +329,50 @@ namespace Attorney
             return comp.pendingLocalValues();
         }
         friend class Divide::SceneScriptBindings;
+    };
+
+    class TransformComponentScene
+    {
+        [[nodiscard]] static TransformValues PendingLocalValues( const TransformComponent& comp )
+        {
+            return comp.pendingLocalValues();
+        }
+        [[nodiscard]] static const TransformValues* EditedValues( const TransformComponent& comp ) noexcept
+        {
+            return comp._edit.editedValues();
+        }
+        static void OnEdited( TransformComponent& compInOut, const TransformValues& values )
+        {
+            compInOut._edit.onEdited( values, to_U32( TransformType::ALL ) );
+        }
+        friend class Divide::Scene;
+    };
+
+    class TransformComponentGizmo
+    {
+        [[nodiscard]] static TransformValues PendingLocalValues( const TransformComponent& comp )
+        {
+            return comp.pendingLocalValues();
+        }
+        friend class Divide::Gizmo;
+    };
+
+    class TransformComponentPropertyWindow
+    {
+        [[nodiscard]] static TransformValues PendingLocalValues( const TransformComponent& comp )
+        {
+            return comp.pendingLocalValues();
+        }
+        friend class Divide::PropertyWindow;
+    };
+
+    class TransformComponentNodeCreator
+    {
+        [[nodiscard]] static TransformValues PendingLocalValues( const TransformComponent& comp )
+        {
+            return comp.pendingLocalValues();
+        }
+        friend class Divide::NodeCreator;
     };
 
 } //namespace Attorney

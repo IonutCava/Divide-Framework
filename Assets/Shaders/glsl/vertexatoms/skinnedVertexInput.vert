@@ -22,6 +22,7 @@ void readSkinnedVertex(in uint vertexIndex)
 
 #if defined(ENABLE_TBN) && defined(HAS_TANGENT_ATTRIBUTE)
     dvd_Tangent = unpackTangentFrameTangent(tangentFrame, dvd_Normal);
+    dvd_TangentSign *= unpackTangentFrameSign(tangentFrame);
 #endif //ENABLE_TBN && HAS_TANGENT_ATTRIBUTE
 
 #endif //(!DEPTH_PASS || (PRE_PASS && MAIN_DISPLAY_PASS)) && HAS_NORMAL_ATTRIBUTE

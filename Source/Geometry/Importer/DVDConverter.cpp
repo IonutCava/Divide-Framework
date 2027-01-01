@@ -127,7 +127,7 @@ bool NormalizeScene( const aiScene& scene, const float3& rotationDegrees, const 
 {
     if ( !std::isfinite( scale ) || scale <= 0.f )
     {
-        Console::errorfn( "Mesh import normalization requires a finite positive scale." );
+        Console::errorfn( LOCALE_STR( "ERROR_IMPORTER_MESH_IMPORT_NORMALIZATION_REQUIRES_FINITE_POSITIV" ) );
         return false;
     }
     for ( U8 axis = 0u; axis < 3u; ++axis )
@@ -135,7 +135,7 @@ bool NormalizeScene( const aiScene& scene, const float3& rotationDegrees, const 
         if ( !std::isfinite( rotationDegrees[axis] ) ||
              std::abs( std::remainder( rotationDegrees[axis], 90.f ) ) > 0.0001f )
         {
-            Console::errorfn( "Mesh import axis corrections must be finite multiples of 90 degrees." );
+            Console::errorfn( LOCALE_STR( "ERROR_IMPORTER_MESH_IMPORT_AXIS_CORRECTIONS_MUST_BE" ) );
             return false;
         }
     }
@@ -1422,7 +1422,7 @@ void OptimiseSubMeshGeometry( vector<U32>& indices, vector<Import::SubMeshData::
             { &first.position.x,  3u * sizeof( F32 ), kVertexStride },
             { &first.normal.x,    3u * sizeof( F32 ), kVertexStride },
             { &first.tangent.x,   4u * sizeof( F32 ), kVertexStride },
-            { &first.colour.x,    4u * sizeof( F32 ), kVertexStride },
+            { &first.colour.r,    4u * sizeof( F32 ), kVertexStride },
             { &first.texcoord.x,  3u * sizeof( F32 ), kVertexStride },
             { &first.texcoord1.x, 2u * sizeof( F32 ), kVertexStride },
             { &first.weights.x,   4u * sizeof( F32 ), kVertexStride },

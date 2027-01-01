@@ -76,6 +76,7 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     ~AnimationComponent() override;
 
     void setAnimator(SceneAnimator* animator);
+    void loadFromXML( const XML::Node& pt ) override;
 
     /// Returns false, leaving the current clip playing, if no clip has this name
     bool playAnimation( std::string_view name );
@@ -100,6 +101,16 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     [[nodiscard]] AnimEvaluator& getAnimationByIndex(U32 animationID) const;
 
     void resetTimers(D64 parentTimeStamp) noexcept;
+
+    /// Stops playing and shows the baked pose nearest to this time of the current clip, from the next drawn frame on.
+    /// The time counts at the clip's imported speed, whatever its playback speed is now.
+    /// Never wraps: a time after the clip shows its last baked pose, a time before it or NaN its first.
+    /// Before setAnimator it only stops the playback, and the time is not remembered.
+    /// Selecting another clip drops the hold: the new clip waits at its first frame until something plays or holds it.
+    /// Only for this component: every submesh needs its own call. Shadow maps follow with the next scene update.
+    /// playAnimations( true ) goes on from where the clock stood before the hold, not from the held pose.
+    /// Call it from the thread that updates the scene.
+    void holdAnimationAt( F32 seconds ) noexcept;
 
     [[nodiscard]] AnimEvaluator::FrameIndex frameIndex() const noexcept { return _frameIndex; }
     /// The baked frame at the current clip time. Pausing holds it; selecting a clip restarts it at 0.
@@ -137,7 +148,6 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     static void SetCharacterSpeed( SceneGraphNode* node, F32 speed );
     static void SetCharacterPlaying( SceneGraphNode* node, bool state );
     static void SetCharacterReverse( SceneGraphNode* node, bool state );
-    /// Return true if at least one component changed clip
     static bool PlayCharacterAnimation( SceneGraphNode* node, U32 index );
     static bool PlayCharacterAnimation( SceneGraphNode* node, std::string_view name );
     static void PlayCharacterNextAnimation( SceneGraphNode* node );
@@ -150,6 +160,18 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     /// clip or the joint, or if the clip has no length and does not loop.
     static bool PlayCharacterLayer( SceneGraphNode* node, U8 layer, std::string_view name, const LayerSettings& settings );
     static void StopCharacterLayer( SceneGraphNode* node, U8 layer, F32 fadeSeconds );
+
+    /// Collect clip selections during a synchronous load. The graph and its animators
+    /// must stay alive and unchanged until apply() or destruction.
+    class PendingClips
+    {
+    public:
+        [[nodiscard]] bool select( SceneGraphNode* node, std::string_view name );
+        void apply();
+
+    private:
+        vector<std::pair<AnimationComponent*, U32>> _parts;
+    };
 
     PROPERTY_R(bool, showSkeleton, false);
     /// Must be finite and non-negative. Zero holds the clip; XML keeps values outside the editor slider.
@@ -176,7 +198,14 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
 
     PROPERTY_RW(bool, applyAnimationChangeToAllMeshes, true);
 
-                  void playAnimations(const bool state)       noexcept { _playAnimations = state;}
+    void playAnimations( const bool state ) noexcept
+    {
+        _playAnimations = state;
+        if ( state )
+        {
+            _holdingFrame = false;
+        }
+    }
     [[nodiscard]] bool playAnimations()                 const noexcept { return _playAnimations && s_globalAnimationState; }
 
    protected:
@@ -211,22 +240,11 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     [[nodiscard]] F32 secondsInClip( const Animation::AnimationClip& clip ) const noexcept;
     [[nodiscard]] bool hasBakedFrame() const noexcept;
 
-    /// Takes the time offset, speed, playing and reverse state from an animator-less component on the character's root node
     void applyCharacterRootSettings();
     template<typename SelectClip>
     static bool ChangeCharacterClips( SceneGraphNode* node, const SelectClip& selectClip );
 
-    struct SpeedEdit
-    {
-        void capture( const AnimationComponent& part );
-        void apply( AnimationComponent& partInOut, F32 speed ) const;
-
-        F32 _originalSpeed = 1.f;
-        vector<std::pair<I64, F32>> _parts;
-    };
-
-    [[nodiscard]] EditorComponentField::UndoSetter beginSpeedEdit();
-
+    void markLocalChange() noexcept;
     void setPlaybackDirection( bool reverse ) noexcept;
     [[nodiscard]] std::optional<ECS::CustomEvent> takeAnimationChange() noexcept;
 
@@ -274,15 +292,43 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     /// Should be identical for all nodes of the same level with the same parent
     PROPERTY_R(D64, parentTimeStamp, 0.);
 
-    bool _sampledReverse    = false;
-    bool _playAnimations    = true;
-    bool _frameTicked       = false;
-    /// The scene knows that the pose changed since it was last drawn
-    bool _poseReported      = false;
-    bool _clipChanged       = false;
-    bool _localPoseChanged  = false;
-    bool _resyncAllSiblings = false;
-    /// Set once this component has taken its character root's settings
+    struct PlaybackState
+    {
+        U32  _clip    = U32_MAX;
+        F32  _speed   = 1.f;
+        F32  _offset  = 0.f;
+        bool _playing = true;
+        bool _reverse = false;
+    };
+
+    enum class PlaybackScope : U8
+    {
+        ROOT_OR_PART,
+        CHARACTER,
+        CLIP_SELECTION
+    };
+
+    template<typename T, typename Setter>
+    void bindPlaybackField( EditorComponentField& fieldInOut,
+                            T AnimationComponent::* member,
+                            T PlaybackState::* savedMember,
+                            const Setter& set,
+                            PlaybackScope scope = PlaybackScope::ROOT_OR_PART );
+
+    void capturePlayback();
+    void preparePlaybackWrite();
+    [[nodiscard]] bool editingDefaults() const noexcept;
+
+    std::optional<PlaybackState> _simulationStart;
+
+    bool _sampledReverse           = false;
+    bool _playAnimations           = true;
+    bool _frameTicked              = false;
+    bool _holdingFrame             = false;
+    bool _poseReported             = false; ///< The scene knows the pose changed since it was last drawn
+    bool _clipChanged              = false;
+    bool _localPoseChanged         = false;
+    bool _resyncAllSiblings        = false;
     bool _characterSettingsApplied = false;
 
     static bool s_globalAnimationState;

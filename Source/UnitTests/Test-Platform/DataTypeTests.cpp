@@ -37,230 +37,39 @@ TEST_CASE( "Fundamental types and resource handles have expected sizes", "[data_
     STATIC_CHECK( sizeof(Handle<void>) == sizeof(U32) );
 }
 
-TEST_CASE( "Fits In Registers", "[data_type_tests]" )
+TEMPLATE_TEST_CASE( "Vectors and matrices are passed by value only if they fit in a register", "[data_type_tests]",
+                    I8, U8, I16, U16, I32, U32, I64, U64, F32, D64 )
 {
-    CHECK_TRUE(fits_in_registers<U8>());
-    CHECK_TRUE(fits_in_registers<U16>());
-    CHECK_TRUE(fits_in_registers<U32>());
-    CHECK_TRUE(fits_in_registers<I8>());
-    CHECK_TRUE(fits_in_registers<I16>());
-    CHECK_TRUE(fits_in_registers<I32>());
-    CHECK_TRUE(fits_in_registers<U64>());
-    CHECK_TRUE(fits_in_registers<vec2<U8>>());
-    CHECK_TRUE(fits_in_registers<vec2<U16>>());
-    CHECK_TRUE(fits_in_registers<uint2>());
-    CHECK_FALSE(fits_in_registers<vec2<U64>>());
-    CHECK_TRUE(fits_in_registers<vec2<I8>>());
-    CHECK_TRUE(fits_in_registers<vec2<I16>>());
-    CHECK_TRUE(fits_in_registers<int2>());
-    CHECK_FALSE(fits_in_registers<vec2<I64>>());
-    CHECK_TRUE(fits_in_registers<float2>());
-    CHECK_FALSE(fits_in_registers<vec2<D64>>());
-    CHECK_TRUE(fits_in_registers<mat2<U8>>());
-    CHECK_TRUE(fits_in_registers<mat2<U16>>());
-    CHECK_FALSE(fits_in_registers<mat2<U32>>());
-    CHECK_FALSE(fits_in_registers<mat2<U64>>());
-    CHECK_TRUE(fits_in_registers<mat2<I8>>());
-    CHECK_TRUE(fits_in_registers<mat2<I16>>());
-    CHECK_FALSE(fits_in_registers<mat2<I32>>());
-    CHECK_FALSE(fits_in_registers<mat2<I64>>());
-    CHECK_FALSE(fits_in_registers<mat2<F32>>());
-    CHECK_FALSE(fits_in_registers<mat2<D64>>());
-    CHECK_FALSE(fits_in_registers<vec3<U8>>());
-    CHECK_FALSE(fits_in_registers<vec3<U16>>());
-    CHECK_FALSE(fits_in_registers<uint3>());
-    CHECK_FALSE(fits_in_registers<vec3<U64>>());
-    CHECK_FALSE(fits_in_registers<vec3<I8>>());
-    CHECK_FALSE(fits_in_registers<vec3<I16>>());
-    CHECK_FALSE(fits_in_registers<int3>());
-    CHECK_FALSE(fits_in_registers<vec3<I64>>());
-    CHECK_FALSE(fits_in_registers<float3>());
-    CHECK_FALSE(fits_in_registers<vec3<D64>>());
-    CHECK_FALSE(fits_in_registers<mat3<U8>>());
-    CHECK_FALSE(fits_in_registers<mat3<U16>>());
-    CHECK_FALSE(fits_in_registers<mat3<U32>>());
-    CHECK_FALSE(fits_in_registers<mat3<U64>>());
-    CHECK_FALSE(fits_in_registers<mat3<I8>>());
-    CHECK_FALSE(fits_in_registers<mat3<I16>>());
-    CHECK_FALSE(fits_in_registers<mat3<I32>>());
-    CHECK_FALSE(fits_in_registers<mat3<I64>>());
-    CHECK_FALSE(fits_in_registers<mat3<F32>>());
-    CHECK_FALSE(fits_in_registers<mat3<D64>>());
-    CHECK_TRUE(fits_in_registers<vec4<U8>>());
-    CHECK_TRUE(fits_in_registers<vec4<U16>>());
-    CHECK_FALSE(fits_in_registers<uint4>());
-    CHECK_FALSE(fits_in_registers<vec4<U64>>());
-    CHECK_TRUE(fits_in_registers<vec4<I8>>());
-    CHECK_TRUE(fits_in_registers<vec4<I16>>());
-    CHECK_FALSE(fits_in_registers<int4>());
-    CHECK_FALSE(fits_in_registers<vec4<I64>>());
-    CHECK_FALSE(fits_in_registers<float4>());
-    CHECK_FALSE(fits_in_registers<vec4<D64>>());
-    CHECK_FALSE(fits_in_registers<mat4<U8>>());
-    CHECK_FALSE(fits_in_registers<mat4<U16>>());
-    CHECK_FALSE(fits_in_registers<mat4<U32>>());
-    CHECK_FALSE(fits_in_registers<mat4<U64>>());
-    CHECK_FALSE(fits_in_registers<mat4<I8>>());
-    CHECK_FALSE(fits_in_registers<mat4<I16>>());
-    CHECK_FALSE(fits_in_registers<mat4<I32>>());
-    CHECK_FALSE(fits_in_registers<mat4<I64>>());
-    CHECK_FALSE(fits_in_registers<mat4<F32>>());
-    CHECK_FALSE(fits_in_registers<mat4<D64>>());
+    constexpr auto fits = []( const size_t componentCount ) { return sizeof(TestType) * componentCount <= 8u; };
 
-    CHECK_FALSE( fits_in_registers<eastl::vector<mat4<F32>>>() );
-    CHECK_FALSE( fits_in_registers<std::shared_ptr<vec3<U8>>>() );
-    CHECK_TRUE( fits_in_registers<std::unique_ptr<mat3<I16>>>() );
+    STATIC_CHECK( pass_by_value<TestType>() );
+    STATIC_CHECK( pass_by_value<vec2<TestType>>() == fits( 2u ) );
+    STATIC_CHECK( pass_by_value<vec4<TestType>>() == fits( 4u ) );
+    STATIC_CHECK( pass_by_value<mat2<TestType>>() == fits( 4u ) );
+    // Three components never fill a register, whatever their size
+    STATIC_CHECK_FALSE( pass_by_value<vec3<TestType>>() );
+    STATIC_CHECK_FALSE( pass_by_value<mat3<TestType>>() );
+    STATIC_CHECK_FALSE( pass_by_value<mat4<TestType>>() );
+
+    STATIC_CHECK( can_be_returned_by_value<vec2<TestType>>() );
+    STATIC_CHECK( can_be_returned_by_value<vec3<TestType>>() );
+    STATIC_CHECK( can_be_returned_by_value<vec4<TestType>>() );
+    STATIC_CHECK( can_be_returned_by_value<mat2<TestType>>() );
+    STATIC_CHECK( can_be_returned_by_value<mat3<TestType>>() );
+    STATIC_CHECK( can_be_returned_by_value<mat4<TestType>>() );
 }
 
-TEST_CASE( "Can Be Returned By Value", "[data_type_tests]" )
+TEST_CASE( "Owning types are returned by value only if they can be copied", "[data_type_tests]" )
 {
-    CHECK_TRUE( can_be_returned_by_value<U8>() );
-    CHECK_TRUE( can_be_returned_by_value<U16>() );
-    CHECK_TRUE( can_be_returned_by_value<U32>() );
-    CHECK_TRUE( can_be_returned_by_value<I8>() );
-    CHECK_TRUE( can_be_returned_by_value<I16>() );
-    CHECK_TRUE( can_be_returned_by_value<I32>() );
-    CHECK_TRUE( can_be_returned_by_value<U64>() );
-    CHECK_TRUE( can_be_returned_by_value<vec2<U8>>() );
-    CHECK_TRUE( can_be_returned_by_value<vec2<U16>>() );
-    CHECK_TRUE( can_be_returned_by_value<uint2>() );
-    CHECK_TRUE( can_be_returned_by_value<vec2<U64>>() );
-    CHECK_TRUE( can_be_returned_by_value<vec2<I8>>() );
-    CHECK_TRUE( can_be_returned_by_value<vec2<I16>>() );
-    CHECK_TRUE( can_be_returned_by_value<int2>() );
-    CHECK_TRUE( can_be_returned_by_value<vec2<I64>>() );
-    CHECK_TRUE( can_be_returned_by_value<float2>() );
-    CHECK_TRUE( can_be_returned_by_value<vec2<D64>>() );
-    CHECK_TRUE( can_be_returned_by_value<mat2<U8>>() );
-    CHECK_TRUE( can_be_returned_by_value<mat2<U16>>() );
-    CHECK_TRUE( can_be_returned_by_value<mat2<U32>>() );
-    CHECK_TRUE( can_be_returned_by_value<mat2<U64>>() );
-    CHECK_TRUE( can_be_returned_by_value<mat2<I8>>() );
-    CHECK_TRUE( can_be_returned_by_value<mat2<I16>>() );
-    CHECK_TRUE( can_be_returned_by_value<mat2<I32>>() );
-    CHECK_TRUE( can_be_returned_by_value<mat2<I64>>() );
-    CHECK_TRUE( can_be_returned_by_value<mat2<F32>>() );
-    CHECK_TRUE( can_be_returned_by_value<mat2<D64>>() );
-    CHECK_TRUE( can_be_returned_by_value<vec3<U8>>() );
-    CHECK_TRUE( can_be_returned_by_value<vec3<U16>>() );
-    CHECK_TRUE( can_be_returned_by_value<uint3>() );
-    CHECK_TRUE( can_be_returned_by_value<vec3<U64>>() );
-    CHECK_TRUE( can_be_returned_by_value<vec3<I8>>() );
-    CHECK_TRUE( can_be_returned_by_value<vec3<I16>>() );
-    CHECK_TRUE( can_be_returned_by_value<int3>() );
-    CHECK_TRUE( can_be_returned_by_value<vec3<I64>>() );
-    CHECK_TRUE( can_be_returned_by_value<float3>() );
-    CHECK_TRUE( can_be_returned_by_value<vec3<D64>>() );
-    CHECK_TRUE( can_be_returned_by_value<mat3<U8>>() );
-    CHECK_TRUE( can_be_returned_by_value<mat3<U16>>() );
-    CHECK_TRUE( can_be_returned_by_value<mat3<U32>>() );
-    CHECK_TRUE( can_be_returned_by_value<mat3<U64>>() );
-    CHECK_TRUE( can_be_returned_by_value<mat3<I8>>() );
-    CHECK_TRUE( can_be_returned_by_value<mat3<I16>>() );
-    CHECK_TRUE( can_be_returned_by_value<mat3<I32>>() );
-    CHECK_TRUE( can_be_returned_by_value<mat3<I64>>() );
-    CHECK_TRUE( can_be_returned_by_value<mat3<F32>>() );
-    CHECK_TRUE( can_be_returned_by_value<mat3<D64>>() );
-    CHECK_TRUE( can_be_returned_by_value<vec4<U8>>() );
-    CHECK_TRUE( can_be_returned_by_value<vec4<U16>>() );
-    CHECK_TRUE( can_be_returned_by_value<uint4>() );
-    CHECK_TRUE( can_be_returned_by_value<vec4<U64>>() );
-    CHECK_TRUE( can_be_returned_by_value<vec4<I8>>() );
-    CHECK_TRUE( can_be_returned_by_value<vec4<I16>>() );
-    CHECK_TRUE( can_be_returned_by_value<int4>() );
-    CHECK_TRUE( can_be_returned_by_value<vec4<I64>>() );
-    CHECK_TRUE( can_be_returned_by_value<float4>() );
-    CHECK_TRUE( can_be_returned_by_value<vec4<D64>>() );
-    CHECK_TRUE( can_be_returned_by_value<mat4<U8>>() );
-    CHECK_TRUE( can_be_returned_by_value<mat4<U16>>() );
-    CHECK_TRUE( can_be_returned_by_value<mat4<U32>>() );
-    CHECK_TRUE( can_be_returned_by_value<mat4<U64>>() );
-    CHECK_TRUE( can_be_returned_by_value<mat4<I8>>() );
-    CHECK_TRUE( can_be_returned_by_value<mat4<I16>>() );
-    CHECK_TRUE( can_be_returned_by_value<mat4<I32>>() );
-    CHECK_TRUE( can_be_returned_by_value<mat4<I64>>() );
-    CHECK_TRUE( can_be_returned_by_value<mat4<F32>>() );
-    CHECK_TRUE( can_be_returned_by_value<mat4<D64>>() );
+    STATIC_CHECK( can_be_returned_by_value<eastl::vector<vec4<I8>>>() );
+    STATIC_CHECK( can_be_returned_by_value<std::shared_ptr<int2>>() );
+    STATIC_CHECK_FALSE( can_be_returned_by_value<std::unique_ptr<float3>>() );
 
-    CHECK_TRUE( can_be_returned_by_value<eastl::vector<vec4<I8>>>() );
-    CHECK_TRUE (can_be_returned_by_value<std::shared_ptr<int2>>());
-    CHECK_FALSE (can_be_returned_by_value<std::unique_ptr<float3>>());
-}
-
-TEST_CASE( "Pass By Value", "[data_type_tests]" )
-{
-    CHECK_TRUE( pass_by_value<U8>() );
-    CHECK_TRUE( pass_by_value<U16>() );
-    CHECK_TRUE( pass_by_value<U32>() );
-    CHECK_TRUE( pass_by_value<U64>() );
-    CHECK_TRUE( pass_by_value<I8>() );
-    CHECK_TRUE( pass_by_value<I16>() );
-    CHECK_TRUE( pass_by_value<I32>() );
-    CHECK_TRUE( pass_by_value<I64>() );
-    CHECK_TRUE( pass_by_value<vec2<U8>>() );
-    CHECK_TRUE( pass_by_value<vec2<U16>>() );
-    CHECK_TRUE( pass_by_value<uint2>() );
-    CHECK_FALSE( pass_by_value<vec2<U64>>() );
-    CHECK_TRUE( pass_by_value<vec2<I8>>() );
-    CHECK_TRUE( pass_by_value<vec2<I16>>() );
-    CHECK_TRUE( pass_by_value<int2>() );
-    CHECK_FALSE( pass_by_value<vec2<I64>>() );
-    CHECK_TRUE( pass_by_value<float2>() );
-    CHECK_FALSE( pass_by_value<vec2<D64>>() );
-    CHECK_TRUE( pass_by_value<mat2<U8>>() );
-    CHECK_TRUE( pass_by_value<mat2<U16>>() );
-    CHECK_FALSE( pass_by_value<mat2<U32>>() );
-    CHECK_FALSE( pass_by_value<mat2<U64>>() );
-    CHECK_TRUE( pass_by_value<mat2<I8>>() );
-    CHECK_TRUE( pass_by_value<mat2<I16>>() );
-    CHECK_FALSE( pass_by_value<mat2<I32>>() );
-    CHECK_FALSE( pass_by_value<mat2<I64>>() );
-    CHECK_FALSE( pass_by_value<mat2<F32>>() );
-    CHECK_FALSE( pass_by_value<mat2<D64>>() );
-    CHECK_FALSE( pass_by_value<vec3<U8>>() );
-    CHECK_FALSE( pass_by_value<vec3<U16>>() );
-    CHECK_FALSE( pass_by_value<uint3>() );
-    CHECK_FALSE( pass_by_value<vec3<U64>>() );
-    CHECK_FALSE( pass_by_value<vec3<I8>>() );
-    CHECK_FALSE( pass_by_value<vec3<I16>>() );
-    CHECK_FALSE( pass_by_value<int3>() );
-    CHECK_FALSE( pass_by_value<vec3<I64>>() );
-    CHECK_FALSE( pass_by_value<float3>() );
-    CHECK_FALSE( pass_by_value<vec3<D64>>() );
-    CHECK_FALSE( pass_by_value<mat3<U8>>() );
-    CHECK_FALSE( pass_by_value<mat3<U16>>() );
-    CHECK_FALSE( pass_by_value<mat3<U32>>() );
-    CHECK_FALSE( pass_by_value<mat3<U64>>() );
-    CHECK_FALSE( pass_by_value<mat3<I8>>() );
-    CHECK_FALSE( pass_by_value<mat3<I16>>() );
-    CHECK_FALSE( pass_by_value<mat3<I32>>() );
-    CHECK_FALSE( pass_by_value<mat3<I64>>() );
-    CHECK_FALSE( pass_by_value<mat3<F32>>() );
-    CHECK_FALSE( pass_by_value<mat3<D64>>() );
-    CHECK_TRUE( pass_by_value<vec4<U8>>() );
-    CHECK_TRUE( pass_by_value<vec4<U16>>() );
-    CHECK_FALSE( pass_by_value<uint4>() );
-    CHECK_FALSE( pass_by_value<vec4<U64>>() );
-    CHECK_TRUE( pass_by_value<vec4<I8>>() );
-    CHECK_TRUE( pass_by_value<vec4<I16>>() );
-    CHECK_FALSE( pass_by_value<int4>() );
-    CHECK_FALSE( pass_by_value<vec4<I64>>() );
-    CHECK_FALSE( pass_by_value<float4>() );
-    CHECK_FALSE( pass_by_value<vec4<D64>>() );
-    CHECK_FALSE( pass_by_value<mat4<U8>>() );
-    CHECK_FALSE( pass_by_value<mat4<U16>>() );
-    CHECK_FALSE( pass_by_value<mat4<U32>>() );
-    CHECK_FALSE( pass_by_value<mat4<U64>>() );
-    CHECK_FALSE( pass_by_value<mat4<I8>>() );
-    CHECK_FALSE( pass_by_value<mat4<I16>>() );
-    CHECK_FALSE( pass_by_value<mat4<I32>>() );
-    CHECK_FALSE( pass_by_value<mat4<I64>>() );
-    CHECK_FALSE( pass_by_value<mat4<F32>>() );
-    CHECK_FALSE( pass_by_value<mat4<D64>>() );
-
-    CHECK_FALSE( pass_by_value<eastl::vector<vec4<I8>>>() );
-    CHECK_FALSE( pass_by_value<std::shared_ptr<vec3<I8>>>() );
-    CHECK_FALSE( pass_by_value<std::unique_ptr<vec4<D64>>>() );
+    STATIC_CHECK_FALSE( pass_by_value<eastl::vector<vec4<I8>>>() );
+    STATIC_CHECK_FALSE( pass_by_value<std::shared_ptr<vec3<I8>>>() );
+    // A unique pointer fits in a register but cannot be copied
+    STATIC_CHECK( fits_in_registers<std::unique_ptr<mat3<I16>>>() );
+    STATIC_CHECK_FALSE( pass_by_value<std::unique_ptr<vec4<D64>>>() );
 }
 
 } //namespace Divide

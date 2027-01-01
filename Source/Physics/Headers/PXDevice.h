@@ -68,6 +68,7 @@ public:
     bool initPhysicsScene(Scene& scene) override;
     bool destroyPhysicsScene(const Scene& scene) override;
     void applySceneSettings(const PhysicsSceneSettings& settings) override;
+    void resetSimulationState() override;
 
     PhysicsAsset* createRigidActor(SceneGraphNode* node, RigidBodyComponent& parentComp) override;
     [[nodiscard]] bool supportsRigidActor(const SceneGraphNode* node) const override;
@@ -80,14 +81,17 @@ public:
     void dragTarget(U8 slot, const float3& target, PhysicsDragMode mode) override;
     void endDrag(U8 slot) override;
     [[nodiscard]] bool dragGrabPoint(U8 slot, float3& pointOut) const override;
-    void debugDraw(const float3& cameraPosition, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut) override;
-    [[nodiscard]] bool debugDrawEnabled() const noexcept { return _debugDrawEnabled.load(std::memory_order_relaxed); }
-    void debugDrawEnabled(bool enabled) noexcept { _debugDrawEnabled.store(enabled, std::memory_order_relaxed); }
+    [[nodiscard]] PhysicsCastResult castClosest( const PhysicsCast& query ) const override;
+    void debugDraw( const float3& cameraPosition, bool allColliders, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut ) override;
 
     [[nodiscard]] PhysicsAPIWrapper& getImpl() { DIVIDE_ASSERT(_api != nullptr); return *_api; }
     [[nodiscard]] const PhysicsAPIWrapper& getImpl() const { DIVIDE_ASSERT(_api != nullptr); return *_api; }
 
-    PhysicsQueryStatus intersect(const Ray& intersectionRay, float2 range, vector<SGNRayResult>& intersectionsOut, PhysicsRayQueryScratch& scratch) const override;
+    PhysicsQueryStatus intersect( const Ray& intersectionRay,
+                                  float2 range,
+                                  vector<SGNRayResult>& intersectionsOut,
+                                  PhysicsRayQueryScratch& scratch,
+                                  PhysicsQueryScope scope = PhysicsQueryScope::DEFAULT ) const override;
 
     [[nodiscard]] bool frameStarted( const FrameEvent& evt ) override;
     [[nodiscard]] bool frameEnded( const FrameEvent& evt ) noexcept override;
@@ -100,7 +104,6 @@ protected:
 
 private:
     PhysicsAPIWrapper_uptr _api = nullptr;
-    std::atomic_bool _debugDrawEnabled{ false };
     F32 _simulationSpeed = 1.f;
 
 };
