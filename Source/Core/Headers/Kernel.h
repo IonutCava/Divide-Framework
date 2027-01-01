@@ -245,7 +245,8 @@ class Kernel final : public Input::InputAggregatorInterface,
         bool _deliveringScriptedInput{ false }; ///< The input routed now does not come from a device
         bool _recordingHotkeyHeld{ false };
 
-        vector<Rect<I32>> _targetViewports{};
+        /// Each local player's view in the back buffer (ComputePlayerViewports)
+        std::array<Rect<I32>, Config::MAX_LOCAL_PLAYER_COUNT> _targetViewports{};
 
         Time::ProfileTimer& _appLoopTimerMain;
         Time::ProfileTimer& _appLoopTimerInternal;
@@ -292,6 +293,8 @@ class Kernel final : public Input::InputAggregatorInterface,
 
         Rect<I32> _prevViewport = { -1, -1, -1, -1 };
         U8 _prevPlayerCount = 0u;
+        /// The SplitScreenLayout _targetViewports was computed for
+        U8 _prevSplitScreenLayout = U8_MAX;
 #if DVD_ALLOCATION_TRACKING
         Memory::FrameAllocationSnapshot _lastAllocationSnapshot{};
         I64 _diagAllocSceneGUID{ -1 };
