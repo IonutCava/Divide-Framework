@@ -56,13 +56,13 @@ namespace
         visit("floorHeight", "Floor height", s._floorHeight);
         visit("restitution", "Restitution", s._restitution);
         visit("softDistance", "Soft fade distance (0 = off)", s._softDistance);
-        visit("spawnSpacing", "Box spawn spacing (0 = continuous)", s._spawnSpacing);
-        visit("velocityShutter", "Velocity streak exposure (s, 0 = off)", s._velocityShutter);
-        visit("nearFade", "Near camera fade range (0 = off)", s._nearFade);
-        visit("skyMask", "Hide under cover", s._skyMask);
-        visit("emissionGain", "Emission gain", s._emissionGain);
-        visit("localLightGain", "Point and spot light gain", s._localLightGain);
-        visit("flameHeight", "Flame volume height (0 = off)", s._flameHeight);
+        visit("spawnSpacing", LOCALE_TEXT( "EDITOR_PARTICLE_SPAWN_SPACING" ), s._spawnSpacing);
+        visit("velocityShutter", LOCALE_TEXT( "EDITOR_PARTICLE_VELOCITY_SHUTTER" ), s._velocityShutter);
+        visit("nearFade", LOCALE_TEXT( "EDITOR_PARTICLE_NEAR_FADE" ), s._nearFade);
+        visit("skyMask", LOCALE_TEXT( "EDITOR_PARTICLE_SKY_MASK" ), s._skyMask);
+        visit("emissionGain", LOCALE_TEXT( "EDITOR_PARTICLE_EMISSION_GAIN" ), s._emissionGain);
+        visit("localLightGain", LOCALE_TEXT( "EDITOR_PARTICLE_LOCAL_LIGHT_GAIN" ), s._localLightGain);
+        visit("flameHeight", LOCALE_TEXT( "EDITOR_PARTICLE_FLAME_HEIGHT" ), s._flameHeight);
         visit("texture", "Texture", s._texture);
     }
 
