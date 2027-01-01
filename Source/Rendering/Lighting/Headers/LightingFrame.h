@@ -24,6 +24,8 @@ namespace Divide
         U64 _worldAORevision = 0u;
         std::array<F32, 2> _staticHeightRange{};
         std::array<F32, 2> _visibilityDistances{};
+        /// See SceneRenderState::worldAOCeiling
+        F32 _worldAOCeiling = F32_MAX;
         F32 _intensityScale = 1.f;
         F32 _ambientScale = 1.f; ///< For the flat ambient light that comes from the modulated light
         bool _renderGeometry = false;

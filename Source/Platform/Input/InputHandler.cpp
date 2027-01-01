@@ -222,51 +222,8 @@ bool InputHandler::onSDLEvent(SDL_Event event)
             arg._sdlScancode = event.key.scancode;
             arg._sdlKey = event.key.key;
 
-            if ((event.key.mod & SDL_KMOD_LSHIFT) != 0)
-            {
-                arg._modMask |= to_base(KeyModifier::LSHIFT);
-            }
-            if ((event.key.mod & SDL_KMOD_RSHIFT) != 0)
-            {
-                arg._modMask |= to_base(KeyModifier::RSHIFT);
-            }
-            if ((event.key.mod & SDL_KMOD_LCTRL) != 0)
-            {
-                arg._modMask |= to_base(KeyModifier::LCTRL);
-            }
-            if ((event.key.mod & SDL_KMOD_RCTRL) != 0)
-            {
-                arg._modMask |= to_base(KeyModifier::RCTRL);
-            }
-            if ((event.key.mod & SDL_KMOD_LALT) != 0)
-            {
-                arg._modMask |= to_base(KeyModifier::LALT);
-            }
-            if ((event.key.mod & SDL_KMOD_RALT) != 0)
-            {
-                arg._modMask |= to_base(KeyModifier::RALT);
-            }
-            if ((event.key.mod & SDL_KMOD_LGUI) != 0)
-            {
-                arg._modMask |= to_base(KeyModifier::LGUI);
-            }
-            if ((event.key.mod & SDL_KMOD_RGUI) != 0)
-            {
-                arg._modMask |= to_base(KeyModifier::RGUI);
-            }
-            if ((event.key.mod & SDL_KMOD_NUM) != 0)
-            {
-                arg._modMask |= to_base(KeyModifier::NUM);
-            }
-            if ((event.key.mod & SDL_KMOD_CAPS) != 0)
-            {
-                arg._modMask |= to_base(KeyModifier::CAPS);
-            }
-            if ((event.key.mod & SDL_KMOD_MODE) != 0)
-            {
-                arg._modMask |= to_base(KeyModifier::MODE);
-            }
-            
+            arg._modMask = KeyModifierMaskFromSDL(event.key.mod);
+
             return _eventListener.onKey(arg);
         }
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
@@ -288,6 +245,7 @@ bool InputHandler::onSDLEvent(SDL_Event event)
             }
 
             arg.numCliks(to_U8(event.button.clicks));
+            arg.modMask(CurrentKeyModifierMask());
             auto& state = Attorney::MouseEventInputHandler::state(arg);
             state.X.abs = event.button.x;
             state.Y.abs = event.button.y;
@@ -300,6 +258,8 @@ bool InputHandler::onSDLEvent(SDL_Event event)
 
             MouseMoveEvent arg(eventWindow, event.wheel.which, true);
             auto& state = Attorney::MouseEventInputHandler::state(arg);
+            state.X.abs = event.wheel.mouse_x;
+            state.Y.abs = event.wheel.mouse_y;
             state.Wheel.xAmount = event.wheel.x * (flipped ? -1 : 1);        /**< The amount scrolled horizontally, positive to the right and negative to the left */
             state.Wheel.yAmount = event.wheel.y * (flipped ? -1 : 1);        /**< The amount scrolled vertically, positive away from the user and negative toward the user */
             state.Wheel.xTicks = event.wheel.integer_x * (flipped ? -1 : 1); /**< The amount scrolled horizontally, accumulated to whole scroll "ticks" (added in 3.2.12) */
@@ -321,8 +281,6 @@ bool InputHandler::onSDLEvent(SDL_Event event)
         case SDL_EVENT_GAMEPAD_AXIS_MOTION:
         case SDL_EVENT_JOYSTICK_AXIS_MOTION:
         {
-            constexpr I16 DEFAULT_DEADZONE = 8000;
-
             const bool isJoystick = event.type == SDL_EVENT_JOYSTICK_AXIS_MOTION;
 
             JoystickEvent arg(eventWindow, isJoystick ? event.jaxis.which : event.gaxis.which, isJoystick);
@@ -330,7 +288,7 @@ bool InputHandler::onSDLEvent(SDL_Event event)
             arg._joystick = _gamepadSlots.find(arg._deviceIndex);
             arg._elementIndex = isJoystick ? event.jaxis.axis : event.gaxis.axis;
             arg._axisMovement[0] = isJoystick ? event.jaxis.value : event.gaxis.value;
-            arg._axisMovement[1] = DEFAULT_DEADZONE;
+            arg._axisMovement[1] = Config::Input::AXIS_DEADZONE;
             return _eventListener.onJoystickAxisMoved(arg);
         };
         case SDL_EVENT_JOYSTICK_BALL_MOTION:

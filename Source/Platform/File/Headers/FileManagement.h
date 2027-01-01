@@ -217,6 +217,11 @@ struct DirectoryEntry
 /// The same for two spellings that differ only in what the platform's file systems ignore by default: the letter case on Windows
 /// and macOS. Only ASCII letters are covered. Does not touch the disk
 [[nodiscard]] U64 filePathKey( std::string_view filePath ) noexcept;
+/// Orders UTF-8 file names. Names that differ only in letter case count as equal on every platform
+struct FileNameLess
+{
+    [[nodiscard]] bool operator()( const string& lhs, const string& rhs ) const noexcept;
+};
 
 [[nodiscard]] bool fileIsEmpty(const ResourcePath& filePathAndName);
 [[nodiscard]] bool fileIsEmpty(const ResourcePath& filePath, std::string_view fileName);

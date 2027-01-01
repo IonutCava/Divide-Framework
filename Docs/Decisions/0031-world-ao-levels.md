@@ -12,9 +12,11 @@ World AO records which points have static geometry between them and the sky stra
 
 Keep world AO in its own depth-only target with one layer per [level](../../Source/EngineConfig.h). Give every local player's view its own target, because players can be far apart. Every level is a top-down depth map centred on the camera with the same resolution and a larger extent than the one before. A lookup uses the finest level that contains the point and hands over to the next level near the border. Beyond the last level a point counts as open.
 
-Store depth and compare it in the [shader](../../Assets/Shaders/glsl/fragmentatoms/shadowMapping.frag). Interpolate the result of the comparison, never the depths. Test a wall at a point a fixed distance off its face, in metres, so that every level gives the same answer for the same wall.
+Store depth and compare it in the [shader](../../Assets/Shaders/glsl/fragmentatoms/worldAO.frag). Interpolate the result of the comparison, never the depths. Test a wall at a point a fixed distance off its face, in metres, so that every level gives the same answer for the same wall.
 
 Give the world AO pass its own [stage pass variant](../../Source/Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h). Materials keep one shader and one render state per variant, and the light types write moments to a colour target that world AO does not have.
+
+A scene can set a [ceiling](../../Source/Scenes/Headers/SceneState.h) above which static geometry is left out. Without one, a roof over the whole scene marks everything below it as covered. Surfaces above the ceiling count as open to the sky, so set it above anything lit indoors.
 
 Render at most one stale level per frame from the [generator](../../Source/Rendering/Lighting/ShadowMapping/WorldAOGenerator.cpp) and let stale levels take turns. Snap each centre to whole texels.
 

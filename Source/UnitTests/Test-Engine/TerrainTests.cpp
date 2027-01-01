@@ -122,26 +122,47 @@ namespace Divide
         }
     }
 
-    TEST_CASE("Grass wind keeps roots still and bends blade tips inside the culling reach", "[vegetation][wind]")
+    TEST_CASE("Grass sway turns blade tips no further than the culling reach allows", "[vegetation][wind]")
     {
         using std::sin;
-        // Card vertices sit at their fraction of the blade height, so the bend grows quadratically up the card.
-        CHECK(GRASS_WIND_BEND(0.f, 0.f) == 0.f);
-        CHECK(GRASS_WIND_BEND(0.5f, 0.5f) == Catch::Approx(0.25f * GRASS_WIND_BEND(1.f, 1.f)));
-        CHECK(GRASS_WIND_BEND(0.9f, 0.9f) - GRASS_WIND_BEND(0.5f, 0.5f) > GRASS_WIND_BEND(0.5f, 0.5f) - GRASS_WIND_BEND(0.1f, 0.1f));
+        using std::min;
+        // Separate bends are padded for one at a time, which holds because the reach is concave in the turn
+        CHECK(GRASS_BEND_REACH(0.f) == 0.f);
+        for (const F32 a : {0.1f, 0.5f, 1.f, 1.5f})
+        {
+            for (const F32 b : {0.2f, 0.7f, 1.4f})
+            {
+                CHECK(GRASS_BEND_REACH(a + b) <= GRASS_BEND_REACH(a) + GRASS_BEND_REACH(b) + 1e-5f);
+                CHECK(GRASS_BEND_REACH(a + b) >= GRASS_BEND_REACH(a));
+            }
+        }
+
+        // Each card sways at GRASS_WIND_CARD_MIN_STRENGTH to full strength, never past the turn sampled below
+        STATIC_REQUIRE(GRASS_WIND_CARD_MIN_STRENGTH > 0.f && GRASS_WIND_CARD_MIN_STRENGTH <= 1.f);
+        // Up the blade, the wind's share of the turn never passes the full share it reaches at the tip
+        for (U8 step = 0u; step <= 16u; ++step)
+        {
+            const F32 fraction = to_F32(step) / 16.f;
+            CHECK(GRASS_WIND_STEADY_PROFILE(fraction) >= 0.f);
+            CHECK(GRASS_WIND_STEADY_PROFILE(fraction) <= 1.f + 1e-6f);
+            CHECK(GRASS_WIND_FLUTTER_PROFILE(fraction) >= 0.f);
+            CHECK(GRASS_WIND_FLUTTER_PROFILE(fraction) <= 1.f + 1e-6f);
+        }
 
         const float4 grassExtents{1.f, 1.f, 1.f, 1.6f};
-        for (const float2 wind : {float2{0.1f, 0.7f}, float2{1.f, -1.f}, float2{0.f, 1.f}})
+        for (const float2 wind : {float2{0.1f, 0.7f}, float2{1.f, -1.f}, float2{0.f, 1.f}, float2{0.f, 0.f}})
         {
-            const F32 sway = MaxWindSway(wind, [](const float2& w, const float2& crossWind, const F32 gustPhase, const F32 flutterPhase)
+            const F32 windTurn = MaxWindSway(wind, [](const float2& w, const float2& crossWind, const F32 gustPhase, const F32 flutterPhase)
             {
-                return w * GRASS_WIND_ALONG(gustPhase, flutterPhase) + crossWind * GRASS_WIND_ACROSS(gustPhase);
+                return (w * GRASS_WIND_ALONG(gustPhase, flutterPhase) + crossWind * GRASS_WIND_ACROSS(gustPhase)) * GRASS_WIND_TURN;
             });
-            CHECK(sway > 0.f);
+            CHECK(windTurn + GRASS_VIEW_LEAN_TURN <= GRASS_SWAY_MAX_TURN(wind.length()) + 1e-5f);
+
+            const F32 swayFactor = VegetationGrassSwayFactor(wind.x, wind.y);
+            CHECK(swayFactor == Catch::Approx(GRASS_BEND_REACH(GRASS_SWAY_MAX_TURN(wind.length()))));
             for (const F32 scale : {0.25f, 1.f, 3.f})
             {
-                const F32 windReach = VegetationGrassReach(grassExtents, scale, wind.x, wind.y) - VegetationGrassReach(grassExtents, scale, 0.f, 0.f);
-                CHECK(GRASS_WIND_BEND(grassExtents.w * scale, 1.f) * sway <= windReach);
+                CHECK(VegetationGrassReach(grassExtents, scale, wind.x, wind.y) >= grassExtents.w * scale * (1.f + swayFactor));
             }
         }
     }
@@ -960,6 +981,299 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Grass clutter parsing keeps its order, clamps tuning and enforces the card cap", "[terrain][vegetation]" )
+    {
+        const auto addClutter = []( const XML::Node& node, const std::string& file )
+        {
+            const XML::Node child = node.appendChild( "grassClutter" );
+            child.setText( file );
+            return child;
+        };
+
+        TerrainDescriptor::GrassClutter clutter;
+        SECTION( "A descriptor without clutter parses to an empty list" )
+        {
+            XML::Document node;
+            UnitTests::PutXML( node.root(), "treeMap", "trees.png" );
+            clutter.emplace_back();
+            REQUIRE( ParseGrassClutter( node.root(), clutter, "test" ) );
+            CHECK( clutter.empty() );
+        }
+
+        SECTION( "A card without attributes takes no placements and bends like grass" )
+        {
+            XML::Document node;
+            addClutter( node.root(), "flowers.png" );
+            REQUIRE( ParseGrassClutter( node.root(), clutter, "test" ) );
+            REQUIRE( clutter.size() == 1u );
+            CHECK( clutter[0]._albedo == "flowers.png" );
+            CHECK( clutter[0]._normal.empty() );
+            CHECK( clutter[0]._orm.empty() );
+            CHECK( clutter[0]._share == 0.f );
+            CHECK( clutter[0]._scale == 1.f );
+            CHECK( clutter[0]._bend == 1.f );
+            CHECK( clutter[0]._patchSize == 0.f );
+        }
+
+        SECTION( "Cards up to the cap load in document order with their attributes" )
+        {
+            XML::Document node;
+            for ( U8 i = 0u; i < MAX_GRASS_CLUTTER_CARDS; ++i )
+            {
+                const XML::Node child = addClutter( node.root(), Util::StringFormat( "card{}.png", i ).c_str() );
+                child.setAttribute( "share", 0.01f * to_F32( i + 1u ) );
+                child.setAttribute( "scale", 0.5f );
+                child.setAttribute( "bend", 0.25f );
+                child.setAttribute( "patchSize", 12.f );
+                child.setAttribute( "normal", "n.png" );
+                child.setAttribute( "orm", "orm.png" );
+            }
+            REQUIRE( ParseGrassClutter( node.root(), clutter, "test" ) );
+            REQUIRE( clutter.size() == MAX_GRASS_CLUTTER_CARDS );
+            for ( U8 i = 0u; i < MAX_GRASS_CLUTTER_CARDS; ++i )
+            {
+                CHECK( clutter[i]._albedo == Util::StringFormat( "card{}.png", i ).c_str() );
+                CHECK( clutter[i]._normal == "n.png" );
+                CHECK( clutter[i]._orm == "orm.png" );
+                CHECK( clutter[i]._share == Catch::Approx( 0.01f * to_F32( i + 1u ) ) );
+                CHECK( clutter[i]._scale == Catch::Approx( 0.5f ) );
+                CHECK( clutter[i]._bend == Catch::Approx( 0.25f ) );
+                CHECK( clutter[i]._patchSize == Catch::Approx( 12.f ) );
+            }
+        }
+
+        SECTION( "One card over the cap and a card without an image are rejected" )
+        {
+            XML::Document tooMany;
+            for ( U8 i = 0u; i <= MAX_GRASS_CLUTTER_CARDS; ++i )
+            {
+                addClutter( tooMany.root(), "card.png" );
+            }
+            CHECK_FALSE( ParseGrassClutter( tooMany.root(), clutter, "test" ) );
+
+            XML::Document emptyFile;
+            addClutter( emptyFile.root(), "" );
+            CHECK_FALSE( ParseGrassClutter( emptyFile.root(), clutter, "test" ) );
+        }
+
+        SECTION( "Out-of-range tuning is clamped instead of failing the load" )
+        {
+            XML::Document node;
+            const XML::Node child = addClutter( node.root(), "card.png" );
+            child.setAttribute( "share", -0.5f );
+            child.setAttribute( "scale", 0.f );
+            child.setAttribute( "bend", 3.f );
+            child.setAttribute( "patchSize", -4.f );
+            REQUIRE( ParseGrassClutter( node.root(), clutter, "test" ) );
+            REQUIRE( clutter.size() == 1u );
+            CHECK( clutter[0]._share == 0.f );
+            CHECK( clutter[0]._scale == Catch::Approx( GrassClutterEntry::MIN_SCALE ) );
+            CHECK( clutter[0]._bend == 1.f );
+            CHECK( clutter[0]._patchSize == 0.f );
+        }
+
+        SECTION( "A tiny patch size becomes the smallest one, and zero stays off" )
+        {
+            XML::Document node;
+            addClutter( node.root(), "tiny.png" ).setAttribute( "patchSize", 0.000001f );
+            addClutter( node.root(), "off.png" ).setAttribute( "patchSize", 0.f );
+            REQUIRE( ParseGrassClutter( node.root(), clutter, "test" ) );
+            REQUIRE( clutter.size() == 2u );
+            CHECK( clutter[0]._patchSize == GrassClutterEntry::MIN_PATCH_SIZE );
+            CHECK( clutter[1]._patchSize == 0.f );
+        }
+
+        SECTION( "Shares that add up to more than every placement are scaled down together" )
+        {
+            XML::Document node;
+            addClutter( node.root(), "a.png" ).setAttribute( "share", 0.9f );
+            addClutter( node.root(), "b.png" ).setAttribute( "share", 0.3f );
+            REQUIRE( ParseGrassClutter( node.root(), clutter, "test" ) );
+            REQUIRE( clutter.size() == 2u );
+            CHECK( clutter[0]._share == Catch::Approx( 0.75f ) );
+            CHECK( clutter[1]._share == Catch::Approx( 0.25f ) );
+        }
+    }
+
+    TEST_CASE( "Grass billboard lists place the clutter cards after the grass billboards", "[terrain][vegetation]" )
+    {
+        TerrainDescriptor descriptor;
+        Init( descriptor, "GrassClutterLists" );
+        AddVariable( descriptor, "grassBillboard1", "a.png" );
+        AddVariable( descriptor, "grassBillboard4", "d.png" );
+        AddVariable( descriptor, "grassNormal1", "a_n.png" );
+        AddVariable( descriptor, "grassNormal4", "d_n.png" );
+        AddVariable( descriptor, "grassORM1", "a_orm.png" );
+        AddVariable( descriptor, "grassORM4", "d_orm.png" );
+
+        SECTION( "Without clutter the first clutter layer is the number of grass billboards" )
+        {
+            const GrassBillboardLists lists = BuildGrassBillboardLists( descriptor );
+            CHECK( lists._albedo == "a.png,d.png" );
+            CHECK( lists._clutterFirstLayer == 2u );
+        }
+
+        SECTION( "Cards follow the billboards in every list" )
+        {
+            descriptor._grassClutter.push_back( GrassClutterEntry{ ._albedo = "f.png", ._normal = "f_n.png", ._orm = "f_orm.png" } );
+            descriptor._grassClutter.push_back( GrassClutterEntry{ ._albedo = "w.png", ._normal = "w_n.png", ._orm = "w_orm.png" } );
+            const GrassBillboardLists lists = BuildGrassBillboardLists( descriptor );
+            CHECK( lists._albedo == "a.png,d.png,f.png,w.png" );
+            CHECK( lists._normals == "a_n.png,d_n.png,f_n.png,w_n.png" );
+            CHECK( lists._orm == "a_orm.png,d_orm.png,f_orm.png,w_orm.png" );
+            CHECK( lists._clutterFirstLayer == 2u );
+            CHECK( lists._clutterCount == 2u );
+        }
+
+        SECTION( "A map that one card lacks is dropped for every billboard and card" )
+        {
+            descriptor._grassClutter.push_back( GrassClutterEntry{ ._albedo = "f.png", ._normal = "f_n.png" } );
+            const GrassBillboardLists lists = BuildGrassBillboardLists( descriptor );
+            CHECK( lists._albedo == "a.png,d.png,f.png" );
+            CHECK( lists._normals == "a_n.png,d_n.png,f_n.png" );
+            CHECK( lists._orm.empty() );
+        }
+
+        SECTION( "Clutter without a grass billboard is left out" )
+        {
+            TerrainDescriptor clutterOnly;
+            Init( clutterOnly, "GrassClutterOnly" );
+            clutterOnly._grassClutter.push_back( GrassClutterEntry{ ._albedo = "f.png" } );
+            const GrassBillboardLists lists = BuildGrassBillboardLists( clutterOnly );
+            CHECK( lists._albedo.empty() );
+            CHECK( lists._clutterCount == 0u );
+        }
+
+        SECTION( "A full set of billboards and cards fills every layer of the arrays" )
+        {
+            AddVariable( descriptor, "grassBillboard2", "b.png" );
+            AddVariable( descriptor, "grassBillboard3", "c.png" );
+            for ( U8 i = 0u; i < MAX_GRASS_CLUTTER_CARDS; ++i )
+            {
+                descriptor._grassClutter.push_back( GrassClutterEntry{ ._albedo = "card.png" } );
+            }
+            const GrassBillboardLists lists = BuildGrassBillboardLists( descriptor );
+            CHECK( lists._clutterFirstLayer == MAX_GRASS_BILLBOARDS );
+            CHECK( std::count( lists._albedo.begin(), lists._albedo.end(), ',' ) + 1 == MAX_GRASS_BILLBOARD_LAYERS );
+        }
+    }
+
+    TEST_CASE( "Grass clutter takes its share of the placements and leaves the rest to the grass", "[vegetation]" )
+    {
+        const std::array<F32, 3u> shares{ 0.1f, 0.f, 0.2f };
+
+        SECTION( "Each card takes a slice of the roll as wide as its share, in order" )
+        {
+            CHECK( GrassClutterPick( shares, 0.f ) == 0u );
+            CHECK( GrassClutterPick( shares, 0.099f ) == 0u );
+            CHECK( GrassClutterPick( shares, 0.1f ) == 2u );
+            CHECK( GrassClutterPick( shares, 0.299f ) == 2u );
+        }
+
+        SECTION( "Rolls past every share stay grass" )
+        {
+            CHECK( GrassClutterPick( shares, 0.31f ) == shares.size() );
+            CHECK( GrassClutterPick( shares, 0.999f ) == shares.size() );
+            CHECK( GrassClutterPick( {}, 0.f ) == 0u );
+        }
+
+        SECTION( "A card without a share or with a negative one is never picked" )
+        {
+            const std::array<F32, 2u> none{ 0.f, -1.f };
+            for ( U32 i = 0u; i < 100u; ++i )
+            {
+                CHECK( GrassClutterPick( none, to_F32( i ) / 100.f ) == none.size() );
+            }
+        }
+
+        SECTION( "The picks match the shares over an even spread of rolls" )
+        {
+            std::array<U32, 4u> counts{};
+            constexpr U32 ROLL_COUNT = 10000u;
+            for ( U32 i = 0u; i < ROLL_COUNT; ++i )
+            {
+                ++counts[GrassClutterPick( shares, (to_F32( i ) + 0.5f) / ROLL_COUNT )];
+            }
+            CHECK( counts[0] == 1000u );
+            CHECK( counts[1] == 0u );
+            CHECK( counts[2] == 2000u );
+            CHECK( counts[3] == 7000u );
+        }
+    }
+
+    TEST_CASE( "Grass clutter patches thin a card out between them without ever raising its share", "[vegetation]" )
+    {
+        SECTION( "Without a patch size the card keeps its whole share everywhere" )
+        {
+            CHECK( GrassClutterPatchDensity( float2{ 12.5f, -340.f }, 0.f, 0u ) == 1.f );
+            CHECK( GrassClutterPatchDensity( float2{ 0.f, 0.f }, -1.f, 3u ) == 1.f );
+        }
+
+        SECTION( "Patches leave both full and empty ground, on either side of the origin" )
+        {
+            bool hasPatch = false;
+            bool hasGap = false;
+            bool differsByCard = false;
+            for ( I32 x = -64; x < 64; ++x )
+            {
+                for ( I32 z = -64; z < 64; ++z )
+                {
+                    const float2 position{ to_F32( x ) * 2.5f, to_F32( z ) * 2.5f };
+                    const F32 density = GrassClutterPatchDensity( position, 10.f, 0u );
+                    REQUIRE( density >= 0.f );
+                    REQUIRE( density <= 1.f );
+                    CHECK( density == GrassClutterPatchDensity( position, 10.f, 0u ) );
+                    hasPatch = hasPatch || density == 1.f;
+                    hasGap = hasGap || density == 0.f;
+                    differsByCard = differsByCard || density != GrassClutterPatchDensity( position, 10.f, 1u );
+                }
+            }
+            CHECK( hasPatch );
+            CHECK( hasGap );
+            CHECK( differsByCard );
+        }
+    }
+
+    TEST_CASE( "Grass clumps stay on the grass billboards when clutter cards follow them", "[vegetation]" )
+    {
+        SECTION( "Without clutter a clump keeps the layer it rolled" )
+        {
+            CHECK( GrassBillboardLayer( 3u, {} ) == 3u );
+        }
+
+        SECTION( "A clump never lands on a clutter card's layer" )
+        {
+            const std::array<GrassClutterCard, 2u> cards{ GrassClutterCard{ ._layer = 2u }, GrassClutterCard{ ._layer = 3u } };
+            CHECK( GrassBillboardLayer( 0u, cards ) == 0u );
+            CHECK( GrassBillboardLayer( 1u, cards ) == 1u );
+            CHECK( GrassBillboardLayer( 2u, cards ) == 1u );
+            CHECK( GrassBillboardLayer( 3u, cards ) == 1u );
+        }
+
+        SECTION( "Four grass billboards keep every layer a clump can roll" )
+        {
+            const std::array<GrassClutterCard, 1u> cards{ GrassClutterCard{ ._layer = 4u } };
+            for ( U8 layer = 0u; layer < MAX_GRASS_BILLBOARDS; ++layer )
+            {
+                CHECK( GrassBillboardLayer( layer, cards ) == layer );
+            }
+        }
+    }
+
+    TEST_CASE( "Each billboard layer follows the bend of the card that owns it", "[vegetation]" )
+    {
+        const std::array<GrassClutterCard, 3u> cards{ GrassClutterCard{ ._bend = 0.5f, ._layer = 3u },
+                                                      GrassClutterCard{ ._bend = 0.25f, ._layer = 4u },
+                                                      GrassClutterCard{ ._bend = 0.f, ._layer = 7u } };
+        const GrassLayerBends bends = BuildGrassLayerBends( cards );
+        CHECK( bends[0] == float4{ 1.f, 1.f, 1.f, 0.5f } );
+        CHECK( bends[1] == float4{ 0.25f, 1.f, 1.f, 0.f } );
+
+        const GrassLayerBends grassOnly = BuildGrassLayerBends( {} );
+        CHECK( grassOnly[0] == float4{ 1.f } );
+        CHECK( grassOnly[1] == float4{ 1.f } );
+    }
+
     TEST_CASE( "Vegetation draw readiness and range belong to each chunk", "[vegetation][render_smoke]" )
     {
         std::array<VegetationChunkDrawState, 4> chunks{};
@@ -1339,10 +1653,11 @@ namespace Divide
             // The cull sphere sits half a blade from the root in the instance's orientation. Its centre reaches
             // furthest along a world axis, so the six axis offsets cover every orientation.
             const F32 centreOffset = grassExtents.y * scale * 0.5f;
-            // Its radius is the blade reach plus the push, which moves no point further than the factor times its
-            // distance from the root.
+            // Its radius is the blade reach plus the sway and push bends, which move no point further than their
+            // factors times its distance from the root.
             const F32 furthestFromRoot = centreOffset + grassExtents.w * scale;
-            const F32 grassRadius = grassExtents.w * scale + furthestFromRoot * cameraPushFactor;
+            const F32 bendReach = (1.f + VegetationGrassSwayFactor( wind.x, wind.y )) * (1.f + cameraPushFactor) - 1.f;
+            const F32 grassRadius = grassExtents.w * scale + furthestFromRoot * bendReach;
             for ( const float3& direction : { WORLD_X_AXIS, WORLD_Y_AXIS, WORLD_Z_AXIS, WORLD_X_NEG_AXIS, WORLD_Y_NEG_AXIS, WORLD_Z_NEG_AXIS } )
             {
                 CHECK( holds( grassBox, origin + direction * centreOffset, grassRadius ) );
@@ -1354,6 +1669,128 @@ namespace Divide
 
         CHECK( VegetationGrassReach( grassExtents, 1.f, 0.5f, 0.9f ) > VegetationGrassReach( grassExtents, 1.f, wind.x, wind.y ) );
         CHECK( VegetationTreeReach( cullRadius, 1.f, 0.5f, 0.9f ) > VegetationTreeReach( cullRadius, 1.f, wind.x, wind.y ) );
+    }
+
+    TEST_CASE( "Grass ground blend settings default when absent and clamp values out of range", "[terrain][vegetation][serialization]" )
+    {
+        const GrassGroundBlendSettings defaults{};
+
+        SECTION( "A descriptor without the element keeps every default" )
+        {
+            XML::Document node;
+            const GrassGroundBlendSettings settings = ReadGrassGroundBlend( node.root(), "test" );
+            CHECK( settings._rootHeight == Catch::Approx( defaults._rootHeight ) );
+            CHECK( settings._rootStrength == Catch::Approx( defaults._rootStrength ) );
+            CHECK( settings._rootOcclusion == Catch::Approx( defaults._rootOcclusion ) );
+            CHECK( settings._tintColour == defaults._tintColour );
+            CHECK( settings._tintStrength == Catch::Approx( defaults._tintStrength ) );
+            CHECK( settings._tintStart == Catch::Approx( defaults._tintStart ) );
+            CHECK( settings._tintEnd == Catch::Approx( defaults._tintEnd ) );
+        }
+
+        SECTION( "Present values replace the defaults and absent ones keep them" )
+        {
+            XML::Document node;
+            UnitTests::PutXML( node.root(), "groundBlend@rootHeight", 0.5f );
+            UnitTests::PutXML( node.root(), "groundBlend@tintGreen", 0.75f );
+            UnitTests::PutXML( node.root(), "groundBlend@tintStart", 0.25f );
+            UnitTests::PutXML( node.root(), "groundBlend@tintEnd", 0.5f );
+            const GrassGroundBlendSettings settings = ReadGrassGroundBlend( node.root(), "test" );
+            CHECK( settings._rootHeight == Catch::Approx( 0.5f ) );
+            CHECK( settings._rootStrength == Catch::Approx( defaults._rootStrength ) );
+            CHECK( settings._tintColour.r == Catch::Approx( defaults._tintColour.r ) );
+            CHECK( settings._tintColour.g == Catch::Approx( 0.75f ) );
+            CHECK( settings._tintStart == Catch::Approx( 0.25f ) );
+            CHECK( settings._tintEnd == Catch::Approx( 0.5f ) );
+        }
+
+        SECTION( "Values out of range are clamped and text falls back to the default" )
+        {
+            XML::Document node;
+            UnitTests::PutXML( node.root(), "groundBlend@rootHeight", 0.f );
+            UnitTests::PutXML( node.root(), "groundBlend@rootStrength", 4.f );
+            UnitTests::PutXML( node.root(), "groundBlend@rootOcclusion", -1.f );
+            UnitTests::PutXML( node.root(), "groundBlend@tintStrength", "strong" );
+            const GrassGroundBlendSettings settings = ReadGrassGroundBlend( node.root(), "test" );
+            CHECK( settings._rootHeight == Catch::Approx( GrassGroundBlendSettings::MIN_ROOT_HEIGHT ) );
+            CHECK( settings._rootStrength == Catch::Approx( 1.f ) );
+            CHECK( settings._rootOcclusion == Catch::Approx( 0.f ) );
+            CHECK( settings._tintStrength == Catch::Approx( defaults._tintStrength ) );
+        }
+
+        SECTION( "The tint band never ends before it starts" )
+        {
+            XML::Document inverted;
+            UnitTests::PutXML( inverted.root(), "groundBlend@tintStart", 0.75f );
+            UnitTests::PutXML( inverted.root(), "groundBlend@tintEnd", 0.25f );
+            const GrassGroundBlendSettings clamped = ReadGrassGroundBlend( inverted.root(), "test" );
+            CHECK( clamped._tintStart == Catch::Approx( 0.75f ) );
+            CHECK( clamped._tintEnd == Catch::Approx( 0.75f ) );
+
+            XML::Document lateStart;
+            UnitTests::PutXML( lateStart.root(), "groundBlend@tintStart", 1.f );
+            const GrassGroundBlendSettings late = ReadGrassGroundBlend( lateStart.root(), "test" );
+            CHECK( late._tintEnd == Catch::Approx( 1.f ) );
+        }
+    }
+
+    TEST_CASE( "Grass coverage counts only the channels a layer's mask selects", "[vegetation]" )
+    {
+        std::array<GrassPlacementSample, 2> samples{};
+        CHECK_FALSE( GrassPlacementCovers( samples ) );
+
+        // Blue is set but the mask selects red and green
+        samples[0]._colour = UColour4{ 0u, 0u, 200u, 0u };
+        samples[0]._channelMask = 3u;
+        CHECK_FALSE( GrassPlacementCovers( samples ) );
+
+        // The faintest selected channel still places grass
+        samples[1]._colour = UColour4{ 0u, 0u, 0u, 1u };
+        samples[1]._channelMask = 8u;
+        CHECK( GrassPlacementCovers( samples ) );
+        CHECK_FALSE( GrassPlacementCovers( { samples.data(), 1u } ) );
+    }
+
+    TEST_CASE( "Ground colour texels weight each splat layer by its blend map channel", "[terrain]" )
+    {
+        SECTION( "A layer average is the mean of the stored values, roughness included" )
+        {
+            const std::array<U8, 8> texels{ 255u, 0u, 51u, 255u,
+                                            0u,   0u, 51u, 0u };
+            const FColour4 average = TerrainLayerAverage( texels );
+            CHECK( average.r == Catch::Approx( 0.5f ) );
+            CHECK( average.g == Catch::Approx( 0.f ) );
+            CHECK( average.b == Catch::Approx( 0.2f ) );
+            CHECK( average.a == Catch::Approx( 0.5f ) );
+            CHECK( TerrainLayerAverage( {} ) == FColour4{ 0.f, 0.f, 0.f, 0.f } );
+        }
+
+        // Two blend maps: layers 0 to 3 belong to the first and 4 to 7 to the second
+        std::array<FColour4, 8> layers{};
+        layers[1] = FColour4{ 1.f, 0.f, 0.f, 0.2f };
+        layers[7] = FColour4{ 0.f, 1.f, 0.f, 0.6f };
+        std::array<FColour4, 2> weights{};
+
+        SECTION( "A single weighted channel gives its layer whatever the weight" )
+        {
+            weights[0].g = 3.f;
+            CHECK( TerrainGroundColourTexel( weights, layers ) == UColour4{ 255u, 0u, 0u, 51u } );
+        }
+
+        SECTION( "Layers of different blend maps mix by their share of the total weight" )
+        {
+            weights[0].g = 30.f;
+            weights[1].a = 90.f;
+            CHECK( TerrainGroundColourTexel( weights, layers ) == UColour4{ 64u, 191u, 0u, 128u } );
+        }
+
+        SECTION( "No weight at all, or a layer without an average, counts as black" )
+        {
+            CHECK( TerrainGroundColourTexel( weights, layers ) == UColour4{ 0u, 0u, 0u, 0u } );
+
+            weights[1].a = 1.f;
+            CHECK( TerrainGroundColourTexel( weights, { layers.data(), 4u } ) == UColour4{ 0u, 0u, 0u, 0u } );
+        }
     }
 
     TEST_CASE( "A terrain knows the texture layer that covers most of each place", "[terrain]" )
