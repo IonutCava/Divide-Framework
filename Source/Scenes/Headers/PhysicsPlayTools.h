@@ -75,7 +75,8 @@ namespace Divide
 
             [[nodiscard]] bool grabbing() const noexcept { return _grabbedNode != -1; }
             /// While true, mouse buttons and the wheel drive the tool instead of selection, camera look and zoom
-            [[nodiscard]] bool ownsMouse() const noexcept { return _enabled || grabbing() || _grabRequested; }
+            [[nodiscard]] bool ownsMouse() const noexcept { return _enabled || grabActive(); }
+            [[nodiscard]] bool grabActive() const noexcept { return grabbing() || _grabRequested; }
 
             void enable(bool state) noexcept;
             void toggleEnabled() noexcept { enable(!_enabled); }
@@ -99,7 +100,7 @@ namespace Divide
         /// controller's gravity for this tick (gravity * gravity scale * tick), which the drag compensates.
         [[nodiscard]] static float3 CharacterDragVelocity(const float3& velocity, const float3& error, const float3& gravityStep,
                                                           PhysicsDragMode mode, F32 deltaTimeSec) noexcept;
-        [[nodiscard]] static const char* ModeName(PhysicsDragMode mode) noexcept;
+        [[nodiscard]] static const char* ModeName(PhysicsDragMode mode);
 
         explicit PhysicsPlayTools(Scene& parentScene) noexcept;
 
@@ -112,6 +113,7 @@ namespace Divide
         void frameStarted();
         void endPlayer(PlayerIndex idx);
         void endAll();
+        void onSimulationReset();
 
         /// Spawned nodes that still exist, including live grenades
         [[nodiscard]] U32 spawnedCount() const noexcept { return _spawnedCount; }
@@ -157,8 +159,6 @@ namespace Divide
         void refreshHud();
 
         Scene& _parentScene;
-        vector<SGNRayResult> _hits;
-        PhysicsRayQueryScratch _rayScratch;
         std::array<PlayerState, Config::MAX_LOCAL_PLAYER_COUNT> _players{};
         std::array<SpawnedNode, Config::Physics::PLAY_TOOL_MAX_SPAWNED_NODES> _spawned{};
         struct HudKey

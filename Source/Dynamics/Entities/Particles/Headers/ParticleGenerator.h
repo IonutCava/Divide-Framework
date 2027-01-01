@@ -35,20 +35,22 @@
 
 #include "ParticleData.h"
 
+#include "Core/Math/Headers/SeededRandom.h"
+
 namespace Divide
 {
 
 class ParticleRandom
 {
   public:
-    explicit ParticleRandom(U64 state) noexcept : _state(state) {}
+    explicit ParticleRandom(U64 state) noexcept : _stream(state) {}
 
     [[nodiscard]] F32 range(F32 min, F32 max) noexcept;
     [[nodiscard]] float3 range(const float3& min, const float3& max) noexcept;
     [[nodiscard]] FColour4 range(const FColour4& min, const FColour4& max) noexcept;
 
   private:
-    U64 _state;
+    RandomStream _stream;
 };
 
 struct ParticleSpawnSampler

@@ -1,0 +1,59 @@
+<?xml version="1.0"?>
+<static>true</static>
+<halfExtent x="0.5" y="0.5" z="0.5" />
+<model>BOX_3D</model>
+<BOX_3D />
+<TRANSFORM>
+    <Transform>
+        <position x="6" y="0.5" z="0" />
+        <orientation x="0" y="-0" z="0" />
+        <scale x="1" y="1" z="1" />
+    </Transform>
+</TRANSFORM>
+<NAVIGATION>
+    <Navigation__Context>1</Navigation__Context>
+    <Detail__Override>false</Detail__Override>
+</NAVIGATION>
+<BOUNDS />
+<RENDERING>
+    <Material>
+        <version>1</version>
+        <shadingMode>PBR_MR</shadingMode>
+        <skinningMode>NONE</skinningMode>
+        <colour r="0.400000006" g="0.400000006" b="0.400000006" a="1" />
+        <emissive r="0" g="0" b="0" />
+        <ambient r="0" g="0" b="0" />
+        <specular r="0" g="0" b="0" />
+        <specular_factor>0</specular_factor>
+        <glossiness_factor>0</glossiness_factor>
+        <metallic>0</metallic>
+        <roughness>0.5</roughness>
+        <doubleSided>false</doubleSided>
+        <receivesShadows>true</receivesShadows>
+        <ignoreTexDiffuseAlpha>false</ignoreTexDiffuseAlpha>
+        <bumpMethod>NONE</bumpMethod>
+        <parallaxFactor>1</parallaxFactor>
+        <normalScale>1</normalScale>
+        <occlusionStrength>1</occlusionStrength>
+        <alphaCutoff>0.949999988</alphaCutoff>
+        <transmission>0</transmission>
+        <transparencyEnabled>true</transparencyEnabled>
+        <useAlphaDiscard>true</useAlphaDiscard>
+        <alphaTested>false</alphaTested>
+        <alphaModeFromContent>false</alphaModeFromContent>
+        <specularAntiAliasing>false</specularAntiAliasing>
+        <reflectiveType>NONE</reflectiveType>
+        <dielectricSpecular r="1" g="1" b="1" factor="1" ior="1.5" />
+        <refractiveType>NONE</refractiveType>
+        <RenderStates />
+        <RenderStateIndex />
+    </Material>
+    <Lock__LoD__Level>0</Lock__LoD__Level>
+    <Visible>false</Visible>
+    <World__AO__Participation>0</World__AO__Participation>
+</RENDERING>
+<NETWORKING />
+<RIGID_BODY>
+    <Collision__Group>0</Collision__Group>
+</RIGID_BODY>
+<SELECTION />

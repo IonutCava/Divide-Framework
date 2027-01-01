@@ -6,6 +6,7 @@
 #include "Core/Headers/ByteBuffer.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "Utility/Headers/Localization.h"
 namespace Divide
 {
 
@@ -419,7 +420,7 @@ namespace Divide
         LockGuard<Mutex> lock( _mutex );
         if ( frameNumber < _frameNumber )
         {
-            Console::errorfn( "Renderer: uniform upload arena frame number moved backwards" );
+            Console::errorfn( LOCALE_STR( "ERROR_SHADER_RENDERER_UNIFORM_UPLOAD_ARENA_FRAME_NUMBER" ) );
             return false;
         }
 
@@ -427,7 +428,7 @@ namespace Divide
         {
             if ( !sizeClass._cursor.beginFrame( frameNumber ) )
             {
-                Console::errorfn( "Renderer: failed to recycle uniform upload slots" );
+                Console::errorfn( LOCALE_STR( "ERROR_SHADER_RENDERER_FAILED_RECYCLE_UNIFORM_UPLOAD_SLOTS" ) );
                 return false;
             }
         }
@@ -464,7 +465,7 @@ namespace Divide
             sizeClass = &_sizeClasses.back();
             if ( !sizeClass->_cursor.beginFrame( _frameNumber ) )
             {
-                Console::errorfn( "Renderer: failed to initialize uniform upload slots" );
+                Console::errorfn( LOCALE_STR( "ERROR_SHADER_RENDERER_FAILED_INITIALIZE_UNIFORM_UPLOAD_SLOTS" ) );
                 return UniformUploadResult::INTERNAL_ERROR;
             }
         }
@@ -511,7 +512,7 @@ namespace Divide
         }
         else if ( slot._page > pages.size() )
         {
-            Console::errorfn( "Renderer: uniform upload page cursor skipped a page" );
+            Console::errorfn( LOCALE_STR( "ERROR_SHADER_RENDERER_UNIFORM_UPLOAD_PAGE_CURSOR_SKIPPED" ) );
             return UniformUploadResult::INTERNAL_ERROR;
         }
 
@@ -521,7 +522,7 @@ namespace Divide
         if ( write._buffer == nullptr || write._type != BufferSyncUsage::CPU_WRITE_TO_GPU_READ ||
              write._range._startOffset != to_size( slot._slot ) * stride || write._range._length != byteCount )
         {
-            Console::errorfn( "Renderer: uniform upload page write did not complete as a direct mapped write" );
+            Console::errorfn( LOCALE_STR( "ERROR_SHADER_RENDERER_UNIFORM_UPLOAD_PAGE_WRITE_DID" ) );
             return UniformUploadResult::INTERNAL_ERROR;
         }
 
@@ -534,7 +535,7 @@ namespace Divide
         LockGuard<Mutex> lock( _mutex );
         if ( allocation._buffer == nullptr || allocation._sizeClassIndex >= _sizeClasses.size() )
         {
-            Console::errorfn( "Renderer: invalid uniform upload allocation release" );
+            Console::errorfn( LOCALE_STR( "ERROR_SHADER_RENDERER_INVALID_UNIFORM_UPLOAD_ALLOCATION_RELEASE" ) );
             return false;
         }
 
@@ -543,7 +544,7 @@ namespace Divide
              sizeClass._pages[allocation._page].get() != allocation._buffer ||
              !sizeClass._cursor.release( { allocation._page, allocation._slot, allocation._generation }, usage ) )
         {
-            Console::errorfn( "Renderer: uniform upload allocation release failed" );
+            Console::errorfn( LOCALE_STR( "ERROR_SHADER_RENDERER_UNIFORM_UPLOAD_ALLOCATION_RELEASE_FAILED" ) );
             return false;
         }
         return true;
@@ -675,7 +676,7 @@ namespace Divide
         if ( _allocation._buffer != nullptr &&
              !_context.uniformUploadArena().release( _allocation, _snapshot.usage() ) )
         {
-            Console::errorfn( "Renderer: failed to retire uniform block '{}' for shader '{}'",
+            Console::errorfn( LOCALE_STR( "ERROR_SHADER_RENDERER_FAILED_RETIRE_UNIFORM_BLOCK_SHADER" ),
                               _uniformBlock._name.c_str(), _parentShaderName.c_str() );
         }
     }

@@ -49,12 +49,14 @@ DEFINE_3D_OBJECT_TYPE( Sphere3D, SceneNodeType::TYPE_SPHERE_3D )
     void setResolution(U32 resolution) noexcept;
 
     bool load( PlatformContext& context ) override;
+    [[nodiscard]] CollisionGeometry collisionGeometry() const override;
 
     PROPERTY_R(F32, radius, 1.f);
     PROPERTY_R(U32, resolution, 16u);
 
   private:
     void rebuildInternal();
+    void registerEditorFields( PlatformContext& context );
     const ResourceDescriptor<Sphere3D> _descriptor;
 };
 

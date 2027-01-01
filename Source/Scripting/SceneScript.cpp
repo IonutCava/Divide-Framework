@@ -24,21 +24,19 @@ SceneScript::SceneScript( const ResourcePath& sceneDirectory, SceneGraph* graph 
 {
     if ( _bindings.registerWith( _script ) )
     {
-        const auto resolveUpdate = [this]( Script& script )
-        {
-            _update = script.findFunction( "updateScene" );
-        };
-        _script.onReload( resolveUpdate );
-        if ( _script.eval() )
-        {
-            resolveUpdate( _script );
-        }
+        _update    = _script.followFunction( "updateScene" );
+        _evaluated = _bindings.evaluateBody( _script );
     }
 }
 
 bool SceneScript::update( const U64 deltaTimeUS )
 {
     // The editor can still run the scene update loop while game time is paused.
-    return deltaTimeUS == 0u || _script.call( _update, Time::MicrosecondsToSeconds<D64>( deltaTimeUS ) );
+    if ( deltaTimeUS == 0u )
+    {
+        return true;
+    }
+    _bindings.onTick();
+    return _script.call( _update, Time::MicrosecondsToSeconds<D64>( deltaTimeUS ) );
 }
 }

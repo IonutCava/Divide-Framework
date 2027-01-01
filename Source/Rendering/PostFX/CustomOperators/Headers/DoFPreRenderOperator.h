@@ -34,10 +34,9 @@
 #define DVD_DOF_PRE_RENDER_OPERATOR_H_
 
 #include "Rendering/Camera/Headers/Camera.h"
+#include "BokehBlur.h"
 #include "Rendering/PostFX/Headers/PreRenderOperator.h"
 #include "Platform/Video/Headers/PushConstants.h"
-
-#include <optional>
 
 namespace Divide {
 
@@ -50,17 +49,27 @@ class DoFPreRenderOperator final : public PreRenderOperator {
     void reshape(U16 width, U16 height) override;
 
     void parametersChanged() noexcept;
-    /// Focal depth (x, metres) and aperture (y, f-number) from a camera track. Forces the physical model and turns autofocus off.
-    void cameraOverride( float2 focalDepthAndAperture ) noexcept;
-    void clearCameraOverride() noexcept;
 
     [[nodiscard]] bool ready() const noexcept override;
+
+   private:
+    [[nodiscard]] BokehFocus bokehFocus(const CameraSnapshot& cameraSnapshot) const;
+    void drawStandard(const CameraSnapshot& cameraSnapshot, const RenderTargetHandle& input, const RenderTargetHandle& output, GFX::CommandBuffer& bufferInOut) const;
+    /// `averagesTexels` lets the shader read the average of 2x2 input texels with one sample
+    void drawPass(const PushConstantsStruct& constants,
+                  const RenderTargetHandle& input,
+                  const RenderTargetHandle& output,
+                  bool averagesTexels,
+                  GFX::CommandBuffer& bufferInOut) const;
 
    private:
      Handle<ShaderProgram> _dofShader = INVALID_HANDLE<ShaderProgram>;
      Pipeline* _pipeline = nullptr;
      PushConstantsStruct _constants{};
-     std::optional<float2> _cameraOverride;
+     BokehBlur _bokeh;
+     DepthOfFieldBlur _sharedBlur;
+     F32 _sharedAperture = 0.f;
+     bool _bokehReady = false; ///< Stays false if its shaders failed. The standard look replaces it then.
 };
 
 }  // namespace Divide

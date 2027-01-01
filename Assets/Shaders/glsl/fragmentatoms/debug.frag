@@ -7,6 +7,14 @@
 #include "lightingCalc.frag"
 #include "turboColormap.frag"
 
+// Blending and alpha-to-coverage need the real alpha, so tone mapping still applies to those debug colours
+#if defined(OIT_PASS) || defined(TRANSPARENCY_PASS) || defined(ALPHA_TO_COVERAGE)
+#define DebugColourAlpha(ALPHA) (ALPHA)
+#else //OIT_PASS || TRANSPARENCY_PASS || ALPHA_TO_COVERAGE
+// The scattering view replaces the whole picture later, so its pixels stay normal
+#define DebugColourAlpha(ALPHA) (MATERIAL_DEBUG_VIEWS == DEBUG_VOLUMETRIC_SCATTERING ? (ALPHA) : DEBUG_PIXEL_ALPHA)
+#endif //OIT_PASS || TRANSPARENCY_PASS || ALPHA_TO_COVERAGE
+
 bool getDebugColour(in PBRMaterial material, in NodeMaterialData materialData, in vec2 uv, in vec3 normalWV,
                     in vec4 positionDx, in vec4 positionDy, in IBLGradients gradients, out vec3 debugColour) {
 
@@ -15,7 +23,8 @@ bool getDebugColour(in PBRMaterial material, in NodeMaterialData materialData, i
     debugColour = vec3(0.f);
 
     bool returnFlag = true;
-    switch (dvd_MaterialDebugFlag) {
+    switch ( MATERIAL_DEBUG_VIEWS )
+    {
         case DEBUG_NONE:
         case DEBUG_SSR:
         case DEBUG_VELOCITY:
@@ -32,7 +41,11 @@ bool getDebugColour(in PBRMaterial material, in NodeMaterialData materialData, i
             PBRMaterial materialCopy = material;
             materialCopy._diffuseColour = vec3(1.f);
             materialCopy._emissive = vec3(0.f);
-            debugColour = dvd_AmbientColour.rgb * materialCopy._diffuseColour * materialCopy._occlusion;
+            debugColour = getFlatAmbient( VAR._vertexW.xyz ) * materialCopy._diffuseColour * materialCopy._occlusion;
+#if defined(ENABLE_VERTEX_OCCLUSION)
+            // The ambient term is indirect light, so it takes the same factor getIndirectOcclusion() applies.
+            debugColour *= VAR._vertexOcclusion;
+#endif //ENABLE_VERTEX_OCCLUSION
             debugColour = getLightContribution(materialCopy, normalWV, viewVec, dvd_ReceivesShadows(materialData), positionDx, positionDy, debugColour);
         } break;
         case DEBUG_SPECULAR:
@@ -49,7 +62,7 @@ bool getDebugColour(in PBRMaterial material, in NodeMaterialData materialData, i
         {
             const float NdotV = max(dot(normalWV, viewVec), 0.f);
             vec3 iblRadiance = vec3(0.f);
-    #if !defined(NO_ENV_MAPPING) && !defined(NO_IBL)
+    #if defined(SKY_LIGHT_SHARE) || (!defined(NO_ENV_MAPPING) && !defined(NO_IBL))
             PBRMaterial materialCopy = material;
             materialCopy._diffuseColour = vec3(1.f - material._metallic);
             iblRadiance = ApplyIBL(materialCopy, viewVec, normalWV, NdotV, VAR._vertexW.xyz, dvd_ProbeIndex(materialData), positionDx, positionDy, gradients);
@@ -177,7 +190,11 @@ bool getDebugColour(in PBRMaterial material, in NodeMaterialData materialData, i
         } break;
         case DEBUG_WORLD_AO:
         {
-            debugColour = vec3( getWorldAO(positionDx, positionDy) );
+    #if defined(SKY_LIGHT_SHARE)
+            debugColour = vec3( worldAOSkyVisibility( VAR._vertexW.xyz, WORLD_AO_DEPTH_BIAS ) );
+    #else //SKY_LIGHT_SHARE
+            debugColour = vec3( getWorldAO( positionDx, positionDy ) );
+    #endif //SKY_LIGHT_SHARE
         } break;
         case DEBUG_SHADOW_PENUMBRA:
         {
@@ -188,7 +205,7 @@ bool getDebugColour(in PBRMaterial material, in NodeMaterialData materialData, i
                 if (shadowIndex > -1)
                 {
                     const vec3 lightVec = normalize(-dvd_LightSource[lightIdx]._directionWV.xyz);
-                    directionalShadowVisibility(shadowIndex, TanAcosNdL(GetNdotL(normalWV, lightVec)), positionDx, positionDy, penumbraFraction);
+                    directionalShadowVisibility(shadowIndex, TanAcosNdL(GetNdotL(normalWV, lightVec)), normalWV, positionDx, positionDy, penumbraFraction);
                     break;
                 }
             }

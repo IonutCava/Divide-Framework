@@ -7,21 +7,29 @@
 #include "Utility/Headers/XMLNode.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Graphs/Headers/SceneGraphNode.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide {
 
     namespace
     {
-        const char* g_physicsGroupNames[] =
+        [[nodiscard]] const char* PhysicsGroupName( const PhysicsGroup group )
         {
-            "Static",
-            "Dynamic",
-            "Kinematic",
-            "Ragdoll",
-            "Vehicle",
-            "Ignore"
-        };
-        static_assert(std::size(g_physicsGroupNames) == to_base(PhysicsGroup::GROUP_COUNT), "Every PhysicsGroup needs an editor name");
+            static_assert( to_base( PhysicsGroup::GROUP_COUNT ) == 7u, "Every PhysicsGroup needs an editor name" );
+            switch ( group )
+            {
+                case PhysicsGroup::GROUP_STATIC:       return LOCALE_TEXT( "EDITOR_PHYSICS_GROUP_STATIC" );
+                case PhysicsGroup::GROUP_DYNAMIC:      return LOCALE_TEXT( "EDITOR_PHYSICS_GROUP_DYNAMIC" );
+                case PhysicsGroup::GROUP_KINEMATIC:    return LOCALE_TEXT( "EDITOR_PHYSICS_GROUP_KINEMATIC" );
+                case PhysicsGroup::GROUP_RAGDOL:       return LOCALE_TEXT( "EDITOR_PHYSICS_GROUP_RAGDOLL" );
+                case PhysicsGroup::GROUP_VEHICLE:      return LOCALE_TEXT( "EDITOR_PHYSICS_GROUP_VEHICLE" );
+                case PhysicsGroup::GROUP_IGNORE:       return LOCALE_TEXT( "EDITOR_PHYSICS_GROUP_IGNORE" );
+                case PhysicsGroup::GROUP_NON_BLOCKING: return LOCALE_TEXT( "EDITOR_PHYSICS_GROUP_NON_BLOCKING" );
+                default:                               return LOCALE_TEXT( "EDITOR_PHYSICS_GROUP_INVALID" );
+            }
+        }
+
+        constexpr const char* g_collisionGroupFieldName = "Collision Group";
 
         const char* g_staticSubmeshColliderNames[] =
         {
@@ -39,11 +47,11 @@ namespace Divide {
           _physicsCollisionGroup(PhysicsGroup::GROUP_STATIC)
     {
         EditorComponentField collisionGroupField = {};
-        collisionGroupField._name = "Collision Group";
+        collisionGroupField._name = g_collisionGroupFieldName;
         collisionGroupField._type = EditorComponentFieldType::DROPDOWN_TYPE;
         collisionGroupField._basicType = PushConstantType::UINT;
         collisionGroupField._range = { 0u, to_U32(PhysicsGroup::GROUP_COUNT) };
-        collisionGroupField._readOnly = parentSGN != nullptr && parentSGN->handle()._type == SceneNodeType::TYPE_TERRAIN;
+        collisionGroupField._readOnly = isAlwaysStatic();
         collisionGroupField._dataGetter = [this](void* dataOut, [[maybe_unused]] void* user_data)
         {
             *static_cast<U32*>(dataOut) = to_U32(_physicsCollisionGroup);
@@ -52,9 +60,9 @@ namespace Divide {
         {
             physicsCollisionGroup(static_cast<PhysicsGroup>(*static_cast<const U32*>(data)));
         };
-        collisionGroupField._displayNameGetter = [](const U32 index, [[maybe_unused]] void* user_data) noexcept
+        collisionGroupField._displayNameGetter = []( const U32 index, [[maybe_unused]] void* user_data )
         {
-            return index < to_U32(PhysicsGroup::GROUP_COUNT) ? g_physicsGroupNames[index] : "Invalid";
+            return PhysicsGroupName( static_cast<PhysicsGroup>( index ) );
         };
 
         editorComponent().registerField(MOV(collisionGroupField));
@@ -84,6 +92,14 @@ namespace Divide {
             };
             editorComponent().registerField(MOV(meshColliderField));
         }
+
+        EditorComponentField showColliderField = {};
+        showColliderField._name = "Show Collider";
+        showColliderField._type = EditorComponentFieldType::SWITCH_TYPE;
+        showColliderField._basicType = PushConstantType::BOOL;
+        showColliderField._dataGetter = [this]( void* dataOut, [[maybe_unused]] void* user_data ) { *static_cast<bool*>( dataOut ) = _showCollider; };
+        showColliderField._dataSetter = [this]( const void* data, [[maybe_unused]] void* user_data ) { showCollider( *static_cast<const bool*>( data ) ); };
+        editorComponent().registerField( MOV( showColliderField ) );
     }
 
     RigidBodyComponent::~RigidBodyComponent()
@@ -119,27 +135,70 @@ namespace Divide {
         return _rigidBody != nullptr ? _rigidBody->simulationMoveGeneration() : 0u;
     }
 
+    bool RigidBodyComponent::isAlwaysStatic() const
+    {
+        return !_manualColliders.empty() || ( _parentSGN != nullptr && _parentSGN->handle()._type == SceneNodeType::TYPE_TERRAIN );
+    }
+
+    void RigidBodyComponent::manualColliders( vector<ManualCollider> colliders )
+    {
+        _rebuildBody      = true;
+        _geometryRejected = false;
+        _manualColliders  = MOV( colliders );
+        if ( !_manualColliders.empty() )
+        {
+            _physicsCollisionGroup = PhysicsGroup::GROUP_STATIC;
+        }
+
+        auto& fields = editorComponent().fields();
+        const auto groupField = std::ranges::find_if( fields, []( const EditorComponentField& field )
+        {
+            return field._name == g_collisionGroupFieldName;
+        } );
+        DIVIDE_ASSERT( groupField != fields.end() );
+        groupField->_readOnly = isAlwaysStatic();
+    }
+
     void RigidBodyComponent::physicsCollisionGroup(const PhysicsGroup group)
     {
+        if ( group != PhysicsGroup::GROUP_STATIC && !_manualColliders.empty() )
+        {
+            return;
+        }
         // Terrain collides through a Jolt HeightFieldShape, which only static bodies may use.
         if (group != PhysicsGroup::GROUP_STATIC && parentSGN()->handle()._type == SceneNodeType::TYPE_TERRAIN)
         {
             if (!std::exchange(_nonStaticTerrainGroupLogged, true))
             {
-                Console::warnfn("RigidBodyComponent: terrain node [ {} ] ignored non-static collision group [ {} ]; terrain heightfield bodies are always static",
+                Console::warnfn(LOCALE_STR( "WARN_ECS_RIGIDBODYCOMPONENT_TERRAIN_NODE_IGNORED_NON_STATIC" ),
                                 parentSGN()->name().c_str(),
-                                to_U32(group) < to_U32(PhysicsGroup::GROUP_COUNT) ? g_physicsGroupNames[to_U32(group)] : "Invalid");
+                                PhysicsGroupName( group ) );
             }
             return;
         }
 
-        // Applied to the body by RigidBodySystem::OnFrameStart, before the next physics step
+        // Applied to the body by RigidBodySystem::OnFrameStart, before the next physics step. Until then isPickedByBounds() and
+        // filterCollision() already follow the new group while the body still has the old one.
         _physicsCollisionGroup = group;
     }
 
-    bool RigidBodyComponent::filterCollision([[maybe_unused]] const RigidBodyComponent& collider) {
-        // filter by mask, type, etc
-        return true;
+    void RigidBodyComponent::onCollisionCbk( const DELEGATE<void, const RigidBodyComponent&>& cbk )
+    {
+        _collisionCbk = cbk;
+        if ( _parentSGN != nullptr && _parentSGN->sceneGraph() != nullptr )
+        {
+            Divide::Attorney::SceneGraphRigidBodyComponent::onNodeCollisionListenerChanged( _parentSGN->sceneGraph(), _parentSGN->getGUID(), hasCollisionCbk() );
+        }
+    }
+
+    bool RigidBodyComponent::isPickedByBounds( const bool includeActiveColliders ) const noexcept
+    {
+        return _physicsCollisionGroup != PhysicsGroup::GROUP_NON_BLOCKING && ( includeActiveColliders || !hasActiveCollider() );
+    }
+
+    bool RigidBodyComponent::filterCollision( const RigidBodyComponent& collider )
+    {
+        return _physicsCollisionGroup != PhysicsGroup::GROUP_NON_BLOCKING && collider._physicsCollisionGroup != PhysicsGroup::GROUP_NON_BLOCKING;
     }
 
     void RigidBodyComponent::onCollision(const RigidBodyComponent& collider) {

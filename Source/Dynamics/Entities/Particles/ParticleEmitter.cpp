@@ -28,6 +28,8 @@ namespace
 {
     constexpr U32 g_particleGeometryBuffer = 0;
     constexpr U32 g_particleInstanceBuffer = g_particleGeometryBuffer + 1;
+    /// Velocity bytes run from 1 to 255 with rest at 128. Matches the decoding in particles.glsl
+    constexpr F32 g_velocityByteRange = 127.f;
 
     [[nodiscard]] vector<U32> ParticleGeometryIndices(const vector<float3>& vertices, const vector<U32>& indices)
     {
@@ -314,11 +316,28 @@ void ParticleEmitter::buildDrawCommands(SceneGraphNode* sgn, GenericDrawCommandC
 void ParticleEmitter::packInstances(const ParticleData& data, const float3* forwardAxis, const U32 count)
 {
     PROFILE_SCOPE_AUTO(Profiler::Category::Graphics);
-    const auto pack = [this, &data](const U32 outputIndex, const U32 particleIndex)
+    const bool streaks = _appliedSettings._velocityShutter > 0.f && !data._velocity.empty();
+    const F32 velocityScale = g_velocityByteRange / std::max(_velocityRange, EPSILON_F32);
+    const auto pack = [this, &data, streaks, velocityScale](const U32 outputIndex, const U32 particleIndex)
     {
         const float4& position = data._position[particleIndex];
-        _packedInstances[outputIndex] = { {position.x, position.y, position.z, position.w},
-                                          Util::ToByteColour(data._colour[particleIndex]) };
+        UColour4 colour;
+        if (streaks)
+        {
+            // The vertex shader blends the authored colours by age, so the instance does not grow
+            const float4& velocity = data._velocity[particleIndex];
+            const auto encode = [velocityScale](const F32 component)
+            {
+                return to_U8(std::clamp(std::round(component * velocityScale), -g_velocityByteRange, g_velocityByteRange) + 128.f);
+            };
+            colour.set(encode(velocity.x), encode(velocity.y), encode(velocity.z),
+                       to_U8(std::round(std::clamp(data._misc[particleIndex].y, 0.f, 1.f) * 255.f)));
+        }
+        else
+        {
+            colour = Util::ToByteColour(data._colour[particleIndex]);
+        }
+        _packedInstances[outputIndex] = { {position.x, position.y, position.z, position.w}, colour };
     };
     if (forwardAxis)
     {
@@ -364,9 +383,7 @@ void ParticleEmitter::prepareRender(SceneGraphNode* sgn,
         ParticleUpload& upload = getUpload(frame, sort ? &axis : nullptr);
         if (!upload._commandsPrepared)
         {
-            RenderingComponent::DrawCommands& cmds = rComp.drawCommands();
-            SharedLock<SharedMutex> lock(cmds._dataLock);
-            upload._commands = cmds._data;
+            rComp.drawCommands().copyTo(upload._commands);
             for (GenericDrawCommand& cmd : upload._commands)
             {
                 cmd._cmd.instanceCount = count;
@@ -394,7 +411,17 @@ void ParticleEmitter::prepareRender(SceneGraphNode* sgn,
         }
     }
 
-    pkg.pushConstantsCmd()._fastData.data[0]._vec[0].x = _appliedSettings._softDistance;
+    PushConstantsStruct& fastData = pkg.pushConstantsCmd()._fastData;
+    fastData.data[0]._vec[0].set(_appliedSettings._softDistance,
+                                 _appliedSettings._skyMask ? 1.f : 0.f,
+                                 _appliedSettings._emissionGain,
+                                 _appliedSettings._localLightGain);
+    // Travel per velocity byte. Above zero for every streak emitter, which tells the shader what the colour bytes hold
+    const bool streaks = _appliedSettings._velocityShutter > 0.f && _particles && !_particles->_velocity.empty();
+    const F32 travelPerStep = streaks ? _appliedSettings._velocityShutter * std::max(_velocityRange, EPSILON_F32) / g_velocityByteRange : 0.f;
+    fastData.data[0]._vec[1].set(travelPerStep, _appliedSettings._nearFade.x, _appliedSettings._nearFade.y, 0.f);
+    fastData.data[0]._vec[2] = _appliedSettings._colourStart;
+    fastData.data[0]._vec[3] = _appliedSettings._colourEnd;
     SceneNode::prepareRender(sgn, rComp, pkg, postDrawMemCmd, renderStagePass, cameraSnapshot, refreshData);
 }
 
@@ -444,13 +471,30 @@ void ParticleEmitter::sceneUpdate(const U64 deltaTimeUS,
         {
             BoundingBox aabb{};
             aabb.reset();
+            const bool streaks = _appliedSettings._velocityShutter > 0.f && !data._velocity.empty();
+            _velocityRange = 0.f;
             for (U32 i = 0u; i < aliveCount; ++i)
             {
                 const float4& particle = data._position[i];
-                const F32 radius = _geometryRadius * std::abs(particle.w);
+                F32 span = std::abs(particle.w);
+                if (streaks)
+                {
+                    const float3 velocity = data._velocity[i].xyz;
+                    _velocityRange = std::max({_velocityRange, std::abs(velocity.x), std::abs(velocity.y), std::abs(velocity.z)});
+                    span += velocity.length() * _appliedSettings._velocityShutter;
+                }
+                const F32 radius = _geometryRadius * span;
                 const float3 extent{radius, radius, radius};
                 aabb.add(particle.xyz - extent);
                 aabb.add(particle.xyz + extent);
+            }
+            if (streaks)
+            {
+                // Packing moves each velocity component by up to half a byte step
+                const F32 travel = 0.5f * std::sqrt(3.f) * _velocityRange / g_velocityByteRange * _appliedSettings._velocityShutter;
+                const F32 margin = _geometryRadius * travel;
+                const float3 extent{margin, margin, margin};
+                aabb.set(aabb._min - extent, aabb._max + extent);
             }
             setBounds(aabb);
         }
@@ -468,10 +512,25 @@ U32 ParticleEmitter::getAliveParticleCount() const noexcept
     return _particles ? _particles->aliveCount() : 0u;
 }
 
-void ParticleEmitter::enableEmitter(const bool state) noexcept
+void ParticleEmitter::enableEmitter( const bool state ) noexcept
 {
+    if ( !state && !_sources.empty() )
+    {
+        _sources.front()->cancelQueuedBurst();
+    }
     _enabled = state;
-    renderState().drawState(state && getAliveParticleCount() > 0u);
+    renderState().drawState( state && getAliveParticleCount() > 0u );
+}
+
+bool ParticleEmitter::queueBurst( const U32 count ) noexcept
+{
+    if ( !_enabled || !_particles || _sources.empty() || count == 0u )
+    {
+        return false;
+    }
+
+    _sources.front()->queueBurst( count );
+    return true;
 }
 
 void ParticleEmitter::addSource(const std::shared_ptr<ParticleSource>& source)

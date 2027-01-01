@@ -8,6 +8,7 @@
 #include "Geometry/Material/Headers/Material.h"
 #include "Geometry/Shapes/Headers/Object3D.h"
 #include "Managers/Headers/ProjectManager.h"
+#include "Physics/Headers/CollisionGeometry.h"
 #include "Utility/Headers/XMLNode.h"
 
 #include "ECS/Components/Headers/BoundsComponent.h"
@@ -178,29 +179,29 @@ void SceneNode::onNetworkReceive([[maybe_unused]] SceneGraphNode* sgn, [[maybe_u
 bool SceneNode::saveCache(ByteBuffer& outputBuffer) const
 {
     outputBuffer << BYTE_BUFFER_VERSION;
-    if ( _editorComponent != nullptr )
-    {
-        return Attorney::EditorComponentSceneGraphNode::saveCache( *_editorComponent, outputBuffer );
-    }
 
-    return true;
+    const size_t block = outputBuffer.beginBlock();
+    const bool ret = _editorComponent == nullptr ||
+                     Attorney::EditorComponentSceneGraphNode::saveCache( *_editorComponent, outputBuffer );
+    outputBuffer.endBlock( block );
+    return ret;
 }
 
 bool SceneNode::loadCache(ByteBuffer& inputBuffer)
 {
     auto tempVer = decltype(BYTE_BUFFER_VERSION){0};
     inputBuffer >> tempVer;
-    if ( tempVer == BYTE_BUFFER_VERSION )
+    size_t blockEnd = 0u;
+    if ( tempVer != BYTE_BUFFER_VERSION || !inputBuffer.readBlock( blockEnd ) )
     {
-        if ( _editorComponent != nullptr )
-        {
-            return Attorney::EditorComponentSceneGraphNode::loadCache( *_editorComponent, inputBuffer );
-        }
-
-        return true;
+        return false;
     }
 
-    return false;
+    // Some nodes create their editor component late, so it can exist only when saving or only when loading
+    const bool ret = _editorComponent == nullptr || inputBuffer.rpos() == blockEnd ||
+                     Attorney::EditorComponentSceneGraphNode::loadCache( *_editorComponent, inputBuffer );
+    DIVIDE_UNUSED( inputBuffer.rpos( blockEnd ) );
+    return ret;
 }
 
 U8 SceneNode::dirtyFlushMask() const noexcept
@@ -216,6 +217,11 @@ U8 SceneNode::dirtyFlushMaskForEvent( const U8 eventMask ) const noexcept
 
 void SceneNode::flushSceneData( [[maybe_unused]] SceneGraphNode* sgn, [[maybe_unused]] SceneState& sceneState )
 {
+}
+
+CollisionGeometry SceneNode::collisionGeometry() const
+{
+    return {};
 }
 
 bool SceneNode::extractWaterBodyData( [[maybe_unused]] const SceneGraphNode* sgn, [[maybe_unused]] WaterBodyData& dataOut ) const
@@ -249,6 +255,11 @@ void SceneNode::loadFromXML(const XML::Node& pt)
 
     _pendingEditorXML = std::make_unique<XML::Document>();
     _pendingEditorXML->root().appendCopy( block );
+}
+
+bool SceneNode::matchesXML( [[maybe_unused]] const XML::Node& pt ) const
+{
+    return true;
 }
 
 void SceneNode::finishPostLoad()

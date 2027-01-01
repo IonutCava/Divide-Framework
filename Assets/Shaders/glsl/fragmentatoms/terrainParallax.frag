@@ -33,7 +33,7 @@ float mirroredHeight( vec3 coords, vec2 tile, vec2 dx, vec2 dy )
 float climateHeight( int layer, vec2 uv, vec2 uvDx, vec2 uvDy )
 {
     const vec2 factor = CURRENT_TILE_FACTORS[layer];
-    const vec3 coords = vec3( uv * factor, layer );
+    const vec3 coords = vec3( uv * factor, TerrainSlice( layer ) );
     const vec2 dx     = uvDx * factor;
     const vec2 dy     = uvDy * factor;
 #if defined( REDUCE_TEXTURE_TILE_ARTIFACT )
@@ -90,14 +90,27 @@ bool terrainNeedsRay( vec3 eyeWV, float submerged, uint ring )
 }
 
 #if defined( TERRAIN_POM )
+#if defined( SURFACE_RELIEF_SHADOW )
+mat3 g_terrainFrameWV;
+
+vec3 surfaceLightTS( vec3 lightWV )
+{
+    return lightWV * g_terrainFrameWV;
+}
+
+#define SURFACE_SHADOW_MARCH terrainShadow
+#include "surfaceShadow.frag"
+#endif
+
 vec2 marchTerrainUV( vec2 baseUV, vec2 uvDx, vec2 uvDy, vec3 viewTS, float fade )
 {
     const int  MIN_STEPS = 2;
     const int  MAX_STEPS = dvd_ParallaxQuality == 2 ? 5 : 3;
+    const float relief = 0.025f * fade * smoothstep( 0.f, 0.3f, viewTS.z );
     ParallaxRay ray;
     ray._uvBounds  = vec4( 0.f );
     ray._uv        = baseUV;
-    ray._shift     = ParallaxShiftUV( viewTS, vec2( 1.f ), 0.025f * fade * smoothstep( 0.f, 0.3f, viewTS.z ) );
+    ray._shift     = ParallaxShiftUV( viewTS, vec2( 1.f ), relief );
     ray._curvature = vec2( 0.f );
     ray._steps     = ParallaxStepCount( viewTS.z, fade, MIN_STEPS, MAX_STEPS );
     ray._flags     = dvd_ParallaxQuality == 2 ? PARALLAX_FLAG_REFINE : 0u;
@@ -109,7 +122,13 @@ vec2 marchTerrainUV( vec2 baseUV, vec2 uvDx, vec2 uvDy, vec3 viewTS, float fade 
     const float widthUV  = max( strideUV, max( length( uvDx ), length( uvDy ) ) );
     ray._dUVdx = vec2( widthUV, 0.f );
     ray._dUVdy = vec2( 0.f, widthUV );
-    return terrainMarch( ray )._uv;
+    const ParallaxHit hit = terrainMarch( ray );
+#if defined( SURFACE_RELIEF_SHADOW )
+    g_surfaceRay  = ray;
+    g_surfaceHit  = hit;
+    g_reliefScale = relief;
+#endif
+    return hit._uv;
 }
 
 #endif
@@ -118,13 +137,9 @@ vec2 terrainDetailUV( vec2 baseUV, vec2 splatUV, vec3 eyeTS, float submerged, fl
 {
     const vec2 uvDx = dFdx( baseUV );
     const vec2 uvDy = dFdy( baseUV );
-    const int layerCount  = textureSize( texMetalness, 0 ).z;
     for ( int i = 0; i < MAX_TEXTURE_LAYERS; ++i )
     {
-        g_terrainWeights[i] = texture( texOpacityMap, vec3( splatUV, i ) );
-        // An incomplete last splat map has no matching slices for the unused channels.
-        const ivec4 layers = i * 4 + ivec4( 0, 1, 2, 3 );
-        g_terrainWeights[i] *= vec4( lessThan( layers, ivec4( layerCount ) ) );
+        g_terrainWeights[i] = GetBlend( vec3( splatUV, i ) );
     }
     // Outer rings use different tile transforms. Keep their painted weights.
     if ( ring != 0u )

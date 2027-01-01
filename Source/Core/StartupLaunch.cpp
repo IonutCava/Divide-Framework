@@ -3,6 +3,7 @@
 #include "Headers/StartupLaunch.h"
 #include "Headers/Configuration.h"
 #include "Utility/Headers/Localization.h"
+#include "Utility/Headers/XMLNode.h"
 #include "Platform/File/Headers/FileManagement.h"
 
 #include <algorithm>
@@ -271,6 +272,26 @@ namespace Divide::StartupLaunch
         return names;
     }
 
+    std::string ReadIconPath( const XML::Node config )
+    {
+        constexpr std::string_view WHITESPACE = " \t\r\n";
+        const std::string_view text = config.child( "Icon" ).text();
+        const size_t first = text.find_first_not_of( WHITESPACE );
+        if ( first == std::string_view::npos )
+        {
+            return {};
+        }
+        return std::string{ text.substr( first, text.find_last_not_of( WHITESPACE ) - first + 1u ) };
+    }
+
+    void WriteIconPath( const XML::Node config, const std::string_view path )
+    {
+        if ( !path.empty() )
+        {
+            config.ensureChild( "Icon" ).setText( path );
+        }
+    }
+
     SceneDiscovery DiscoverScenes( const std::filesystem::path& projectRoot )
     {
         SceneDiscovery result;
@@ -304,6 +325,10 @@ namespace Divide::StartupLaunch
             else if ( !hasXml )
             {
                 scene._issue = xmlError != FileError::NONE ? "Cannot read " + Utf8Name( xmlName ) + ": " + Names::fileError[to_base( xmlError )] : "Missing " + Utf8Name( xmlName );
+            }
+            else if ( fileIsEmpty( ResourcePath{ scenesRoot / xmlName } ) )
+            {
+                scene._issue = Utf8Name( xmlName ) + " is empty";
             }
             else
             {
