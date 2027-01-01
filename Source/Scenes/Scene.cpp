@@ -2230,7 +2230,6 @@ namespace Divide
     {
         DIVIDE_ASSERT( player != nullptr );
         state()->onPlayerAdd( player->index() );
-        input()->onPlayerAdd( player->index() );
         // Mask in 8 bits: the complement of a wider mask doesn't fit the checked conversion
         const U8 slotBit = to_U8( 1u << player->index() );
         _reservedPlayerSlots &= static_cast<U8>( ~slotBit );
@@ -2256,7 +2255,6 @@ namespace Divide
             _context.editor().onPlayerRemoved( idx, player->getBoundNode()->getGUID() );
         }
 
-        input()->onPlayerRemove( idx );
         state()->onPlayerRemove( idx );
         _sceneGraph->removeNode( player->getBoundNode()->getGUID(), true );
 

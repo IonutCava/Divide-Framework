@@ -304,6 +304,11 @@ namespace Input {
     InputState GetKeyState(U32 deviceIndex, KeyCode key) noexcept;
     InputState GetMouseButtonState(U32 deviceIndex, MouseButton button) noexcept;
 
+    [[nodiscard]] U16 KeyModifierMaskFromSDL( U16 sdlModifiers ) noexcept;
+    [[nodiscard]] U16 CurrentKeyModifierMask() noexcept;
+    /// 0 for a key that is not a modifier
+    [[nodiscard]] U16 KeyModifierForKey( KeyCode key ) noexcept;
+
     }; //namespace Input
 }; //namespace Divide
 #endif //DVD_INPUT_H_
