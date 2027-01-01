@@ -11,6 +11,7 @@
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
+#include "ECS/Systems/Headers/ECSManager.h"
 #include "Editor/Headers/NodeCreator.h"
 #include "Editor/Widgets/DockedWindows/Headers/PropertyWindowEdits.h"
 #include "Environment/Sky/Headers/Sky.h"
@@ -1688,6 +1689,15 @@ namespace Divide
             REQUIRE( store->isLive( SLOT ) );
             CHECK( store->placement( SLOT )._opacity == 0.f );
 
+            TransformComponent* transform = owner->get<TransformComponent>();
+            transform->setScale( VECTOR3_ZERO );
+            graph.GetECSManager().resolveTransformsNow();
+            REQUIRE( transform->getWorldScale() == VECTOR3_ZERO );
+            step( 25u );
+            REQUIRE( store->isLive( SLOT ) );
+
+            transform->setScale( VECTOR3_UNIT );
+            graph.GetECSManager().resolveTransformsNow();
             owner->setFlag( SceneGraphNode::Flags::ACTIVE );
             step( 30u );
             REQUIRE( store->isLive( SLOT ) );

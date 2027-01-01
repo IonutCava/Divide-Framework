@@ -43,8 +43,9 @@ namespace Divide
         }
         if ( !node->hasFlag( SceneGraphNode::Flags::ACTIVE ) )
         {
-            // Hidden, not removed: the decal keeps its age and returns with its owner
+            // Hidden, not removed: the decal keeps its age and returns with its owner, whatever its scale is meanwhile
             worldInOut._opacity = 0.f;
+            return true;
         }
         const mat4<F32>& matrix = transform->getWorldMatrix();
         worldInOut._position = matrix * worldInOut._position;
