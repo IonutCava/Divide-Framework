@@ -75,6 +75,7 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     ~AnimationComponent() override;
 
     void setAnimator(SceneAnimator* animator);
+    void onSimulationRemoved() noexcept { leaveBlendedPose(); }
     void loadFromXML( const XML::Node& pt ) override;
 
     /// Returns false, leaving the current clip playing, if no clip has this name
