@@ -12,10 +12,12 @@
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "ECS/Components/Headers/HeatHazeComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
+#include "ECS/Components/Headers/SelectionComponent.h"
 #include "ECS/Components/Headers/SpotLightComponent.h"
 #include "ECS/Systems/Headers/ECSManager.h"
 #include "Dynamics/Entities/Units/Headers/Player.h"
 #include "Editor/Headers/Editor.h"
+#include "Editor/Headers/NodeCreator.h"
 #include "Environment/Sky/Headers/Sky.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
@@ -256,6 +258,44 @@ namespace Divide
             }
 
             Scene _scene;
+        };
+
+        /// Gets its nodes from the files that a TestScene saved
+        class LoadedScene final : public Scene
+        {
+          public:
+            LoadedScene( PlatformContext& context, Project& project )
+                : Scene( context, project, SceneEntry{ ._name = "SceneStateCacheTest" } )
+            {
+                sceneGraph()->load();
+                sceneGraph()->loadFromXML( ResourcePath{ "assets.xml" } );
+                SceneGraphNode* root = sceneGraph()->getRoot();
+                for ( const XML::SceneNode& node : _xmlSceneGraphRootNode.children )
+                {
+                    loadAsset( node, root, root->saveLocation(), 0u );
+                }
+            }
+
+            ~LoadedScene() override
+            {
+                sceneGraph()->unload();
+            }
+
+            /// Edited position of the node with these names from the root down, or -1 without one
+            [[nodiscard]] I32 state( const std::initializer_list<const char*> path ) const
+            {
+                const SceneGraphNode* node = sceneGraph()->getRoot();
+                for ( const char* name : path )
+                {
+                    node = node->findChild( _ID( name ) );
+                    if ( node == nullptr )
+                    {
+                        return -1;
+                    }
+                }
+                const TransformComponent& transform = *node->get<TransformComponent>();
+                return to_I32( TransformComponentTestAccess::PendingLocalValues( transform )._translation.x );
+            }
         };
 
         /// Runs body( context, project ) with everything a scene without content needs
@@ -1073,6 +1113,91 @@ namespace Divide
         } );
     }
 
+    TEST_CASE( "The select widget switch changes a selected node at once and no other node", "[scene_graph][selection][editor]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            TaskPool& updatePool = context.taskPool( TaskPoolType::HIGH_PRIORITY );
+            REQUIRE( updatePool.init( 1u ) );
+            SCOPE_EXIT
+            {
+                updatePool.shutdown();
+            };
+
+            Scene scene{ context, project, SceneEntry{ ._name = "SelectWidgetTest" } };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+            Attorney::ProjectManagerTestAccess::SetActiveScene( project.parent(), scene );
+
+            const auto addNode = []( SceneGraphNode& parent, const char* name ) -> SceneGraphNode&
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = name;
+                descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<SubMesh>{ name } ) );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) |
+                                            to_base( ComponentType::RENDERING ) | to_base( ComponentType::SELECTION );
+                SceneGraphNode& node = *parent.addChildNode( descriptor );
+                node.get<BoundsComponent>()->setWorldBoundsOverride( CasterBounds( LARGE_CASTER_EXTENT ) );
+                return node;
+            };
+            SceneGraphNode& model = addNode( *graph.getRoot(), "Model" );
+            SceneGraphNode& part  = addNode( model, "Part" );
+
+            const auto selectModel = [&graph, &scene, &model]()
+            {
+                model.setFlag( SceneGraphNode::Flags::SELECTED );
+                graph.GetECSEngine().OnFrameStart();
+                graph.sceneUpdate( Time::MillisecondsToMicroseconds( 16u ), *scene.state() );
+            };
+            const auto showsWidget = []( const SceneGraphNode& node )
+            {
+                return node.get<RenderingComponent>()->renderOptionEnabled( RenderingComponent::RenderOptions::RENDER_SELECTION );
+            };
+
+            const char* name = "Show Select Widget";
+            vector<EditorComponentField>& fields = model.get<SelectionComponent>()->editorComponent().fields();
+            const auto field = std::ranges::find_if( fields, [name]( const EditorComponentField& it ) { return it._name == name; } );
+            REQUIRE( field != fields.end() );
+
+            SECTION( "Selected" )
+            {
+                selectModel();
+                REQUIRE( showsWidget( model ) );
+                REQUIRE( showsWidget( part ) );
+
+                field->set<bool>( false );
+                CHECK_FALSE( showsWidget( model ) );
+                CHECK( showsWidget( part ) );
+                field->set<bool>( true );
+                CHECK( showsWidget( model ) );
+            }
+
+            SECTION( "Selected while the switch is off" )
+            {
+                field->set<bool>( false );
+                selectModel();
+                CHECK_FALSE( showsWidget( model ) );
+                CHECK( showsWidget( part ) );
+
+                field->set<bool>( true );
+                CHECK( showsWidget( model ) );
+            }
+
+            SECTION( "Not selected" )
+            {
+                field->set<bool>( false );
+                CHECK_FALSE( showsWidget( model ) );
+                field->set<bool>( true );
+                CHECK_FALSE( showsWidget( model ) );
+                CHECK_FALSE( showsWidget( part ) );
+            }
+        } );
+    }
+
     TEST_CASE( "A visit below a node takes parents first and can skip a branch or stop", "[scene_graph]" )
     {
         WithProject( []( PlatformContext& context, Project& project )
@@ -1584,6 +1709,37 @@ namespace Divide
             REQUIRE( nextScene.state( first ) == ( isOneFile ? 6 : ownFileState ) );
             nextScene.load( state );
             CHECK( nextScene.state( first ) == 5 );
+        } );
+    }
+
+    TEST_CASE( "A node renamed by a move comes back from the scene's files", "[scene_graph][scene_save][editor]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            context.networking()._client = std::make_unique<Networking::Client>();
+            const TestNode description{ "ROOT", 0, false, {
+                { "A", 1 },
+                { "A_B", 2, false, { { "C", 3 } } },
+                { "B_C", 4, false, { { "Child", 5 } } }
+            } };
+            SceneFiles files{ context, project };
+            TestScene scene{ context, project, description };
+            REQUIRE( files.save( scene ) );
+
+            SceneGraphNode& moved = scene.node( { 2u } );
+            moved.setParent( &scene.node( { 0u } ) );
+            NodeCreator::SeparateSavedFiles( *moved.sceneGraph(), moved );
+            scene.edit( { 0u, 0u }, 6 );
+            REQUIRE( files.save( scene ) );
+
+            const LoadedScene loaded{ context, project };
+            CHECK( loaded.state( { "A" } ) == 1 );
+            CHECK( loaded.state( { "A_B" } ) == 2 );
+            CHECK( loaded.state( { "A_B", "C" } ) == 3 );
+            CHECK( loaded.state( { "A", "B_C 2" } ) == 6 );
+            CHECK( loaded.state( { "A", "B_C 2", "Child" } ) == 5 );
+            CHECK( loaded.state( { "B_C" } ) == -1 );
+            CHECK( loaded.sceneGraph()->getTotalNodeCount() == 6u );
         } );
     }
 

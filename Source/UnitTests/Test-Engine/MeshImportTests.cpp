@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
+#include "UnitTests/Test-Platform/TemporaryDirectory.h"
 #include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
 #include "Core/Headers/Application.h"
 #include "Core/Headers/ByteBuffer.h"
@@ -672,14 +673,8 @@ namespace Divide
     TEST_CASE( "Model source hashes follow every recorded file", "[mesh_import][cooked_assets]" )
     {
         platformInitRunListener::PlatformInit();
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() / ("divide-model-hash-" + std::to_string( suffix ));
-        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( ResourcePath{ directory } );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-model-hash" };
+        const std::filesystem::path directory = temporary._path.fileSystemPath();
         const auto write = [&]( const char* name, const std::string_view text )
         {
             REQUIRE( writeFile( ResourcePath{ directory }, name, text.data(), text.size(), FileType::BINARY ) == FileError::NONE );
@@ -723,14 +718,8 @@ namespace Divide
     {
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const ResourcePath texturesRoot = getTemporaryDirectory() / ResourcePath{ "divide-tex-fallback-" + std::to_string( suffix ) };
-        REQUIRE( createDirectory( texturesRoot ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( texturesRoot );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-tex-fallback" };
+        const ResourcePath& texturesRoot = temporary._path;
 
         const ResourcePath previousTextures = Paths::g_texturesLocation;
         Paths::g_texturesLocation = texturesRoot;
@@ -793,14 +782,9 @@ namespace Divide
     TEST_CASE( "Backup texture extensions keep the authored folder", "[mesh_import][cooked_assets]" )
     {
         platformInitRunListener::PlatformInit();
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const ResourcePath texturesRoot = getTemporaryDirectory() / ResourcePath{ "divide-tex-backup-" + std::to_string( suffix ) };
+        const TemporaryDirectory temporary{ "divide-tex-backup" };
+        const ResourcePath& texturesRoot = temporary._path;
         REQUIRE( createDirectory( texturesRoot / "nested" ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( texturesRoot );
-            DIVIDE_UNUSED( removeError );
-        };
 
         const ResourcePath previousTextures = Paths::g_texturesLocation;
         Paths::g_texturesLocation = texturesRoot;
@@ -828,14 +812,8 @@ namespace Divide
     {
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const ResourcePath texturesRoot = getTemporaryDirectory() / ResourcePath{ "divide-tex-conflict-" + std::to_string( suffix ) };
-        REQUIRE( createDirectory( texturesRoot ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( texturesRoot );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-tex-conflict" };
+        const ResourcePath& texturesRoot = temporary._path;
 
         const ResourcePath previousTextures = Paths::g_texturesLocation;
         Paths::g_texturesLocation = texturesRoot;
@@ -948,14 +926,8 @@ namespace Divide
     {
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const ResourcePath texturesRoot = getTemporaryDirectory() / ResourcePath{ "divide-tex-hash0-" + std::to_string( suffix ) };
-        REQUIRE( createDirectory( texturesRoot ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( texturesRoot );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-tex-hash0" };
+        const ResourcePath& texturesRoot = temporary._path;
 
         const ResourcePath previousTextures = Paths::g_texturesLocation;
         Paths::g_texturesLocation = texturesRoot;
@@ -1123,14 +1095,8 @@ namespace Divide
     TEST_CASE( "A geometry cache is rejected when its sources changed or its animation cache is missing", "[mesh_import][cooked_assets]" )
     {
         platformInitRunListener::PlatformInit();
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() / ("divide-geometry-cache-" + std::to_string( suffix ));
-        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( ResourcePath{ directory } );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-geometry-cache" };
+        const std::filesystem::path directory = temporary._path.fileSystemPath();
         const auto write = [&]( const char* name, const std::string_view text )
         {
             REQUIRE( writeFile( ResourcePath{ directory }, name, text.data(), text.size(), FileType::BINARY ) == FileError::NONE );
@@ -1751,26 +1717,6 @@ namespace Divide
 
     namespace
     {
-        /// A uniquely named folder under the system temp directory, removed with everything in it
-        struct ScopedImportDirectory
-        {
-            ScopedImportDirectory()
-                : _path( getTemporaryDirectory() / Util::StringFormat( "divide-mesh-import-{}", std::chrono::steady_clock::now().time_since_epoch().count() ) )
-            {
-                REQUIRE( createDirectory( _path ) == FileError::NONE );
-            }
-
-            ~ScopedImportDirectory()
-            {
-                CHECK( removeDirectory( _path ) == FileError::NONE );
-            }
-
-            ScopedImportDirectory( const ScopedImportDirectory& ) = delete;
-            ScopedImportDirectory& operator=( const ScopedImportDirectory& ) = delete;
-
-            ResourcePath _path;
-        };
-
         void WriteTestFile( const ResourcePath& directory, const std::string_view name, const std::span<const Byte> content )
         {
             REQUIRE( createDirectory( directory ) == FileError::NONE );
@@ -1815,7 +1761,7 @@ namespace Divide
     {
         using namespace DVDConverter::detail;
 
-        const ScopedImportDirectory directory;
+        const TemporaryDirectory directory{ "divide-mesh-import" };
         const ResourcePath modelDirectory = directory._path / "Model" / "glTF";
         WriteTestFile( modelDirectory, "base.png", g_pngBytes );
         WriteTestFile( modelDirectory / "images", "with space.png", g_pngBytes );
@@ -1873,7 +1819,7 @@ namespace Divide
     {
         using namespace DVDConverter::detail;
 
-        const ScopedImportDirectory directory;
+        const TemporaryDirectory directory{ "divide-mesh-import" };
 
         aiScene scene;
         scene.mNumTextures = 2u;
@@ -2090,7 +2036,7 @@ namespace Divide
 
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
-        const ScopedImportDirectory directory;
+        const TemporaryDirectory directory{ "divide-mesh-import" };
         WriteTestFile( directory._path, "strength.png", g_pngBytes );
 
         aiScene scene{};
@@ -2705,15 +2651,8 @@ namespace Divide
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
 
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const ResourcePath cacheDir = getTemporaryDirectory() /
-                                      Util::StringFormat( "divide-mesh-cache-identity-{}", suffix );
-        REQUIRE( createDirectory( cacheDir ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( cacheDir );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-mesh-cache-identity" };
+        const ResourcePath& cacheDir = temporary._path;
 
         Application app;
         Kernel kernel{ EngineCommandLine{}, app };
@@ -2789,15 +2728,8 @@ namespace Divide
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
 
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const ResourcePath cacheDir = getTemporaryDirectory() /
-                                      Util::StringFormat( "divide-mesh-anim-cache-{}", suffix );
-        REQUIRE( createDirectory( cacheDir ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( cacheDir );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-mesh-anim-cache" };
+        const ResourcePath& cacheDir = temporary._path;
 
         const ResourcePath modelPath{ "Assets/Models" };
         const Str<256> modelName{ "animated.fbx" };

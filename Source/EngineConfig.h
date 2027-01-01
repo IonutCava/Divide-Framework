@@ -163,6 +163,7 @@ namespace OpenGL
 
 namespace Shaders
 {
+    constexpr size_t MAX_ACTIVE_GL_PRELINKS = 4u; ///< Debug view programs that the OpenGL driver links at once
     /// Shader cache variant folders kept per build type and backend: the one in use plus the most recently used others
     constexpr size_t MAX_CACHE_VARIANTS = 4u;
     /// A folder used more recently than this is never pruned, so another running instance keeps the folder it is using
@@ -612,6 +613,34 @@ namespace SmokeCapture
     /// Presents per [PerfMetrics] sceneGraph line in perf mode
     constexpr U32 SCENE_GRAPH_STATS_INTERVAL_PRESENTS = 8u;
 } // namespace SmokeCapture
+
+namespace Input
+{
+    constexpr I16 AXIS_DEADZONE = 8000; ///< Sent with every joystick and gamepad axis event
+} // namespace Input
+
+namespace InputRecording
+{
+    constexpr size_t MAX_EVENTS = 65536u; ///< 3 MiB, allocated when recording starts
+    constexpr size_t MAX_RELEASE_EVENTS = 256u + 8u; ///< One per key code and mouse button
+    constexpr size_t MAX_EVENT_TEXT_BYTES = 192u; ///< One event's line at its widest plus the wait line before it
+    /// A full recording, every event at its widest, stays below this
+    constexpr size_t MAX_SCRIPT_BYTES = ( MAX_EVENTS + MAX_RELEASE_EVENTS + 64u ) * MAX_EVENT_TEXT_BYTES;
+    constexpr size_t MAX_SCRIPT_OPS = 262144u; ///< After expanding repeat blocks and look moves
+    /// Bounds expansion that adds no ops, such as empty repeat bodies
+    constexpr size_t MAX_EXPANSION_STEPS = 4u * MAX_SCRIPT_OPS;
+    constexpr size_t EXPANSION_BYTES_PER_STEP = 64u; ///< A long line in a repeat block costs a step for each of these
+    constexpr size_t MAX_REPEAT_DEPTH = 8u;
+    constexpr U32 MAX_REPEAT_COUNT = 10000u;
+    constexpr U32 MAX_WAIT_SECONDS = 3600u;
+    constexpr I32 MAX_WHEEL_TICKS = 2147483; ///< The amount in thousandths fits an I32
+    constexpr I64 MAX_LOOK_COUNTS = 1'000'000; ///< Per 'look' line and axis
+    constexpr U32 MAX_RECORDING_NAME_SUFFIX = 99u; ///< For recordings started in the same second
+    constexpr const char* HOTKEY_KEY_NAME = "F9"; ///< SDL key name
+    constexpr bool HOTKEY_NEEDS_CTRL = true;
+    constexpr bool HOTKEY_NEEDS_SHIFT = true;
+    constexpr bool HOTKEY_NEEDS_ALT = false;
+} // namespace InputRecording
 
 namespace Startup
 {
@@ -1079,6 +1108,8 @@ namespace DayNight {
     /// The day/night cycle moves the sun in steps of this size, about a 25th of the sun's disc: too small to see, but large enough
     /// that a scene at real-time speed redraws its cached shadows only every 5 seconds
     constexpr F32 SUN_STEP_DEGREES = 0.02f;
+    constexpr D64 SECONDS_PER_DAY = 86400.0;
+    constexpr F32 CLOCK_JUMP_SECONDS = 60.f; ///< A clock set from outside that moves further than this in one update has jumped
 
     constexpr F32 SKY_LIGHT_SUN_STEP_DEGREES = 3.f;       ///< Sun movement between two sky light captures
     constexpr F32 SKY_LIGHT_LOW_SUN_STEP_DEGREES = 0.5f;  ///< The same, between the two altitudes below
