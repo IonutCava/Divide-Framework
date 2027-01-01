@@ -791,8 +791,7 @@ namespace Divide
                     }
                     else if ( processField( field ) && !field._readOnly )
                     {
-                        Attorney::EditorComponentEditor::onChanged( *comp, field );
-                        sceneChanged = true;
+                        sceneChanged = Attorney::EditorComponentEditor::OnChanged( *comp, field ) || sceneChanged;
                     }
                     ImGui::Spacing();
                 }
@@ -1330,46 +1329,37 @@ namespace Divide
                 printFieldName();
                 const U32 entryStart = to_U32( field._range.offset );
                 const U32 entryCount = to_U32( field._range.count );
-                static UndoEntry<I32> typeUndo = {};
                 if ( entryCount > 0u && entryStart <= entryCount )
                 {
                     ImGui::PushID( field._name.c_str() );
 
-                    const U32 crtMode = field.get<U32>();
-                    ret = Util::BeginCombo( "", field.getDisplayName( crtMode ) );
-                    if ( ret )
+                    const U32 current = field.get<U32>();
+                    if ( Util::BeginCombo( "", field.getDisplayName( current ) ) )
                     {
+                        std::optional<U32> selection{};
                         for ( U32 n = entryStart; n < entryCount; ++n )
                         {
-                            const bool isSelected = crtMode == n;
-                            if ( ImGui::Selectable( field.getDisplayName( n ), isSelected ) )
+                            const bool isSelected = current == n;
+                            ImGui::PushID( to_I32( n ) );
+                            if ( ImGui::Selectable( "", isSelected ) )
                             {
-                                if ( field._onUndoRedo )
-                                {
-                                    Util::RegisterFieldUndo( _parent, field, field._name.c_str(), crtMode, n );
-                                }
-                                else
-                                {
-                                    typeUndo._type = PushConstantType::UINT;
-                                    typeUndo._name = LOCALE_TEXT( "EDITOR_PROP_UNDO_DROPDOWN" );
-                                    typeUndo._oldVal = crtMode;
-                                    typeUndo._newVal = n;
-                                    typeUndo._dataSetter = [&field]( const U32& data )
-                                    {
-                                        field.set( data );
-                                    };
-                                    _context.editor().registerUndoEntry( typeUndo );
-                                }
-
-                                field.set( n );
-                                break;
+                                selection = n;
                             }
                             if ( isSelected )
                             {
                                 ImGui::SetItemDefaultFocus();
                             }
+                            ImGui::SameLine( 0.f, 0.f );
+                            ImGui::TextUnformatted( field.getDisplayName( n ) ); // A name can contain ##
+                            ImGui::PopID();
                         }
                         ImGui::EndCombo();
+
+                        const auto registerUndo = [this, &field]( const U32 previous, const U32 selected )
+                        {
+                            Util::RegisterFieldUndo( _parent, field, field._name.c_str(), previous, selected );
+                        };
+                        ret = ApplyDropdownSelection( field, current, selection, registerUndo );
                     }
                     ImGui::PopID();
                 }
