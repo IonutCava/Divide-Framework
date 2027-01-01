@@ -1124,6 +1124,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/SceneSelectionTests.cpp
                         UnitTests/Test-Engine/SavedStateSettingTests.cpp
                         UnitTests/Test-Engine/SceneFogTests.cpp
+                        UnitTests/Test-Engine/SceneReflectionTests.cpp
                         UnitTests/Test-Engine/CameraFoVTests.cpp
                         UnitTests/Test-Engine/CameraTargetTests.cpp
                         UnitTests/Test-Engine/CameraTrackTests.cpp

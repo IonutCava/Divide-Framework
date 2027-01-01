@@ -35,6 +35,7 @@
 
 #include "Scenes/Headers/SceneComponent.h"
 #include "Physics/Headers/PhysicsSceneSettings.h"
+#include "Platform/Video/Headers/RenderAPIEnums.h"
 #include "Rendering/PostFX/Headers/ToneMapSettings.h"
 #include "Rendering/PostFX/Headers/ScreenSpaceShadowSettings.h"
 #include "Rendering/PostFX/Headers/ViewEffects.h"
@@ -109,6 +110,25 @@ void SaveSceneNightFogColour( const XML::Node& sceneTree, const std::optional<FC
 [[nodiscard]] bool LoadSavedStateEnabled( const XML::Node& sceneTree );
 void SaveSavedStateEnabled( const XML::Node& sceneTree, bool enabled );
 
+/// A scene's overrides of `Configuration::rendering.reflection` for planar reflections. An empty field inherits the global value.
+struct SceneReflectionSettings
+{
+    std::optional<bool> _includeDynamicObjects;
+
+    /// Cube captures always use the global value. They are cached, so a moving object could stay in one after it has left.
+    [[nodiscard]] bool includeDynamicObjects( const bool globalValue, const ReflectorType reflector ) const noexcept
+    {
+        return reflector == ReflectorType::PLANAR ? _includeDynamicObjects.value_or( globalValue ) : globalValue;
+    }
+
+    bool operator==( const SceneReflectionSettings& ) const = default;
+};
+
+/// Reads a scene's `<reflection>`. Invalid fields are left empty, so they inherit the global value.
+[[nodiscard]] SceneReflectionSettings LoadSceneReflectionSettings( const XML::Node& sceneTree );
+/// Writes only the fields the scene sets, and removes `<reflection>` when it sets none.
+void SaveSceneReflectionSettings( const XML::Node& sceneTree, const SceneReflectionSettings& settings );
+
 class Scene;
 class LightPool;
 class RenderPass;
@@ -159,6 +179,7 @@ class SceneRenderState : public SceneComponent {
     PROPERTY_RW(std::optional<FColour3>, nightFogColour);
     PROPERTY_RW(SceneToneMapSettings, toneMapSettings);
     PROPERTY_RW(SceneScreenSpaceShadowSettings, screenSpaceShadowSettings);
+    PROPERTY_RW(SceneReflectionSettings, reflectionSettings);
     PROPERTY_RW(I64, singleNodeRenderGUID, -1);
     [[nodiscard]] vec4<U16>& lodThresholds() noexcept { return _lodThresholds; }
     [[nodiscard]] vec4<U16> lodThresholds(RenderStage stage = RenderStage::DISPLAY) const noexcept;
