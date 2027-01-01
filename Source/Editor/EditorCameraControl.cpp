@@ -85,6 +85,38 @@ namespace Divide
         {
             return Angle::to_RADIANS( camera.snapshot()._fov ) * 0.5f;
         }
+
+        /// Grows with the distance, or rounding would close the gap between two distant planes
+        [[nodiscard]] F32 MinClipRange( const F32 plane ) noexcept
+        {
+            return MIN_CLIP_RANGE * std::max( std::abs( plane ), 1.f );
+        }
+
+        void SetZPlanes( Camera& camera, const float2 zPlanes )
+        {
+            const CameraSnapshot& snapshot = camera.snapshot();
+            if ( snapshot._isOrthoCamera )
+            {
+                camera.setProjection( camera.orthoRect(), zPlanes );
+            }
+            else
+            {
+                camera.setProjection( snapshot._aspectRatio, snapshot._fov, zPlanes );
+            }
+        }
+
+        void WriteLens( Camera& camera, const CameraLensField field, const F32 value )
+        {
+            const float2 zPlanes = camera.snapshot()._zPlanes;
+            switch ( field )
+            {
+                case CameraLensField::ASPECT_RATIO: camera.setAspectRatio( value ); break;
+                case CameraLensField::VERTICAL_FOV: camera.setVerticalFoV( Angle::DEGREES_F{ value } ); break;
+                case CameraLensField::NEAR_PLANE:   SetZPlanes( camera, { value, zPlanes.max } ); break;
+                case CameraLensField::FAR_PLANE:    SetZPlanes( camera, { zPlanes.min, value } ); break;
+                default: DIVIDE_UNEXPECTED_CALL(); break;
+            }
+        }
     }
 
     bool EditorCameraControl::IsFlyKey( const Input::KeyCode key ) noexcept
@@ -266,5 +298,96 @@ namespace Divide
         overview.fromBoundingBox( bounds );
         overview._sphere.radius = std::min( overview._sphere.radius, MAX_OVERVIEW_RADIUS );
         return overview;
+    }
+
+    float2 CameraLensLimits( const CameraLensField field, const CameraSnapshot& snapshot ) noexcept
+    {
+        const float2 zPlanes = snapshot._zPlanes;
+        switch ( field )
+        {
+            case CameraLensField::ASPECT_RATIO: return { MIN_ASPECT_RATIO, MAX_ASPECT_RATIO };
+            case CameraLensField::VERTICAL_FOV: return { MIN_VERTICAL_FOV_DEGREES, MAX_VERTICAL_FOV_DEGREES };
+            case CameraLensField::NEAR_PLANE:
+            {
+                const F32 farPlane     = std::min( zPlanes.max, MAX_FAR_PLANE );
+                const F32 maxNearPlane = farPlane - MinClipRange( farPlane );
+                // An orthographic view may start behind the camera
+                const F32 minNearPlane = snapshot._isOrthoCamera ? -MAX_FAR_PLANE : Camera::s_minNearZ;
+                if ( minNearPlane > maxNearPlane )
+                {
+                    return { zPlanes.min, zPlanes.min }; // No room for another value
+                }
+                return { minNearPlane, maxNearPlane };
+            }
+            case CameraLensField::FAR_PLANE:
+            {
+                // Leaves room for the lowest near plane of a perspective view
+                const F32 nearPlane   = snapshot._isOrthoCamera ? zPlanes.min
+                                                                : std::max( zPlanes.min, Camera::s_minNearZ );
+                const F32 minFarPlane = nearPlane + MinClipRange( nearPlane );
+                if ( minFarPlane > MAX_FAR_PLANE )
+                {
+                    return { zPlanes.max, zPlanes.max }; // No room for another value
+                }
+                return { minFarPlane, MAX_FAR_PLANE };
+            }
+            default: break;
+        }
+
+        DIVIDE_UNEXPECTED_CALL();
+    }
+
+    F32 CameraLens( const Camera& camera, const CameraLensField field ) noexcept
+    {
+        const CameraSnapshot& snapshot = camera.snapshot();
+        switch ( field )
+        {
+            case CameraLensField::ASPECT_RATIO: return snapshot._aspectRatio;
+            case CameraLensField::VERTICAL_FOV: return snapshot._fov.value;
+            case CameraLensField::NEAR_PLANE:   return snapshot._zPlanes.min;
+            case CameraLensField::FAR_PLANE:    return snapshot._zPlanes.max;
+            default: break;
+        }
+
+        DIVIDE_UNEXPECTED_CALL();
+    }
+
+    void SetCameraLens( Camera& camera, const CameraLensField field, const F32 value )
+    {
+        const float2 limits  = CameraLensLimits( field, camera.snapshot() );
+        const F32    clamped = CLAMPED( value, limits.min, limits.max );
+        if ( clamped != CameraLens( camera, field ) )
+        {
+            WriteLens( camera, field, clamped ); // Rebuilds the projection, also one that was set as a matrix
+        }
+    }
+
+    void RestoreCameraLens( Camera& camera, const CameraLensField field, const F32 value )
+    {
+        const CameraSnapshot& snapshot = camera.snapshot();
+        const float2          zPlanes  = snapshot._zPlanes;
+
+        const bool needsPositive  = !snapshot._isOrthoCamera;
+        const bool isBadNearPlane = value >= zPlanes.max || ( needsPositive && value <= 0.f );
+        const bool isBadFarPlane  = value <= zPlanes.min;
+        if ( ( field == CameraLensField::NEAR_PLANE && isBadNearPlane ) ||
+             ( field == CameraLensField::FAR_PLANE && isBadFarPlane ) )
+        {
+            SetCameraLens( camera, field, value );
+            return;
+        }
+        WriteLens( camera, field, value );
+    }
+
+    void SetCameraOrthoRect( Camera& camera, const float4& rect )
+    {
+        const auto isUsable = []( const F32 extent )
+        {
+            return std::isfinite( extent ) && std::abs( extent ) >= std::numeric_limits<F32>::min();
+        };
+        if ( isUsable( rect.right - rect.left ) && isUsable( rect.top - rect.bottom ) )
+        {
+            camera.setProjection( rect, camera.snapshot()._zPlanes );
+        }
     }
 } //namespace Divide

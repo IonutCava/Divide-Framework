@@ -226,6 +226,7 @@ namespace Divide
             /// Slope rising towards +Z, in degrees (a rotation about the world X axis)
             F32 _pitchDegrees = 0.f;
             bool _dynamic = false;
+            bool _nonBlocking = false; ///< Puts a dynamic box on the non-blocking layer
         };
 
         struct CharacterProbeSetup
