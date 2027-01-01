@@ -190,6 +190,7 @@ class Material final : public CachedResource {
         PROPERTY_RW(F32, roughness, 0.5f);
         PROPERTY_RW(F32, occlusion, 1.0f);
         PROPERTY_RW(F32, parallaxFactor, 1.0f);
+        PROPERTY_R( bool, parallaxSelfShadow, false );
         /// glTF normalTexture.scale: multiplies the X and Y of the sampled tangent-space normal
         PROPERTY_RW(F32, normalScale, 1.0f);
         /// glTF occlusionTexture.strength: occlusion = 1 + strength * (texture - 1)
@@ -275,6 +276,7 @@ class Material final : public CachedResource {
         void useAlphaDiscard(bool state) noexcept;
         void alphaTested(bool state) noexcept;
         void alphaModeFromContent(bool state) noexcept;
+        void parallaxSelfShadow( bool state ) noexcept;
         void specularAntiAliasing(bool state) noexcept;
         void roughReflections(bool state) noexcept;
         void multipliesByVertexColour(bool state) noexcept;
