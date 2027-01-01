@@ -29,7 +29,6 @@
 #include "Managers/Headers/ProjectManager.h"
 #include "Managers/Headers/RenderPassManager.h"
 #include "Platform/Video/Headers/GFXDevice.h"
-#include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/Video/Headers/IMPrimitive.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
@@ -428,7 +427,7 @@ void WarScene::postLoadMainThread() {
     Camera::GetUtilityCamera(Camera::UtilityCamera::DEFAULT)->setOrientation(orientation);
     Camera::GetUtilityCamera(Camera::UtilityCamera::DEFAULT)->setHorizontalFoV(110);
 
-    const vec2<U16> screenResolution = _context.gfx().renderTargetPool().getRenderTarget(RenderTargetNames::SCREEN)->getResolution();
+    const vec2<U16> screenResolution = _context.gfx().renderingResolution();
     const Rect<U16> targetRenderViewport = { 0u, 0u, screenResolution.width, screenResolution.height };
 
     GUIButton* btn = _GUI->addButton("Simulate",
