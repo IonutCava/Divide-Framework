@@ -1010,13 +1010,20 @@ namespace Divide {
 
         for ( const I64 guid : removal._nodeGUIDs )
         {
-            if ( const SceneGraphNode* lostNode = NodeCreator::FindLostNode( *resolveNode( guid ) ) )
+            for ( const SceneGraphNode* lostNode : NodeCreator::FindLostNodes( *resolveNode( guid ) ) )
             {
-                _lostNodeName     = lostNode->name();
-                _removalToConfirm = MOV( removal );
-                _descriptor.focusOnFirstDraw = true; // This window draws the dialog
-                return true;
+                if ( removal._lostGUIDs.empty() )
+                {
+                    _lostNodeName = lostNode->name();
+                }
+                removal._lostGUIDs.push_back( lostNode->getGUID() );
             }
+        }
+        if ( !removal._lostGUIDs.empty() )
+        {
+            _removalToConfirm = MOV( removal );
+            _descriptor.focusOnFirstDraw = true; // This window draws the dialog
+            return true;
         }
         Attorney::EditorGeneralWidget::nodeCreator( _parent ).remove( removal );
         return true;

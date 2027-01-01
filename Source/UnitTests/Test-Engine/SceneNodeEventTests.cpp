@@ -40,6 +40,7 @@
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 #include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
+#include "UnitTests/Test-Engine/SceneGraphTestAccess.h"
 #include "UnitTests/Test-Engine/TransformTestHelpers.h"
 
 #include <array>
@@ -50,27 +51,6 @@ namespace Divide
 {
     namespace Attorney
     {
-        class SceneGraphTestAccess
-        {
-          public:
-            /// Other frame listeners, such as the graphics device, need more than these tests set up
-            [[nodiscard]] static bool FrameEnded( Divide::SceneGraph& graph ) { return graph.frameEnded( FrameEvent{} ); }
-
-            /// Nodes whose events the next update delivers
-            [[nodiscard]] static vector<const SceneGraphNode*> NodesWithEvents( const Divide::SceneGraph& graph )
-            {
-                return { graph._nodeEventQueue.begin(), graph._nodeEventQueue.end() };
-            }
-
-            /// Collisions found for a spatial change of the node
-            [[nodiscard]] static size_t CollisionsAfterMove( Divide::SceneGraph& graph, const SceneGraphNode& node )
-            {
-                graph._intersectionsCache.resize( 0 );
-                graph.onNodeSpatialChange( node );
-                return std::exchange( graph._intersectionsCache, {} ).size();
-            }
-        };
-
         class RenderingCompPlanarTestAccess
         {
           public:
@@ -1461,6 +1441,11 @@ namespace Divide
                 CHECK( NodeCreator::IsNameTaken( graph, *parent, "b_c" ) );
                 CHECK_FALSE( NodeCreator::IsNameTaken( graph, *parent, "B_C 2" ) );
                 CHECK_FALSE( NodeCreator::IsNameTaken( graph, *otherParent, "B_C" ) );
+
+                addNode( root, "\xC3\x89" ); // E with an acute accent
+                CHECK( NodeCreator::IsNameTaken( graph, root, "\xC3\xA9" ) );
+                addNode( *otherParent, "\xC3\x89tage" );
+                CHECK( NodeCreator::IsNameTaken( graph, *parent, "b_\xC3\xA9tage" ) );
             }
 
             SECTION( "Only nodes whose file was taken in the meantime come back under a new name" )
@@ -1692,9 +1677,17 @@ namespace Divide
             addNode( *lamp, "Moth", 5.f, false );
             addNode( *street, "Bench", 6.f );
             REQUIRE( list( list, *street ) == "Street:1(Lamp:2 Lamp:3(Bulb:4 Moth:5) Bench:6)" );
-            const SceneGraphNode* lostNode = NodeCreator::FindLostNode( *street );
-            REQUIRE( lostNode != nullptr );
-            CHECK( lostNode->name() == "Moth" );
+            const auto lostNames = []( const SceneGraphNode& node )
+            {
+                string ret;
+                for ( const SceneGraphNode* lostNode : NodeCreator::FindLostNodes( node ) )
+                {
+                    ret += lostNode->name().c_str();
+                    ret += ' ';
+                }
+                return ret;
+            };
+            CHECK( lostNames( *street ) == "Moth " );
 
             const I64 streetGUID = street->getGUID();
             const I64 lampGUID   = lamp->getGUID();
@@ -1714,7 +1707,7 @@ namespace Divide
                 REQUIRE( restored != nullptr );
                 CHECK( restored->parent() == &root );
                 CHECK( list( list, *restored ) == "Street:1(Lamp:2 Lamp:3(Bulb:4) Bench:6)" );
-                CHECK( NodeCreator::FindLostNode( *restored ) == nullptr );
+                CHECK( lostNames( *restored ).empty() );
             }
 
             // A sky and a terrain add their own parts again. Nothing brings back a player, or parts that were moved to another node
@@ -1736,22 +1729,22 @@ namespace Divide
             SceneGraphNode* geometry = addTyped( *sky, geometryNode, "Geometry", false, ComponentType::TRANSFORM );
             SceneGraphNode* plants   = addTyped( *terrain, vegetationNode, "Vegetation", false, ComponentType::TRANSFORM );
             SceneGraphNode* chunk    = addTyped( *plants, chunkNode, "Chunk", false, ComponentType::TRANSFORM );
-            CHECK( NodeCreator::FindLostNode( *sky ) == nullptr );
-            CHECK( NodeCreator::FindLostNode( *terrain ) == nullptr );
-            CHECK( NodeCreator::FindLostNode( *geometry ) == geometry );
+            CHECK( lostNames( *sky ).empty() );
+            CHECK( lostNames( *terrain ).empty() );
+            CHECK( lostNames( *geometry ) == "Geometry " );
 
             SceneGraphNode* player = addTyped( *terrain, playerNode, "Player", false, ComponentType::UNIT );
-            CHECK( NodeCreator::FindLostNode( *terrain ) == player );
+            CHECK( lostNames( *terrain ) == "Player " );
             player->setParent( sky );
-            CHECK( NodeCreator::FindLostNode( *terrain ) == nullptr );
+            CHECK( lostNames( *terrain ).empty() );
             chunk->setParent( geometry );
-            CHECK( NodeCreator::FindLostNode( *sky ) == chunk );
+            CHECK( lostNames( *sky ) == "Chunk Player " );
             chunk->setParent( plants );
-            const SceneGraphNode* nest = addNode( *geometry, "Nest", 2.f );
-            CHECK( NodeCreator::FindLostNode( *sky ) == nest );
+            addNode( *geometry, "Nest", 2.f );
+            CHECK( lostNames( *sky ) == "Nest Player " );
             geometry->setParent( terrain );
-            CHECK( NodeCreator::FindLostNode( *sky ) == player );
-            CHECK( NodeCreator::FindLostNode( *terrain ) == geometry );
+            CHECK( lostNames( *sky ) == "Player " );
+            CHECK( lostNames( *terrain ) == "Geometry Nest " );
         } );
     }
 

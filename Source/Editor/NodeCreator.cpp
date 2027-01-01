@@ -86,7 +86,7 @@ namespace Divide
             }
         }
 
-        [[nodiscard]] const SceneGraphNode* FindLostChild( const SceneGraphNode& node, const bool isSaved )
+        void CollectLostChildren( const SceneGraphNode& node, const bool isSaved, vector<const SceneGraphNode*>& lostOut )
         {
             const SceneGraphNode::ChildContainer& children = node.getChildren();
             SharedLock<SharedMutex> r_lock( children._lock );
@@ -96,14 +96,10 @@ namespace Divide
                 const bool childIsSaved = isSaved && child->serialize() && !child->simulationSpawned();
                 if ( !childIsSaved && !IsOwnPart( *child ) )
                 {
-                    return child;
+                    lostOut.push_back( child );
                 }
-                if ( const SceneGraphNode* lostNode = FindLostChild( *child, childIsSaved ) )
-                {
-                    return lostNode;
-                }
+                CollectLostChildren( *child, childIsSaved, lostOut );
             }
-            return nullptr;
         }
 
         void MakeSubmeshesSolid( const SceneGraphNode& node )
@@ -179,10 +175,17 @@ namespace Divide
             return false;
         }
 
-        /// File names ignore case on some systems. Those of generated nodes are always unique
+        /// File names ignore case on some systems, so node names do too
+        [[nodiscard]] bool IsSameName( const string& lhs, const string& rhs )
+        {
+            constexpr FileNameLess less{};
+            return !less( lhs, rhs ) && !less( rhs, lhs );
+        }
+
+        /// The file names of generated nodes are always unique
         [[nodiscard]] bool IsSavedAs( const SceneGraphNode& node, const string& fileName )
         {
-            return !node.generated() && Util::CompareIgnoreCase( node.saveFileName(), fileName );
+            return !node.generated() && IsSameName( node.saveFileName(), fileName );
         }
 
         [[nodiscard]] SceneGraphNode* FindRestored( const SceneGraphNode& parent, const XML::SceneNode& captured )
@@ -300,12 +303,6 @@ namespace Divide
             ForEachChild( parent, {}, renamePart );
         }
 
-        [[nodiscard]] bool IsSameFile( const string& lhs, const string& rhs )
-        {
-            constexpr FileNameLess less{};
-            return !less( lhs, rhs ) && !less( rhs, lhs );
-        }
-
         /// Whether another node has the file that would save the node, or a part of it if it is a model
         [[nodiscard]] bool HasTakenFile( const SceneGraphNode& node,
                                          const NodeSaveLocation& location,
@@ -324,7 +321,7 @@ namespace Divide
                 const NodeSaveLocation partLocation = child.generated() ? childLocation
                                                                         : location.child( name.c_str(), false, 0u );
                 const bool sharesFile = node.serialize() && child.serialize() &&
-                                        IsSameFile( location.fileName(), partLocation.fileName() );
+                                        IsSameName( location.fileName(), partLocation.fileName() );
                 taken = sharesFile || HasTakenFile( child, partLocation, model, files );
             };
             ForEachChild( node, location, checkPart );
@@ -408,6 +405,7 @@ namespace Divide
         };
 
         vector<Entry> _entries;
+        vector<I64>   _lostGUIDs; ///< What Undo can't bring back, as the user knows
         bool          _inHistory = false;
         bool          _added     = false; ///< Undo takes the nodes out, and not Redo
     };
@@ -746,9 +744,16 @@ namespace Divide
         return ret;
     }
 
-    const SceneGraphNode* NodeCreator::FindLostNode( const SceneGraphNode& node )
+    vector<const SceneGraphNode*> NodeCreator::FindLostNodes( const SceneGraphNode& node )
     {
-        return node.savedWithScene() ? FindLostChild( node, true ) : &node;
+        vector<const SceneGraphNode*> ret;
+        const bool isSaved = node.savedWithScene();
+        if ( !isSaved )
+        {
+            ret.push_back( &node );
+        }
+        CollectLostChildren( node, isSaved, ret );
+        return ret;
     }
 
     void NodeCreator::remove( const Removal& removal )
@@ -759,6 +764,7 @@ namespace Divide
         }
 
         const auto group = std::make_shared<NodeGroup>();
+        group->_lostGUIDs = removal._lostGUIDs;
         for ( const I64 guid : removal._nodeGUIDs )
         {
             group->_entries.push_back( { ._nodeGUID = guid } );
@@ -768,14 +774,6 @@ namespace Divide
 
     void NodeCreator::removeNodes( Scene& scene, const std::shared_ptr<NodeGroup>& group )
     {
-        // A new model can have finished loading below these since the request
-        const string blockedReason = group->_inHistory ? removalBlockedReason( *group ) : string{};
-        if ( !blockedReason.empty() )
-        {
-            showMessage( blockedReason, true );
-            return;
-        }
-
         SceneGraph& sceneGraph = *scene.sceneGraph();
         vector<I64> nodeGUIDs;
         for ( const NodeGroup::Entry& entry : group->_entries )
@@ -784,6 +782,15 @@ namespace Divide
             {
                 nodeGUIDs.push_back( currentGUID( entry._nodeGUID ) );
             }
+        }
+
+        // The scene can have changed since the request
+        const string blockedReason = group->_inHistory ? removalBlockedReason( *group )
+                                                       : newRemovalBlockedReason( sceneGraph, nodeGUIDs, group->_lostGUIDs );
+        if ( !blockedReason.empty() )
+        {
+            showMessage( blockedReason, true );
+            return;
         }
 
         const auto findNode = [this, &sceneGraph]( const NodeGroup::Entry& entry ) -> const SceneGraphNode*
@@ -931,7 +938,7 @@ namespace Divide
         const string fileName = parent.saveLocation().child( name, false, 0u ).fileName();
         return AnyNode( sceneGraph, [name, &fileName]( const SceneGraphNode* node )
         {
-            return Util::CompareIgnoreCase( node->name().c_str(), name ) || IsSavedAs( *node, fileName );
+            return IsSameName( node->name().c_str(), string{ name } ) || IsSavedAs( *node, fileName );
         } );
     }
 
@@ -978,6 +985,31 @@ namespace Divide
         _parent.registerUndoEntry( undo );
     }
 
+    string NodeCreator::newRemovalBlockedReason( const SceneGraph& sceneGraph, const std::span<const I64> nodeGUIDs, const std::span<const I64> knownLostGUIDs ) const
+    {
+        const Removal removal = checkRemoval( nodeGUIDs );
+        if ( removal._blockedReason != nullptr )
+        {
+            return removal._blockedReason;
+        }
+
+        for ( const I64 guid : removal._nodeGUIDs )
+        {
+            for ( const SceneGraphNode* lostNode : FindLostNodes( *sceneGraph.findNodeByGUID( guid ) ) )
+            {
+                const bool isKnown = std::ranges::any_of( knownLostGUIDs, [this, lostNode]( const I64 lostGUID )
+                {
+                    return currentGUID( lostGUID ) == lostNode->getGUID();
+                } );
+                if ( !isKnown )
+                {
+                    return Util::StringFormat( LOCALE_TEXT( "EDITOR_REMOVE_NODE_CHANGED" ), lostNode->name() );
+                }
+            }
+        }
+        return {};
+    }
+
     string NodeCreator::removalBlockedReason( const NodeGroup& group ) const
     {
         const Scene* scene = Attorney::EditorNodeCreator::activeScene( _parent );
@@ -998,9 +1030,9 @@ namespace Divide
             {
                 return Util::StringFormat( LOCALE_TEXT( "EDITOR_REMOVE_NODE_SIM_REMOVED" ), node->name() );
             }
-            if ( const SceneGraphNode* lostNode = FindLostNode( *node ) )
+            if ( const vector<const SceneGraphNode*> lostNodes = FindLostNodes( *node ); !lostNodes.empty() )
             {
-                return Util::StringFormat( LOCALE_TEXT( "EDITOR_REMOVE_NODE_NOT_SAVED" ), lostNode->name() );
+                return Util::StringFormat( LOCALE_TEXT( "EDITOR_REMOVE_NODE_NOT_SAVED" ), lostNodes.front()->name() );
             }
             if ( group._added && HasAddedChildren( *node ) )
             {

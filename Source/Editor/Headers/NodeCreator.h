@@ -29,6 +29,7 @@ namespace Divide
         struct Removal
         {
             vector<I64> _nodeGUIDs;               ///< Without nodes that go with one above them
+            vector<I64> _lostGUIDs;               ///< What Undo can't bring back, as the user knows
             const char* _blockedReason = nullptr; ///< Set if one of them has to stay
         };
 
@@ -46,8 +47,8 @@ namespace Divide
         void addTerrain( std::string_view folder, std::string_view name, I64 parentGUID );
         [[nodiscard]] I64 lastAddedGUID() const noexcept { return _lastAddedGUID; }
         [[nodiscard]] Removal checkRemoval( std::span<const I64> nodeGUIDs ) const;
-        /// Null if Undo could bring back the node and everything below it. Locks the children, as drawing the hierarchy does
-        [[nodiscard]] static const SceneGraphNode* FindLostNode( const SceneGraphNode& node );
+        /// What Undo couldn't bring back of the node and everything below it. Locks the children, as drawing the hierarchy does
+        [[nodiscard]] static vector<const SceneGraphNode*> FindLostNodes( const SceneGraphNode& node );
         /// Takes the nodes and everything below them out of the scene as one step for Undo
         void remove( const Removal& removal );
         /// Undo and Redo give a node a new GUID. Takes any GUID the node had
@@ -86,6 +87,8 @@ namespace Divide
         /// False if a node below wasn't restored
         [[nodiscard]] bool onRestored( const XML::SceneNode& captured, const SceneGraphNode& node, NodeGroup& missingOut );
         void registerUndo( const Scene& scene, const std::shared_ptr<NodeGroup>& group, string name, bool added );
+        /// Empty if the nodes can still leave without losing more than the user knows
+        [[nodiscard]] string newRemovalBlockedReason( const SceneGraph& sceneGraph, std::span<const I64> nodeGUIDs, std::span<const I64> knownLostGUIDs ) const;
         /// Empty if Undo and Redo can take the nodes out again
         [[nodiscard]] string removalBlockedReason( const NodeGroup& group ) const;
         static void AddGeometryBounds( const SceneGraphNode& node, const mat4<F32>& nodeMatrix, BoundingBox& boundsInOut );
