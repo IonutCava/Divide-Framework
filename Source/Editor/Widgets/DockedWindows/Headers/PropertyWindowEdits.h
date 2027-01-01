@@ -51,6 +51,43 @@ namespace Divide
         }
     };
 
+    /// Needs the field's data pointer. The field shows the new value, or what the writer returns
+    template<typename Value, typename Writer>
+        requires std::is_empty_v<Writer>
+    void BindCameraField( EditorComponentField& field, const CameraEditTarget& target, Writer )
+    {
+        field._undoOwnerGUID = target._guid;
+        field._userData      = field._data;
+
+        field._dataSetter = [target]( const void* data, void* shownOut )
+        {
+            Camera* camera = target.find();
+            if ( camera == nullptr )
+            {
+                return;
+            }
+
+            const Value value = *static_cast<const Value*>( data );
+            if constexpr ( std::is_void_v<std::invoke_result_t<Writer, Camera&, const Value&>> )
+            {
+                Writer{}( *camera, value );
+                *static_cast<Value*>( shownOut ) = value;
+            }
+            else
+            {
+                *static_cast<Value*>( shownOut ) = Writer{}( *camera, value );
+            }
+        };
+
+        field._undoDataSetterFactory = [target]( const void*, const void* )
+        {
+            return [target]( const void* data )
+            {
+                target.setter<Value>( Writer{} )( data, nullptr );
+            };
+        };
+    }
+
     /// Needs the field's data pointer. Edits are clamped to the limits.
     /// Undo brings back the value from before the edit, whatever it was
     template<CameraLensField Lens>

@@ -386,6 +386,7 @@ class Material final : public CachedResource {
     /// Records the current UV mappings as the import baseline used when deciding which defaults to write to XML
     void captureImportedUVMappings();
 
+    [[nodiscard]] bool isSurfaceHeight( TextureSlot textureUsageSlot ) const noexcept;
     [[nodiscard]] TextureDescriptor textureDescriptor( TextureSlot textureUsageSlot, bool srgb ) const;
 
     /// Shared by every material: the renderer uploads it once per frame (RenderPassExecutor)
