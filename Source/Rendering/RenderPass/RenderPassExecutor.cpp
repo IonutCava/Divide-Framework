@@ -434,8 +434,6 @@ namespace Divide
 
     void RenderPassExecutor::OnStartup( GFXDevice& gfx )
     {
-        Material::OnStartup();
-
         constexpr size_t initialSlotCount = Config::NodeCapacity::INITIAL_NODE_CAPACITY;
         s_indirectionBuffer._data._gpuData.resize(initialSlotCount);
         s_indirectionBuffer._data._freeList.resize(initialSlotCount, true);
@@ -2246,7 +2244,10 @@ namespace Divide
                 {
                     cullFlags |= to_base( CullOptions::CULL_REFLECTION_TREES );
                 }
-                if ( !reflection.includeDynamicObjects )
+                const auto  activeScene     = _parent.parent().projectManager()->activeProject()->getActiveScene();
+                const auto& sceneReflection = activeScene->state()->renderState().reflectionSettings();
+                const auto  reflector       = static_cast<ReflectorType>( params._stagePass._variant );
+                if ( !sceneReflection.includeDynamicObjects( reflection.includeDynamicObjects, reflector ) )
                 {
                     cullFlags |= to_base( CullOptions::CULL_REFLECTION_DYNAMIC_OBJECTS );
                 }

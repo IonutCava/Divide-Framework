@@ -158,12 +158,12 @@ void Sphere3D::rebuildInternal()
             x = stheta * srhodrho;
             y = ctheta * srhodrho;
             z = crhodrho;
-            s += ds;
 
             geometryBuffer()->modifyPositionValue(index, x * _radius, y * _radius, z * _radius);
             geometryBuffer()->modifyTexCoordValue(index, s, t - dt);
             geometryBuffer()->modifyNormalValue(index, x, y, z);
             geometryBuffer()->addIndex(index++);
+            s += ds;
         }
         t -= dt;
     }
