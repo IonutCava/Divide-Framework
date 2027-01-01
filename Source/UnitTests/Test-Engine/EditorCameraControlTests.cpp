@@ -43,6 +43,20 @@ namespace Divide
             CAPTURE( value.x, value.y, value.z, expected.x, expected.y, expected.z );
             CHECK( value.distance( expected ) < TOLERANCE );
         }
+
+        void CheckProjection( Camera& camera )
+        {
+            const auto isFinite = []( const F32 value )
+            {
+                return std::isfinite( value );
+            };
+
+            const mat4<F32> projection = camera.projectionMatrix();
+            CHECK( std::ranges::all_of( projection.mat, isFinite ) );
+            CHECK( std::ranges::all_of( camera.snapshot()._invProjectionMatrix.mat, isFinite ) );
+            CHECK( projection.m[0][0] > 0.f );
+            CHECK( projection.m[1][1] > 0.f );
+        }
     }
 
     TEST_CASE( "Mouse look turns the editor camera by the distance the mouse moved", "[editor][camera]" )
@@ -328,6 +342,210 @@ namespace Divide
         SECTION( "A scene without objects has no size" )
         {
             CHECK( OverviewBounds( {} )._sphere.radius == 0.f );
+        }
+    }
+
+    TEST_CASE( "Values typed into the camera fields keep the projection usable", "[editor][camera]" )
+    {
+        EditorView            view;
+        Camera&               camera   = view._camera;
+        const CameraSnapshot& snapshot = camera.snapshot();
+
+        SECTION( "Aspect ratio" )
+        {
+            const F32 tooSmall = GENERATE( 0.f, -2.f );
+            SetCameraLens( camera, CameraLensField::ASPECT_RATIO, tooSmall );
+            CHECK( snapshot._aspectRatio == 0.1f );
+            CheckProjection( camera );
+
+            SetCameraLens( camera, CameraLensField::ASPECT_RATIO, 1000.f );
+            CHECK( snapshot._aspectRatio == 10.f );
+            CheckProjection( camera );
+
+            SetCameraLens( camera, CameraLensField::ASPECT_RATIO, 0.5f );
+            CHECK( snapshot._aspectRatio == 0.5f );
+        }
+
+        SECTION( "Vertical field of view" )
+        {
+            const F32 tooSmall = GENERATE( 0.f, -60.f );
+            SetCameraLens( camera, CameraLensField::VERTICAL_FOV, tooSmall );
+            CHECK( snapshot._fov.value == 1.f );
+            CheckProjection( camera );
+
+            const F32 tooLarge = GENERATE( 180.f, 360.f );
+            SetCameraLens( camera, CameraLensField::VERTICAL_FOV, tooLarge );
+            CHECK( snapshot._fov.value == 179.f );
+            CheckProjection( camera );
+
+            SetCameraLens( camera, CameraLensField::VERTICAL_FOV, 75.f );
+            CHECK( snapshot._fov.value == 75.f );
+        }
+
+        SECTION( "Near plane" )
+        {
+            const F32 tooSmall = GENERATE( 0.f, -5.f );
+            SetCameraLens( camera, CameraLensField::NEAR_PLANE, tooSmall );
+            CHECK( snapshot._zPlanes.min == Camera::s_minNearZ );
+            CheckProjection( camera );
+
+            const F32 tooLarge = GENERATE( 1000.f, 5000.f );
+            SetCameraLens( camera, CameraLensField::NEAR_PLANE, tooLarge );
+            CHECK( snapshot._zPlanes.min > 900.f );
+            CHECK( snapshot._zPlanes.min < 1000.f );
+            CHECK( snapshot._zPlanes.max == 1000.f );
+            CheckProjection( camera );
+        }
+
+        SECTION( "The near plane never moves the far plane" )
+        {
+            constexpr F32 CLOSE_FAR_PLANE = 0.05f;
+            camera.setProjection( float4{ -5.f, 5.f, -5.f, 5.f }, float2{ 0.01f, CLOSE_FAR_PLANE } );
+            SetCameraLens( camera, CameraLensField::NEAR_PLANE, 0.1f );
+            CHECK( snapshot._zPlanes.min > 0.f );
+            CHECK( snapshot._zPlanes.min < CLOSE_FAR_PLANE );
+            CHECK( snapshot._zPlanes.max == CLOSE_FAR_PLANE );
+            CheckProjection( camera );
+
+            camera.setProjection( float4{ -5.f, 5.f, -5.f, 5.f }, float2{ -1.f, 0.f } );
+            SetCameraLens( camera, CameraLensField::NEAR_PLANE, -0.5f );
+            CHECK( snapshot._zPlanes.min == -0.5f );
+            CHECK( snapshot._zPlanes.max == 0.f );
+            CheckProjection( camera );
+        }
+
+        SECTION( "The near plane of an orthographic camera can move behind it" )
+        {
+            camera.setProjection( float4{ -5.f, 5.f, -5.f, 5.f }, float2{ -1.f, 1.f } );
+            for ( const F32 nearPlane : { 0.f, -0.5f } )
+            {
+                SetCameraLens( camera, CameraLensField::NEAR_PLANE, nearPlane );
+                CHECK( snapshot._zPlanes.min == nearPlane );
+                CheckProjection( camera );
+            }
+        }
+
+        SECTION( "Far plane" )
+        {
+            const F32 nearPlane = GENERATE( 0.1f, 50.f, 5.0e8f );
+            const F32 tooSmall  = GENERATE( 0.f, -5.f, 0.1f );
+            CAPTURE( nearPlane, tooSmall );
+            camera.setProjection( float2{ nearPlane, 1.0e9f } );
+            SetCameraLens( camera, CameraLensField::FAR_PLANE, tooSmall );
+            CHECK( snapshot._zPlanes.min == nearPlane );
+            CHECK( snapshot._zPlanes.max > nearPlane );
+            CheckProjection( camera );
+
+            SetCameraLens( camera, CameraLensField::FAR_PLANE, std::numeric_limits<F32>::max() );
+            CHECK( snapshot._zPlanes.max > nearPlane );
+            CheckProjection( camera );
+        }
+
+        SECTION( "The near plane stays when the far plane leaves no room for another value" )
+        {
+            const F32 typed = GENERATE( 0.f, 0.05f, 5.f );
+            camera.setProjection( float2{ 0.1f, 0.105f } );
+            SetCameraLens( camera, CameraLensField::NEAR_PLANE, typed );
+            CHECK( snapshot._zPlanes.min == 0.1f );
+            CHECK( snapshot._zPlanes.max == 0.105f );
+            CheckProjection( camera );
+        }
+
+        SECTION( "An edit that changes nothing keeps a ready-made projection" )
+        {
+            const float2 zPlanes{ 0.1f, 0.105f };
+
+            mat4<F32> projection = snapshot._projectionMatrix;
+            projection.m[2][0]   = 0.2f;
+            camera.setProjection( projection, zPlanes, false );
+            SetCameraLens( camera, CameraLensField::NEAR_PLANE, 5.f );
+            CHECK( camera.projectionMatrix() == projection );
+        }
+
+        SECTION( "The far plane stays when the near plane leaves no room for another value" )
+        {
+            const F32 typed = GENERATE( 0.f, 9.96e8f, 2.0e9f );
+            camera.setProjection( float2{ 9.95e8f, 1.0e9f } );
+            SetCameraLens( camera, CameraLensField::FAR_PLANE, typed );
+            CHECK( snapshot._zPlanes.min == 9.95e8f );
+            CHECK( snapshot._zPlanes.max == 1.0e9f );
+        }
+
+        SECTION( "The far plane of a perspective camera leaves room for the lowest near plane" )
+        {
+            camera.setProjection( float2{ 0.01f, 80.f } );
+            SetCameraLens( camera, CameraLensField::FAR_PLANE, 0.f );
+            CHECK( snapshot._zPlanes.min == 0.01f );
+            SetCameraLens( camera, CameraLensField::NEAR_PLANE, 0.f );
+            CHECK( snapshot._zPlanes.min == Camera::s_minNearZ );
+            CheckProjection( camera );
+        }
+
+        SECTION( "The far plane of a shadow camera changes without its near plane" )
+        {
+            constexpr F32 SHADOW_NEAR_PLANE = 0.0001f;
+            camera.setProjection( float4{ -5.f, 5.f, -5.f, 5.f }, float2{ SHADOW_NEAR_PLANE, 80.f } );
+            SetCameraLens( camera, CameraLensField::FAR_PLANE, 0.f );
+            CHECK( snapshot._isOrthoCamera );
+            CHECK( snapshot._zPlanes.min == SHADOW_NEAR_PLANE );
+            CHECK( snapshot._zPlanes.max > SHADOW_NEAR_PLANE );
+            CheckProjection( camera );
+        }
+
+        SECTION( "The clip planes of a camera with a ready-made orthographic projection" )
+        {
+            const float2 zPlanes{ 0.1f, 80.f };
+
+            const mat4<F32> projection = Camera::Ortho( -6.f,          //left
+                                                        2.f,           //right
+                                                        -4.f,          //bottom
+                                                        4.f,           //top
+                                                        zPlanes.min,   //zNear
+                                                        zPlanes.max ); //zFar
+            camera.setProjection( projection, zPlanes, true );
+            CHECK( camera.orthoRect().compare( float4{ -6.f, 2.f, -4.f, 4.f }, TOLERANCE ) );
+
+            SetCameraLens( camera, CameraLensField::FAR_PLANE, 40.f );
+            CHECK( snapshot._zPlanes.max == 40.f );
+            CHECK( camera.orthoRect().compare( float4{ -6.f, 2.f, -4.f, 4.f }, TOLERANCE ) );
+            CheckProjection( camera );
+        }
+
+        SECTION( "A restored value may be outside the limits" )
+        {
+            camera.setProjection( 16.f / 9.f, Angle::DEGREES_F{ 60.f }, { 1.f, 1000.f } );
+            RestoreCameraLens( camera, CameraLensField::NEAR_PLANE, 0.01f );
+            CHECK( snapshot._zPlanes.min == 0.01f );
+            RestoreCameraLens( camera, CameraLensField::ASPECT_RATIO, 12.f );
+            CHECK( snapshot._aspectRatio == 12.f );
+            CheckProjection( camera );
+        }
+
+        SECTION( "A restored plane stays on its side of the other one" )
+        {
+            camera.setProjection( 16.f / 9.f, Angle::DEGREES_F{ 60.f }, { 10.f, 50.f } );
+            RestoreCameraLens( camera, CameraLensField::NEAR_PLANE, 80.f );
+            CHECK( snapshot._zPlanes.min < snapshot._zPlanes.max );
+            CheckProjection( camera );
+            RestoreCameraLens( camera, CameraLensField::FAR_PLANE, 5.f );
+            CHECK( snapshot._zPlanes.min < snapshot._zPlanes.max );
+            CheckProjection( camera );
+        }
+
+        SECTION( "An orthographic rectangle needs a width and a height" )
+        {
+            const float4 rect{ -5.f, 5.f, -4.f, 4.f };
+            camera.setProjection( rect, float2{ 0.1f, 80.f } );
+            SetCameraOrthoRect( camera, float4{ 5.f, 5.f, -4.f, 4.f } );
+            CHECK( camera.orthoRect() == rect );
+            SetCameraOrthoRect( camera, float4{ -5.f, 5.f, 4.f, 4.f } );
+            CHECK( camera.orthoRect() == rect );
+            CheckProjection( camera );
+
+            const float4 narrow{ -0.0001f, 0.0001f, -4.f, 4.f };
+            SetCameraOrthoRect( camera, narrow );
+            CHECK( camera.orthoRect() == narrow );
+            CheckProjection( camera );
         }
     }
 } //namespace Divide
