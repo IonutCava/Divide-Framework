@@ -5,16 +5,84 @@
 #include "Environment/Vegetation/Headers/VegetationDescriptor.h"
 
 #include "Platform/File/Headers/FileManagement.h"
+#include "Utility/Headers/Localization.h"
 namespace Divide
 {
     namespace
     {
-        constexpr U8 g_minTerrainSideLength = 8u;
+        constexpr U8                         g_minTerrainSideLength = 8u;
+        constexpr F32                        MIN_TILE_FACTOR        = 1.f / Config::Terrain::TEXTURE_TILE_REPEATS; ///< One texture across the whole terrain
+        constexpr F32                        MAX_TILE_FACTOR        = 255.f;
+        constexpr std::array<const char*, 4> CHANNEL_NAMES          = { "red", "green", "blue", "alpha" };
+
+        [[nodiscard]] string ChannelMaterial( const TerrainDescriptor& descriptor, const U8 blendMap, const U8 channel )
+        {
+            return GetVariable( descriptor, Util::StringFormat( "{}{}_mat", CHANNEL_NAMES[channel], blendMap ) );
+        }
     }
 
 string BuildTerrainTileFactorArrayHeader( const U8 layerCount )
 {
     return Util::StringFormat( "const vec2 CURRENT_TILE_FACTORS[{}] = {{\n", layerCount * 4 );
+}
+
+vector<string> TerrainChannelMaterials( const TerrainDescriptor& descriptor )
+{
+    vector<string> materials;
+    for ( U8 blendMap = 0u; blendMap < descriptor._textureLayers; ++blendMap )
+    {
+        for ( U8 channel = 0u; channel < CHANNEL_NAMES.size(); ++channel )
+        {
+            materials.push_back( ChannelMaterial( descriptor, blendMap, channel ) );
+        }
+    }
+    return materials;
+}
+
+vector<string> TerrainSliceMaterials( const TerrainDescriptor& descriptor )
+{
+    vector<string> materials;
+    for ( U8 blendMap = 0u; blendMap < descriptor._textureLayers; ++blendMap )
+    {
+        for ( U8 channel = 0u; channel < CHANNEL_NAMES.size(); ++channel )
+        {
+            string material = ChannelMaterial( descriptor, blendMap, channel );
+            if ( !material.empty() && std::ranges::find( materials, material ) == materials.end() )
+            {
+                materials.push_back( MOV( material ) );
+            }
+        }
+    }
+    return materials;
+}
+
+string BuildTerrainChannelLookup( const TerrainDescriptor& descriptor )
+{
+    const vector<string> materials = TerrainSliceMaterials( descriptor );
+    string slices;
+    string masks;
+    for ( U8 blendMap = 0u; blendMap < descriptor._textureLayers; ++blendMap )
+    {
+        U32 packed = 0u;
+        std::array<U8, CHANNEL_NAMES.size()> painted{};
+        for ( U8 channel = 0u; channel < CHANNEL_NAMES.size(); ++channel )
+        {
+            const auto it = std::ranges::find( materials, ChannelMaterial( descriptor, blendMap, channel ) );
+            if ( it != materials.end() )
+            {
+                packed |= to_U32( it - materials.begin() ) << ( channel * 8u );
+                painted[channel] = 1u;
+            }
+        }
+        slices.append( Util::StringFormat( "    if ( layer / 4u == {}u ) return ( 0x{:08x}u >> ( ( layer & 3u ) * 8u ) ) & 255u;\n", blendMap, packed ) );
+        masks.append( Util::StringFormat( "    if ( blendMap == {} ) return vec4( {}, {}, {}, {} );\n", blendMap, painted[0], painted[1], painted[2], painted[3] ) );
+    }
+
+    // No constant arrays: AMD's Vulkan driver (32.0.32031.5009) can read the wrong entries from them in terrain shaders
+    return Util::StringFormat( "uint TerrainSlice( const uint layer )\n{{\n{}    return 0u;\n}}\n"
+                               "vec4 TerrainChannelMask( const int blendMap )\n{{\n{}    return vec4( 0.f );\n}}",
+                               slices,
+                               masks );
 }
 
 bool TerrainAltitudeRangeIsValid( const float2 altitudeRange ) noexcept
@@ -42,7 +110,7 @@ bool ReadTerrainAltitudeRange( const XML::Node& descTree, float2& rangeOut, cons
             return true;
         }
 
-        Console::errorfn( "Terrain descriptor {} has a non-numeric altitude attribute at altitudeRange.{}", descriptorPath, name );
+        Console::errorfn( LOCALE_STR( "ERROR_TERRAIN_DESCRIPTOR_HAS_NON_NUMERIC_ALTITUDE" ), descriptorPath, name );
         return false;
     };
 
@@ -139,7 +207,28 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
         AddVariableF( descriptor, "grassCameraPushHeight", grassCameraPushHeight );
         AddVariableF( descriptor, "grassCameraPushSpringFrequency", grassCameraPushSpringFrequency );
         AddVariableF( descriptor, "grassCameraPushSpringDamping", grassCameraPushSpringDamping );
-        if ( !ParseGrassMaps( vegetation, descriptor._grassMaps, terrainDescriptorPath.string() ) )
+        const GrassGroundBlendSettings groundBlend = ReadGrassGroundBlend( vegetation, terrainDescriptorPath.string() );
+        AddVariableF( descriptor, "grassRootBlendHeight", groundBlend._rootHeight );
+        AddVariableF( descriptor, "grassRootBlendStrength", groundBlend._rootStrength );
+        AddVariableF( descriptor, "grassRootOcclusion", groundBlend._rootOcclusion );
+        AddVariableF( descriptor, "grassTintRed", groundBlend._tintColour.r );
+        AddVariableF( descriptor, "grassTintGreen", groundBlend._tintColour.g );
+        AddVariableF( descriptor, "grassTintBlue", groundBlend._tintColour.b );
+        AddVariableF( descriptor, "grassTintStrength", groundBlend._tintStrength );
+        AddVariableF( descriptor, "grassTintStart", groundBlend._tintStart );
+        AddVariableF( descriptor, "grassTintEnd", groundBlend._tintEnd );
+        const GrassPlacementSettings grassPlacement = ReadGrassPlacement( vegetation, terrainDescriptorPath.string() );
+        AddVariableF( descriptor, "grassPlacementJitter", grassPlacement._jitter );
+        AddVariableF( descriptor, "grassPlacementPatchSize", grassPlacement._patchSize );
+        AddVariableF( descriptor, "grassPlacementPatchVariation", grassPlacement._patchVariation );
+        AddVariableF( descriptor, "grassPlacementClumpVariation", grassPlacement._clumpVariation );
+        AddVariableF( descriptor, "grassPlacementLean", grassPlacement._leanDegrees );
+        AddVariableF( descriptor, "grassPlacementDensity", grassPlacement._density );
+        AddVariableF( descriptor, "vegetationPlacementSeed", to_F32( ReadVegetationPlacementSeed( vegetation, terrainDescriptorPath.string() ) ) );
+        descriptor._hasVegetation = !!vegetation;
+        if ( descriptor._hasVegetation &&
+             ( !ParseGrassMaps( vegetation, descriptor._grassMaps, terrainDescriptorPath.string() ) ||
+               !ParseGrassClutter( vegetation, descriptor._grassClutter, terrainDescriptorPath.string() ) ) )
         {
             return false;
         }
@@ -152,14 +241,32 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
             AddVariable( descriptor, Util::StringFormat( "grassBillboard{}", j ), grassBillboard.text() );
             AddVariable( descriptor, Util::StringFormat( "treeMesh{}", j ), treeMesh.text() );
             AddVariableF( descriptor, Util::StringFormat( "grassScale{}", j ), grassBillboard.attribute( "scale", 1.0f ) );
+            AddVariableF( descriptor,
+                          Util::StringFormat( "grassLean{}", j ),
+                          ClampVegetationTuning( "lean", ReadVegetationTuning( grassBillboard.attribute( "lean" ), "lean", 1.f ), 1.f, 0.f, 1.f, terrainDescriptorPath.string() ) );
+            AddVariableF( descriptor, Util::StringFormat( "grassHeightScale{}", j ), ReadGrassHeightScale( grassBillboard, terrainDescriptorPath.string() ) );
+            AddVariable( descriptor, Util::StringFormat( "grassNormal{}", j ), grassBillboard.attribute( "normal" ).value_or( "" ) );
+            AddVariable( descriptor, Util::StringFormat( "grassORM{}", j ), grassBillboard.attribute( "orm" ).value_or( "" ) );
+            descriptor._grassSheen[j - 1] = ReadGrassLayerSheen( grassBillboard, terrainDescriptorPath.string() );
             AddVariableF( descriptor, Util::StringFormat( "treeScale{}", j ), treeMesh.attribute( "scale", 1.0f ) );
             const F32 density = treeMesh.attribute( "density", 1.0f );
             if ( !std::isfinite( density ) || density < 0.f )
             {
-                Console::errorfn( "Invalid tree density for treeMesh{} in terrain descriptor {}", j, terrainDescriptorPath.string().c_str() );
+                Console::errorfn( LOCALE_STR( "ERROR_TERRAIN_INVALID_TREE_DENSITY_TREEMESH_TERRAIN_DESCRIPTOR" ), j, terrainDescriptorPath.string().c_str() );
                 return false;
             }
             AddVariableF( descriptor, Util::StringFormat( "treeDensity{}", j ), density );
+            F32 radius = treeMesh.attribute( "trunkRadius", 0.f );
+            F32 height = treeMesh.attribute( "trunkHeight", 0.f );
+            if ( ( radius != 0.f || height != 0.f ) &&
+                 ( !std::isfinite( radius ) || !std::isfinite( height ) || radius <= 0.f || height <= 2.f * radius ) )
+            {
+                Console::warnfn( LOCALE_STR( "WARN_TERRAIN_IGNORING_INVALID_TRUNK_DIMENSIONS_TREEMESH" ), j, terrainDescriptorPath.string().c_str() );
+                radius = 0.f;
+                height = 0.f;
+            }
+            AddVariableF( descriptor, Util::StringFormat( "trunkRadius{}", j ), radius );
+            AddVariableF( descriptor, Util::StringFormat( "trunkHeight{}", j ), height );
             AddVariableF( descriptor, Util::StringFormat( "treeRotationX{}", j ), treeMesh.attribute( "rotate_x", 0.0f ) );
             AddVariableF( descriptor, Util::StringFormat( "treeRotationY{}", j ), treeMesh.attribute( "rotate_y", 0.0f ) );
             AddVariableF( descriptor, Util::StringFormat( "treeRotationZ{}", j ), treeMesh.attribute( "rotate_z", 0.0f ) );
@@ -168,6 +275,7 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
         const XML::Node alphaMaps = descTree.child( "alphaMaps" );
         AddVariableF( descriptor, "heightBlend", alphaMaps.attribute( "heightBlend", false ) ? 1.f : 0.f );
         alphaMapDescriptor = ResourcePath{ alphaMaps.attribute( "file" ).value_or( "" ) };
+        descriptor._layerLookup = alphaMaps.attribute( "layerLookup", false );
         for ( const XML::Node layerData : alphaMaps.children() )
         {
             const U8 matIndex = layerData.attribute<U8>( "material", 0u );
@@ -179,8 +287,8 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
                 if ( layerIndex < 4 )
                 {
                     float2& tileFactors = entry[layerIndex];
-                    tileFactors.s = CLAMPED( layerData.attribute( "s", 1.f ), 1.f, 255.f );
-                    tileFactors.t = CLAMPED( layerData.attribute( "t", 1.f ), 1.f, 255.f );
+                    tileFactors.s = CLAMPED( layerData.attribute( "s", 1.f ), MIN_TILE_FACTOR, MAX_TILE_FACTOR );
+                    tileFactors.t = CLAMPED( layerData.attribute( "t", 1.f ), MIN_TILE_FACTOR, MAX_TILE_FACTOR );
                 }
             }
         }
@@ -197,14 +305,20 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
         DIVIDE_UNUSED( alphaRead );
         const XML::Node alphaData = alphaDocument.root().child( "AlphaData" );
 
-        const U8 numLayers = alphaData.child( "nImages" ).value<U8>( 0u );
+        const U32 numLayers = alphaData.child( "nImages" ).value<U32>( 0u );
+        if ( numLayers == 0u || numLayers > Config::Terrain::MAX_BLEND_MAPS )
+        {
+            Console::errorfn( LOCALE_STR( "ERROR_TERRAIN_BLEND_MAP_COUNT" ), name, terrainDescriptorPath.string(), numLayers, Config::Terrain::MAX_BLEND_MAPS );
+            return false;
+        }
+
         const U8 numImages = alphaData.child( "nLayers" ).value<U8>( 0u );
-        if ( numLayers == 0 || numImages == 0 )
+        if ( numImages == 0 )
         {
             return false;
         }
 
-        descriptor._textureLayers = numLayers;
+        descriptor._textureLayers = to_U8( numLayers );
 
         I32 i = 0;
         for ( const XML::Node image : alphaData.child( "ImageList" ).children() )
@@ -225,6 +339,20 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
     return true;
 }
 
+std::optional<ResourceDescriptor<Terrain>> TerrainResourceDescriptor( const XML::Node& pt, const std::string_view nodeName, const U32 revision )
+{
+    TerrainDescriptor terrain{};
+    Init( terrain, Util::StringFormat( "{}_descriptor", nodeName ) );
+    terrain._revision = revision;
+    if ( !LoadFromXML( terrain, pt, nodeName ) )
+    {
+        return std::nullopt;
+    }
+    ResourceDescriptor<Terrain> descriptor( nodeName, terrain );
+    descriptor.flag( terrain._active );
+    return descriptor;
+}
+
 bool ParseGrassMaps( const XML::Node& vegetationNode, TerrainDescriptor::GrassMaps& mapsOut, const std::string_view terrainDescriptorName )
 {
     mapsOut.clear();
@@ -233,7 +361,7 @@ bool ParseGrassMaps( const XML::Node& vegetationNode, TerrainDescriptor::GrassMa
     {
         if ( mapsOut.size() == MAX_GRASS_MAP_LAYERS )
         {
-            Console::errorfn( "Terrain descriptor {} defines more than {} grassMap layers.", terrainDescriptorName, MAX_GRASS_MAP_LAYERS );
+            Console::errorfn( LOCALE_STR( "ERROR_TERRAIN_DESCRIPTOR_DEFINES_MORE_THAN_GRASSMAP" ), terrainDescriptorName, MAX_GRASS_MAP_LAYERS );
             return false;
         }
 
@@ -241,12 +369,12 @@ bool ParseGrassMaps( const XML::Node& vegetationNode, TerrainDescriptor::GrassMa
         const U32 channelMask = grassMap.attribute<U32>( "channelMask", 15u );
         if ( file.empty() )
         {
-            Console::errorfn( "A grassMap layer in terrain descriptor {} has no image file.", terrainDescriptorName );
+            Console::errorfn( LOCALE_STR( "ERROR_TERRAIN_GRASSMAP_LAYER_TERRAIN_DESCRIPTOR_HAS_NO" ), terrainDescriptorName );
             return false;
         }
         if ( channelMask > 15u )
         {
-            Console::errorfn( "Grass channel masks must be RGBA bit masks (0-15) in terrain descriptor {}.", terrainDescriptorName );
+            Console::errorfn( LOCALE_STR( "ERROR_TERRAIN_GRASS_CHANNEL_MASKS_MUST_BE_RGBA" ), terrainDescriptorName );
             return false;
         }
 
@@ -255,11 +383,179 @@ bool ParseGrassMaps( const XML::Node& vegetationNode, TerrainDescriptor::GrassMa
 
     if ( mapsOut.empty() )
     {
-        Console::errorfn( "Terrain descriptor {} needs at least one grassMap layer.", terrainDescriptorName );
+        Console::errorfn( LOCALE_STR( "ERROR_TERRAIN_DESCRIPTOR_NEEDS_LEAST_ONE_GRASSMAP" ), terrainDescriptorName );
         return false;
     }
 
     return true;
+}
+
+GrassLayerSheen ReadGrassLayerSheen( const XML::Node& layerNode, const std::string_view terrainDescriptorName )
+{
+    const GrassLayerSheen defaults{};
+    const auto readTuning = [&layerNode, terrainDescriptorName]( const char* name, const F32 fallback, const F32 minValue, const F32 maxValue )
+    {
+        const F32 value = ReadVegetationTuning( layerNode.attribute( name ), name, fallback );
+        return ClampVegetationTuning( name, value, fallback, minValue, maxValue, terrainDescriptorName );
+    };
+
+    GrassLayerSheen sheen{};
+    sheen._strength  = readTuning( "sheen", defaults._strength, 0.f, 1.f );
+    sheen._roughness = readTuning( "sheenRoughness", defaults._roughness, GrassLayerSheen::MIN_ROUGHNESS, 1.f );
+    sheen._tint      = readTuning( "sheenTint", defaults._tint, 0.f, 1.f );
+    return sheen;
+}
+
+bool ParseGrassClutter( const XML::Node& vegetationNode, TerrainDescriptor::GrassClutter& clutterOut, const std::string_view terrainDescriptorName )
+{
+    clutterOut.clear();
+
+    const GrassClutterEntry defaults{};
+    F32 totalShare = 0.f;
+    for ( const XML::Node clutter : vegetationNode.children( "grassClutter" ) )
+    {
+        if ( clutterOut.size() == MAX_GRASS_CLUTTER_CARDS )
+        {
+            Console::errorfn( LOCALE_STR( "ERROR_TERRAIN_DESCRIPTOR_DEFINES_MORE_THAN_GRASSCLUTTER" ), terrainDescriptorName, MAX_GRASS_CLUTTER_CARDS );
+            return false;
+        }
+
+        string file{ clutter.text() };
+        if ( file.empty() )
+        {
+            Console::errorfn( LOCALE_STR( "ERROR_TERRAIN_GRASSCLUTTER_CARD_HAS_NO_IMAGE" ), terrainDescriptorName );
+            return false;
+        }
+
+        const auto readTuning = [&clutter, terrainDescriptorName]( const char* name, const F32 fallback, const F32 minValue, const F32 maxValue )
+        {
+            const F32 value = ReadVegetationTuning( clutter.attribute( name ), name, fallback );
+            return ClampVegetationTuning( name, value, fallback, minValue, maxValue, terrainDescriptorName );
+        };
+
+        GrassClutterEntry& entry = clutterOut.emplace_back();
+        entry._albedo    = MOV( file );
+        entry._normal    = clutter.attribute( "normal" ).value_or( "" );
+        entry._orm       = clutter.attribute( "orm" ).value_or( "" );
+        entry._share     = readTuning( "share", defaults._share, 0.f, 1.f );
+        entry._scale     = readTuning( "scale", defaults._scale, GrassClutterEntry::MIN_SCALE, GrassClutterEntry::MAX_SCALE );
+        entry._bend      = readTuning( "bend", defaults._bend, 0.f, 1.f );
+        entry._heightScale = ReadGrassHeightScale( clutter, terrainDescriptorName );
+        entry._patchSize = readTuning( "patchSize", defaults._patchSize, 0.f, F32_MAX );
+        if ( entry._patchSize > 0.f )
+        {
+            entry._patchSize = readTuning( "patchSize", defaults._patchSize, GrassClutterEntry::MIN_PATCH_SIZE, F32_MAX );
+        }
+        entry._sheen     = ReadGrassLayerSheen( clutter, terrainDescriptorName );
+        totalShare += entry._share;
+    }
+
+    if ( totalShare > 1.f )
+    {
+        Console::warnfn( LOCALE_STR( "WARN_TERRAIN_GRASSCLUTTER_SHARES_ABOVE_ONE" ), terrainDescriptorName, totalShare );
+        for ( GrassClutterEntry& entry : clutterOut )
+        {
+            entry._share /= totalShare;
+        }
+    }
+
+    return true;
+}
+
+F32 ReadGrassHeightScale( const XML::Node& layerNode, const std::string_view source )
+{
+    const char* name = "heightScale";
+    return ClampVegetationTuning( name,
+                                  ReadVegetationTuning( layerNode.attribute( name ), name, 1.f ),
+                                  1.f,
+                                  Config::Vegetation::GRASS_MIN_HEIGHT_SCALE,
+                                  Config::Vegetation::GRASS_MAX_HEIGHT_SCALE,
+                                  source );
+}
+
+GrassBillboardLists BuildGrassBillboardLists( const TerrainDescriptor& descriptor )
+{
+    GrassBillboardLists lists{};
+    bool everyBillboardHasNormals = true;
+    bool everyBillboardHasORM = true;
+    bool anyBillboardHasNormals = false;
+    bool anyBillboardHasORM = false;
+    U8 layerCount = 0u;
+    const auto addLayer = [&]( const string& image, const string& normalMap, const string& ormMap, const GrassLayerSheen& sheen )
+    {
+        lists._sheen[layerCount++] = sheen;
+        everyBillboardHasNormals = everyBillboardHasNormals && !normalMap.empty();
+        everyBillboardHasORM = everyBillboardHasORM && !ormMap.empty();
+        anyBillboardHasNormals = anyBillboardHasNormals || !normalMap.empty();
+        anyBillboardHasORM = anyBillboardHasORM || !ormMap.empty();
+
+        const char* separator = lists._albedo.empty() ? "" : ",";
+        lists._albedo.append( separator ).append( image );
+        lists._normals.append( separator ).append( normalMap );
+        lists._orm.append( separator ).append( ormMap );
+    };
+
+    for ( U8 i = 1u; i <= MAX_GRASS_BILLBOARDS; ++i )
+    {
+        const string image = GetVariable( descriptor, Util::StringFormat( "grassBillboard{}", i ) );
+        if ( image.empty() )
+        {
+            continue;
+        }
+
+        addLayer( image,
+                  GetVariable( descriptor, Util::StringFormat( "grassNormal{}", i ) ),
+                  GetVariable( descriptor, Util::StringFormat( "grassORM{}", i ) ),
+                  descriptor._grassSheen[i - 1u] );
+        // This billboard's settings hold for its layer and for every later one, until a later billboard takes its own
+        const F32 scale = GetVariableF( descriptor, Util::StringFormat( "grassScale{}", i ) );
+        const F32 lean = GetVariableF( descriptor, Util::StringFormat( "grassLean{}", i ) );
+        const F32 heightScale = GetVariableF( descriptor, Util::StringFormat( "grassHeightScale{}", i ) );
+        for ( U8 layer = lists._clutterFirstLayer; layer < MAX_GRASS_BILLBOARDS; ++layer )
+        {
+            lists._scales[layer] = scale;
+            lists._leans[layer] = lean;
+            lists._heightScales[layer] = heightScale;
+        }
+        ++lists._clutterFirstLayer;
+    }
+    if ( lists._clutterFirstLayer == 0u && !descriptor._grassClutter.empty() )
+    {
+        // Clutter stands in for grass clumps, so without a grass billboard there is nothing for it to replace
+        Console::warnfn( LOCALE_STR( "WARN_TERRAIN_GRASSCLUTTER_WITHOUT_BILLBOARD" ), descriptor._name.c_str() );
+    }
+    else
+    {
+        for ( const GrassClutterEntry& clutter : descriptor._grassClutter )
+        {
+            addLayer( clutter._albedo, clutter._normal, clutter._orm, clutter._sheen );
+            ++lists._clutterCount;
+        }
+    }
+    if ( lists._clutterCount == 0u && lists._clutterFirstLayer > 0u )
+    {
+        // Without clutter a clump can roll past the last billboard and still draw it, so those layers take its sheen
+        for ( U8 layer = lists._clutterFirstLayer; layer < MAX_GRASS_BILLBOARDS; ++layer )
+        {
+            lists._sheen[layer] = lists._sheen[lists._clutterFirstLayer - 1u];
+        }
+    }
+
+    const auto dropPartialList = [&descriptor]( string& list, const bool complete, const bool named, const char* attribute )
+    {
+        if ( !complete )
+        {
+            if ( named )
+            {
+                Console::warnfn( LOCALE_STR( "WARN_TERRAIN_GRASS_BILLBOARD_MAPS_INCOMPLETE" ), descriptor._name.c_str(), attribute );
+            }
+            list.clear();
+        }
+    };
+    dropPartialList( lists._normals, everyBillboardHasNormals, anyBillboardHasNormals, "normal" );
+    dropPartialList( lists._orm, everyBillboardHasORM, anyBillboardHasORM, "orm" );
+
+    return lists;
 }
 
 void SaveToXML( const TerrainDescriptor& descriptor, const XML::Node& pt)

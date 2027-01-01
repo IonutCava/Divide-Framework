@@ -12,6 +12,76 @@
 namespace Divide::Util
 {
 
+namespace
+{
+    // Leaves the affine part of the transform in localMatrixOut
+    bool DecomposeTranslation(const mat4<F32>& transform, float3& translationOut, glm::mat4& localMatrixOut)
+    {
+        using T = F32;
+
+        localMatrixOut = glm::make_mat4(transform.mat);
+
+        // Normalize the matrix.
+        if (glm::epsilonEqual(localMatrixOut[3][3], static_cast<T>(0), glm::epsilon<T>()))
+        {
+            return false;
+        }
+
+        // First, isolate perspective.  This is the messiest.
+        if (glm::epsilonNotEqual(localMatrixOut[0][3], static_cast<T>(0), glm::epsilon<T>()) ||
+            glm::epsilonNotEqual(localMatrixOut[1][3], static_cast<T>(0), glm::epsilon<T>()) ||
+            glm::epsilonNotEqual(localMatrixOut[2][3], static_cast<T>(0), glm::epsilon<T>()))
+        {
+            localMatrixOut[0][3] = localMatrixOut[1][3] = localMatrixOut[2][3] = static_cast<T>(0);
+            localMatrixOut[3][3] = static_cast<T>(1);
+        }
+
+        // Next take care of translation (easy).
+        translationOut.set(localMatrixOut[3].x, localMatrixOut[3].y, localMatrixOut[3].z);
+        return true;
+    }
+
+    // Leaves the normalised rotation rows in rowsOut
+    bool DecomposeRows(const mat4<F32>& transform, float3& translationOut, float3& scaleOut, glm::vec3 (&rowsOut)[3])
+    {
+        glm::mat4 localMatrix;
+        if (!DecomposeTranslation(transform, translationOut, localMatrix))
+        {
+            return false;
+        }
+
+        // Now get scale and shear.
+        for (glm::length_t i = 0; i < 3; ++i)
+        {
+            rowsOut[i] = glm::vec3(localMatrix[i]);
+            scaleOut[i] = length(rowsOut[i]);
+            rowsOut[i] = glm::detail::scale(rowsOut[i], 1.f);
+        }
+
+        return true;
+    }
+
+    void WrapAngle(Angle::RADIANS_F& angle) noexcept
+    {
+        if (angle < -M_PI_f)
+        {
+            angle = fmod(angle, M_PI_f * 2.0f);
+            if (angle < -M_PI_f)
+            {
+                angle += M_PI_f * 2.0f;
+            }
+        }
+        else if (angle > M_PI_f)
+        {
+            angle = fmod(angle, M_PI_f * 2.0f);
+            if (angle > M_PI_f)
+            {
+                angle -= M_PI_f * 2.0f;
+            }
+        }
+    }
+}
+
 bool ToDualQuaternion(const mat4<F32>& transform,
                       quatf& rotQuatOut,
                       quatf& transQuatOut)
@@ -40,59 +110,29 @@ bool DecomposeMatrix(const mat4<F32>& transform,
 {
     using T = F32;
 
-    glm::mat4 LocalMatrix = glm::make_mat4(transform.mat);
-
-    // Normalize the matrix.
-    if (glm::epsilonEqual(LocalMatrix[3][3], static_cast<T>(0), glm::epsilon<T>()))
+    glm::vec3 Row[3];
+    if (!DecomposeRows(transform, translationOut, scaleOut, Row))
     {
         return false;
     }
 
-    // First, isolate perspective.  This is the messiest.
-    if (glm::epsilonNotEqual(LocalMatrix[0][3], static_cast<T>(0), glm::epsilon<T>()) ||
-        glm::epsilonNotEqual(LocalMatrix[1][3], static_cast<T>(0), glm::epsilon<T>()) ||
-        glm::epsilonNotEqual(LocalMatrix[2][3], static_cast<T>(0), glm::epsilon<T>()))
-    {
-        LocalMatrix[0][3] = LocalMatrix[1][3] = LocalMatrix[2][3] = static_cast<T>(0);
-        LocalMatrix[3][3] = static_cast<T>(1);
-    }
-
-    // Next take care of translation (easy).
-    glm::vec3 translation(LocalMatrix[3]);
-    translationOut.set(translation.x, translation.y, translation.z);
-    LocalMatrix[3] = glm::vec4(0, 0, 0, LocalMatrix[3].w);
-
-    glm::vec3 Row[3];
-
-    // Now get scale and shear.
-    for (glm::length_t i = 0; i < 3; ++i)
-    {
-        for (glm::length_t j = 0; j < 3; ++j)
-        {
-            Row[i][j] = LocalMatrix[i][j];
-        }
-    }
-
-    // Compute X scale factor and normalize first row.
-    scaleOut.x = length(Row[0]);
-    Row[0] = glm::detail::scale(Row[0], static_cast<T>(1));
-    // Now, compute Y scale and normalize 2nd row.
-    scaleOut.y = length(Row[1]);
-    Row[1] = glm::detail::scale(Row[1], static_cast<T>(1));
-    scaleOut.z = length(Row[2]);
-    Row[2] = glm::detail::scale(Row[2], static_cast<T>(1));
     isUniformScaleOut = IsUniform(scaleOut, EPSILON_F32);
 
-    rotationOut.y = asin(-Row[0][2]);
-    if (!IS_ZERO(cos(rotationOut.y)))
+    const T cosYaw = std::hypot(Row[0][0], Row[0][1]);
+    const T roll = std::atan2(Row[0][1], Row[0][0]);
+    rotationOut.y = std::atan2(-Row[0][2], cosYaw);
+    rotationOut.z = roll;
+
+    if (cosYaw > static_cast<T>(1e-3))
     {
-        rotationOut.x = atan2(Row[1][2], Row[2][2]);
-        rotationOut.z = atan2(Row[0][1], Row[0][0]);
+        rotationOut.x = std::atan2(Row[1][2], Row[2][2]);
     }
     else
     {
-        rotationOut.x = atan2(-Row[2][0], Row[1][1]);
-        rotationOut.z = 0;
+        // Near a quarter turn of yaw the terms above vanish, so read the pitch from what is left after undoing the roll
+        const T sinRoll = std::sin(roll);
+        const T cosRoll = std::cos(roll);
+        rotationOut.x = std::atan2(sinRoll * Row[2][0] - cosRoll * Row[2][1], cosRoll * Row[1][1] - sinRoll * Row[1][0]);
     }
 
     return true;
@@ -136,79 +176,15 @@ bool DecomposeMatrix(const mat4<F32>& transform,
                      float3& translationOut,
                      float3& scaleOut)
 {
-    using T = F32;
-
-    glm::mat4 LocalMatrix = glm::make_mat4(transform.mat);
-
-    // Normalize the matrix.
-    if (glm::epsilonEqual(LocalMatrix[3][3], static_cast<T>(0), glm::epsilon<T>()))
-    {
-        return false;
-    }
-
-    // First, isolate perspective.  This is the messiest.
-    if (glm::epsilonNotEqual(LocalMatrix[0][3], static_cast<T>(0), glm::epsilon<T>()) ||
-        glm::epsilonNotEqual(LocalMatrix[1][3], static_cast<T>(0), glm::epsilon<T>()) ||
-        glm::epsilonNotEqual(LocalMatrix[2][3], static_cast<T>(0), glm::epsilon<T>()))
-    {
-        LocalMatrix[0][3] = LocalMatrix[1][3] = LocalMatrix[2][3] = static_cast<T>(0);
-        LocalMatrix[3][3] = static_cast<T>(1);
-    }
-
-    // Next take care of translation (easy).
-    glm::vec3 translation(LocalMatrix[3]);
-    translationOut.set(translation.x, translation.y, translation.z);
-    LocalMatrix[3] = glm::vec4(0, 0, 0, LocalMatrix[3].w);
-
-    glm::vec3 Row[3];
-
-    // Now get scale and shear.
-    for (glm::length_t i = 0; i < 3; ++i)
-    {
-        for (glm::length_t j = 0; j < 3; ++j)
-        {
-            Row[i][j] = LocalMatrix[i][j];
-        }
-    }
-
-    // Compute X scale factor and normalize first row.
-    scaleOut.x = length(Row[0]);
-    Row[0] = glm::detail::scale(Row[0], static_cast<T>(1));
-    // Now, compute Y scale and normalize 2nd row.
-    scaleOut.y = length(Row[1]);
-    Row[1] = glm::detail::scale(Row[1], static_cast<T>(1));
-    scaleOut.z = length(Row[2]);
-    Row[2] = glm::detail::scale(Row[2], static_cast<T>(1));
-
-    return true;
+    glm::vec3 rows[3];
+    return DecomposeRows(transform, translationOut, scaleOut, rows);
 }
 
 bool DecomposeMatrix(const mat4<F32>& transform,
                      float3& translationOut)
 {
-    using T = F32;
-
-    glm::mat4 LocalMatrix = glm::make_mat4(transform.mat);
-
-    // Normalize the matrix.
-    if (glm::epsilonEqual(LocalMatrix[3][3], static_cast<T>(0), glm::epsilon<T>()))
-    {
-        return false;
-    }
-
-    // First, isolate perspective.  This is the messiest.
-    if (glm::epsilonNotEqual(LocalMatrix[0][3], static_cast<T>(0), glm::epsilon<T>()) ||
-        glm::epsilonNotEqual(LocalMatrix[1][3], static_cast<T>(0), glm::epsilon<T>()) ||
-        glm::epsilonNotEqual(LocalMatrix[2][3], static_cast<T>(0), glm::epsilon<T>()))
-    {
-        LocalMatrix[0][3] = LocalMatrix[1][3] = LocalMatrix[2][3] = static_cast<T>(0);
-        LocalMatrix[3][3] = static_cast<T>(1);
-    }
-
-    // Next take care of translation (easy).
-    glm::vec3 translation(LocalMatrix[3]);
-    translationOut.set(translation.x, translation.y, translation.z);
-    return true;
+    glm::mat4 localMatrix;
+    return DecomposeTranslation(transform, translationOut, localMatrix);
 }
 
 bool IntersectCircles(const Circle& cA, const Circle& cB, float2* pointsOut) noexcept
@@ -276,6 +252,38 @@ bool IntersectCircles(const Circle& cA, const Circle& cB, float2* pointsOut) noe
     pointsOut[1].y = y2 - ry;
 
     return true;
+}
+
+F32 SRGBToLinear( const F32 value ) noexcept
+{
+    // sRGB decoding, IEC 61966-2-1
+    return value <= 0.04045f ? value / 12.92f : std::pow( ( value + 0.055f ) / 1.055f, 2.4f );
+}
+
+FColour3 SRGBToLinear( const FColour3& colour ) noexcept
+{
+    return FColour3{ SRGBToLinear( colour.r ), SRGBToLinear( colour.g ), SRGBToLinear( colour.b ) };
+}
+
+FColour4 SRGBToLinear( const FColour4& colour ) noexcept
+{
+    return FColour4{ SRGBToLinear( colour.rgb ), colour.a };
+}
+
+F32 LinearToSRGB( const F32 value ) noexcept
+{
+    // sRGB encoding, IEC 61966-2-1
+    return value <= 0.0031308f ? value * 12.92f : 1.055f * std::pow( value, 1.f / 2.4f ) - 0.055f;
+}
+
+FColour3 LinearToSRGB( const FColour3& colour ) noexcept
+{
+    return FColour3{ LinearToSRGB( colour.r ), LinearToSRGB( colour.g ), LinearToSRGB( colour.b ) };
+}
+
+FColour4 LinearToSRGB( const FColour4& colour ) noexcept
+{
+    return FColour4{ LinearToSRGB( colour.rgb ), colour.a };
 }
 
 void ToByteColour(const FColour4& floatColour, UColour4& colourOut) noexcept
@@ -554,72 +562,15 @@ void Normalize(vec3<Angle::RADIANS_F>& inputRotation, const bool normYaw, const 
 {
     if (normYaw)
     {
-        Angle::RADIANS_F yaw = inputRotation.yaw;
-
-        if (yaw < -M_PI_f)
-        {
-            yaw = fmod(yaw, M_PI_f * 2.0f);
-            if (yaw < -M_PI_f)
-            {
-                yaw += M_PI_f * 2.0f;
-            }
-        }
-        else if (yaw > M_PI_f)
-        {
-            yaw = fmod(yaw, M_PI_f * 2.0f);
-            if (yaw > M_PI_f) 
-            {
-                yaw -= M_PI_f * 2.0f;
-            }
-        }
-
-        inputRotation.yaw = yaw;
+        WrapAngle(inputRotation.yaw);
     }
     if (normPitch)
     {
-        Angle::RADIANS_F pitch = inputRotation.pitch;
-
-        if (pitch < -M_PI_f)
-        {
-            pitch = fmod(pitch, M_PI_f * 2.0f);
-            if (pitch < -M_PI_f)
-            {
-                pitch += M_PI_f * 2.0f;
-            }
-            inputRotation.pitch = pitch;
-        }
-        else if (pitch > M_PI_f)
-        {
-            pitch = fmod(pitch, M_PI_f * 2.0f);
-            if (pitch > M_PI_f)
-            {
-                pitch -= M_PI_f * 2.0f;
-            }
-        }
-
-        inputRotation.pitch = pitch;
+        WrapAngle(inputRotation.pitch);
     }
     if (normRoll)
     {
-        Angle::RADIANS_F roll = inputRotation.roll;
-        if (roll < -M_PI_f)
-        {
-            roll = fmod(roll, M_PI_f * 2.0f);
-            if (roll < -M_PI_f)
-            {
-                roll += M_PI_f * 2.0f;
-            }
-        }
-        else if (roll > M_PI_f)
-        {
-            roll = fmod(roll, M_PI_f * 2.0f);
-            if (roll > M_PI_f) 
-            {
-                roll -= M_PI_f * 2.0f;
-            }
-        }
-
-        inputRotation.roll = roll;
+        WrapAngle(inputRotation.roll);
     }
 }
 

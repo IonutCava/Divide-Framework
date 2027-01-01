@@ -33,7 +33,10 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #ifndef DVD_OBJECT_POOL_H_
 #define DVD_OBJECT_POOL_H_
 
+#include "BlockArray.h"
 #include "PoolHandle.h"
+
+#include "Platform/Threading/Headers/SharedMutex.h"
 
 namespace Divide {
 
@@ -41,12 +44,13 @@ namespace Divide {
 /// handed out again. A stale handle only matches a new object after its slot's 8-bit generation wraps, which
 /// takes about 256 x (free slot count) allocations. A nearly full pool can still wrap a busy
 /// slot quickly: handles are not guaranteed to stay stale forever.
+/// N is the initial slot count and must be a power of two. Lookups never take the pool's lock.
 template<typename T, size_t N, bool allowResize>
 class ObjectPool {
-    static_assert(N > 0u && N < U16_MAX, "PoolHandle ids are 16-bit and U16_MAX marks an empty free list");
+    static_assert(std::has_single_bit(N) && N < U16_MAX, "PoolHandle ids are 16-bit and U16_MAX marks an empty free list");
 
 public:
-    /// Holds the pool's exclusive lock so a batch of *Unlocked calls is atomic.
+    /// Holds the pool's lock, so no other thread can add or remove objects during a batch of *Unlocked calls.
     class ScopedLocker
     {
     public:
@@ -60,20 +64,6 @@ public:
         ObjectPool& _pool;
     };
 
-    /// Holds the pool's shared lock: enough for findUnlocked.
-    class ScopedSharedLocker
-    {
-    public:
-        explicit ScopedSharedLocker( const ObjectPool& pool ) : _pool( pool ) { _pool.lockShared(); }
-        ~ScopedSharedLocker() { _pool.unlockShared(); }
-
-        ScopedSharedLocker( const ScopedSharedLocker& ) = delete;
-        ScopedSharedLocker& operator=( const ScopedSharedLocker& ) = delete;
-
-    private:
-        const ObjectPool& _pool;
-    };
-
     ObjectPool();
 
     template<typename... Args>
@@ -83,9 +73,10 @@ public:
     [[nodiscard]] PoolHandle registerExisting(T& object);
                         void unregisterExisting(PoolHandle handle);
 
-    [[nodiscard]] T* find(PoolHandle handle) const;
+    /// Returns nullptr if the handle is stale or invalid. Never blocks, also while another thread holds the lock.
+    [[nodiscard]] T* find(PoolHandle handle) const noexcept;
 
-    /// The *Unlocked variants expect the caller to hold the lock (see ScopedLocker / ScopedSharedLocker).
+    /// The *Unlocked variants expect the caller to hold the lock (see ScopedLocker).
     /// Constructors and destructors of pooled objects run under that lock, so they must not call back into the pool.
     template<typename... Args>
     [[nodiscard]] PoolHandle allocateUnlocked(Args... args);
@@ -95,27 +86,30 @@ public:
     /// Detaches the object from its slot and returns it; the caller owns it from here. A stale or invalid handle is fatal.
     [[nodiscard]] T* unregisterExistingUnlocked(PoolHandle handle);
 
-    [[nodiscard]] T* findUnlocked(PoolHandle handle) const;
-
     void lock();
     void unlock();
-    void lockShared() const;
-    void unlockShared() const;
 
 protected:
     static constexpr U16 NO_FREE_SLOT = U16_MAX;
-    static constexpr size_t MAX_SLOTS = U16_MAX;
+    static constexpr size_t MAX_SLOTS = allowResize ? U16_MAX : N;
+
+    /// find() reads the object and the generation without the lock. Every write needs the lock.
+    struct Slot
+    {
+        /// nullptr while the slot is free
+        std::atomic<T*> _object{ nullptr };
+        /// The next slot in the free list. Only used while the slot is free.
+        U16             _nextFree{ NO_FREE_SLOT };
+        /// The generation of the slot's current handle, or of its next one while the slot is free
+        std::atomic<U8> _generation{ 0u };
+    };
 
     /// Links slots [first, last) onto the tail of the free list. The slots must be empty.
     void appendFreeSlotsUnlocked( size_t first, size_t last );
 
 protected:
-    mutable SharedMutex _poolLock;
-
-    /// A slot is free when its _pool entry is nullptr. A free slot's _ids[idx]._id holds the index of the next
-    /// free slot (NO_FREE_SLOT at the tail), not its own handle id.
-    fixed_vector<PoolHandle, N, allowResize> _ids{};
-    fixed_vector<T*, N, allowResize> _pool{};
+    BlockArray<Slot, MAX_SLOTS> _slots{ N };
+    Mutex _poolLock;
     U16 _freeHead{ NO_FREE_SLOT };
     U16 _freeTail{ NO_FREE_SLOT };
 };

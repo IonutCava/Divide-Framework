@@ -38,7 +38,7 @@
 
 namespace Divide {
 
-namespace Attorney { class MusicRemovalTestAccess; }
+namespace Attorney { class MusicRemovalTestAccess; class SoundListenerTestAccess; }
 
 class SDL_API final : public AudioAPIWrapper {
 public:
@@ -47,8 +47,12 @@ public:
     ErrorCode initAudioAPI() override;
     void closeAudioAPI() override;
 
-    void playSound(const Handle<AudioDescriptor> sound) override;
-    void preloadSound(const Handle<AudioDescriptor> sound) override;
+    bool playSound(const Handle<AudioDescriptor> sound) override;
+    bool preloadSound(const Handle<AudioDescriptor> sound) override;
+    void updateSound(const Handle<AudioDescriptor> sound) override;
+    void releaseSound(const Handle<AudioDescriptor> sound) override;
+    void setListener(const mat4<F32>& viewMatrix) override;
+    void advanceOfflineMix(U64 durationUS) override;
     void playMusic(const Handle<AudioDescriptor> music) override;
 
     void stopMusic() noexcept override;
@@ -86,6 +90,7 @@ private:
     void preloadMusic( Handle<AudioDescriptor> music ) override;
     void playPreloadedMusic( Handle<AudioDescriptor> music ) override;
     friend class Attorney::MusicRemovalTestAccess;
+    friend class Attorney::SoundListenerTestAccess;
 
     struct SoundEntry
     {
@@ -93,10 +98,10 @@ private:
         MIX_Track* _track = nullptr;
         TrackDetails _details{};
         SDL_PropertiesID _properties{ 0 };
-        MIX_Point3D _position{};
-        MIX_StereoGains _stereoGains{};
+        float3 _worldPosition{ VECTOR3_ZERO };
         bool _loadFailureReported{ false };
         bool _looping{ false };
+        bool _positional{ false };
     };
 
     struct MusicEntry
@@ -105,22 +110,29 @@ private:
         bool _loadFailureReported{ false };
     };
 
+    /// The mixer listens from the origin down -Z with +Y up, as view space does
+    [[nodiscard]] MIX_Point3D listenerSpace(const float3& worldPosition) const noexcept;
     [[nodiscard]] SoundEntry* acquireSoundEntry(Handle<AudioDescriptor> sound);
     [[nodiscard]] MIX_Audio* loadMusic( Handle<AudioDescriptor> music, AudioDescriptor& descriptor );
     void startMusic( Handle<AudioDescriptor> music, const AudioDescriptor& descriptor, MIX_Audio* audio );
+    void writeOfflineMix();
 
     using MusicMap = hashMap<U32, MusicEntry>;
     using SoundMap = hashMap<U32, SoundEntry>;
 
+    mat4<F32> _listenerView{ MAT4_IDENTITY };
     SFXDevice& _owner;
     F32 _musicGain = 1.f;
     F32 _soundGain = 1.f;
     MusicMap _musicMap;
     SoundMap _soundMap;
+    vector<F32> _offlineSamples; // Interleaved
+    vector<U32> _offlineTickPresents; // The present that shows each tick
     MIX_Mixer* _musicMixer = nullptr;
     MIX_Mixer* _soundMixer = nullptr;
     MIX_Track* _activeSong = nullptr; 
     std::array<SoundEntry*, MAX_SOUND_BUFFERS> _activeSoundChannels{};
+    SDL_AudioSpec _offlineSpec{}; // Zero unless this run mixes offline
     SDL_PropertiesID _activeSongProperties{0};
     TrackDetails _activeSongDetails{};
 };

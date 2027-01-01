@@ -1,5 +1,24 @@
 --- a/stb_image_resize2.h
 +++ b/stb_image_resize2.h
+@@ -3619,14 +3619,16 @@
+ 
+ #undef STBIR_RENORM_TYPE 
+ 
++#include <string.h>
++
+ static int stbir__pack_coefficients( int num_contributors, stbir__contributors* contributors, float * coefficents, int coefficient_width, int widest, int row0, int row1 ) 
+ {
+   #define STBIR_MOVE_1( dest, src ) { STBIR_NO_UNROLL(dest); ((stbir_uint32*)(dest))[0] = ((stbir_uint32*)(src))[0]; }
+-  #define STBIR_MOVE_2( dest, src ) { STBIR_NO_UNROLL(dest); ((stbir_uint64*)(dest))[0] = ((stbir_uint64*)(src))[0]; }
++  #define STBIR_MOVE_2( dest, src ) { stbir_uint64 t; STBIR_NO_UNROLL(dest); memcpy( &t, src, sizeof( t ) ); memcpy( dest, &t, sizeof( t ) ); }
+   #ifdef STBIR_SIMD
+   #define STBIR_MOVE_4( dest, src ) { stbir__simdf t; STBIR_NO_UNROLL(dest); stbir__simdf_load( t, src ); stbir__simdf_store( dest, t ); }
+   #else
+-  #define STBIR_MOVE_4( dest, src ) { STBIR_NO_UNROLL(dest); ((stbir_uint64*)(dest))[0] = ((stbir_uint64*)(src))[0]; ((stbir_uint64*)(dest))[1] = ((stbir_uint64*)(src))[1]; }
++  #define STBIR_MOVE_4( dest, src ) { STBIR_MOVE_2( dest, src ); STBIR_MOVE_2( (dest)+2, (src)+2 ); }
+   #endif
+ 
+   int row_end = row1 + 1;
 @@ -6671,9 +6671,9 @@
  }
  
