@@ -2856,7 +2856,7 @@ int main(int argc, char** argv)
         const int written = std::fprintf(file, "%lu", GetCurrentProcessId());
         if (std::fclose(file) != 0 || written <= 0 ||
             !MoveFileExA(temporary.c_str(), argv[2], MOVEFILE_WRITE_THROUGH)) return 3;
-        Sleep(30000);
+        Sleep(120000);
         return 0;
     }
     if (std::strcmp(argv[1], "break") != 0 || argc != 3) return 2;
