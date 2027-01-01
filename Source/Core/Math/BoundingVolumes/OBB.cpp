@@ -6,6 +6,36 @@
 #include "Headers/BoundingSphere.h"
 
 namespace Divide {
+    namespace
+    {
+        /// A direction without an extent has no axis left. Without one, the box would be endless in that direction
+        void RestoreMissingAxes( OBB::OBBAxis& axis ) noexcept
+        {
+            for ( U8 i = 0u; i < 3u; ++i )
+            {
+                if ( !axis[i].isZeroLength() )
+                {
+                    continue;
+                }
+
+                const float3& next     = axis[(i + 1u) % 3u];
+                const float3& previous = axis[(i + 2u) % 3u];
+                if ( next.isZeroLength() && previous.isZeroLength() )
+                {
+                    axis[i] = WORLD_X_AXIS;
+                }
+                else if ( next.isZeroLength() || previous.isZeroLength() )
+                {
+                    axis[i] = Normalized( Perpendicular( next.isZeroLength() ? previous : next ) );
+                }
+                else
+                {
+                    axis[i] = Normalized( Cross( next, previous ) );
+                }
+            }
+        }
+    }
+
     OBB::OBB(float3 pos, float3 hExtents, OBBAxis axis)  noexcept
         : _position(MOV(pos)),
           _halfExtents(MOV(hExtents)),
@@ -60,6 +90,7 @@ namespace Divide {
         Util::DecomposeMatrix(worldMatrix, position, scale);
         _halfExtents *= scale;
 
+        RestoreMissingAxes(_axis);
         OrthoNormalize(_axis[0], _axis[1], _axis[2]);
     }
 

@@ -138,6 +138,8 @@ class SolutionExplorerWindow final : public DockedWindow, public PlatformContext
       I64 _nodeToRemove = -1;
       I64 _lastAddedGUID = -1;
       const SceneGraphNode* _nodeToReveal = nullptr; ///< Only while drawing the hierarchy
+      const SceneGraphNode* _nodeToSave = nullptr;   ///< Only while drawing the hierarchy
+      SceneGraphNode* _nodeToLoad = nullptr;         ///< Only while drawing the hierarchy
       /// Used when changing parents
       bool _reparentSelectRequested = false;
       bool _reparentConfirmRequested = false;
