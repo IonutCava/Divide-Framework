@@ -14,7 +14,10 @@
 
 namespace Divide
 {
+    struct EditorPickBox;
+    class DecalDefinitionPicker;
     class DecalPool;
+    class GFXDevice;
 
     namespace Decals
     {
@@ -99,8 +102,17 @@ namespace Divide
         /// the decals of equal priority already registered.
         void syncToPool(DecalPool& pool);
 
-        /// Unique, sorted names of the definitions the components refer to, for the pool to load at scene load
+        /// Unique, sorted, non-empty names of the definitions the components refer to, for the pool to load at scene load
         void collectDefinitionNames(vector<Str<64>>& namesOut);
+
+        /// Discover picker entries at scene load, off the frame thread.
+        void prepareDefinitionPicker();
+
+        /// Valid until the next query or scene mutation.
+        [[nodiscard]] std::span<const EditorPickBox> editorPickBoxes();
+
+        /// Editor builds: draws the box and projection direction of every selected decal. Call after syncToPool.
+        void drawSelectedBoxes( GFXDevice& gfxInOut, bool editMode );
 
     private:
         /// Releases slots held by components that no longer exist. True when it released any.
@@ -111,7 +123,10 @@ namespace Divide
         std::bitset<Decals::DecalStore::AUTHORED_SLOT_COUNT> _ownedSlots{};
         /// Components waiting for a slot in this sync, sorted by path before they register
         vector<DecalComponent*> _pendingRegistrations;
+        vector<EditorPickBox> _pickBoxes;
         U64 _reconciledGeneration{ U64_MAX };
+        std::unique_ptr<DecalDefinitionPicker> _picker;
+        U32 _definitionGeneration{ 0u }; ///< Of the pool, when names were last resolved
         /// Some components found the authored slots full and register when one is released
         bool _awaitingSlots{ false };
         bool _reportedSlotsFull{ false };

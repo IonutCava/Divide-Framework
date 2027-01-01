@@ -38,7 +38,7 @@
 #endif
 
 #include "Physics/Headers/PhysicsAPIWrapper.h"
-#include "Physics/Jolt/Headers/JoltWaterVolumes.h"
+#include "Physics/Jolt/Headers/JoltFluidVolumes.h"
 
 #include <Jolt/Core/Factory.h>
 #include <Jolt/Physics/PhysicsSystem.h>
@@ -51,12 +51,14 @@ namespace Divide
 class PhysicsAsset;
 class SceneGraphNode;
 class JoltDebugRenderer;
+class JoltRagdoll;
 class JoltShapeCache;
 class PhysicsCharacterJolt;
 class PhysicsJolt final : public PhysicsAPIWrapper
 {
 #if defined(ENABLE_UNIT_TESTING)
     friend class PhysicsJoltRayTestAccess;
+    friend class JoltTestBodies;
 #endif
     friend class PhysicsCharacterJolt;
 
@@ -74,15 +76,21 @@ public:
     [[nodiscard]] bool initPhysicsScene(Scene& scene) override;
     [[nodiscard]] bool destroyPhysicsScene(const Scene& scene) override;
     void applySceneSettings(const PhysicsSceneSettings& settings) override;
+    void               resetSimulationState() override;
 
-    [[nodiscard]] PhysicsQueryStatus intersect(const Ray& intersectionRay, float2 range, vector<SGNRayResult>& intersectionsOut, PhysicsRayQueryScratch& scratch) const override;
+    [[nodiscard]] PhysicsQueryStatus intersect( const Ray& intersectionRay,
+                                                float2 range,
+                                                vector<SGNRayResult>& intersectionsOut,
+                                                PhysicsRayQueryScratch& scratch,
+                                                PhysicsQueryScope scope = PhysicsQueryScope::DEFAULT ) const override;
 
     [[nodiscard]] PhysicsAsset* createRigidActor(SceneGraphNode* node, RigidBodyComponent& parentComp) override;
     [[nodiscard]] bool supportsRigidActor(const SceneGraphNode* node) const override;
     [[nodiscard]] PhysicsCharacter* createCharacter(SceneGraphNode* node, CharacterControllerComponent& parentComp) override;
+    [[nodiscard]] PhysicsRagdoll_uptr createRagdoll( const PhysicsRagdollDescription& description ) override;
 
     [[nodiscard]] PhysicsBodyCounts bodyCounts() const override;
-    void debugDraw(const float3& cameraPosition, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut) override;
+    void debugDraw( const float3& cameraPosition, bool allColliders, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut ) override;
 
     [[nodiscard]] bool applyImpulse(const SceneGraphNode& node, const float3& impulse, const float3& worldPoint) override;
     U32 applyRadialImpulse(const float3& centre, F32 radius, F32 peakImpulse, F32 maxSpeedChange) override;
@@ -91,10 +99,14 @@ public:
     void dragTarget(U8 slot, const float3& target, PhysicsDragMode mode) override;
     void endDrag(U8 slot) override;
     [[nodiscard]] bool dragGrabPoint(U8 slot, float3& pointOut) const override;
+    [[nodiscard]] PhysicsCastResult castClosest( const PhysicsCast& query ) const override;
 
 private:
-    /// False, logging once until there is room again, when the world holds its maximum body count
-    [[nodiscard]] bool hasBodyCapacity(const char* nodeName);
+    /// False, logging once until there is room again, when the world cannot hold that many more bodies
+    [[nodiscard]] bool hasBodyCapacity( const char* ownerName, U32 bodyCount = 1u );
+    /// Each counts every call and logs the first
+    void reportContactOverflow(const char* nodeName);
+    void reportContactReject(const char* nodeName);
     [[nodiscard]] bool beginDrag(U8 slot, JPH::BodyID bodyID, const float3& worldPoint);
     [[nodiscard]] bool applyImpulse(JPH::BodyID bodyID, const float3& impulse, const float3& worldPoint);
     /// Applies every active drag for one tick, before the world steps
@@ -135,24 +147,29 @@ private:
     JPH::BodyIDVector _writeBackBodies;
     /// Reused by bodies waking their neighbours, so wake queries do not allocate
     JPH::BodyIDVector _wakeScratch;
-    JoltWaterVolumes _waterVolumes;
+    JoltFluidVolumes _fluidVolumes;
     /// Live characters in creation order, which is also their update order
     vector<PhysicsCharacterJolt*> _characters;
+    vector<JoltRagdoll*> _ragdolls; ///< All whose bodies are in _physicsSystem, parked ones included
     /// Advances once per write-back pass; bodies record when the simulation last moved them against it
     U64 _writeBackGeneration = 0u;
     std::unique_ptr<JPH::Factory> _factory;
     std::unique_ptr<JoltShapeCache> _shapeCache;
     std::unique_ptr<JPH::JobSystemThreadPool> _threadPool;
     std::unique_ptr<JPH::PhysicsSystem> _physicsSystem;
-    std::unique_ptr<JPH::TempAllocatorImpl> _allocator;
+    std::unique_ptr<JPH::TempAllocatorImplWithMallocFallback> _allocator;
     std::unique_ptr<JoltDebugRenderer> _debugRenderer;
     U32 _maxBodies = 0u;
     U32 _maxBodyPairs = 0u;
     U32 _maxContactConstraints = 0u;
     U32 _tempAllocatorMiB = 0u;
     PhysicsSceneSettings _sceneSettings;
+    /// Tells this physics world from every other, in this process or another
+    U64 _worldID = 0u;
     bool _broadPhaseDirty = false;
     bool _capacityWarned = false;
+    bool _contactOverflowWarned = false;
+    bool _contactRejectWarned = false;
     bool _shapeCacheReleasePending = false;
 };
 
