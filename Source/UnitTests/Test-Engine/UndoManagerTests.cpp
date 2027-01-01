@@ -16,6 +16,49 @@
 
 namespace Divide
 {
+    TEST_CASE( "Numeric property ranges apply only to committed edits and resets", "[editor][undo]" )
+    {
+        PropertyEditState<F32> edits;
+        const auto record = []( F32, F32 )
+        {
+            FAIL( "Focus alone must not register undo" );
+        };
+        for ( const F32 original : { 0.f, 150.f, 601.f } )
+        {
+            F32       value   = original;
+            const F32 minimum = original > 600.f ? 0.f : 0.01f;
+            const F32 maximum = original > 600.f ? 600.f : 100.f;
+            RecordPropertyEdits( edits,        //state
+                                 1u,           //activatedItem
+                                 0u,           //deactivatedItem
+                                 false,        //deactivatedAfterEdit
+                                 false,        //reset
+                                 original,     //previous
+                                 value,        //current
+                                 record );     //record
+            ClampPropertyEdit<1>( value, minimum, maximum, false, false );
+            CHECK( value == original );
+            RecordPropertyEdits( edits,        //state
+                                 0u,           //activatedItem
+                                 1u,           //deactivatedItem
+                                 false,        //deactivatedAfterEdit
+                                 false,        //reset
+                                 original,     //previous
+                                 value,        //current
+                                 record );     //record
+            ClampPropertyEdit<1>( value, minimum, maximum, true, false );
+            CHECK( value == ( original == 0.f ? minimum : maximum ) );
+        }
+
+        float2 values{ -1.f, 2.f };
+        ClampPropertyEdit<2>( values, 0.f, 1.f, false, false );
+        CHECK( values.x == -1.f );
+        CHECK( values.y == 2.f );
+        ClampPropertyEdit<2>( values, 0.f, 1.f, false, true );
+        CHECK( values.x == 0.f );
+        CHECK( values.y == 1.f );
+    }
+
     TEST_CASE("Property edits retain each widget's original value", "[editor][undo]")
     {
         PropertyEditState<int> edits;
@@ -525,6 +568,74 @@ namespace Divide
         CHECK( camera->minRadius() == 3.f );
         REQUIRE( history.Undo() );
         CHECK( camera->minRadius() == 3.f );
+    }
+
+    TEST_CASE( "A camera field shows what its edit did and can be undone", "[editor][undo][camera]" )
+    {
+        constexpr const char* CAMERA_NAME = "property-window-camera-field";
+        static constexpr F32  NEW_RADIUS  = 2.f;
+
+        Camera* camera = Camera::CreateCamera( CAMERA_NAME, Camera::Mode::FREE_FLY );
+        SCOPE_EXIT { Camera::DestroyCamera( camera ); };
+        const CameraEditTarget target{ _ID( CAMERA_NAME ), camera->getGUID() };
+        const F32 original = camera->minRadius();
+        REQUIRE( original != NEW_RADIUS );
+
+        F32 shown = original;
+        EditorComponentField field{};
+        field._data = &shown;
+        SECTION( "The field takes the new value" )
+        {
+            BindCameraField<F32>( field, target, []( Camera& live, const F32 value )
+            {
+                live.minRadius( value );
+            } );
+            field.set( NEW_RADIUS );
+        }
+        SECTION( "The field takes what the writer made of it" )
+        {
+            BindCameraField<F32>( field, target, []( Camera& live, const F32 value )
+            {
+                live.minRadius( std::min( value, NEW_RADIUS ) );
+                return live.minRadius();
+            } );
+            field.set( NEW_RADIUS * 2.f );
+        }
+        CHECK( camera->minRadius() == NEW_RADIUS );
+        CHECK( field.get<F32>() == NEW_RADIUS );
+
+        // Undo runs when the field is long gone
+        const auto undoSetter = field._undoDataSetterFactory( &original, &NEW_RADIUS );
+        field = {};
+        undoSetter( &original );
+        CHECK( camera->minRadius() == original );
+        CHECK( shown == NEW_RADIUS );
+    }
+
+    TEST_CASE( "Undo restores a camera plane outside the limits of its field", "[editor][undo][camera]" )
+    {
+        constexpr const char* CAMERA_NAME         = "property-window-camera-lens";
+        constexpr F32         ORIGINAL_NEAR_PLANE = 0.01f;
+        constexpr F32         TYPED_NEAR_PLANE    = 0.05f;
+
+        Camera* camera = Camera::CreateCamera( CAMERA_NAME, Camera::Mode::FREE_FLY );
+        SCOPE_EXIT { Camera::DestroyCamera( camera ); };
+        camera->setProjection( 1.f, Angle::DEGREES_F{ 60.f }, float2{ ORIGINAL_NEAR_PLANE, 80.f } );
+
+        F32 shown = ORIGINAL_NEAR_PLANE;
+        EditorComponentField field{};
+        field._data = &shown;
+        const CameraEditTarget target{ _ID( CAMERA_NAME ), camera->getGUID() };
+        BindCameraLensField<CameraLensField::NEAR_PLANE>( field, target );
+        const auto setter = field._undoDataSetterFactory( &ORIGINAL_NEAR_PLANE, &TYPED_NEAR_PLANE );
+
+        field.set( TYPED_NEAR_PLANE );
+        CHECK( camera->snapshot()._zPlanes.min == Camera::s_minNearZ );
+        CHECK( shown == Camera::s_minNearZ );
+        setter( &ORIGINAL_NEAR_PLANE );
+        CHECK( camera->snapshot()._zPlanes.min == ORIGINAL_NEAR_PLANE );
+        setter( &TYPED_NEAR_PLANE );
+        CHECK( camera->snapshot()._zPlanes.min == Camera::s_minNearZ );
     }
 
     TEST_CASE("Emissive strength preserves tiny and ordinary tints", "[editor][undo][materials]")
