@@ -62,7 +62,7 @@ std::string TerrainHeightCacheName( const std::string_view descriptorPath,
     {
         for ( const char character : path )
         {
-            sourceHash = (sourceHash ^ to_U64( to_U8( character ) )) * prime_64_const;
+            sourceHash = (sourceHash ^ static_cast<U8>( character )) * prime_64_const;
         }
         sourceHash = (sourceHash ^ 0u) * prime_64_const;
     };
@@ -633,18 +633,15 @@ bool Terrain::load( PlatformContext& context )
     terrainMaterial->properties().shadingMode(ShadingMode::PBR_MR);
 
     const Configuration::Terrain terrainConfig = context.config().terrain;
-    const U8   mode        = std::min( terrainConfig.parallaxMode, to_U8( ParallaxMode::OCCLUSION ) );
-    const auto pMode       = static_cast<ParallaxMode>( mode );
     const bool heightBlend = terrainConfig.heightBlend && GetVariableF( _descriptor, "heightBlend" ) > 0.f;
     const bool validHeight = extraMapCount > 0u;
     const bool useHeight   = validHeight && tessParams().fineRingRadius() > 0.f;
-    const bool useParallax = pMode == ParallaxMode::OCCLUSION && useHeight;
     const bool useBlend    = heightBlend && useHeight;
-    if ( ( heightBlend || pMode == ParallaxMode::OCCLUSION ) && !validHeight )
+    if ( !validHeight )
     {
         Console::warnfn( LOCALE_STR( "WARN_TERRAIN_LACKS_HEIGHT_LAYERS" ), name.c_str() );
     }
-    if ( useBlend || useParallax )
+    if ( useHeight )
     {
         const auto radius = Util::StringFormat( "TERRAIN_FINE_RADIUS {:.9e}", tessParams().fineRingRadius() );
         terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, radius );
@@ -653,14 +650,14 @@ bool Terrain::load( PlatformContext& context )
     {
         terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, "TERRAIN_HEIGHT_BLEND" );
     }
-    if ( useParallax )
+    if ( useHeight )
     {
         terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, "TERRAIN_POM" );
         terrainMaterial->properties().bumpMethod( BumpMethod::PARALLAX_OCCLUSION );
     }
     else
     {
-        terrainMaterial->properties().bumpMethod( pMode == ParallaxMode::NORMAL ? BumpMethod::PARALLAX : BumpMethod::NONE );
+        terrainMaterial->properties().bumpMethod( BumpMethod::NONE );
     }
 
     terrainMaterial->properties().baseColour(FColour4(DefaultColours::WHITE.rgb * 0.5f, 1.0f));
@@ -720,7 +717,7 @@ bool Terrain::load( PlatformContext& context )
                                        textureExtraMaps,
                                        albedoSampler,
                                        TextureOperation::NONE,
-                                       useParallax || useBlend ) ||
+                                       useHeight ) ||
          !terrainMaterial->setTexture( TextureSlot::EMISSIVE, GetResourceRef( Texture::DefaultTexture2DArray() ), albedoSampler, TextureOperation::NONE ) )
     {
         DestroyResource( terrainMaterialHandle );
@@ -1588,7 +1585,6 @@ void Terrain::postLoad(SceneGraphNode* sgn)
 
         EditorComponentField toggleBoundsField = {};
         toggleBoundsField._name = "Toggle Quadtree Bounds";
-        toggleBoundsField._range = { toggleBoundsField._name.length() * 10.0f, 20.0f };
         toggleBoundsField._type = EditorComponentFieldType::BUTTON;
         toggleBoundsField._readOnly = false;
         _editorComponent->registerField(MOV(toggleBoundsField));
