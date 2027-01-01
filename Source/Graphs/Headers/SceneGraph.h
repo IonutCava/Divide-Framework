@@ -166,7 +166,8 @@ class SceneGraph final : NonCopyable,
     }
 
     void setNodeDrawsViews(SceneGraphNode* node, NodeViews views);
-    /// The order decides who gets a render target: as listed, but mirrors last. Leaves out nodes the simulation removed
+    /// The order decides who gets a render target: as listed, but mirrors last.
+    /// Leaves out hidden nodes and those the simulation removed
     void getNodesDrawingViews(vector<SceneGraphNode*>& nodesOut) const;
 
     size_t getTotalNodeCount() const noexcept;

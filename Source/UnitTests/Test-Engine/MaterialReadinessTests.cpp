@@ -3,6 +3,7 @@
 #include "UnitTests/unitTestCommon.h"
 #include "Utility/Headers/XMLNode.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
+#include "UnitTests/Test-Platform/TemporaryDirectory.h"
 #include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
 #include "UnitTests/Test-Engine/AllocationTrackerTestAccess.h"
 #include "UnitTests/Test-Engine/ConsoleScope.h"
@@ -152,9 +153,9 @@ namespace Divide
             return material.debugShaderInfo( pass );
         }
 
-        static void RequireDebugView( const bool required ) noexcept
+        static void DebugSlotView( Material& material, const RenderStagePass pass, const MaterialDebugFlag view )
         {
-            Material::s_debugViewRequired = required;
+            material._debugViews[to_base( pass._passType )][to_base( pass._variant )] = view;
         }
 
         [[nodiscard]] static bool RequiredViewPending( const Material& material, const RenderStagePass pass )
@@ -471,7 +472,7 @@ namespace Divide
         CHECK( MaterialTestAccess::FallbackSlots( extraDefineProgram ) == 0u );
     }
 
-    TEST_CASE( "Shared COMPUTE_TBN follows extra shader defines merged into the program", "[materials][shader]" )
+    TEST_CASE( "Standard display materials select TBN and mesh relief independently", "[materials][shader][parallax]" )
     {
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
@@ -522,6 +523,43 @@ namespace Divide
             return hasGlobalDefine( descriptor, "USE_NORMALMAP_TEXTURE" );
         };
         const RenderStagePass colourPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+
+        SECTION( "Height alone enables opted-in display passes and never shadow or reflection passes" )
+        {
+            SCOPE_EXIT
+            {
+                MaterialTestAccess::SetTexturePresence( *material, TextureSlot::HEIGHTMAP, false );
+            };
+            const auto marches = [material, &hasGlobalDefine]( const RenderStagePass pass )
+            {
+                ShaderProgramDescriptor descriptor = InputProgram( false, "material.glsl" );
+                if ( pass._stage == RenderStage::SHADOW )
+                {
+                    descriptor = InputProgram( false, "depthPass.glsl", "Shadow.VSM" );
+                }
+                else if ( pass._passType == RenderPassType::PRE_PASS )
+                {
+                    descriptor = InputProgram( false, "depthPass.glsl", "PrePass" );
+                }
+                MaterialTestAccess::ComputeShaderDefines( *material, descriptor, pass );
+                const bool enabled = hasGlobalDefine( descriptor, "MESH_POM" );
+                if ( enabled )
+                {
+                    CHECK( hasGlobalDefine( descriptor, "USE_HEIGHTMAP_TEXTURE" ) );
+                }
+                return enabled;
+            };
+            material->properties().bumpMethod( BumpMethod::PARALLAX_OCCLUSION );
+            CHECK_FALSE( marches( colourPass ) );
+            MaterialTestAccess::SetTexturePresence( *material, TextureSlot::HEIGHTMAP, true );
+            CHECK( marches( colourPass ) );
+            CHECK( marches( { RenderStage::DISPLAY, RenderPassType::PRE_PASS } ) );
+            CHECK_FALSE( marches( { RenderStage::REFLECTION, RenderPassType::MAIN_PASS } ) );
+            CHECK_FALSE( marches( { RenderStage::SHADOW, RenderPassType::MAIN_PASS } ) );
+            material->properties().bumpMethod( BumpMethod::NORMAL );
+            CHECK_FALSE( marches( colourPass ) );
+            return;
+        }
 
         SECTION( "Alpha-tested programs cut out once, in the pass that writes their depth" )
         {
@@ -1302,6 +1340,25 @@ namespace Divide
         constexpr std::string_view small = "P5\n1 1\n255\nA";
         REQUIRE( writeFile( directory, "large.pgm", large.data(), large.size(), FileType::BINARY ) == FileError::NONE );
         REQUIRE( writeFile( directory, "small.pgm", small.data(), small.size(), FileType::BINARY ) == FileError::NONE );
+        // XML must preserve the authored operation when populating an empty slot.
+        {
+            XML::Document input;
+            const XML::Node node = input.root().appendChild( "Material" );
+            node.appendChild( "version" ).setValue( 1u );
+            const XML::Node slotNode = node.appendChild( "texture" ).appendChild( "UNIT0" );
+            slotNode.appendChild( "path" ).setText( directory.fileSystemPath().string() );
+            slotNode.appendChild( "name" ).setText( "large.pgm" );
+            slotNode.appendChild( "usage" ).setText( "REPLACE" );
+            Material loaded{ ResourceDescriptor<Material>{ "empty-slot-xml" } };
+            SCOPE_EXIT { loaded.setTexture( TextureSlot::UNIT0, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE ); };
+            loaded.loadFromXML( node );
+            REQUIRE( loaded.getTexture( TextureSlot::UNIT0 ) != INVALID_HANDLE<Texture> );
+            XML::Document saved;
+            const XML::Node output = saved.root().appendChild( "Material" );
+            loaded.saveToXML( output );
+            CHECK( output.child( "texture" ).child( "UNIT0" ).child( "usage" ).text() == "REPLACE" );
+        }
+
         ResourceDescriptor<Texture> descriptor{ "terrain-helpers" };
         descriptor.assetLocation( directory );
         const bool incompatible = GENERATE( false, true );
@@ -2339,14 +2396,8 @@ namespace Divide
         // A saved specular map scales the intensity by its mean and is not loaded. This map averages 0.5,
         // so white specular at exponent 100 converts to exponent 0.5 * 108 - 8 = 46.
         // The decode cache lives for the whole process and keys on the path, so the map goes in a fresh directory.
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const ResourcePath mapDirectory{ ( getTemporaryDirectory().fileSystemPath() / ( "divide-legacy-specular-" + std::to_string( suffix ) ) ).string() };
-        REQUIRE( createDirectory( mapDirectory ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( mapDirectory );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-legacy-specular" };
+        const ResourcePath& mapDirectory = temporary._path;
         constexpr std::array<Byte, 8u> halfMeanTexels{ {
             Byte{ 0u },   Byte{ 0u },   Byte{ 0u },   Byte{ 255u },
             Byte{ 255u }, Byte{ 255u }, Byte{ 255u }, Byte{ 255u } } };
@@ -3004,6 +3055,13 @@ namespace Divide
         CHECK( debugInfo._shaderCompStage.load() != ShaderBuildStage::COUNT );
         CHECK_FALSE( material.shaderPending( colourPass ) );
 
+        Material::SelectDebugView( MaterialDebugFlag::LIGHTING );
+        CHECK( material.canDraw( colourPass, justFinished ) );
+        CHECK( material.getProgramHandle( colourPass ) == mainHandle );
+        Material::SelectDebugView( MaterialDebugFlag::ALBEDO );
+        CHECK( material.canDraw( colourPass, justFinished ) );
+        CHECK( material.getProgramHandle( colourPass ) == mainHandle );
+
         debugInfo._shaderRef = debugHandle;
         debugInfo._shaderCompStage = ShaderBuildStage::COMPUTED;
         REQUIRE( debugInfo.updateReadiness( ResourceState::RES_LOADED, 29 ) == ShaderResourceStatus::READY );
@@ -3014,6 +3072,20 @@ namespace Divide
         // Depth passes never use the debug program
         REQUIRE( material.canDraw( prePass, justFinished ) );
         CHECK( material.getProgramHandle( prePass ) == depthHandle );
+
+        Material::SelectDebugView( MaterialDebugFlag::LIGHTING );
+        CHECK( material.getProgramHandle( colourPass ) == mainHandle );
+        CHECK( material.canDraw( colourPass, justFinished ) );
+        CHECK( material.getProgramHandle( colourPass ) == mainHandle );
+        Material::SelectDebugView( MaterialDebugFlag::ALBEDO );
+        CHECK( material.canDraw( colourPass, justFinished ) );
+        CHECK( material.getProgramHandle( colourPass ) == mainHandle );
+        CHECK( debugInfo._shaderRef == debugHandle );
+        CHECK( debugInfo._shaderCompStage == ShaderBuildStage::COMPUTED );
+        REQUIRE( debugInfo.updateReadiness( ResourceState::RES_LOADED, 29 ) == ShaderResourceStatus::READY );
+        CHECK( material.canDraw( colourPass, justFinished ) );
+        CHECK( justFinished );
+        CHECK( material.getProgramHandle( colourPass ) == debugHandle );
 
         // Clearing the view returns to the main program without rebuilding it
         Material::SelectDebugView( MaterialDebugFlag::COUNT );
@@ -3031,6 +3103,7 @@ namespace Divide
         SCOPE_EXIT
         {
             Material::ClearDebugViews();
+            Material::SelectDebugView( MaterialDebugFlag::COUNT );
         };
 
         const RenderStagePass colourPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
@@ -3059,22 +3132,28 @@ namespace Divide
             slots[i]->_shaderCompStage = ShaderBuildStage::READY;
         }
 
-        const auto packedView = []( Material& material )
-        {
-            NodeMaterialData data{};
-            material.getData( 0u, data );
-            return data._data.z >> 24u;
-        };
+        MaterialTestAccess::DebugSlotView( shown, colourPass, MaterialDebugFlag::ROUGHNESS );
 
         CHECK_FALSE( Material::HasDebugViews() );
-        CHECK( packedView( shown ) == to_base( MaterialDebugFlag::COUNT ) );
+        CHECK( shown.getProgramHandle( colourPass ) == mainHandle );
 
         shown.debugView( MaterialDebugFlag::ROUGHNESS );
         CHECK( Material::HasDebugViews() );
-        CHECK( packedView( shown ) == to_base( MaterialDebugFlag::ROUGHNESS ) );
         CHECK( shown.getProgramHandle( colourPass ) == debugHandle );
         CHECK( shown.getProgramHandle( prePass ) == mainHandle );
-        CHECK( packedView( other ) == to_base( MaterialDebugFlag::COUNT ) );
+        CHECK( other.getProgramHandle( colourPass ) == mainHandle );
+
+        // A view of the whole scene wins, also one that post-processing draws
+        for ( const MaterialDebugFlag view : { MaterialDebugFlag::LIGHTING, MaterialDebugFlag::SSR } )
+        {
+            Material::SelectDebugView( view );
+            CHECK( shown.getProgramHandle( colourPass ) == mainHandle );
+        }
+        MaterialTestAccess::DebugSlotView( other, colourPass, MaterialDebugFlag::LIGHTING );
+        Material::SelectDebugView( MaterialDebugFlag::LIGHTING );
+        CHECK( other.getProgramHandle( colourPass ) == debugHandle );
+        Material::SelectDebugView( MaterialDebugFlag::COUNT );
+        CHECK( shown.getProgramHandle( colourPass ) == debugHandle );
         CHECK( other.getProgramHandle( colourPass ) == mainHandle );
 
         // Views that need the whole picture turn the material's view off instead
@@ -3090,7 +3169,6 @@ namespace Divide
         other.debugView( MaterialDebugFlag::ALBEDO );
         Material::ClearDebugViews();
         CHECK_FALSE( Material::HasDebugViews() );
-        CHECK( packedView( shown ) == to_base( MaterialDebugFlag::COUNT ) );
         CHECK( shown.getProgramHandle( colourPass ) == mainHandle );
         CHECK( other.getProgramHandle( colourPass ) == mainHandle );
 
@@ -3106,8 +3184,7 @@ namespace Divide
         DIVIDE_UNUSED( ret );
         SCOPE_EXIT
         {
-            MaterialTestAccess::RequireDebugView( false );
-            Material::SelectDebugView( MaterialDebugFlag::COUNT );
+            Material::OnStartup( MaterialDebugFlag::COUNT, nullptr );
         };
 
         const RenderStagePass colourPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
@@ -3119,8 +3196,10 @@ namespace Divide
         REQUIRE( debugInfo._shaderCompStage.load() == ShaderBuildStage::COUNT );
         CHECK_FALSE( MaterialTestAccess::RequiredViewPending( material, colourPass ) );
 
-        MaterialTestAccess::RequireDebugView( true );
-        Material::SelectDebugView( MaterialDebugFlag::ALBEDO );
+        Material::OnStartup( MaterialDebugFlag::ALBEDO,
+                             []( Material::DebugViewStatus ) noexcept
+                             {
+                             } );
         CHECK( MaterialTestAccess::RequiredViewPending( material, colourPass ) );
         CHECK_FALSE( MaterialTestAccess::RequiredViewPending( material, prePass ) );
 

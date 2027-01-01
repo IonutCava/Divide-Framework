@@ -12,14 +12,8 @@
 #define DebugColourAlpha(ALPHA) (ALPHA)
 #else //OIT_PASS || TRANSPARENCY_PASS || ALPHA_TO_COVERAGE
 // The scattering view replaces the whole picture later, so its pixels stay normal
-#define DebugColourAlpha(ALPHA) (dvd_MaterialDebugFlag == DEBUG_VOLUMETRIC_SCATTERING ? (ALPHA) : DEBUG_PIXEL_ALPHA)
+#define DebugColourAlpha(ALPHA) (MATERIAL_DEBUG_VIEWS == DEBUG_VOLUMETRIC_SCATTERING ? (ALPHA) : DEBUG_PIXEL_ALPHA)
 #endif //OIT_PASS || TRANSPARENCY_PASS || ALPHA_TO_COVERAGE
-
-// The scene-wide view wins over the material's own
-int getDebugView(in NodeMaterialData materialData)
-{
-    return dvd_MaterialDebugFlag != DEBUG_NONE ? dvd_MaterialDebugFlag : dvd_MaterialDebugView(materialData);
-}
 
 bool getDebugColour(in PBRMaterial material, in NodeMaterialData materialData, in vec2 uv, in vec3 normalWV,
                     in vec4 positionDx, in vec4 positionDy, in IBLGradients gradients, out vec3 debugColour) {
@@ -29,7 +23,8 @@ bool getDebugColour(in PBRMaterial material, in NodeMaterialData materialData, i
     debugColour = vec3(0.f);
 
     bool returnFlag = true;
-    switch (getDebugView(materialData)) {
+    switch ( MATERIAL_DEBUG_VIEWS )
+    {
         case DEBUG_NONE:
         case DEBUG_SSR:
         case DEBUG_VELOCITY:
