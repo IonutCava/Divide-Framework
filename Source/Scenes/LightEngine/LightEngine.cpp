@@ -157,7 +157,7 @@ bool LightEngine::load()
     return loadState;
 }
 
-void LightEngine::loadLightAnimationScript()
+bool LightEngine::loadLightAnimationScript()
 {
     _animateLights = {};
     _lightAnimationScript.reset();
@@ -167,7 +167,7 @@ void LightEngine::loadLightAnimationScript()
     if (!fileExists(scriptPath))
     {
         Console::errorfn(LOCALE_STR( "ERROR_SCENE_LIGHTENGINE_LIGHT_ANIMATION_SCRIPT_MISSING" ), scriptPath.string());
-        return;
+        return false;
     }
 
     _scriptBindings = std::make_unique<SceneScriptBindings>(_sceneGraph.get());
@@ -185,9 +185,14 @@ void LightEngine::loadLightAnimationScript()
     _animateLights = _lightAnimationScript->followFunction("animateLights");
 
     const bool evaluated = _lightAnimationScript->eval();
-    DIVIDE_UNUSED(evaluated);
 
     Console::printfn(LOCALE_STR( "LOG_SCENE_LIGHTENGINE_LIGHT_ANIMATION_SCRIPT_VM_USES" ), _lightAnimationScript->memoryBytes());
+    return evaluated;
+}
+
+bool LightEngine::onSimulationReset()
+{
+    return Scene::onSimulationReset() && loadLightAnimationScript();
 }
 
 void LightEngine::postLoadMainThread()
@@ -201,7 +206,7 @@ void LightEngine::postLoadMainThread()
     camera->setHorizontalFoV(78);
 
     // Every scene node exists by now, so the script can resolve any of them
-    loadLightAnimationScript();
+    DIVIDE_UNUSED(loadLightAnimationScript());
 
     if (BindingCheckEnabled())
     {
@@ -370,6 +375,11 @@ void LightEngine::updateSceneStateInternal(const U64 deltaTimeUS)
 {
     if (_lightAnimationScript != nullptr)
     {
+        // Game time stands still while the editor is paused, and so do sounds
+        if (deltaTimeUS > 0u)
+        {
+            _scriptBindings->onTick();
+        }
         // Errors are logged once by the script; a broken step leaves the lights where they are
         _lightAnimationScript->call(_animateLights, Time::MicrosecondsToSeconds<D64>(deltaTimeUS));
     }
