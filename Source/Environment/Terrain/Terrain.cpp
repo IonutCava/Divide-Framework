@@ -1345,11 +1345,6 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
         }
     }
 
-    vegDetails.grassScales.set(
-        GetVariableF( _descriptor, "grassScale1" ),
-        GetVariableF( _descriptor, "grassScale2" ),
-        GetVariableF( _descriptor, "grassScale3" ),
-        GetVariableF( _descriptor, "grassScale4" ) );
     vegDetails.grassCameraPush._enabled = GetVariableF( _descriptor, "grassCameraPush" ) > 0.5f;
     vegDetails.grassCameraPush._radius = GetVariableF( _descriptor, "grassCameraPushRadius" );
     vegDetails.grassCameraPush._bendAngle = GetVariableF( _descriptor, "grassCameraPushBendAngle" );
@@ -1365,11 +1360,22 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
     vegDetails.grassGroundBlend._tintStrength = GetVariableF( _descriptor, "grassTintStrength" );
     vegDetails.grassGroundBlend._tintStart = GetVariableF( _descriptor, "grassTintStart" );
     vegDetails.grassGroundBlend._tintEnd = GetVariableF( _descriptor, "grassTintEnd" );
+    vegDetails.grassPlacement._jitter         = GetVariableF( _descriptor, "grassPlacementJitter" );
+    vegDetails.grassPlacement._patchSize      = GetVariableF( _descriptor, "grassPlacementPatchSize" );
+    vegDetails.grassPlacement._patchVariation = GetVariableF( _descriptor, "grassPlacementPatchVariation" );
+    vegDetails.grassPlacement._clumpVariation = GetVariableF( _descriptor, "grassPlacementClumpVariation" );
+    vegDetails.grassPlacement._leanDegrees    = GetVariableF( _descriptor, "grassPlacementLean" );
+    vegDetails.grassPlacement._density        = GetVariableF( _descriptor, "grassPlacementDensity" );
+    vegDetails.placementSeed = to_U32( GetVariableF( _descriptor, "vegetationPlacementSeed" ) );
 
     GrassBillboardLists billboards = BuildGrassBillboardLists( _descriptor );
     vegDetails.billboardTextureArray = MOV( billboards._albedo );
     vegDetails.billboardNormalArray = MOV( billboards._normals );
     vegDetails.billboardORMArray = MOV( billboards._orm );
+    vegDetails.grassScales = billboards._scales;
+    vegDetails.grassLeans = billboards._leans;
+    vegDetails.grassHeightScales = billboards._heightScales;
+    vegDetails.grassSheen = billboards._sheen;
     for ( U8 i = 0u; i < billboards._clutterCount; ++i )
     {
         const GrassClutterEntry& clutter = _descriptor._grassClutter[i];
@@ -1377,6 +1383,7 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
         card._share     = clutter._share;
         card._scale     = clutter._scale;
         card._bend      = clutter._bend;
+        card._heightScale = clutter._heightScale;
         card._patchSize = clutter._patchSize;
         card._layer     = to_U8( billboards._clutterFirstLayer + i );
     }
@@ -1862,7 +1869,7 @@ void Terrain::prepareRender(SceneGraphNode* sgn,
     float4 tessEye( cameraSnapshot._eye, 0.f );
     if ( TerrainTessFromPlayerEye( renderStagePass._stage ) )
     {
-        tessEye = float4( displaySnapshot._eye, displaySnapshot._projectionMatrix.m[0][0] * to_F32( sgn->context().gfx().renderingResolution().width ) );
+        tessEye = float4( displaySnapshot._eye, displaySnapshot._projectionMatrix.m[0][0] * to_F32( sgn->context().gfx().viewResolution().width ) );
     }
     uniforms->set(_ID("dvd_tessEye"), PushConstantType::VEC4, tessEye);
     uniforms->set(_ID("dvd_frustumPlanes"), PushConstantType::VEC4, cameraSnapshot._frustumPlanes );

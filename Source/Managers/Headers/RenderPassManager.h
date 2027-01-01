@@ -125,8 +125,8 @@ namespace Divide
         ~RenderPassManager();
 
         void render( const RenderParams& params );
-        /// The view was not drawn last frame, so its next one starts like a camera cut
-        void onViewReturned( const PlayerIndex view ) noexcept { _previousCameraGUID[view] = -1; }
+        /// The view was not drawn last frame or had another shape, so its next one starts like a camera cut
+        void onViewChanged( const PlayerIndex view ) noexcept { _previousCameraGUID[view] = -1; }
 
         /// Add a new pass that will run once for each of the RenderStages specified
         /// dependencies: stages submitted to the GPU before this one.

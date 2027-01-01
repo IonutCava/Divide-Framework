@@ -25,6 +25,7 @@ namespace Divide
         // the code they reach.
         constexpr SerializerCoverage RoundTripTests[]
         {
+            { "AnimationComponent::loadFromXML", "Animation speeds of zero survive XML round trips" },
             { "Camera::loadFromXML", "Camera state survives an XML round trip" },
             { "Camera::saveToXML", "Camera state survives an XML round trip" },
             { "Configuration::loadSettings", "Personal settings override individual shared values and recover from backup" },
