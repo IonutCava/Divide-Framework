@@ -361,8 +361,7 @@ namespace Divide
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
                 camField._data = eye._v;
-                camField._undoOwnerGUID = target._guid;
-                camField._dataSetter = target.setter<float3>( []( Camera& live, const float3& value )
+                BindCameraField<float3>( camField, target, []( Camera& live, const float3& value )
                 {
                     live.setEye( value );
                 } );
@@ -382,8 +381,7 @@ namespace Divide
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
                 camField._data = euler._v;
-                camField._undoOwnerGUID = target._guid;
-                camField._dataSetter = target.setter<vec3<Angle::DEGREES_F>>( []( Camera& live, const vec3<Angle::DEGREES_F>& value )
+                BindCameraField<vec3<Angle::DEGREES_F>>( camField, target, []( Camera& live, const auto& value )
                 {
                     live.setOrientation( CameraOrientation( value ) );
                 } );
@@ -402,8 +400,7 @@ namespace Divide
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
                 camField._data = &speed;
-                camField._undoOwnerGUID = target._guid;
-                camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
+                BindCameraField<F32>( camField, target, []( Camera& live, const F32 value )
                 {
                     live.speedFactor().move = value;
                 } );
@@ -420,8 +417,7 @@ namespace Divide
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
                 camField._data = &speed;
-                camField._undoOwnerGUID = target._guid;
-                camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
+                BindCameraField<F32>( camField, target, []( Camera& live, const F32 value )
                 {
                     live.speedFactor().zoom = value;
                 } );
@@ -438,8 +434,7 @@ namespace Divide
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
                 camField._data = &speed;
-                camField._undoOwnerGUID = target._guid;
-                camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
+                BindCameraField<F32>( camField, target, []( Camera& live, const F32 value )
                 {
                     live.speedFactor().turn = value;
                 } );
@@ -517,11 +512,10 @@ namespace Divide
                 camField._type          = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly      = false;
                 camField._data          = orthoRect._v;
-                camField._undoOwnerGUID = target._guid;
-
-                camField._dataSetter = target.setter<float4>( []( Camera& live, const float4& value )
+                BindCameraField<float4>( camField, target, []( Camera& live, const float4& value )
                 {
                     SetCameraOrthoRect( live, value );
+                    return live.orthoRect();
                 } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
@@ -591,8 +585,7 @@ namespace Divide
                     camField._type = EditorComponentFieldType::PUSH_TYPE;
                     camField._readOnly = false;
                     camField._data = &radius;
-                    camField._undoOwnerGUID = target._guid;
-                    camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
+                    BindCameraField<F32>( camField, target, []( Camera& live, const F32 value )
                     {
                         live.maxRadius( value );
                     } );
@@ -606,8 +599,7 @@ namespace Divide
                     camField._type = EditorComponentFieldType::PUSH_TYPE;
                     camField._readOnly = false;
                     camField._data = &radius;
-                    camField._undoOwnerGUID = target._guid;
-                    camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
+                    BindCameraField<F32>( camField, target, []( Camera& live, const F32 value )
                     {
                         live.minRadius( value );
                     } );
@@ -621,8 +613,7 @@ namespace Divide
                     camField._type = EditorComponentFieldType::PUSH_TYPE;
                     camField._readOnly = false;
                     camField._data = &radius;
-                    camField._undoOwnerGUID = target._guid;
-                    camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
+                    BindCameraField<F32>( camField, target, []( Camera& live, const F32 value )
                     {
                         live.curRadius( value );
                     } );

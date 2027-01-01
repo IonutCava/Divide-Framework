@@ -26,6 +26,7 @@ namespace Divide
         NORMAL_SCALE,
         BUMP_METHOD,
         PARALLAX_FACTOR,
+        PARALLAX_SELF_SHADOW,
         TRANSMISSION,
         TRANSPARENCY,
         ALPHA_DISCARD,
