@@ -839,7 +839,11 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
                 {
                     RenderSmokeTest::RecordTick( evt._time._game._deltaTimeUS == 0u );
                 }
-                if ( !fixedCaptureStep )
+                if ( fixedCaptureStep )
+                {
+                    _platformContext.sfx().advanceOfflineMix( evt._time._game._deltaTimeUS );
+                }
+                else
                 {
                     Attorney::GFXDeviceKernel::update( _platformContext.gfx(), evt._time._game._deltaTimeUS, evt._time._app._deltaTimeUS );
                 }
