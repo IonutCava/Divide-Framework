@@ -39,6 +39,7 @@ find_package(OpenAL CONFIG REQUIRED)
 find_package(expat CONFIG REQUIRED)
 find_package(pugixml CONFIG REQUIRED)
 find_package(recastnavigation CONFIG REQUIRED)
+find_package(lz4 CONFIG REQUIRED)
 find_package(Vulkan)
 find_package(VulkanMemoryAllocator CONFIG REQUIRED)
 find_package(vk-bootstrap CONFIG REQUIRED)
@@ -104,6 +105,7 @@ set(EXTERNAL_LIBS
     RecastNavigation::DebugUtils
     RecastNavigation::DetourCrowd
     RecastNavigation::DetourTileCache
+    lz4::lz4
     SDL3::SDL3
     $<IF:$<TARGET_EXISTS:SDL3_mixer::SDL3_mixer>,SDL3_mixer::SDL3_mixer,SDL3_mixer::SDL3_mixer-static>
     glslang::glslang

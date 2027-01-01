@@ -45,20 +45,19 @@ namespace Divide {
     {
         vkShader* _shader{ nullptr };
         U64 _fileHash{ 0u };
-        U32 _generation{ 0u };
     };
 
     class vkShader final : public ShaderModule {
     public:
-        explicit vkShader(GFXDevice& context, const std::string_view name, U32 generation);
+        explicit vkShader(GFXDevice& context, const std::string_view name);
         ~vkShader() override;
 
         [[nodiscard]] bool load(const ShaderProgram::LoadData& data);
 
-        /// Add or refresh a shader from the cache
+        /// Shares the module of that name, or builds a new one for a reload
         [[nodiscard]] static vkShaderEntry LoadShader(GFXDevice& context,
                                                       vkShaderProgram* parent,
-                                                      U32 targetGeneration,
+                                                      bool reload,
                                                       ShaderProgram::LoadData& data);
 
         PROPERTY_R_IW(VkShaderStageFlagBits, stageMask, VK_SHADER_STAGE_FLAG_BITS_MAX_ENUM);

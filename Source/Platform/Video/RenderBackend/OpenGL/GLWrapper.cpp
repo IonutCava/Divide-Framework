@@ -19,7 +19,6 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 
 #include "Utility/Headers/Localization.h"
-#include "Utility/Headers/ImageToolsFwd.h"
 
 #include "GUI/Headers/GUI.h"
 
@@ -86,7 +85,7 @@ namespace Divide
         {
             if ( sync == nullptr )
             {
-                Console::errorfn( "OpenGL: uniform upload completion fence is missing" );
+                Console::errorfn( LOCALE_STR( "ERROR_GL_OPENGL_UNIFORM_UPLOAD_COMPLETION_FENCE_MISSING" ) );
                 return false;
             }
 
@@ -100,16 +99,16 @@ namespace Divide
                 }
                 if ( result != gl46core::GL_TIMEOUT_EXPIRED )
                 {
-                    Console::errorfn( "OpenGL: uniform upload completion fence failed (status {})", to_U32( result ) );
+                    Console::errorfn( LOCALE_STR( "ERROR_GL_OPENGL_UNIFORM_UPLOAD_COMPLETION_FENCE_FAILED" ), to_U32( result ) );
                     return false;
                 }
                 if ( attempt + 1u == g_LockWaitWarnRetries )
                 {
-                    Console::warnfn( "OpenGL: still waiting for uniform upload completion after {} s", g_LockWaitWarnRetries );
+                    Console::warnfn( LOCALE_STR( "WARN_GL_OPENGL_STILL_WAITING_UNIFORM_UPLOAD_COMPLETION" ), g_LockWaitWarnRetries );
                 }
             }
 
-            Console::errorfn( "OpenGL: timed out waiting for uniform upload completion" );
+            Console::errorfn( LOCALE_STR( "ERROR_GL_OPENGL_TIMED_OUT_WAITING_UNIFORM_UPLOAD" ) );
             return false;
         }
 
@@ -168,16 +167,7 @@ namespace Divide
             GPUBuffer::Handle _handle{ GPUBuffer::INVALID_HANDLE };
             glGPUBuffer* _buffer{ nullptr };
             size_t _offset{ 0u };
-
-            bool operator==(const GLBufferActiveBindConfiguration& rhs) const noexcept;
         };
-
-        FORCE_INLINE bool GLBufferActiveBindConfiguration::operator==(const GLBufferActiveBindConfiguration& rhs) const noexcept
-        {
-            return BufferBindConfig::operator==(rhs) &&
-                   _handle == rhs._handle &&
-                   _offset == rhs._offset;
-        }
 
         void CheckSmokeGLError( const char* operation )
         {
@@ -251,8 +241,8 @@ namespace Divide
             CheckSmokeGLError( "before scene readback" );
             gl46core::GLint previousPackBuffer = 0;
             gl46core::glGetIntegerv( gl46core::GL_PIXEL_PACK_BUFFER_BINDING, &previousPackBuffer );
-            GLStateTracker& stateTracker = GL_API::GetStateTracker();
-            const PixelAlignment previousPackAlignment = stateTracker._packAlignment;
+            GLStateTracker&      stateTracker          = GL_API::GetStateTracker();
+            const PixelAlignment previousPackAlignment = stateTracker.packAlignment();
             gl46core::glBindBuffer( gl46core::GL_PIXEL_PACK_BUFFER, 0u );
             const ImageReadbackData data = texture->readData( 0u, {} );
             stateTracker.setPixelPackAlignment( previousPackAlignment );
@@ -261,7 +251,7 @@ namespace Divide
             return data;
         }
 
-        [[nodiscard]] vector<Byte> CaptureSmokeEditor( const DisplayWindow& window )
+        [[nodiscard]] gl46core::GLuint CopySmokeEditor( const DisplayWindow& window )
         {
             const auto dimensions = window.getDrawableSize();
             size_t byteCount = 0u;
@@ -270,43 +260,69 @@ namespace Divide
                 RenderSmokeTest::Fail( "window_capture", "Unsupported OpenGL framebuffer dimensions",
                                        RenderSmokeTest::CAPTURE_FAILURE_EXIT );
             }
-            vector<Byte> pixels( byteCount );
-            CheckSmokeGLError( "before editor readback" );
-
+            CheckSmokeGLError( "before editor copy" );
             gl46core::GLint previousFramebuffer = 0;
-            gl46core::GLint previousPackBuffer = 0;
-            gl46core::GLint previousAlignment = 0;
-            gl46core::GLint previousRowLength = 0;
-            gl46core::GLint previousSkipRows = 0;
-            gl46core::GLint previousSkipPixels = 0;
             gl46core::glGetIntegerv( gl46core::GL_READ_FRAMEBUFFER_BINDING, &previousFramebuffer );
-            gl46core::glGetIntegerv( gl46core::GL_PIXEL_PACK_BUFFER_BINDING, &previousPackBuffer );
-            gl46core::glGetIntegerv( gl46core::GL_PACK_ALIGNMENT, &previousAlignment );
-            gl46core::glGetIntegerv( gl46core::GL_PACK_ROW_LENGTH, &previousRowLength );
-            gl46core::glGetIntegerv( gl46core::GL_PACK_SKIP_ROWS, &previousSkipRows );
-            gl46core::glGetIntegerv( gl46core::GL_PACK_SKIP_PIXELS, &previousSkipPixels );
-
             gl46core::glBindFramebuffer( gl46core::GL_READ_FRAMEBUFFER, 0u );
             gl46core::GLint previousReadBuffer = 0;
             gl46core::glGetIntegerv( gl46core::GL_READ_BUFFER, &previousReadBuffer );
             gl46core::glReadBuffer( gl46core::GL_BACK );
-            gl46core::glBindBuffer( gl46core::GL_PIXEL_PACK_BUFFER, 0u );
-            gl46core::glPixelStorei( gl46core::GL_PACK_ALIGNMENT, 1 );
-            gl46core::glPixelStorei( gl46core::GL_PACK_ROW_LENGTH, 0 );
-            gl46core::glPixelStorei( gl46core::GL_PACK_SKIP_ROWS, 0 );
-            gl46core::glPixelStorei( gl46core::GL_PACK_SKIP_PIXELS, 0 );
-            gl46core::glReadPixels( 0, 0, to_I32( dimensions.width ), to_I32( dimensions.height ),
-                                    gl46core::GL_RGBA, gl46core::GL_UNSIGNED_BYTE, pixels.data() );
 
-            gl46core::glPixelStorei( gl46core::GL_PACK_ALIGNMENT, previousAlignment );
-            gl46core::glPixelStorei( gl46core::GL_PACK_ROW_LENGTH, previousRowLength );
-            gl46core::glPixelStorei( gl46core::GL_PACK_SKIP_ROWS, previousSkipRows );
-            gl46core::glPixelStorei( gl46core::GL_PACK_SKIP_PIXELS, previousSkipPixels );
-            gl46core::glBindBuffer( gl46core::GL_PIXEL_PACK_BUFFER, to_U32( previousPackBuffer ) );
+            gl46core::GLuint copy = 0u;
+            gl46core::glCreateTextures( gl46core::GL_TEXTURE_2D, 1, &copy );
+            gl46core::glTextureStorage2D( copy,
+                                          1,
+                                          gl46core::GL_RGBA8,
+                                          to_I32( dimensions.width ),
+                                          to_I32( dimensions.height ) );
+            gl46core::glCopyTextureSubImage2D( copy,                          //texture
+                                               0,                             //level
+                                               0,                             //xoffset
+                                               0,                             //yoffset
+                                               0,                             //x
+                                               0,                             //y
+                                               to_I32( dimensions.width ),    //width
+                                               to_I32( dimensions.height ) ); //height
             gl46core::glReadBuffer( static_cast<gl46core::GLenum>( previousReadBuffer ) );
             gl46core::glBindFramebuffer( gl46core::GL_READ_FRAMEBUFFER, to_U32( previousFramebuffer ) );
+            CheckSmokeGLError( "editor copy" );
+            return copy;
+        }
+
+        [[nodiscard]] ImageReadbackData CaptureSmokeEditor( const gl46core::GLuint copy )
+        {
+            gl46core::GLint width  = 0;
+            gl46core::GLint height = 0;
+            gl46core::glGetTextureLevelParameteriv( copy, 0, gl46core::GL_TEXTURE_WIDTH, &width );
+            gl46core::glGetTextureLevelParameteriv( copy, 0, gl46core::GL_TEXTURE_HEIGHT, &height );
+            size_t byteCount = 0u;
+            if ( !RenderSmokeTest::RGBA8ReadbackSize( to_U32( width ), to_U32( height ), byteCount ) || byteCount > to_size( I32_MAX ) )
+            {
+                RenderSmokeTest::Fail( "window_capture", "Unsupported editor readback size", RenderSmokeTest::CAPTURE_FAILURE_EXIT );
+            }
+            ImageReadbackData image{};
+            image._width         = to_U16( width );
+            image._height        = to_U16( height );
+            image._numComponents = 4u;
+            image._bpp           = 4u;
+            image._data.resize( byteCount );
+            gl46core::GLint previousPackBuffer = 0;
+            gl46core::glGetIntegerv( gl46core::GL_PIXEL_PACK_BUFFER_BINDING, &previousPackBuffer );
+            gl46core::glBindBuffer( gl46core::GL_PIXEL_PACK_BUFFER, 0u );
+            GLStateTracker&      stateTracker          = GL_API::GetStateTracker();
+            const PixelAlignment previousPackAlignment = stateTracker.packAlignment();
+            stateTracker.setPixelPackAlignment( {} );
+            gl46core::glGetTextureImage( copy,                       //texture
+                                         0,                          //level
+                                         gl46core::GL_RGBA,          //format
+                                         gl46core::GL_UNSIGNED_BYTE, //type
+                                         to_I32( byteCount ),        //bufSize
+                                         image._data.data() );       //pixels
+            stateTracker.setPixelPackAlignment( previousPackAlignment );
+            gl46core::glBindBuffer( gl46core::GL_PIXEL_PACK_BUFFER, to_U32( previousPackBuffer ) );
+            gl46core::glDeleteTextures( 1, &copy );
             CheckSmokeGLError( "editor readback" );
-            return pixels;
+            return image;
         }
     }
 
@@ -315,6 +331,11 @@ namespace Divide
         _context( context ),
         _swapBufferTimer( Time::ADD_TIMER( "Swap Buffer Timer" ) )
     {
+    }
+
+    GL_API::~GL_API()
+    {
+        Time::ProfileTimer::removeTimer( _swapBufferTimer );
     }
 
     ErrorCode GL_API::initRenderingAPI( [[maybe_unused]] I32 argc, [[maybe_unused]] char** argv, Configuration& config )
@@ -513,23 +534,23 @@ namespace Divide
         // Maximum number of colour attachments per framebuffer
         GLUtil::getGLValue( gl46core::GL_MAX_COLOR_ATTACHMENTS, deviceInformation._maxRTColourAttachments );
 
-        _setShaderCompilerThreads = nullptr;
+        void (*setShaderCompilerThreads)( gl46core::GLuint ) = nullptr;
         if ( SDL_GL_ExtensionSupported( "GL_KHR_parallel_shader_compile" ) )
         {
-            _setShaderCompilerThreads = gl::glMaxShaderCompilerThreadsKHR;
+            setShaderCompilerThreads = gl::glMaxShaderCompilerThreadsKHR;
             deviceInformation._shaderCompilerThreads = GLUtil::getGLValue( gl::GL_MAX_SHADER_COMPILER_THREADS_KHR );
         }
         else if ( SDL_GL_ExtensionSupported( "GL_ARB_parallel_shader_compile" ) )
         {
-            _setShaderCompilerThreads = gl::glMaxShaderCompilerThreadsARB;
+            setShaderCompilerThreads = gl::glMaxShaderCompilerThreadsARB;
             deviceInformation._shaderCompilerThreads = GLUtil::getGLValue( gl::GL_MAX_SHADER_COMPILER_THREADS_ARB );
         }
-        if ( _setShaderCompilerThreads != nullptr )
+        if ( setShaderCompilerThreads != nullptr )
         {
-            _setShaderCompilerThreads( deviceInformation._shaderCompilerThreads );
+            setShaderCompilerThreads( deviceInformation._shaderCompilerThreads );
         }
         // Compiling ahead of the first bind only pays when the driver compiles on its own threads
-        glShader::EnableEarlyCompiles( _setShaderCompilerThreads != nullptr &&
+        glShader::EnableEarlyCompiles( setShaderCompilerThreads != nullptr &&
                                        deviceInformation._shaderCompilerThreads > 1u );
         Console::printfn( LOCALE_STR( "GL_SHADER_THREADS" ), deviceInformation._shaderCompilerThreads );
 
@@ -537,14 +558,12 @@ namespace Divide
         // Line smoothing should almost always be used
         gl46core::glEnable( gl46core::GL_LINE_SMOOTH );
 
-        // GL_FALSE causes a conflict here. Thanks glbinding ...
-        //gl46core::glClampColor( gl46core::GL_CLAMP_READ_COLOR, gl46core::GL_FALSE );
+        // GL_FALSE conflicts with glbinding's enum type; GL_NONE has the same value
         gl46core::glClampColor( gl46core::GL_CLAMP_READ_COLOR, gl46core::GL_NONE );
 
         // Match Vulkan's depth range
         gl46core::glClipControl( gl46core::GL_LOWER_LEFT, gl46core::GL_ZERO_TO_ONE );
 
-        // Cap max anisotropic level to what the hardware supports
         CLAMP( config.rendering.maxAnisotropicFilteringLevel,
                U8_ZERO,
                to_U8( GLUtil::getGLValue( gl46core::GL_MAX_TEXTURE_MAX_ANISOTROPY ) ) );
@@ -665,7 +684,6 @@ namespace Divide
         deviceInformation._maxVertOutputComponents = GLUtil::getGLValue( gl46core::GL_MAX_VERTEX_OUTPUT_COMPONENTS );
         Console::printfn( LOCALE_STR( "MAX_VERTEX_OUTPUT_COMPONENTS" ), deviceInformation._maxVertOutputComponents );
 
-        // Query shading language version support
         Console::printfn( LOCALE_STR( "GL_GLSL_SUPPORT" ),
                           reinterpret_cast<const char*>( gl46core::glGetString( gl46core::GL_SHADING_LANGUAGE_VERSION ) ) );
         // In order: Maximum number of uniform buffer binding points,
@@ -803,6 +821,7 @@ namespace Divide
     void GL_API::closeRenderingAPI()
     {
         discardBufferReadbacks();
+        glShaderProgram::ClearPrelinks();
         glShader::EnableEarlyCompiles( false );
         glShaderProgram::DestroyStaticData();
         _stableSampledBindingCache.Clear();
@@ -892,22 +911,12 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-        const bool mainWindow = window.getGUID() == _context.context().mainWindow().getGUID();
+        const bool mainWindow   = window.getGUID() == _context.context().mainWindow().getGUID();
         const bool smokeEnabled = RenderSmokeTest::Enabled();
-        const U32 presentsBeforeCapture = smokeEnabled ? RenderSmokeTest::PresentCount() : 0u;
         // A handoff can prepare multiple command batches for a single swap.
         const bool recordedScreen = std::exchange( _screenPassRecorded, false );
         const bool capture        = smokeEnabled && mainWindow && recordedScreen && RenderSmokeTest::TryBeginCapture();
-        ImageReadbackData sceneData{};
-        vector<Byte> editorPixels{};
-        if ( capture )
-        {
-            sceneData = CaptureSmokeScene( _context );
-            if ( RenderSmokeTest::WindowCaptureRequested() )
-            {
-                editorPixels = CaptureSmokeEditor( window );
-            }
-        }
+        const gl46core::GLuint editorCopy = capture && RenderSmokeTest::WindowCaptureRequested() ? CopySmokeEditor( window ) : 0u;
         if ( mainWindow )
         {
             endPerformanceQueries();
@@ -918,59 +927,40 @@ namespace Divide
             PROFILE_SCOPE( "GL_API: Swap Buffers", Profiler::Category::Graphics );
             swapSucceeded = SDL_GL_SwapWindow( window.getRawWindow() );
         }
-
-        if ( smokeEnabled ) [[unlikely]]
-        {
-            RenderSmokeTest::RecordPresent( mainWindow && recordedScreen, swapSucceeded, false );
-            if ( !swapSucceeded )
-            {
-                RenderSmokeTest::Fail( "present", SDL_GetError(), RenderSmokeTest::CAPTURE_FAILURE_EXIT );
-            }
-        }
-        if ( capture )
-        {
-            if ( RenderSmokeTest::PresentCount() <= presentsBeforeCapture )
-            {
-                RenderSmokeTest::Fail( "capture", "The captured scene frame was not presented successfully",
-                                       RenderSmokeTest::CAPTURE_FAILURE_EXIT );
-            }
-            const ResourcePath directory{ RenderSmokeTest::OutputDirectory() };
-            if ( sceneData._data.empty() ||
-                 !ImageTools::SaveImage( directory / "scene.png", sceneData._width, sceneData._height,
-                                         sceneData._numComponents, sceneData._bpp, sceneData._sourceIsBGR,
-                                         sceneData._data.data(), ImageTools::SaveImageFormat::PNG ) )
-            {
-                RenderSmokeTest::FinishCapture( false );
-                RenderSmokeTest::Fail( "capture", "Unable to save scene image", RenderSmokeTest::CAPTURE_FAILURE_EXIT );
-            }
-            if ( RenderSmokeTest::WindowCaptureRequested() )
-            {
-                const auto dimensions = window.getDrawableSize();
-                if ( editorPixels.empty() ||
-                     !ImageTools::SaveImage( directory / "editor.pending.png", to_U16( dimensions.width ), to_U16( dimensions.height ),
-                                             4u, 4u, false, editorPixels.data(), ImageTools::SaveImageFormat::PNG ) )
-                {
-                    RenderSmokeTest::Fail( "window_capture", "Unable to save editor image", RenderSmokeTest::CAPTURE_FAILURE_EXIT );
-                }
-            }
-            RenderSmokeTest::FinishCapture( true );
-            if ( RenderSmokeTest::WindowCaptureRequested() )
-            {
-                RenderSmokeTest::FinishWindowCapture( true );
-            }
-        }
-
         if ( mainWindow )
         {
             _swapBufferTimer.stop();
         }
-        else if ( window.userData()._glContext != _context.context().mainWindow().userData()._glContext )
+
+        if ( smokeEnabled ) [[unlikely]]
+        {
+            const bool presented = RenderSmokeTest::RecordPresent( mainWindow && recordedScreen,
+                                                                   swapSucceeded,
+                                                                   false );
+            if ( !swapSucceeded )
+            {
+                RenderSmokeTest::Fail( "present", SDL_GetError(), RenderSmokeTest::CAPTURE_FAILURE_EXIT );
+            }
+            if ( capture && !presented )
+            {
+                RenderSmokeTest::Fail( "capture", "The captured scene frame was not presented successfully",
+                                       RenderSmokeTest::CAPTURE_FAILURE_EXIT );
+            }
+        }
+        if ( capture )
+        {
+            const ImageReadbackData scene  = CaptureSmokeScene( _context );
+            const ImageReadbackData editor = editorCopy != 0u ? CaptureSmokeEditor( editorCopy ) : ImageReadbackData{};
+            RenderSmokeTest::SavePresentedCapture( scene, editor );
+        }
+
+        if ( !mainWindow && window.userData()._glContext != _context.context().mainWindow().userData()._glContext )
         {
             gl46core::GLsync fence = CreateFenceSync();
             DIVIDE_GPU_ASSERT( fence != nullptr, "OpenGL: failed to create a window uniform upload completion fence" );
             if ( fence == nullptr ) [[unlikely]]
             {
-                Console::errorfn( "OpenGL: failed to create a window uniform upload completion fence" );
+                Console::errorfn( LOCALE_STR( "ERROR_GL_OPENGL_FAILED_CREATE_WINDOW_UNIFORM_UPLOAD" ) );
                 _uniformContextFenceFailed = true;
             }
             else
@@ -992,8 +982,41 @@ namespace Divide
         }
 
         const auto& sync = s_stateTracker._endFrameFences.front();
-        const bool mustWait = GLUtil::EndFrameFenceMustWait( sync.second, GFXDevice::FrameCount(), Config::MAX_FRAMES_IN_FLIGHT );
+        const bool mustWait = GLUtil::EndFrameFenceMustWait( sync.second, GFXDevice::FrameCount(), _context.framesInFlight() );
         return mustWait && gl46core::glClientWaitSync( sync.first, gl46core::SyncObjectMask::GL_NONE_BIT, 0u ) == gl46core::GL_TIMEOUT_EXPIRED;
+    }
+
+    void GL_API::CompleteEndFrameFence()
+    {
+        auto& sync = s_stateTracker._endFrameFences.front();
+        s_stateTracker._lastSyncedFrameNumber.store( sync.second, std::memory_order_relaxed );
+        ++s_stateTracker._endFrameFencesCompleted;
+        for ( GLUtil::GLMemory::DeviceAllocator& allocator : s_memoryAllocators )
+        {
+            allocator.releaseRetired( s_stateTracker._endFrameFencesCompleted );
+        }
+        DestroyFenceSync( sync.first );
+        s_stateTracker._endFrameFences.pop();
+    }
+
+    bool GL_API::WaitForEndFrameFences()
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+
+        // The wait can only flush the fences from the context that created them
+        if ( !Runtime::isMainThread() ||
+             SDL_GL_GetCurrentContext() != GLUtil::s_glMainRenderWindow->userData()._glContext )
+        {
+            return false;
+        }
+
+        bool completed = false;
+        while ( !s_stateTracker._endFrameFences.empty() && WaitForUniformFence( s_stateTracker._endFrameFences.front().first ) )
+        {
+            CompleteEndFrameFence();
+            completed = true;
+        }
+        return completed;
     }
 
     bool GL_API::frameStarted()
@@ -1044,19 +1067,12 @@ namespace Divide
         while ( !s_stateTracker._endFrameFences.empty() )
         {
             auto& sync = s_stateTracker._endFrameFences.front();
-            const bool mustWait = GLUtil::EndFrameFenceMustWait( sync.second, GFXDevice::FrameCount(), Config::MAX_FRAMES_IN_FLIGHT );
+            const bool mustWait = GLUtil::EndFrameFenceMustWait( sync.second, GFXDevice::FrameCount(), _context.framesInFlight() );
             const gl46core::GLenum waitRet = gl46core::glClientWaitSync( sync.first, gl46core::SyncObjectMask::GL_NONE_BIT, 0u );
             if ( waitRet == gl46core::GL_ALREADY_SIGNALED || waitRet == gl46core::GL_CONDITION_SATISFIED ||
                  ( waitRet == gl46core::GL_TIMEOUT_EXPIRED && mustWait && WaitForUniformFence( sync.first ) ) )
             {
-                s_stateTracker._lastSyncedFrameNumber.store( sync.second, std::memory_order_relaxed );
-                ++s_stateTracker._endFrameFencesCompleted;
-                for ( GLUtil::GLMemory::DeviceAllocator& allocator : s_memoryAllocators )
-                {
-                    allocator.releaseRetired( s_stateTracker._endFrameFencesCompleted );
-                }
-                DestroyFenceSync( sync.first );
-                s_stateTracker._endFrameFences.pop();
+                CompleteEndFrameFence();
             }
             else if ( waitRet == gl46core::GL_TIMEOUT_EXPIRED && !mustWait )
             {
@@ -1064,14 +1080,19 @@ namespace Divide
             }
             else
             {
-                Console::errorfn( "OpenGL: frame completion fence failed (status {})", to_U32( waitRet ) );
+                Console::errorfn( LOCALE_STR( "ERROR_GL_OPENGL_FRAME_COMPLETION_FENCE_FAILED_STATUS" ), to_U32( waitRet ) );
                 return false;
             }
         }
 
         LockManager::CleanExpiredSyncObjects( RenderAPI::OpenGL, s_stateTracker._lastSyncedFrameNumber.load( std::memory_order_relaxed ) );
 
-        glShader::SubmitEarlyCompiles( _context.context().config(), Config::OpenGL::EARLY_COMPILE_BUDGET_US );
+        {
+            // Shader compilation is CPU work, not a wait for the GPU
+            const Time::ScopedMainThreadPhase compilePhase{ _context.context().kernel().mainThreadTimings(), Time::MainThreadPhase::OTHER };
+            glShaderProgram::AdvancePrelinks( _context.context().config() );
+            glShader::SubmitEarlyCompiles( _context.context().config(), Config::OpenGL::EARLY_COMPILE_BUDGET_US );
+        }
 
         return true;
     }
@@ -1133,14 +1154,14 @@ namespace Divide
             _context.getPerformanceMetrics()._syncObjectsInFlight[i] = i < fenceSize ? s_fenceSyncCounter[i].load(std::memory_order_relaxed) : 0u;
         }
 
-        _context.getPerformanceMetrics()._generatedRenderTargetCount = to_U32( _context.renderTargetPool().getRenderTargets().size() );
+        _context.getPerformanceMetrics()._generatedRenderTargetCount = to_U32( _context.renderTargetPool().liveTargetCount() );
         _runPipelineStatQueries = _context.queryPerformanceStats() && _context.queryPipelineStatistics();
 
         gl46core::GLsync frameFence = CreateFenceSync();
         DIVIDE_GPU_ASSERT( frameFence != nullptr, "OpenGL: failed to create a frame completion fence" );
         if ( frameFence == nullptr ) [[unlikely]]
         {
-            Console::errorfn( "OpenGL: failed to create a frame completion fence" );
+            Console::errorfn( LOCALE_STR( "ERROR_GL_OPENGL_FAILED_CREATE_FRAME_COMPLETION_FENCE" ) );
             return false;
         }
         s_stateTracker._endFrameFences.push( std::make_pair( frameFence, GFXDevice::FrameCount() ) );
@@ -1150,7 +1171,7 @@ namespace Divide
         const gl46core::GLenum resetStatus = gl46core::glGetGraphicsResetStatus();
         if ( resetStatus != gl46core::GL_NO_ERROR )
         {
-            Console::errorfn( "OpenGL: device reset at frame end (status {})", to_U32( resetStatus ) );
+            Console::errorfn( LOCALE_STR( "ERROR_GL_OPENGL_DEVICE_RESET_FRAME_END_STATUS" ), to_U32( resetStatus ) );
             if ( RenderSmokeTest::Enabled() )
             {
                 RenderSmokeTest::Fail( "device_lost", "OpenGL device reset at frame end",
@@ -1185,7 +1206,7 @@ namespace Divide
                 DIVIDE_GPU_ASSERT( fence != nullptr, "OpenGL: failed to create a shutdown completion fence" );
                 if ( fence == nullptr ) [[unlikely]]
                 {
-                    Console::errorfn( "OpenGL: failed to create a shutdown completion fence" );
+                    Console::errorfn( LOCALE_STR( "ERROR_GL_OPENGL_FAILED_CREATE_SHUTDOWN_COMPLETION_FENCE" ) );
                     return false;
                 }
 
@@ -1200,7 +1221,7 @@ namespace Divide
         const gl46core::GLenum resetStatus = gl46core::glGetGraphicsResetStatus();
         if ( resetStatus != gl46core::GL_NO_ERROR )
         {
-            Console::errorfn( "OpenGL: device reset while waiting for GPU idle (status {})", to_U32( resetStatus ) );
+            Console::errorfn( LOCALE_STR( "ERROR_GL_OPENGL_DEVICE_RESET_WHILE_WAITING_GPU" ), to_U32( resetStatus ) );
             if ( RenderSmokeTest::Enabled() )
             {
                 RenderSmokeTest::Fail( "device_lost", "OpenGL device reset while waiting for GPU idle",
@@ -1311,6 +1332,10 @@ namespace Divide
         {
             return false;
         }
+        if ( isEnabledOption( cmd, CmdRenderOptions::RENDER_INDIRECT ) && !s_stateTracker._hasDrawIndirectBuffer ) [[unlikely]]
+        {
+            return false;
+        }
 
         if ( cmd._sourceBuffersCount == 0u )
         {
@@ -1352,10 +1377,6 @@ namespace Divide
         gl46core::GLenum indexFormat = gl46core::GL_NONE;
         U32 firstIndex = cmd._cmd.firstIndex;
 
-        // Because this can only happen on the main thread, try and avoid costly lookups for hot-loop drawing
-        thread_local GLBufferActiveBindConfiguration s_lastVB = {};
-        thread_local GLBufferActiveBindConfiguration s_lastIB = {};
-
         for ( size_t i = 0u; i < cmd._sourceBuffersCount; ++i )
         {
             GLBufferActiveBindConfiguration activeConfig{};
@@ -1366,6 +1387,10 @@ namespace Divide
             activeConfig._buffer = static_cast<glGPUBuffer*>(buffer);
             glBufferImpl* impl = activeConfig._buffer->_internalBuffer.get();
             DIVIDE_GPU_ASSERT(impl != nullptr, "GL_API::Draw - GPU buffer has no internal implementation!");
+            if ( !impl->hasPersistentMapping() ) [[unlikely]]
+            {
+                return false;
+            }
 
             const size_t elementSizeInBytes = impl->_params._elementSize;
             activeConfig._bindIdx = activeConfig._buffer->_bindConfig._bindIdx;
@@ -1380,26 +1405,17 @@ namespace Divide
             
             if ( impl->_params._usageType == BufferUsageType::VERTEX_BUFFER )
             {
-                if ( s_lastVB != activeConfig )
-                {
-                    s_lastVB = activeConfig;
-                    DIVIDE_EXPECTED_CALL
-                    (
-                        GetStateTracker().bindActiveBuffer(activeConfig._bindIdx,
-                                                           impl->getBufferHandle(),
-                                                           activeConfig._offset,
-                                                           activeConfig._elementStride) != GLStateTracker::BindResult::FAILED
-                    );
-                }
+                DIVIDE_EXPECTED_CALL
+                (
+                    GetStateTracker().bindActiveBuffer(activeConfig._bindIdx,
+                                                       impl->getBufferHandle(),
+                                                       activeConfig._offset,
+                                                       activeConfig._elementStride) != GLStateTracker::BindResult::FAILED
+                );
             }
             else if ( impl->_params._usageType == BufferUsageType::INDEX_BUFFER )
             {
                 DIVIDE_GPU_ASSERT(activeConfig._buffer->firstIndexOffsetCount() != GPUBuffer::INVALID_INDEX_OFFSET);
-
-                if (s_lastIB != activeConfig)
-                {
-                    s_lastIB = activeConfig;
-                }
 
                 DIVIDE_GPU_ASSERT(!hasIndexBuffer, "GL_API::Draw - Multiple index buffers bound!");
                 hasIndexBuffer = true;
@@ -1550,6 +1566,8 @@ namespace Divide
 
                         s_stateTracker.setClearColour( crtCmd->_clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )]._colour );
                         const bool previousDepthWrite = s_stateTracker.getActiveState()._depthWriteEnabled;
+                        const P32 previousColourWrite = s_stateTracker.getActiveState()._colourWrite;
+                        s_stateTracker.setColourWrite( P32_FLAGS_TRUE );
                         if ( crtCmd->_clearDescriptor[RT_DEPTH_ATTACHMENT_IDX]._enabled )
                         {
                             s_stateTracker.setClearDepth( ToDeviceDepth( crtCmd->_clearDescriptor[RT_DEPTH_ATTACHMENT_IDX]._colour.r ) );
@@ -1558,6 +1576,7 @@ namespace Divide
                         }
                         gl46core::glClear( mask );
                         s_stateTracker.setDepthWrite( previousDepthWrite );
+                        s_stateTracker.setColourWrite( previousColourWrite );
                     }
                     PushDebugMessage( _context.context().config(), crtCmd->_name.c_str(), SCREEN_TARGET_ID );
                 }
@@ -1783,10 +1802,8 @@ namespace Divide
                 const GFX::ComputeMipMapsCommand* crtCmd = cmd->As<GFX::ComputeMipMapsCommand>();
 
                 ResourcePtr<Texture> tex = Get(crtCmd->_texture);
-                const U16 texLayers = IsCubeTexture( tex->descriptor()._texType ) ? tex->depth() * 6u : tex->depth();
-                const U16 layerCount = crtCmd->_layerRange._count == ALL_LAYERS ? texLayers : crtCmd->_layerRange._count;
 
-                if ( crtCmd->_layerRange._offset == 0 && layerCount >= texLayers )
+                if ( Texture::CoversAllLayers( tex->layerCount(), crtCmd->_layerRange ) )
                 {
                     PROFILE_SCOPE( "GL: In-place computation - Full", Profiler::Category::Graphics );
                     gl46core::glGenerateTextureMipmap( static_cast<glTexture*>(tex)->textureHandle() );
@@ -2063,6 +2080,9 @@ namespace Divide
             {
                 gl46core::glGenQueries( to_I32( queries.size() ), queries.data() );
             }
+            gl46core::GLint timestampBits = 0;
+            gl46core::glGetQueryiv( gl46core::GL_TIMESTAMP, gl46core::GL_QUERY_COUNTER_BITS, &timestampBits );
+            _gpuClock.setup( to_U32( timestampBits ), 1.f );
             _passTimestampQueriesCreated = true;
         }
 
@@ -2080,6 +2100,8 @@ namespace Divide
         _passTimestampCounts[slot] = 0u;
         frameNumberOut = _passTimestampFrames[slot];
         _passTimestampFrames[slot] = frameNumber;
+        _lastRecordingStartNS = std::exchange( _recordingStartsNS[slot], SDL_GetTicksNS() );
+        _lastFrameEndResolved = false;
         if ( count == 0u )
         {
             return 0u;
@@ -2097,13 +2119,34 @@ namespace Divide
         gl46core::GLuint64 first = 0u;
         gl46core::glGetQueryObjectui64v( queries[0], gl46core::GL_QUERY_RESULT, &first );
         outMS[0] = 0.f;
+        gl46core::GLuint64 value = first;
         for ( U32 i = 1u; i < count; ++i )
         {
-            gl46core::GLuint64 value = 0u;
             gl46core::glGetQueryObjectui64v( queries[i], gl46core::GL_QUERY_RESULT, &value );
             outMS[i] = value >= first ? to_F32( to_D64( value - first ) * 1e-6 ) : 0.f;
         }
+        _lastFrameEndTicks    = value;
+        _lastFrameEndNumber   = frameNumberOut;
+        _lastFrameEndResolved = true;
         return count;
+    }
+
+    U64 GL_API::readFrameFinishedNS( U64& frameNumberOut )
+    {
+        if ( !_lastFrameEndResolved )
+        {
+            return 0u;
+        }
+
+        _gpuClock.refresh( GFXDevice::FrameCount(), []( U64& ticksOut )
+        {
+            gl46core::GLint64 ticks = 0;
+            gl46core::glGetInteger64v( gl46core::GL_TIMESTAMP, &ticks );
+            ticksOut = to_U64( ticks );
+            return ticks > 0;
+        } );
+        frameNumberOut = _lastFrameEndNumber;
+        return _gpuClock.toCPUTimeNS( _lastFrameEndTicks, _lastRecordingStartNS );
     }
 
     void GL_API::initDescriptorSets()
@@ -2153,10 +2196,9 @@ namespace Divide
             }
         }
 
-        if ( _setShaderCompilerThreads != nullptr )
-        {
-            _setShaderCompilerThreads( 0xFFFFFFFF );
-        }
+        // Do not set the shader compiler thread count here. Only the main thread compiles and new contexts already ask for the maximum.
+        // NVIDIA rebuilds one process-wide thread list for each call, without a lock. With threaded optimization these calls run later on driver
+        // threads, where our mutex no longer covers them, and one frees the list while another still reads it.
     }
 
     /// Reset as much of the GL default state as possible within the limitations given
@@ -2516,6 +2558,12 @@ namespace Divide
     bool GL_API::setScissorInternal( const Rect<I32>& scissor )
     {
         return s_stateTracker.setScissor( scissor );
+    }
+
+    void GL_API::setFrontFaceFlipped( const bool flipped )
+    {
+        auto ret = s_stateTracker.setFrontFaceFlipped( flipped );
+        DIVIDE_UNUSED( ret );
     }
 
     ShaderResult GL_API::BindPipeline(GFXDevice& context, const Pipeline& pipeline )
@@ -2924,7 +2972,7 @@ namespace Divide
         gl46core::GLsync fence = CreateFenceSync();
         if ( fence == nullptr )
         {
-            Console::errorfn( "OpenGL: failed to create the fence that hands objects to other contexts" );
+            Console::errorfn( LOCALE_STR( "ERROR_GL_OPENGL_FAILED_CREATE_FENCE_THAT_HANDS" ) );
             return false;
         }
 
@@ -2941,7 +2989,7 @@ namespace Divide
         }
         else
         {
-            Console::errorfn( "OpenGL: the wait before handing objects to other contexts failed (status {})",
+            Console::errorfn( LOCALE_STR( "ERROR_GL_OPENGL_WAIT_BEFORE_HANDING_OBJECTS_OTHER" ),
                               to_U32( result ) );
         }
         DestroyFenceSync( fence );

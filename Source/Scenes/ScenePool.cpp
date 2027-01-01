@@ -4,12 +4,14 @@
 
 #include "Managers/Headers/ProjectManager.h"
 #include "Scripting/Headers/SceneScript.h"
+#include "Core/Headers/Console.h"
 
 #include "DefaultScene/Headers/DefaultScene.h"
 #include "WarScene/Headers/WarScene.h"
 #include "TestNavigation/Headers/TestNavigation.h"
 #include "LightEngine/Headers/LightEngine.h"
 #include "TestDecals/Headers/TestDecals.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide {
 
@@ -29,13 +31,42 @@ namespace
 
         void updateSceneStateInternal( const U64 deltaTimeUS ) override
         {
-            _script->update( deltaTimeUS );
+            if ( _script.has_value() )
+            {
+                _script->update( deltaTimeUS );
+            }
+        }
+
+        void onSimulationBegin() override
+        {
+            if ( !_script.has_value() )
+            {
+                DIVIDE_UNUSED( restartScript() );
+            }
+        }
+
+        bool onSimulationReset() override
+        {
+            DIVIDE_UNUSED( Scene::onSimulationReset() );
+            return restartScript();
         }
 
         bool unload() override
         {
             _script.reset();
             return Scene::unload();
+        }
+
+        [[nodiscard]] bool restartScript()
+        {
+            _script.emplace( GetSceneFullPath( *this ), _sceneGraph.get() );
+            if ( !_script->evaluated() )
+            {
+                Console::errorfn( LOCALE_STR( "ERROR_SCENE_SCRIPT_FAILED_RESTART_SIMULATION_RESET" ) );
+                _script.reset();
+                return false;
+            }
+            return true;
         }
 
         std::optional<SceneScript> _script;
