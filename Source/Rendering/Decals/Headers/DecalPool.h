@@ -71,6 +71,7 @@ public:
     [[nodiscard]] bool enabled() const noexcept { return _store != nullptr; }
     /// One writer per stable requester index, joined before finishStep. Key zero belongs to the scene script.
     /// With an owner the placement is local to that node. Unattached placements use world coordinates.
+    /// Always false when decals are off, so gameplay must not depend on the result.
     [[nodiscard]] bool spawnDecal( U32 requester, const Decals::Placement& placement, I64 owner = -1 ) noexcept;
     void beginStep( U32 gameTimeMS );
     void finishStep( U32 gameTimeMS );

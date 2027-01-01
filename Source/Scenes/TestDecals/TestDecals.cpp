@@ -67,17 +67,7 @@ void TestDecals::postLoadMainThread()
 
     if ( decalPool()->enabled() )
     {
-        _impacts.reset();
-        _bindings = std::make_unique<SceneScriptBindings>( _sceneGraph.get() );
-        _impacts  = std::make_unique<Script>( ( GetSceneFullPath( *this ) / "scripts/impacts.luau" ).string() );
-        _impacts->onReload( [this]( Script& script )
-        {
-            _spawn = script.findFunction( "tickImpacts" );
-        } );
-        if ( _bindings->registerWith( *_impacts ) && _impacts->eval() )
-        {
-            _spawn = _impacts->findFunction( "tickImpacts" );
-        }
+        DIVIDE_UNUSED( loadImpactScript() );
         if ( _probeOwner != -1 )
         {
             RenderSmokeTest::BeginSceneCheck();
@@ -88,6 +78,32 @@ void TestDecals::postLoadMainThread()
     {
         Console::errorfn(LOCALE_STR( "ERROR_SCENE_TESTDECALS_MOVING_BOX_NODE_MISSING" ), g_movingBoxNode);
     }
+}
+
+bool TestDecals::loadImpactScript()
+{
+    _spawn = {};
+    _impacts.reset();
+    _bindings = std::make_unique<SceneScriptBindings>( _sceneGraph.get() );
+    _impacts  = std::make_unique<Script>( ( GetSceneFullPath( *this ) / "scripts/impacts.luau" ).string() );
+    _impacts->onReload( [this]( Script& script )
+    {
+        _spawn = script.findFunction( "tickImpacts" );
+    } );
+    if ( !_bindings->registerWith( *_impacts ) || !_impacts->eval() )
+    {
+        return false;
+    }
+    _spawn = _impacts->findFunction( "tickImpacts" );
+    return true;
+}
+
+bool TestDecals::onSimulationReset()
+{
+    _checkStep            = 0u;
+    _movingBoxTimeS       = 0.0;
+    _fixedStepsBeforeHome = FIXED_STEPS_BEFORE_HOME;
+    return Scene::onSimulationReset() && ( !decalPool()->enabled() || loadImpactScript() );
 }
 
 void TestDecals::onNodeDestroyInternal( SceneGraphNode& node )

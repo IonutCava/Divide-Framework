@@ -656,7 +656,7 @@ TEST_CASE( "Decal upload ranges start on the buffer offset alignment", "[decals]
     }
 }
 
-TEST_CASE( "Decal view culling rejects decals outside the frustum and past their fade distance", "[decals]" )
+TEST_CASE( "Decal view culling rejects decals that are transparent, outside the frustum or past their fade distance", "[decals]" )
 {
     const auto store = std::make_unique<DecalStore>();
     CullBuffers buffers{};
@@ -671,6 +671,9 @@ TEST_CASE( "Decal view culling rejects decals outside the frustum and past their
     const U32 outside = store->addAuthored( PlacementAt( float3( 60.f, 0.f, 0.f ) ) );
     const U32 tooFar = store->addAuthored( PlacementAt( float3( 0.f, 0.f, 30.f ), 1u ) );
     const U32 closeEnough = store->addAuthored( PlacementAt( float3( 0.f, 0.f, 15.f ), 1u ) );
+    Placement transparent = PlacementAt( float3( 5.f, 0.f, 0.f ) );
+    transparent._opacity = 0.f;
+    REQUIRE( store->addAuthored( transparent ) != INVALID_SLOT );
     DIVIDE_UNUSED( outside );
     DIVIDE_UNUSED( tooFar );
 

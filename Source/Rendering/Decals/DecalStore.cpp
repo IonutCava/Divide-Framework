@@ -438,6 +438,10 @@ namespace Divide::Decals
         {
             const U32 slot = _live[i];
             const Placement& placement = _placements[slot];
+            if ( placement._opacity <= 0.f )
+            {
+                continue;
+            }
             const F32 radius = _radius[slot];
             if ( !SphereInFrustum( camera, placement._position, radius ) )
             {
