@@ -17,6 +17,7 @@
 namespace Divide
 {
     class Camera;
+    struct CameraSnapshot;
 
     /// Moves the editor's own camera from mouse and keyboard input
     class EditorCameraControl
@@ -65,6 +66,24 @@ namespace Divide
 
     /// Sphere around the objects to show when a scene opens
     [[nodiscard]] BoundingSphere OverviewBounds( std::span<const BoundingBox> objects );
+
+    enum class CameraLensField : U8
+    {
+        ASPECT_RATIO = 0,
+        VERTICAL_FOV, ///< In degrees
+        NEAR_PLANE,
+        FAR_PLANE
+    };
+
+    /// Lowest and highest value that gives this camera a usable projection
+    [[nodiscard]] float2 CameraLensLimits( CameraLensField field, const CameraSnapshot& snapshot ) noexcept;
+    [[nodiscard]] F32 CameraLens( const Camera& camera, CameraLensField field ) noexcept;
+    /// Clamps the value to the limits
+    void SetCameraLens( Camera& camera, CameraLensField field, F32 value );
+    /// For undo: the value may be outside the limits, but is clamped if the other clip plane has moved past it
+    void RestoreCameraLens( Camera& camera, CameraLensField field, F32 value );
+    /// Ignores a rectangle without a width or height
+    void SetCameraOrthoRect( Camera& camera, const float4& rect );
 } //namespace Divide
 
 #endif //DVD_EDITOR_CAMERA_CONTROL_H_

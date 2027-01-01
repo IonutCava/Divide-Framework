@@ -30,9 +30,11 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, SCENE_DATA, std140) uniform dvd_SceneD
     vec4 dvd_cloudShadow;
     // Material preview: rgb - light of the sun, w - 1: lit by the scene, 0: by the studio
     vec4 dvd_previewLight;
+    // x - intensity of the sun's light, 0 once it has set, y,z,w - unused
+    vec4 dvd_sunDetails;
     // x - rain intensity
     vec4 dvd_weatherData;
-    vec4 _padding[13];
+    vec4 _padding[12];
 };
 
 #define GetSunFWDDirection() normalize(dvd_sunDirection.xyz)
@@ -40,6 +42,7 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, SCENE_DATA, std140) uniform dvd_SceneD
 #define dvd_GlobalTimeMS int(dvd_appData.y)
 #define dvd_ParallaxQuality int(dvd_appData.w)
 #define dvd_MaterialDebugFlag int(dvd_appData.z)
+#define dvd_sunIntensity dvd_sunDetails.x
 #define dvd_RainIntensity dvd_weatherData.x
 // -1 to 1. -1 = night, 1 = noon
 #define dvd_sunAltitude dvd_sunDirection.w

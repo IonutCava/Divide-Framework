@@ -476,8 +476,11 @@ namespace Divide
 
         const D64 startMS = Time::App::ElapsedMilliseconds();
 
-        // Before the hook, which may start its own fade
-        _context.gfx().getRenderer().postFX().clearSceneFade( getGUID() );
+        // A scene can run before graphics initialisation. Once initialised, clear the fade before the hook starts its own.
+        if ( _context.gfx().renderAPI() != RenderAPI::COUNT )
+        {
+            _context.gfx().getRenderer().postFX().clearSceneFade( getGUID() );
+        }
         for ( U8 i = 0u; i < Config::MAX_LOCAL_PLAYER_COUNT; ++i )
         {
             state()->playerState( i ).viewEffects( {} );
@@ -488,6 +491,7 @@ namespace Divide
 
         // Scripts can cache the restored pose, so restore before their hook and again after it
         const size_t restored = restoreSimulationTransforms();
+        _sceneGraph->GetECSManager().resetAnimationPlayback();
         if ( !onSimulationReset() )
         {
             Console::errorfn( LOCALE_STR( "ERROR_SCENE_RESET_HOOK_FAILED_SCENE_CONTINUES" ) );
@@ -501,7 +505,7 @@ namespace Divide
         setCloudClock( std::nullopt );
 
         updateDayNight( 0u );
-        _sceneGraph->GetECSManager().onSimulationReset();
+        _sceneGraph->GetECSManager().resetPhysics();
         _context.pfx().resetSimulationState();
         _sceneGraph->GetECSManager().resolveTransformsNow();
         _sceneGraph->invalidateStaticGeometryBounds();
@@ -2239,6 +2243,7 @@ namespace Divide
     {
         DIVIDE_ASSERT( player != nullptr );
         state()->onPlayerAdd( player->index() );
+        input()->onPlayerAdd( player->index() );
         // Mask in 8 bits: the complement of a wider mask doesn't fit the checked conversion
         const U8 slotBit = to_U8( 1u << player->index() );
         _reservedPlayerSlots &= static_cast<U8>( ~slotBit );
@@ -2255,9 +2260,10 @@ namespace Divide
 
         const PlayerIndex idx = player->index();
 
-        lockCameraToPlayerMouse( idx, false, CameraUnlockCursor::LEAVE_IN_PLACE );
         _physicsPlayTools->player( idx ).enable( false );
-        _physicsPlayTools->endPlayer( idx );
+        endMouseGestures( idx );
+
+        input()->onPlayerRemove( idx );
 
         if constexpr ( Config::Build::ENABLE_EDITOR )
         {
@@ -2834,9 +2840,21 @@ namespace Divide
                 _dayNightData._sunLight->sgn()->get<TransformComponent>()->setDirection( sunDirection );
             }
 
+            // Edits of the light itself. The clock's own changes of its colour wait for the next step of the sun.
+            bool sunEdited = false;
+            if ( const Light* sun = _dayNightData._sunLight; sun != nullptr )
+            {
+                const F32 intensity = _lightPool->isLit( *sun ) ? sun->intensity() : 0.f;
+                const FColour3 colour = sun->getDiffuseColour();
+                sunEdited = !COMPARE( intensity, _dayNightData._skyLightSunIntensity ) ||
+                            (!updateSun && colour != _dayNightData._skyLightSunColour);
+                _dayNightData._skyLightSunIntensity = intensity;
+                _dayNightData._skyLightSunColour    = colour;
+            }
+
             // The direction the sky is drawn with, which a rotated parent changes too
             const float3 toSun = -getSunDirection();
-            if ( updateProbes || SkyLightOutdated( _dayNightData._skyLightSunDirection, toSun ) )
+            if ( updateProbes || sunEdited || SkyLightOutdated( _dayNightData._skyLightSunDirection, toSun ) )
             {
                 _dayNightData._skyLightSunDirection = toSun;
                 SceneEnvironmentProbePool::SkyLightNeedsRefresh( true );
@@ -3304,6 +3322,15 @@ namespace Divide
         return data._selectionApplied;
     }
 
+    void Scene::endMouseGestures( const PlayerIndex idx )
+    {
+        lockCameraToPlayerMouse( idx, false, CameraUnlockCursor::LEAVE_IN_PLACE );
+        endDragSelection( idx, false );
+        _physicsPlayTools->player( idx ).releaseGrab();
+        _physicsPlayTools->endPlayer( idx );
+        clearHoverTarget( idx );
+    }
+
     void Scene::pickDragRectangle( const PlayerIndex idx, DragSelectData& data )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
@@ -3372,6 +3399,16 @@ namespace Divide
         return frame;
     }
 
+    F32 Scene::sunIntensity() const noexcept
+    {
+        const Light* sun = _dayNightData._sunLight;
+        if ( sun == nullptr || !_lightPool->isLit( *sun ) )
+        {
+            return 0.f;
+        }
+        return lightingFrame().resolve( sun->getGUID(), sun->intensity() )._intensity;
+    }
+
     void Scene::linkSkyAndSun()
     {
         if ( _dayNightData._skyInstance != nullptr && _dayNightData._sunLight != nullptr )
@@ -3433,6 +3470,7 @@ namespace Divide
         if ( _dayNightData._sunLight != nullptr )
         {
             _dayNightData._sunLight->lockDirection( false );
+            SceneEnvironmentProbePool::SkyLightNeedsRefresh( true );
         }
         _dayNightData._sunLight = nullptr;
         _dayNightData._skyInstance = nullptr;
