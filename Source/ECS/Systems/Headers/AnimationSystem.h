@@ -58,6 +58,10 @@ namespace Divide {
         bool saveCache(const SceneGraphNode* sgn, ByteBuffer& outputBuffer) override;
         bool loadCache(SceneGraphNode* sgn, ByteBuffer& inputBuffer) override;
 
+        void onSimulationBegin() noexcept;
+        void onSimulationReset();
+        [[nodiscard]] bool simulating() const noexcept { return _simulating; }
+
         void toggleAnimationState(bool state) noexcept;
         [[nodiscard]] bool getAnimationState() const noexcept;
 
@@ -67,6 +71,7 @@ namespace Divide {
 
         /// Valid only during updateBlendedPoses. Kept to reuse its memory.
         vector<Animation::BlendedPose*> _blendedPoses;
+        bool _simulating = false;
     };
 }
 

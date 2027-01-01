@@ -111,6 +111,8 @@ struct Configuration final : XML::IXMLSerializable {
         F32 simSpeed = 1.f;
         F32 cameraViewDistance = 1000.0f;
         U8  horizontalFOV = 90u;
+        /// How two local players share the screen: 0 = top and bottom, 1 = side by side (SplitScreenLayout)
+        U8  splitScreenLayout = 0u;
     } runtime = {};
 
     /// Backend-global physics capacities: one shared world serves every scene, so these are never scene settings
@@ -148,7 +150,7 @@ struct Configuration final : XML::IXMLSerializable {
     {
         U8 detailLevel = 0;
         U8 textureQuality = 0;
-        U8 parallaxMode = 0;
+        bool heightBlend = true;
         bool wireframe = false;
         bool showNormals = false;
         bool showLoDs = false;
@@ -174,8 +176,8 @@ struct Configuration final : XML::IXMLSerializable {
     {
         U8 MSAASamples = 0u;
         U8 maxAnisotropicFilteringLevel = 16;
-        U16 reflectionProbeResolution = 256;
-        U16 reflectionPlaneResolution = 512;
+        U16 reflectionProbeResolution = 256; ///< Face size of probe and cube reflector captures, rounded up to a power of two
+        U16 reflectionPlaneResolution = 1024; ///< Short side of planar targets. See GFXDevice::PlanarTargetResolution
         /// The most video memory that vertices skinned ahead of the draws may use. Zero skins everything in the vertex shader.
         U16 maxSkinnedVertexPoolMB = 128u;
         struct Reflection
@@ -192,14 +194,16 @@ struct Configuration final : XML::IXMLSerializable {
         {
             U16 visibleCap = 1024u;
             U8 decalsPerCluster = 32u;
-            /// 0 = off, 1 = low, 2 = high
-            U8 parallaxQuality = 2u;
             bool enabled = true;
         } decals = {};
+        struct Parallax
+        {
+            U8 quality = 0u; // Off, Low, High
+        } parallax = {};
         bool enableFog = true;
-        F32 fogDensity = 0.01f;
-        F32 fogScatter = 0.01f;
-        float3 fogColour = { 0.2f, 0.2f, 0.2f };
+        F32 fogDensity = 0.008f;
+        F32 fogScatter = 0.06f;
+        FColour3 fogColour = { 0.2f, 0.27f, 0.35f };
         vec4<U16> lodThresholds = { 25u, 45u, 85u, 165u };
         struct PostFX
         {
@@ -212,10 +216,23 @@ struct Configuration final : XML::IXMLSerializable {
             {
                 bool adaptive = true;
                 F32 manualExposureFactor = 1.f;
-                F32 minLogLuminance = -4.f;
+                /// The light meter's range, in log2 luminance. The minimum also limits how far adaptive exposure can brighten a dark scene.
+                F32 minLogLuminance = -5.f;
                 F32 maxLogLuminance = 3.f;
                 F32 tau = 1.1f;
-                string mappingFunction = "UNCHARTED_2";
+                string mappingFunction = "ACES_PER_CHANNEL";
+                struct Grading
+                {
+                    FColour3 lift = { 0.f, 0.f, 0.f };
+                    FColour3 gamma = { 1.3f, 1.3f, 1.3f };
+                    FColour3 gain = { 1.f, 1.f, 1.f };
+                    F32 temperature = 0.f;
+                    F32 tint = 0.f;
+                    F32 exposureOffset = 0.3f;
+                    F32 contrast = 0.92f;
+                    F32 saturation = 1.1f;
+                    F32 vibrance = 0.f;
+                } grading;
             } toneMap;
             struct DOF
             {
@@ -224,12 +241,17 @@ struct Configuration final : XML::IXMLSerializable {
                 F32 focalDepth = 10.0f;
                 F32 focalLength = 12.0f;
                 string fStop = "f/1.4";
+                string blurType = "STANDARD";
                 F32 ndofstart = 1.0f;
                 F32 ndofdist = 2.0f;
                 F32 fdofstart = 1.0f;
                 F32 fdofdist = 3.0f;
                 F32 vignout = 1.3f;
                 F32 vignin = 0.0f;
+                F32 highlights = 0.5f;
+                F32 discRim = 0.f;
+                F32 catEye = 0.f;
+                U8 blades = 0u;
                 bool autoFocus = true;
                 bool vignetting = false;
                 bool debugFocus = false;
@@ -240,14 +262,14 @@ struct Configuration final : XML::IXMLSerializable {
                 bool enabled = true;
                 F32 maxDistance = 200.f;
                 F32 jitterAmount = 1.f;
-                F32 stride = 8.f;
-                F32 zThickness = 1.5f;
+                F32 stride = 8.f; ///< Extra pixels per step at the camera, none at strideZCutoff
+                F32 zThickness = 1.5f; ///< Half of it must cover a grazing floor's depth step per texel
                 F32 strideZCutoff = 100.f;
                 F32 screenEdgeFadeStart = 0.75f;
                 F32 eyeFadeStart = 0.5f;
                 F32 eyeFadeEnd = 1.f;
                 U16 maxSteps = 256u;
-                U8 binarySearchIterations = 4u;
+                U8 binarySearchIterations = 4u; ///< Enough halvings to narrow 1 + stride pixels below one
             } ssr;
             struct MotionBlur
             {
@@ -272,6 +294,10 @@ struct Configuration final : XML::IXMLSerializable {
                 F32 exposure = 0.2f;
                 U8 sampleCount = 64u;
             } godRays;
+            struct HeatHaze
+            {
+                bool enabled = true;
+            } heatHaze;
             struct VolumetricScattering
             {
                 // Long enough for scene depth, short enough that distant lit haze does not wash out nearby shafts.
@@ -292,6 +318,17 @@ struct Configuration final : XML::IXMLSerializable {
                 SSAOSettings FullRes;
                 SSAOSettings HalfRes;
             } ssao;
+            /// Contact shadows from the sun, traced through the depth buffer. Scenes can override strength and reach.
+            struct ScreenSpaceShadows
+            {
+                F32 strength = 0.6f; ///< Share of the sun's light a full shadow removes. Below 1, as leaves let light through
+                F32 reach = 0.5f; ///< Longest shadow ray, in metres
+                F32 thickness = 0.1f; ///< Assumed depth of an occluder, in metres. Thicker adds halos behind thin geometry
+                F32 fadeDistance = 40.f; ///< View distance at which the effect has faded out, in metres
+                U8 sampleCount = 8u; ///< Most depth samples per ray. More rays need fewer samples each
+                U8 rayCount = 4u; ///< Rays per pixel. The main quality and cost control
+                bool enabled = true;
+            } screenSpaceShadows;
         } postFX = {};
         struct ShadowMapping
         {
