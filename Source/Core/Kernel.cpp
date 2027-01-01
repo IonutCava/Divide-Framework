@@ -352,7 +352,8 @@ void Kernel::updateLoopTiming()
         return;
     }
 
-    _timingData.update( elapsedUS, FIXED_UPDATE_RATE_US );
+    const U64 frameTimeUS = _platformContext.gfx().canRender() ? _frameClock.advance( elapsedUS ) : elapsedUS;
+    _timingData.update( frameTimeUS, FIXED_UPDATE_RATE_US );
 }
 
 void Kernel::onLoop()
