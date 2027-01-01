@@ -72,7 +72,7 @@ class SceneShaderData
         float4 _cloudShadow = VECTOR4_ZERO;
         // Material preview: rgb - light of the sun, w - 1: lit by the scene, 0: by the studio
         float4 _previewLight = VECTOR4_ZERO;
-        // y - parallax quality, x,z,w - unused
+        // x - intensity of the sun's light, 0 once it has set, y - parallax quality, z,w - unused
         float4 _sunDetails = VECTOR4_ZERO;
         // Must match dvd_SceneData in sceneData.cmn
         float4 _padding[11];
@@ -122,6 +122,15 @@ class SceneShaderData
         {
             _sceneBufferData._sunDirection.set( sunDirection, altitude );
             _sceneBufferData._sunColour.set(colour, azimuth);
+            _sceneDataDirty = true;
+        }
+    }
+
+    void sunIntensity(const F32 intensity) noexcept
+    {
+        if (!COMPARE(_sceneBufferData._sunDetails.x, intensity))
+        {
+            _sceneBufferData._sunDetails.x = intensity;
             _sceneDataDirty = true;
         }
     }
