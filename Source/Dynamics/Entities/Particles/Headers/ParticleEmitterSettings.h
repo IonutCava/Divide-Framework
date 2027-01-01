@@ -22,10 +22,14 @@ struct ParticleEmitterSettings
     float3 _velocityMin = {-1.f, 2.f, -1.f};
     float3 _velocityMax = {1.f, 4.f, 1.f};
     float3 _acceleration = VECTOR3_ZERO;
+    /// Snaps box spawn points to a grid around the box centre, e.g. drip points along an edge. 0 leaves an axis continuous
+    float3 _spawnSpacing = VECTOR3_ZERO;
     float2 _radius = {1.f, 1.f};
     float2 _speed = {1.f, 3.f};
     float2 _lifetime = {2.f, 4.f};
     float2 _size = {0.15f, 0.25f};
+    /// Camera distances where particles start to appear and are fully visible, in world units. 0 turns the fade off
+    float2 _nearFade = VECTOR2_ZERO;
     U32 _capacity = 1024u;
     U32 _seed = 1u;
     U32 _burstCount = 0u;
@@ -37,7 +41,14 @@ struct ParticleEmitterSettings
     F32 _floorHeight = 0.f;
     F32 _restitution = 0.65f;
     F32 _softDistance = 0.25f;
+    /// Stretches each particle along its own velocity by the distance it covers in this many seconds
+    F32 _velocityShutter = 0.f;
+    F32 _emissionGain = 1.f;
+    /// Scale of the unshadowed point and spot light the particles scatter
+    F32 _localLightGain = 0.f;
     bool _enabled = true;
+    /// Hides particles under static cover. Needs world AO, which only knows the scene around the camera
+    bool _skyMask = false;
 
     bool operator==(const ParticleEmitterSettings&) const = default;
 };
