@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "EditorComponentTestAccess.h"
 #include "Utility/Headers/XMLNode.h"
 
 #include "AI/PathFinding/NavMeshes/Headers/NavMeshLoader.h"
@@ -11,23 +12,6 @@
 
 namespace Divide
 {
-    namespace Attorney
-    {
-        class EditorComponentTestAccess
-        {
-        public:
-            static void Save(const EditorComponent& component, const XML::Node& tree)
-            {
-                component.saveToXML(tree);
-            }
-
-            static void Load(EditorComponent& component, const XML::Node& tree)
-            {
-                component.loadFromXML(tree);
-            }
-        };
-    }
-
     namespace
     {
         // A flat width x height heightfield with the same triangle layout Terrain::postBuild produces
@@ -67,6 +51,9 @@ namespace Divide
         CHECK( main == TerrainHeightCacheName( "Main", "heightfield.raw", dims, range, 1u, false ) );
         CHECK( TerrainHeightCacheName( "a.b", "heightfield.raw", dims, range, 1u, false ) !=
                TerrainHeightCacheName( "a_b", "heightfield.raw", dims, range, 1u, false ) );
+
+        const std::string accented = TerrainHeightCacheName( "Main", "\xC3\xA9.raw", dims, range, 1u, false );
+        CHECK( accented != TerrainHeightCacheName( "Main", "\xC3\xA8.raw", dims, range, 1u, false ) );
 
         // Old caches are found by the terrain folder
         CHECK( SameTerrainHeightSource( main, TerrainHeightCacheName( "Main", "heightfield.raw", vec2<U16>{ 128u, 64u }, float2{ 0.f, 6.f }, 2u, true ) ) );

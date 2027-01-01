@@ -471,7 +471,7 @@ namespace Divide
                ( !hasEdit || tryKeepPlace( &AuthoredTransform::_edit ) );
     }
 
-    void Scene::onNodeReparented( const SceneGraphNode& node, const AuthoredTransform& authored )
+    void Scene::onNodeReparented( SceneGraphNode& node, const AuthoredTransform& authored )
     {
         if ( _context.hasEditor() )
         {
@@ -556,6 +556,7 @@ namespace Divide
         setTimeOfDay( defaults._timeOfDay );
         setSunDate( defaults._sunDate );
         setDayNightCycleTimeFactor( defaults._dayNightSpeedFactor );
+        setCloudClock( std::nullopt );
 
         updateDayNight( 0u );
         _sceneGraph->GetECSManager().onSimulationReset();
@@ -619,6 +620,11 @@ namespace Divide
 
     bool Scene::frameEnded()
     {
+        if constexpr ( Config::Build::ENABLE_EDITOR )
+        {
+            _decalPool->frameEnded();
+        }
+
         if (RenderSmokeTest::PerfModeRequested()) [[unlikely]]
         {
             const U32 present = RenderSmokeTest::PresentCount();
@@ -759,6 +765,7 @@ namespace Divide
             SaveWindGustSettings( pt, state()->windGusts() );
 
             pt.ensureChild("options").ensureChild("visibility").setValue(state()->renderState().generalVisibility());
+            SaveSceneWorldAOCeiling( pt, state()->renderState().worldAOCeiling() );
 
             const bool isDefaultScene = getGUID() == DEFAULT_SCENE_GUID; // its code turns saving off, which is not for its copies
             SaveSavedStateEnabled( pt, isDefaultScene || !state()->saveLoadDisabled() );
@@ -766,6 +773,7 @@ namespace Divide
             pt.ensureChild("physicsPlayTools").setAttribute("enabled", state()->physicsPlayToolsEnabled());
             SaveSceneToneMapSettings( pt, state()->renderState().toneMapSettings() );
             ScreenSpaceShadows::SaveSceneScreenSpaceShadowSettings( pt, state()->renderState().screenSpaceShadowSettings() );
+            SaveSceneReflectionSettings( pt, state()->renderState().reflectionSettings() );
             for ( U8 i = 0u; i < Config::MAX_LOCAL_PLAYER_COUNT; ++i )
             {
                 if ( _scenePlayers[i] == nullptr )
@@ -884,7 +892,9 @@ namespace Divide
             _icon.clear();
             state()->physicsSettings( PhysicsSceneSettings{} );
             state()->renderState().toneMapSettings( SceneToneMapSettings{} );
+            state()->renderState().worldAOCeiling( F32_MAX );
             state()->renderState().screenSpaceShadowSettings( SceneScreenSpaceShadowSettings{} );
+            state()->renderState().reflectionSettings( SceneReflectionSettings{} );
             sceneGraph()->loadFromXML( ResourcePath{ "assets.xml" });
             loadMusicPlaylist( sceneLocation, "musicPlaylist.xml", this, config );
             return true;
@@ -909,7 +919,9 @@ namespace Divide
         state()->physicsSettings( LoadPhysicsSceneSettings( pt ) );
         state()->physicsPlayToolsEnabled( pt.child("physicsPlayTools").attribute("enabled", false) );
         state()->renderState().toneMapSettings( LoadSceneToneMapSettings( pt ) );
+        state()->renderState().worldAOCeiling( LoadSceneWorldAOCeiling( pt ) );
         state()->renderState().screenSpaceShadowSettings( ScreenSpaceShadows::LoadSceneScreenSpaceShadowSettings( pt ) );
+        state()->renderState().reflectionSettings( LoadSceneReflectionSettings( pt ) );
         state()->lightBleedBias( pt.child("shadowing").attribute("lightBleedBias", state()->lightBleedBias()) );
         state()->minShadowVariance( pt.child("shadowing").attribute("minShadowVariance", state()->minShadowVariance()) );
 
@@ -2062,6 +2074,10 @@ namespace Divide
             vector<Str<64>> definitionNames;
             decals->collectDefinitionNames( definitionNames );
             _decalPool->loadDefinitions( definitionNames );
+            if constexpr ( Config::Build::ENABLE_EDITOR )
+            {
+                decals->prepareDefinitionPicker();
+            }
         }
 
         return _context.pfx().initPhysicsScene( *this );
@@ -2280,7 +2296,6 @@ namespace Divide
     {
         DIVIDE_ASSERT( player != nullptr );
         state()->onPlayerAdd( player->index() );
-        input()->onPlayerAdd( player->index() );
         // Mask in 8 bits: the complement of a wider mask doesn't fit the checked conversion
         const U8 slotBit = to_U8( 1u << player->index() );
         _reservedPlayerSlots &= static_cast<U8>( ~slotBit );
@@ -2306,7 +2321,6 @@ namespace Divide
             _context.editor().onPlayerRemoved( idx, player->getBoundNode()->getGUID() );
         }
 
-        input()->onPlayerRemove( idx );
         state()->onPlayerRemove( idx );
         _sceneGraph->removeNode( player->getBoundNode()->getGUID(), true );
 
@@ -2599,6 +2613,13 @@ namespace Divide
         if ( DecalSystem* decals = _sceneGraph->GetECSEngine().GetSystemManager()->GetSystem<DecalSystem>() )
         {
             decals->syncToPool( *_decalPool );
+            if constexpr ( Config::Build::ENABLE_EDITOR )
+            {
+                if ( _context.editor().running() )
+                {
+                    decals->drawSelectedBoxes( _context.gfx(), _context.editor().inEditMode() );
+                }
+            }
         }
         if ( HeatHazeSystem* heatHaze = _sceneGraph->GetECSEngine().GetSystemManager()->GetSystem<HeatHazeSystem>() )
         {
@@ -2749,6 +2770,7 @@ namespace Divide
         {
             bool updateSun = false, updateProbes = false;
 
+            const SunClock previousClock = _dayNightData._sunClock;
             if ( _dayNightData._resetTime )
             {
                 updateProbes = true;
@@ -2760,22 +2782,47 @@ namespace Divide
                 _dayNightData._sunClock.set( _dayNightData._date, _dayNightData._time );
             }
 
-            if (!updateSun && !updateProbes)
+            const std::optional<D64> exactSeconds = std::exchange( _dayNightData._exactSecondsOfDay, std::nullopt );
+            if ( exactSeconds.has_value() )
             {
-                const F32 speedFactor = dayNightCycleEnabled() ? _dayNightData._speedFactor : 0.f;
-                const F32 deltaSeconds = Time::MicrosecondsToSeconds<F32>( gameDeltaTimeUS );
+                updateSun = _dayNightData._sunClock.follow( _dayNightData._date, *exactSeconds ) || updateSun;
+
+                const F32 passedSeconds = to_F32( _dayNightData._sunClock.secondsSince( previousClock ) );
+                _dayNightData._timeAccumulatorHour += passedSeconds;
+                if ( std::abs( passedSeconds ) > Config::DayNight::CLOCK_JUMP_SECONDS )
+                {
+                    _dayNightData._skyInstance->redrawCloudShadows();
+                }
+            }
+            _dayNightData._skyInstance->setCloudClock( _dayNightData._cloudSeconds );
+
+            const bool wasReset = updateProbes;
+            const F32 deltaSeconds = Time::MicrosecondsToSeconds<F32>( gameDeltaTimeUS );
+            if ( !wasReset )
+            {
+                const F32 speedFactor = dayNightCycleEnabled() && !exactSeconds.has_value() ? _dayNightData._speedFactor : 0.f;
                 const F32 addTime = speedFactor * deltaSeconds;
                 // Negative factors are supported (see setDayNightCycleTimeFactor).
                 _dayNightData._timeAccumulatorHour += addTime;
-                updateSun = _dayNightData._sunClock.advance( addTime );
+                updateSun = _dayNightData._sunClock.advance( addTime ) || updateSun;
+            }
 
-                // Real-time cloud drift, independent of the day/night speed factor
-                if ( _dayNightData._cloudDrift._coveragePerSecond > 0.f )
+            // Real-time cloud drift, independent of the day/night speed factor
+            const bool cloudsDriven = _dayNightData._cloudSeconds.has_value();
+            if ( _dayNightData._cloudDrift._coveragePerSecond > 0.f && ( cloudsDriven || !wasReset ) )
+            {
+                Atmosphere atmosphere = _dayNightData._skyInstance->atmosphere();
+                if ( cloudsDriven )
                 {
-                    Atmosphere atmosphere = _dayNightData._skyInstance->atmosphere();
-                    atmosphere._cloudCoverage = DriftCloudCoverage( atmosphere._cloudCoverage, _dayNightData._cloudDrift, _dayNightData._increaseWeatherScale, deltaSeconds );
-                    _dayNightData._skyInstance->setAtmosphere( atmosphere );
+                    atmosphere._cloudCoverage = CloudCoverageAt( _dayNightData._cloudDrift,
+                                                                 *_dayNightData._cloudSeconds,
+                                                                 _dayNightData._increaseWeatherScale );
                 }
+                else
+                {
+                    atmosphere._cloudCoverage = DriftCloudCoverage( atmosphere._cloudCoverage, _dayNightData._cloudDrift, _dayNightData._increaseWeatherScale, deltaSeconds );
+                }
+                _dayNightData._skyInstance->setAtmosphere( atmosphere );
             }
 
             if ( updateSun )
@@ -2791,8 +2838,11 @@ namespace Divide
                 std::tm timeOfDay = _dayNightData._sunClock.dateTime();
                 _dayNightData._time._hour = to_U8( timeOfDay.tm_hour );
                 _dayNightData._time._minutes = to_U8( timeOfDay.tm_min );
-                _dayNightData._date._day = to_U8( timeOfDay.tm_mday );
-                _dayNightData._date._month = to_U8( timeOfDay.tm_mon + 1 );
+                if ( !exactSeconds.has_value() )
+                {
+                    _dayNightData._date._day = to_U8( timeOfDay.tm_mday );
+                    _dayNightData._date._month = to_U8( timeOfDay.tm_mon + 1 );
+                }
 
                 const SunInfo details = _dayNightData._skyInstance->setDateTimeAndLocation( &timeOfDay, _dayNightData._location, _dayNightData._sunClock.secondFraction() );
 
@@ -3358,6 +3408,7 @@ namespace Divide
         LightingFrame frame{};
         frame._sceneGUID = getGUID();
         frame._worldAORevision = _sceneGraph->worldAORevision();
+        frame._worldAOCeiling = renderState.worldAOCeiling();
         frame._visibilityDistances = { renderState.generalVisibility(), renderState.treeVisibility() };
         frame._renderGeometry = renderState.isEnabledOption( SceneRenderState::RenderOptions::RENDER_GEOMETRY );
         frame._renderWireframe = renderState.isEnabledOption( SceneRenderState::RenderOptions::RENDER_WIREFRAME );
@@ -3475,11 +3526,28 @@ namespace Divide
     {
         _dayNightData._time = time;
         _dayNightData._resetTime = true;
+        _dayNightData._exactSecondsOfDay.reset();
     }
 
     const SimpleTime& Scene::getTimeOfDay() const noexcept
     {
         return _dayNightData._time;
+    }
+
+    void Scene::setSecondsOfDay( const D64 seconds ) noexcept
+    {
+        if ( std::isfinite( seconds ) )
+        {
+            _dayNightData._exactSecondsOfDay = seconds;
+        }
+    }
+
+    void Scene::setCloudClock( const std::optional<D64> seconds ) noexcept
+    {
+        if ( !seconds.has_value() || std::isfinite( *seconds ) )
+        {
+            _dayNightData._cloudSeconds = seconds;
+        }
     }
 
     void Scene::setSunDate( const SimpleDate& date ) noexcept

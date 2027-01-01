@@ -28,6 +28,7 @@
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "ECS/Components/Headers/SpotLightComponent.h"
 #include "ECS/Components/Headers/PointLightComponent.h"
+#include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "ECS/Components/Headers/EnvironmentProbeComponent.h"
 #include "ECS/Components/Headers/ScriptComponent.h"
@@ -166,10 +167,10 @@ namespace Divide {
             ImGui::Separator();
 
             if (ImGui::Selectable(ImGui::LocalisedIconLabel(ICON_FK_FLOPPY_O, LOCALE_TEXT("EDITOR_SE_SAVE_CHANGES")).c_str())) {
-                saveNode(sgn);
+                _nodeToSave = sgn;
             }
             if (ImGui::Selectable(ImGui::LocalisedIconLabel(ICON_FK_FILE, LOCALE_TEXT("EDITOR_SE_LOAD_FROM_FILE")).c_str())) {
-                loadNode(sgn);
+                _nodeToLoad = sgn;
             }
             ImGui::NewLine();
             ImGui::Separator();
@@ -236,7 +237,11 @@ namespace Divide {
         {
             if (s_onlyVisibleNodes && !Attorney::EditorSolutionExplorerWindow::isNodeInView(_parent, *sgn))
             {
-                if (!sgn->hasFlag(SceneGraphNode::Flags::IS_CONTAINER) || !nodeHasChildrenInView(sgn))
+                const RenderingComponent* rendering = sgn->get<RenderingComponent>();
+                const bool isSwitchedOff =
+                    rendering != nullptr && !rendering->renderOptionEnabled(RenderingComponent::RenderOptions::IS_VISIBLE);
+                const bool canHaveChildrenInView = isSwitchedOff || sgn->hasFlag(SceneGraphNode::Flags::IS_CONTAINER);
+                if (!canHaveChildrenInView || !nodeHasChildrenInView(sgn))
                 {
                     return false;
                 }
@@ -459,6 +464,15 @@ namespace Divide {
                     }
                     printSceneGraphNode(projectManager, root, 0, true, false, modifierPressed);
                     _nodeToReveal = nullptr;
+                    // Both lock lists of children, which stay locked while the nodes are drawn
+                    if (const SceneGraphNode* savedNode = std::exchange(_nodeToSave, nullptr))
+                    {
+                        saveNode(savedNode);
+                    }
+                    if (SceneGraphNode* loadedNode = std::exchange(_nodeToLoad, nullptr))
+                    {
+                        loadNode(loadedNode);
+                    }
                 }
             }
 

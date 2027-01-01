@@ -37,7 +37,9 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, SCENE_DATA, std140) uniform dvd_SceneD
     vec4 dvd_cloudShadow;
     // Material preview: rgb - light of the sun, w - 1: lit by the scene, 0: by the studio
     vec4 dvd_previewLight;
-    vec4 _padding[12];
+    // y - parallax quality, x,z,w - unused
+    vec4 dvd_sunDetails;
+    vec4 _padding[11];
 };
 
 #define GetSunFWDDirection() normalize(dvd_sunDirection.xyz)
@@ -46,6 +48,7 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, SCENE_DATA, std140) uniform dvd_SceneD
 // Game time at the rendered frame, so motion driven by it advances every frame rather than every simulation tick.
 // It starts again from zero every RENDER_CLOCK_PERIOD seconds: read it through renderClock.cmn or windPhase.
 #define dvd_RenderTimeSeconds dvd_appData.w
+#define dvd_ParallaxQuality int(dvd_sunDetails.y)
 #define dvd_MaterialDebugFlag int(dvd_appData.z)
 // -1 to 1. -1 = night, 1 = noon
 #define dvd_sunAltitude dvd_sunDirection.w

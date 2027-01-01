@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "UnitTests/Test-Platform/TemporaryDirectory.h"
 #include "Platform/File/Headers/FileManagement.h"
 
 #include "Core/Headers/Configuration.h"
@@ -28,18 +29,29 @@ namespace Divide
         Configuration config{};
         config.runtime.assetLoaderThreads = 3;
 
+        SECTION( "an explicit legacy Off overrides inherited High quality" )
+        {
+            constexpr std::string_view legacy = "<config><terrain><parallaxMode>0</parallaxMode></terrain></config>";
+            REQUIRE( writeFile( path, fileName, legacy.data(), legacy.size(), FileType::TEXT ) == FileError::NONE );
+            config.rendering.parallax.quality = 2u;
+            REQUIRE( XML::loadFromXML( config, path, fileName ) );
+            CHECK( config.rendering.parallax.quality == 0u );
+        }
+
         SECTION( "terrain can disable height blending while keeping occlusion mapping" )
         {
             constexpr std::string_view legacy = "<config><terrain><parallaxMode>2</parallaxMode></terrain></config>";
             REQUIRE( writeFile( path, fileName, legacy.data(), legacy.size(), FileType::TEXT ) == FileError::NONE );
             REQUIRE( XML::loadFromXML( config, path, fileName ) );
             CHECK( config.terrain.heightBlend );
+            CHECK( config.rendering.parallax.quality == 2u );
+            config.rendering.parallax.quality = 1u;
             config.terrain.heightBlend = false;
             REQUIRE( XML::saveToXML( config, path, fileName ) );
             Configuration restored{};
             REQUIRE( XML::loadFromXML( restored, path, fileName ) );
             CHECK_FALSE( restored.terrain.heightBlend );
-            CHECK( restored.terrain.parallaxMode == 2u );
+            CHECK( restored.rendering.parallax.quality == 1u );
         }
 
         SECTION( "a directory without a backup fails" )
@@ -107,15 +119,8 @@ namespace Divide
     TEST_CASE( "XML save snapshots write their files later and honour backup policies", "[xml][scene_save]" )
     {
         platformInitRunListener::PlatformInit();
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
-                                                ( "divide-xml-snapshot-" + std::to_string( suffix ) );
-        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( ResourcePath{ directory } );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-xml-snapshot" };
+        const std::filesystem::path directory = temporary._path.fileSystemPath();
 
         const ResourcePath folder{ directory.string() };
         const auto writeText = [&]( const char* name, const char* text )
@@ -198,14 +203,8 @@ namespace Divide
     {
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const ResourcePath folder = getTemporaryDirectory() / ( "divide-xml-written-nodes-" + std::to_string( suffix ) );
-        REQUIRE( createDirectory( folder ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( folder );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-xml-written-nodes" };
+        const ResourcePath& folder = temporary._path;
 
         XML::SaveSnapshot snapshot{};
         const auto addFile = [&]( const I64 nodeGUID, const ResourcePath& fileFolder ) -> XML::FileSnapshot&
