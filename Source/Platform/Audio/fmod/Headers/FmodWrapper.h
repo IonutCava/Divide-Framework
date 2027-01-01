@@ -52,8 +52,8 @@ public:
 
     void closeAudioAPI() noexcept override {}
 
-    void playSound( [[maybe_unused]] const Handle<AudioDescriptor> sound) noexcept override {}
-    void preloadSound( [[maybe_unused]] const Handle<AudioDescriptor> sound) noexcept override {}
+    bool playSound( [[maybe_unused]] const Handle<AudioDescriptor> sound) noexcept override { return false; }
+    bool preloadSound( [[maybe_unused]] const Handle<AudioDescriptor> sound) noexcept override { return false; }
 
     void playMusic( [[maybe_unused]] const  Handle<AudioDescriptor> music) noexcept override {}
 

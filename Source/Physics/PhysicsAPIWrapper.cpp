@@ -24,6 +24,11 @@ namespace Divide
         _perfSync.addTick(syncUS);
     }
 
+    PhysicsRagdoll_uptr PhysicsAPIWrapper::createRagdoll( [[maybe_unused]] const PhysicsRagdollDescription& description )
+    {
+        return nullptr;
+    }
+
     void PhysicsAPIWrapper::noteStepUS(const U64 stepUS) noexcept
     {
         _perfStep.addTick(stepUS);
