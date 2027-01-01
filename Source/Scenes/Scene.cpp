@@ -2837,9 +2837,21 @@ namespace Divide
                 _dayNightData._sunLight->sgn()->get<TransformComponent>()->setDirection( sunDirection );
             }
 
+            // Edits of the light itself. The clock's own changes of its colour wait for the next step of the sun.
+            bool sunEdited = false;
+            if ( const Light* sun = _dayNightData._sunLight; sun != nullptr )
+            {
+                const F32 intensity = _lightPool->isLit( *sun ) ? sun->intensity() : 0.f;
+                const FColour3 colour = sun->getDiffuseColour();
+                sunEdited = !COMPARE( intensity, _dayNightData._skyLightSunIntensity ) ||
+                            (!updateSun && colour != _dayNightData._skyLightSunColour);
+                _dayNightData._skyLightSunIntensity = intensity;
+                _dayNightData._skyLightSunColour    = colour;
+            }
+
             // The direction the sky is drawn with, which a rotated parent changes too
             const float3 toSun = -getSunDirection();
-            if ( updateProbes || SkyLightOutdated( _dayNightData._skyLightSunDirection, toSun ) )
+            if ( updateProbes || sunEdited || SkyLightOutdated( _dayNightData._skyLightSunDirection, toSun ) )
             {
                 _dayNightData._skyLightSunDirection = toSun;
                 SceneEnvironmentProbePool::SkyLightNeedsRefresh( true );
@@ -3384,6 +3396,16 @@ namespace Divide
         return frame;
     }
 
+    F32 Scene::sunIntensity() const noexcept
+    {
+        const Light* sun = _dayNightData._sunLight;
+        if ( sun == nullptr || !_lightPool->isLit( *sun ) )
+        {
+            return 0.f;
+        }
+        return lightingFrame().resolve( sun->getGUID(), sun->intensity() )._intensity;
+    }
+
     void Scene::linkSkyAndSun()
     {
         if ( _dayNightData._skyInstance != nullptr && _dayNightData._sunLight != nullptr )
@@ -3445,6 +3467,7 @@ namespace Divide
         if ( _dayNightData._sunLight != nullptr )
         {
             _dayNightData._sunLight->lockDirection( false );
+            SceneEnvironmentProbePool::SkyLightNeedsRefresh( true );
         }
         _dayNightData._sunLight = nullptr;
         _dayNightData._skyInstance = nullptr;
