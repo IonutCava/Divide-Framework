@@ -33,6 +33,7 @@
 #ifndef DVD_SKY_H_
 #define DVD_SKY_H_
 
+#include "CloudDrift.h"
 #include "Sun.h"
 #include "Graphs/Headers/SceneNode.h"
 #include "Utility/Headers/Colours.h"
@@ -109,12 +110,18 @@ DEFINE_NODE_TYPE( Sky, SceneNodeType::TYPE_SKY )
     PROPERTY_R(U16,  rayCount, 128u);
     PROPERTY_R(FColour4, moonColour, DefaultColours::WHITE);
     PROPERTY_R(FColour4, nightSkyColour, DefaultColours::BLACK);
+    /// Tints the visible sky below the horizon
     PROPERTY_R(FColour4, groundColour, DefaultColours::WHITE);
+    /// Average share of light the scene's ground reflects. Only the sky light uses it.
+    PROPERTY_R(FColour4, groundAlbedo, FColour4( 0.14f, 0.13f, 0.1f, 1.f ));
     PROPERTY_R(SamplerDescriptor, skyboxSampler);
     PROPERTY_R(float2, cloudOffset, VECTOR2_ZERO);
     PROPERTY_R(F32, cloudShapeOffset, 0.f);
+    PROPERTY_R(U32, cloudJumps, 0u); ///< See CloudShadowKey
 
     void setAtmosphere(const Atmosphere& atmosphere);
+    void setCloudClock(std::optional<D64> seconds) noexcept; ///< See Scene::setCloudClock
+    void redrawCloudShadows() noexcept; ///< All of them in the next frame, for a sun or clouds that jumped
     void enableProceduralClouds(bool val);
     void useDaySkybox(bool val);
     void useNightSkybox(bool val);
@@ -179,6 +186,8 @@ protected:
     Handle<Texture> _perlWorlNoiseTex{ INVALID_HANDLE<Texture> };
     SamplerDescriptor _cloudSampler{};
     std::unique_ptr<CloudShadowMap> _cloudShadowMap;
+    CloudClock _cloudClock{};
+    std::optional<D64> _cloudSeconds{}; ///< Unset while the clouds follow the scene's own time
     Handle<Sphere3D> _sky{ INVALID_HANDLE<Sphere3D> };
     U32  _diameter{1u};
     bool _atmosphereChanged{true};

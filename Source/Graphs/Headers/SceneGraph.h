@@ -121,9 +121,15 @@ class SceneGraph final : NonCopyable,
                                 bool previouslyCastShadows = false);
     void updateStaticGeometryBounds();
     [[nodiscard]] bool staticGeometryBounds(BoundingBox& boundsOut) const noexcept;
-    void invalidateWorldAO(const SceneGraphNode& node) noexcept;
+    /// Refreshes world AO if it draws the node, and the cached static shadows if the node is or was a static caster
+    void invalidateWorldAO(const SceneGraphNode& node, bool previouslyStatic = false,
+                           bool previouslyCastShadows = false) noexcept;
     void invalidateWorldAO() noexcept { _worldAORevision.fetch_add(1u, std::memory_order_relaxed); }
     [[nodiscard]] U64 worldAORevision() const noexcept { return _worldAORevision.load(std::memory_order_relaxed); }
+    /// Refreshes the cached static shadows if the node is or was a static caster
+    void invalidateStaticShadows(const SceneGraphNode& node, bool previouslyStatic = false,
+                                 bool previouslyCastShadows = false) noexcept;
+    [[nodiscard]] U64 staticShadowRevision() const noexcept { return _staticShadowRevision.load(std::memory_order_relaxed); }
     /// Changes whenever a node is destroyed or gains or loses a component, so callers that cache node or
     /// component pointers know to revalidate them
     [[nodiscard]] U64 structureRevision() const noexcept { return _structureRevision.load(std::memory_order_acquire); }
@@ -160,7 +166,8 @@ class SceneGraph final : NonCopyable,
     }
 
     void setNodeDrawsViews(SceneGraphNode* node, NodeViews views);
-    /// The order decides who gets a render target: as listed, but mirrors last. Leaves out nodes the simulation removed
+    /// The order decides who gets a render target: as listed, but mirrors last.
+    /// Leaves out hidden nodes and those the simulation removed
     void getNodesDrawingViews(vector<SceneGraphNode*>& nodesOut) const;
 
     size_t getTotalNodeCount() const noexcept;
@@ -241,6 +248,7 @@ class SceneGraph final : NonCopyable,
     bool _unloading = false;
     std::atomic<U64> _staticGeometryRevision{ 1u };
     std::atomic<U64> _worldAORevision{ 1u };
+    std::atomic<U64> _staticShadowRevision{ 1u };
     std::atomic<U64> _structureRevision{ 0u };
     U64 _computedStaticGeometryRevision = 0u;
     BoundingBox _staticGeometryBounds{};

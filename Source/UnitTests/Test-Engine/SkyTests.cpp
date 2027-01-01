@@ -24,6 +24,7 @@
 #define SKY_MAX( A, B ) std::max( (A), (B) )
 #define SKY_EXP( X ) std::exp( (X) )
 #include "../../../Assets/Shaders/glsl/common/skyTwilight.cmn"
+#include "../../../Assets/Shaders/glsl/common/skyGround.cmn"
 
 namespace Divide
 {
@@ -44,6 +45,11 @@ namespace Divide
             {
                 sky._sky = geometry;
                 sky.postLoad( &node );
+            }
+
+            static void SceneUpdate( Sky& sky, const U64 deltaTimeUS, SceneState& sceneState )
+            {
+                sky.sceneUpdate( deltaTimeUS, nullptr, sceneState );
             }
         };
     }
@@ -69,6 +75,10 @@ namespace Divide
             UnitTests::PutXML( input.root(), "SKY.Moon__Colour@g", 0.9f );
             UnitTests::PutXML( input.root(), "SKY.Moon__Colour@b", 1.2f );
             UnitTests::PutXML( input.root(), "SKY.Moon__Colour@a", 1.f );
+            UnitTests::PutXML( input.root(), "SKY.Ground__Albedo@r", 0.5f );
+            UnitTests::PutXML( input.root(), "SKY.Ground__Albedo@g", 0.4f );
+            UnitTests::PutXML( input.root(), "SKY.Ground__Albedo@b", 0.3f );
+            UnitTests::PutXML( input.root(), "SKY.Ground__Albedo@a", 1.f );
             UnitTests::PutXML( input.root(), "SKY.Cloud__height__range____m__@x", 1000.f );
             UnitTests::PutXML( input.root(), "SKY.Cloud__height__range____m__@y", 2300.f );
             return input;
@@ -85,6 +95,9 @@ namespace Divide
             CHECK( sky.moonColour().r == Catch::Approx( 0.75f ) );
             CHECK( sky.moonColour().g == Catch::Approx( 0.9f ) );
             CHECK( sky.moonColour().b == Catch::Approx( 1.2f ) );
+            CHECK( sky.groundAlbedo().r == Catch::Approx( 0.5f ) );
+            CHECK( sky.groundAlbedo().g == Catch::Approx( 0.4f ) );
+            CHECK( sky.groundAlbedo().b == Catch::Approx( 0.3f ) );
             CHECK( sky.atmosphere()._cloudLayerMinMaxHeight.min == Catch::Approx( 1000.f ) );
             CHECK( sky.atmosphere()._cloudLayerMinMaxHeight.max == Catch::Approx( 2300.f ) );
         }
@@ -154,6 +167,18 @@ namespace Divide
             key._coverage = 0.6f;
             run( ROWS / STRIP + 5u );
             CHECK( std::all_of( draws.cbegin(), draws.cend(), []( const U32 count ) { return count == 1u; } ) );
+        }
+        SECTION( "A jump redraws every row at once, even halfway through a change" )
+        {
+            key._coverage = 0.6f;
+            run( ROWS / STRIP / 2u );
+            key._coverage = 0.7f;
+            ++key._jumps;
+            CHECK( next() == CloudShadowRows{ ._first = 0u, ._count = ROWS } );
+            CHECK( next()._count == 0u );
+
+            key._coverage = 0.8f;
+            CHECK( next() == CloudShadowRows{ ._first = 0u, ._count = STRIP } );
         }
         SECTION( "A change halfway through still reaches every row" )
         {
@@ -538,6 +563,29 @@ namespace Divide
         CHECK( resaved.toString( XML::Indent::TAB ) == saved.toString( XML::Indent::TAB ) );
     }
 
+    TEST_CASE( "The sky light's ground reflects no more light than it receives", "[sky][lighting]" )
+    {
+        using std::max;
+        const auto smoothstep = []( const F32 low, const F32 high, const F32 value )
+        {
+            const F32 t = std::clamp( (value - low) / (high - low), 0.f, 1.f );
+            return t * t * (3.f - 2.f * t);
+        };
+
+        // White ground under an even sky and no sun is as bright as that sky
+        CHECK_THAT( SKY_GROUND_RADIANCE( 1.f, 0.f, 1.f, 0.7f ), Catch::Matchers::WithinRel( 0.7f, 1e-5f ) );
+        // The light it sends up, pi times its radiance, is the sunlight that lands on it
+        CHECK_THAT( SKY_GROUND_RADIANCE( 1.f, 4.f, 0.5f, 0.f ) * M_PI_f, Catch::Matchers::WithinRel( 2.f, 1e-4f ) );
+        CHECK_THAT( SKY_GROUND_RADIANCE( 0.25f, 4.f, 0.5f, 0.f ) * M_PI_f, Catch::Matchers::WithinRel( 0.5f, 1e-4f ) );
+        // A sun below the horizon adds nothing and takes nothing away
+        CHECK( SKY_GROUND_RADIANCE( 1.f, 4.f, -0.5f, 0.2f ) == SKY_GROUND_RADIANCE( 1.f, 0.f, 0.f, 0.2f ) );
+
+        // The sky above the horizon stays untouched, and straight down is all ground
+        CHECK( SKY_GROUND_WEIGHT( 1.f ) == 0.f );
+        CHECK( SKY_GROUND_WEIGHT( 0.f ) == 0.f );
+        CHECK( SKY_GROUND_WEIGHT( -1.f ) == 1.f );
+    }
+
     TEST_CASE( "Cloud drift sweeps coverage between the scene's bounds", "[sky]" )
     {
         CloudDrift drift{};
@@ -595,6 +643,146 @@ namespace Divide
             bool increasing = true;
             CHECK( DriftCloudCoverage( 0.115f, drift, increasing, 10.f ) == 0.115f );
         }
+    }
+
+    namespace
+    {
+        /// The offsets wrap, so just before the end of the pattern is next to its start
+        [[nodiscard]] F32 CloudDistance( const F32 a, const F32 b )
+        {
+            return std::abs( std::remainder( a - b, Config::Sky::CLOUD_PATTERN_PERIOD_METRES ) );
+        }
+    }
+
+    TEST_CASE( "Clouds on a clock depend on its time, not on when it was first asked", "[sky]" )
+    {
+        constexpr U32 TICKS = 2u * 3600u * 60u;
+        const float3 velocity{ 30.f, 15.f, -20.f };
+
+        CloudClock early{};
+        float3 reached{ VECTOR3_ZERO };
+        for ( U32 tick = 0u; tick <= TICKS; ++tick )
+        {
+            reached = early.update( tick / 60.0, velocity );
+        }
+        CloudClock late{};
+        CHECK( late.update( TICKS / 60.0, velocity ) == reached );
+        CHECK( CloudDistance( reached.x, 30.f * 7200.f ) < 0.1f );
+        CHECK( CloudDistance( reached.y, 15.f * 7200.f ) < 0.1f );
+        CHECK( CloudDistance( reached.z, -20.f * 7200.f ) < 0.1f );
+
+        // Back in time and forward again
+        const float3 before = late.update( 10.0, velocity );
+        CHECK( before.x == Catch::Approx( 300.f ) );
+        CHECK( late.update( TICKS / 60.0, velocity ) == reached );
+
+        // Another wind carries them on from where they are
+        const float3 turned{ 0.f, 15.f, 40.f };
+        const float3 after = late.update( TICKS / 60.0 + 1.0, turned );
+        CHECK( CloudDistance( after.x, reached.x ) < 0.1f );
+        CHECK( CloudDistance( after.y, reached.y + 15.f ) < 0.1f );
+        CHECK( CloudDistance( after.z, reached.z + 40.f ) < 0.1f );
+    }
+
+    TEST_CASE( "The cloud coverage at a time follows the drift from its lower bound", "[sky]" )
+    {
+        CloudDrift drift{};
+        drift._coveragePerSecond = 0.1f;
+        drift._minCoverage = 0.2f;
+        drift._maxCoverage = 0.4f;
+        bool increasing = false;
+        CHECK( CloudCoverageAt( drift, 0.0, increasing ) == Catch::Approx( 0.2f ) );
+        CHECK( CloudCoverageAt( drift, 1.0, increasing ) == Catch::Approx( 0.3f ) );
+        CHECK( CloudCoverageAt( drift, 2.0, increasing ) == Catch::Approx( 0.4f ) );
+        CHECK( CloudCoverageAt( drift, 3.0, increasing ) == Catch::Approx( 0.3f ) );
+        CHECK( CloudCoverageAt( drift, 401.0, increasing ) == Catch::Approx( 0.3f ) );
+        CHECK( CloudCoverageAt( drift, -1.0, increasing ) == Catch::Approx( 0.3f ) );
+
+        // The step by step drift goes on the same way
+        for ( const D64 seconds : { 0.5, 1.5, 2.5, 3.5, 401.0, -0.5, -2.5 } )
+        {
+            CAPTURE( seconds );
+            const F32 expected = CloudCoverageAt( drift, seconds + 0.25, increasing );
+            const F32 released = CloudCoverageAt( drift, seconds, increasing );
+            CHECK( DriftCloudCoverage( released, drift, increasing, 0.25f ) == Catch::Approx( expected ) );
+        }
+
+        drift._maxCoverage = drift._minCoverage;
+        CHECK( CloudCoverageAt( drift, 5.0, increasing ) == drift._minCoverage );
+    }
+
+    TEST_CASE( "A cloud clock moves a sky's clouds and lets go of them where they are", "[sky]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& context = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            context.terminate();
+        };
+        context.config().rendering.decals.enabled = false;
+
+        TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
+        REQUIRE( loader.init( 1u ) );
+        SCOPE_EXIT
+        {
+            loader.shutdown();
+        };
+        ResourceCache::Init( RenderAPI::None, context );
+        SCOPE_EXIT
+        {
+            ResourceCache::Stop();
+        };
+
+        std::atomic_uint loadTasks{ 0u };
+        Attorney::GFXDeviceTestAccess::CreateImShaders( context.gfx(), loadTasks );
+        WAIT_FOR_CONDITION( loadTasks.load() == 0u );
+        SCOPE_EXIT
+        {
+            Attorney::GFXDeviceTestAccess::DestroyImShaders( context.gfx() );
+            ResourceCache::OnFrameStart();
+        };
+
+        Project project{ *kernel.projectManager(), ProjectID{ ._name = "CloudClockTest" } };
+        Scene scene{ context, project, SceneEntry{ ._name = "CloudClockTest" } };
+        SceneState& state = *scene.state();
+        const U64 deltaUS = Time::SecondsToMicroseconds<U64>( 1u );
+
+        // One sky ran on its own before
+        Sky early{ ResourceDescriptor<Sky>{ "cloud_clock_early" } };
+        Sky late{ ResourceDescriptor<Sky>{ "cloud_clock_late" } };
+        for ( U32 second = 0u; second < 5u; ++second )
+        {
+            Attorney::SkyTestAccess::SceneUpdate( early, deltaUS, state );
+        }
+        CHECK( early.cloudShapeOffset() > 0.f );
+
+        for ( Sky* sky : { &early, &late } )
+        {
+            sky->setCloudClock( 1000.0 );
+            Attorney::SkyTestAccess::SceneUpdate( *sky, deltaUS, state );
+        }
+        CHECK( late.cloudOffset().length() > 0.f );
+        CHECK( late.cloudShapeOffset() > 0.f );
+        CHECK( early.cloudOffset() == late.cloudOffset() );
+        CHECK( early.cloudShapeOffset() == late.cloudShapeOffset() );
+
+        // They wait for the next time
+        const float2 offset = late.cloudOffset();
+        const F32 shape     = late.cloudShapeOffset();
+        Attorney::SkyTestAccess::SceneUpdate( late, deltaUS, state );
+        CHECK( late.cloudOffset() == offset );
+        CHECK( late.cloudShapeOffset() == shape );
+
+        const float2 wind{ state.windDirX(), state.windDirZ() };
+        const float2 moved = AdvanceCloudOffset( offset, wind, state.windSpeed(), late.atmosphere()._cloudWindSpeed, 1.f );
+        late.setCloudClock( std::nullopt );
+        Attorney::SkyTestAccess::SceneUpdate( late, deltaUS, state );
+        CHECK( late.cloudOffset() == moved );
+        CHECK( late.cloudShapeOffset() == AdvanceCloudShape( shape, late.atmosphere()._cloudShapeSpeed, 1.f ) );
     }
 
     TEST_CASE( "Cloud drift settings load from scene XML and save back", "[sky][scene_loading]" )

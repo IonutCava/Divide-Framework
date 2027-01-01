@@ -111,6 +111,8 @@ struct Configuration final : XML::IXMLSerializable {
         F32 simSpeed = 1.f;
         F32 cameraViewDistance = 1000.0f;
         U8  horizontalFOV = 90u;
+        /// How two local players share the screen: 0 = top and bottom, 1 = side by side (SplitScreenLayout)
+        U8  splitScreenLayout = 0u;
     } runtime = {};
 
     /// Backend-global physics capacities: one shared world serves every scene, so these are never scene settings
@@ -148,7 +150,6 @@ struct Configuration final : XML::IXMLSerializable {
     {
         U8 detailLevel = 0;
         U8 textureQuality = 0;
-        U8 parallaxMode = 0;
         bool heightBlend = true;
         bool wireframe = false;
         bool showNormals = false;
@@ -191,10 +192,12 @@ struct Configuration final : XML::IXMLSerializable {
         {
             U16 visibleCap = 1024u;
             U8 decalsPerCluster = 32u;
-            /// 0 = off, 1 = low, 2 = high
-            U8 parallaxQuality = 2u;
             bool enabled = true;
         } decals = {};
+        struct Parallax
+        {
+            U8 quality = 0u; // Off, Low, High
+        } parallax = {};
         bool enableFog = true;
         F32 fogDensity = 0.008f;
         F32 fogScatter = 0.06f;

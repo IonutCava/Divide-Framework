@@ -12,6 +12,7 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 
 #include "Editor/Headers/Editor.h"
+#include "Editor/Headers/EditorCameraControl.h"
 #include "Editor/Headers/FieldEditStarts.h"
 #include "Editor/Headers/NodeCreator.h"
 #include "Geometry/Material/Headers/Material.h"
@@ -21,6 +22,7 @@
 #include "Managers/Headers/ProjectManager.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Rendering/Camera/Headers/CameraTrack.h"
 
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "ECS/Components/Headers/EnvironmentProbeComponent.h"
@@ -115,6 +117,30 @@ namespace Divide
                 undo._ownerGUID = ownerGUID;
                 editor.registerUndoEntry( undo );
             }
+        }
+
+        [[nodiscard]] F32 ButtonWidth( const char* label )
+        {
+            return ImGui::CalcTextSize( label, nullptr, true ).x + ImGui::GetStyle().FramePadding.x * 2.f;
+        }
+
+        /// Continues the line. share is the part of the free width that stays empty before the item: 0.5 centres it, 1 puts it at the right border
+        void AlignNextItem( const F32 itemWidth, const F32 share )
+        {
+            ImGui::SameLine();
+            const F32 freeWidth = ImGui::GetContentRegionAvail().x - itemWidth;
+            ImGui::SetCursorPosX( ImGui::GetCursorPosX() + freeWidth * share );
+        }
+
+        [[nodiscard]] F32 LockWidth()
+        {
+            return ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize( ICON_FK_LOCK ).x;
+        }
+
+        [[nodiscard]] bool LockCheckbox( bool& locked )
+        {
+            AlignNextItem( LockWidth(), 1.f );
+            return ImGui::Checkbox( ICON_FK_LOCK, &locked );
         }
 
         struct ScaleUndoState
@@ -214,17 +240,13 @@ namespace Divide
             return false;
         }
 
-        void SetZPlanes( Camera& camera, const float2 zPlanes )
+        /// Includes the current value, or a click on the field would change a camera outside of the limits
+        [[nodiscard]] float2 CameraLensRange( const CameraLensField field,
+                                              const CameraSnapshot& snapshot,
+                                              const F32 value ) noexcept
         {
-            const CameraSnapshot& snapshot = camera.snapshot();
-            if ( snapshot._isOrthoCamera )
-            {
-                camera.setProjection( camera.orthoRect(), zPlanes );
-            }
-            else
-            {
-                camera.setProjection( snapshot._aspectRatio, snapshot._fov, zPlanes );
-            }
+            const float2 limits = CameraLensLimits( field, snapshot );
+            return { std::min( limits.min, value ), std::max( limits.max, value ) };
         }
 
         /// A tool, not a scene edit: nothing to undo and nothing to save
@@ -351,7 +373,7 @@ namespace Divide
                     "P", "Y", "R"
                 };
 
-                vec3<Angle::DEGREES_F> euler = cam->euler();
+                vec3<Angle::DEGREES_F> euler = CameraEuler( cam->snapshot()._orientation );
                 EditorComponentField camField = {};
                 camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_EULER" );
                 camField._labels = CamRotateLabels;
@@ -363,7 +385,7 @@ namespace Divide
                 camField._undoOwnerGUID = target._guid;
                 camField._dataSetter = target.setter<vec3<Angle::DEGREES_F>>( []( Camera& live, const vec3<Angle::DEGREES_F>& value )
                 {
-                    live.setRotation( value );
+                    live.setOrientation( CameraOrientation( value ) );
                 } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
@@ -435,77 +457,71 @@ namespace Divide
             }
             const Camera* defaultCamera = Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT );
             {
-                F32 aspect = cam->snapshot()._aspectRatio;
+                F32                  aspect   = cam->snapshot()._aspectRatio;
                 EditorComponentField camField = {};
+
+                camField._range      = CameraLensRange( CameraLensField::ASPECT_RATIO, cam->snapshot(), aspect );
                 camField._resetValue = defaultCamera->snapshot()._aspectRatio;
-                camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_ASPECT" );
-                camField._basicType = PushConstantType::FLOAT;
-                camField._type = EditorComponentFieldType::PUSH_TYPE;
-                camField._readOnly = false;
-                camField._data = &aspect;
-                camField._undoOwnerGUID = target._guid;
-                camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
-                {
-                    live.setAspectRatio( value );
-                } );
+                camField._name       = LOCALE_TEXT( "EDITOR_PROP_CAM_ASPECT" );
+                camField._basicType  = PushConstantType::FLOAT;
+                camField._type       = EditorComponentFieldType::PUSH_TYPE;
+                camField._readOnly   = false;
+                camField._data       = &aspect;
+                BindCameraLensField<CameraLensField::ASPECT_RATIO>( camField, target );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
             {
-                F32 verticalFoV = cam->snapshot()._fov;
-                EditorComponentField camField = {};
-                camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_FOV_VERTICAL" );
+                F32                  verticalFoV = cam->snapshot()._fov;
+                EditorComponentField camField    = {};
+
+                camField._name       = LOCALE_TEXT( "EDITOR_PROP_CAM_FOV_VERTICAL" );
+                camField._range      = CameraLensRange( CameraLensField::VERTICAL_FOV, cam->snapshot(), verticalFoV );
                 camField._resetValue = Config::EditorCamera::VERTICAL_FOV_DEGREES;
-                camField._basicType = PushConstantType::FLOAT;
-                camField._type = EditorComponentFieldType::PUSH_TYPE;
-                camField._readOnly = false;
-                camField._data = &verticalFoV;
-                camField._undoOwnerGUID = target._guid;
-                camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
-                {
-                    live.setVerticalFoV( Angle::DEGREES_F{ value } );
-                } );
+                camField._basicType  = PushConstantType::FLOAT;
+                camField._type       = EditorComponentFieldType::PUSH_TYPE;
+                camField._readOnly   = false;
+                camField._data       = &verticalFoV;
+                BindCameraLensField<CameraLensField::VERTICAL_FOV>( camField, target );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
             {
-                const float2 defaultZPlanes = defaultCamera->snapshot()._zPlanes;
-                float2 zPlanes = cam->snapshot()._zPlanes;
-                EditorComponentField camField = {};
-                camField._basicType = PushConstantType::FLOAT;
-                camField._type = EditorComponentFieldType::PUSH_TYPE;
-                camField._readOnly = false;
-                camField._undoOwnerGUID = target._guid;
+                const float2         defaultZPlanes = defaultCamera->snapshot()._zPlanes;
+                float2               zPlanes        = cam->snapshot()._zPlanes;
+                EditorComponentField camField       = {};
 
-                camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_NEAR_PLANE" );
-                camField._data = &zPlanes.min;
+                camField._basicType = PushConstantType::FLOAT;
+                camField._type      = EditorComponentFieldType::PUSH_TYPE;
+                camField._readOnly  = false;
+
+                camField._name       = LOCALE_TEXT( "EDITOR_PROP_CAM_NEAR_PLANE" );
+                camField._data       = &zPlanes.min;
+                camField._range      = CameraLensRange( CameraLensField::NEAR_PLANE, cam->snapshot(), zPlanes.min );
                 camField._resetValue = defaultZPlanes.min;
-                camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
-                {
-                    SetZPlanes( live, { value, live.snapshot()._zPlanes.max } );
-                } );
+                BindCameraLensField<CameraLensField::NEAR_PLANE>( camField, target );
                 sceneChanged = processField( camField ) || sceneChanged;
 
-                camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_FAR_PLANE" );
-                camField._data = &zPlanes.max;
+                camField._name       = LOCALE_TEXT( "EDITOR_PROP_CAM_FAR_PLANE" );
+                camField._data       = &zPlanes.max;
+                camField._range      = CameraLensRange( CameraLensField::FAR_PLANE, cam->snapshot(), zPlanes.max );
                 camField._resetValue = defaultZPlanes.max;
-                camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
-                {
-                    SetZPlanes( live, { live.snapshot()._zPlanes.min, value } );
-                } );
+                BindCameraLensField<CameraLensField::FAR_PLANE>( camField, target );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
             if ( cam->snapshot()._isOrthoCamera )
             {
-                float4 orthoRect = cam->orthoRect();
-                EditorComponentField camField = {};
-                camField._name = LOCALE_TEXT( "EDITOR_PROP_CAM_ORTHO" );
-                camField._basicType = PushConstantType::VEC4;
-                camField._type = EditorComponentFieldType::PUSH_TYPE;
-                camField._readOnly = false;
-                camField._data = orthoRect._v;
+                float4               orthoRect = cam->orthoRect();
+                EditorComponentField camField  = {};
+
+                camField._name          = LOCALE_TEXT( "EDITOR_PROP_CAM_ORTHO" );
+                camField._basicType     = PushConstantType::VEC4;
+                camField._type          = EditorComponentFieldType::PUSH_TYPE;
+                camField._readOnly      = false;
+                camField._data          = orthoRect._v;
                 camField._undoOwnerGUID = target._guid;
+
                 camField._dataSetter = target.setter<float4>( []( Camera& live, const float4& value )
                 {
-                    live.setProjection( value, live.snapshot()._zPlanes );
+                    SetCameraOrthoRect( live, value );
                 } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
@@ -636,9 +652,16 @@ namespace Divide
         }
     }
 
-    bool PropertyWindow::printComponent( SceneGraphNode* sgnNode, EditorComponent* comp, const F32 xOffset, const F32 smallButtonWidth )
+    bool PropertyWindow::printComponent( SceneGraphNode* sgnNode, EditorComponent* comp )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
+
+        // Components of one node can share field names too
+        ImGui::PushID( to_I32( comp->getGUID() ) );
+        SCOPE_EXIT
+        {
+            ImGui::PopID();
+        };
 
         bool sceneChanged = false;
 
@@ -700,24 +723,24 @@ namespace Divide
                 }
 
                 ImGui::NewLine();
+                ImGui::PushID( to_I32( fieldHash ) );
                 if ( !isLockedField && comp->componentType() != ComponentType::COUNT && !IsRequiredComponentType( sgnNode, comp->componentType() ) )
                 {
-                    ImGui::SameLine( xOffset );
-                    if ( ImGui::Button( ImGui::LocalisedIconLabel( ICON_FK_MINUS, LOCALE_TEXT( "EDITOR_PROP_REMOVE_BTN" ) ).c_str(), ImVec2( smallButtonWidth, 20 ) ) )
+                    const Str<256> removeLabel = ImGui::LocalisedIconLabel( ICON_FK_MINUS, LOCALE_TEXT( "EDITOR_PROP_REMOVE_BTN" ), "Remove" );
+                    AlignNextItem( ButtonWidth( removeLabel.c_str() ), 0.5f );
+                    if ( ImGui::Button( removeLabel.c_str() ) )
                     {
                         Attorney::EditorGeneralWidget::inspectMemory( _context.editor(), std::make_pair( nullptr, 0 ) );
 
                         if ( Attorney::EditorGeneralWidget::removeComponent( _context.editor(), sgnNode, comp->componentType() ) )
                         {
-                            sceneChanged = true;
+                            ImGui::PopID();
                             return true;
                         }
                     }
                 }
-                ImGui::SameLine( ImGui::GetWindowSize().x - 80.f );
                 bool fieldLocked = _lockedComponent._editorComp != nullptr && _lockedComponent._editorComp->getGUID() == comp->getGUID();
-                ImGui::PushID( to_I32( fieldHash ) );
-                if ( ImGui::Checkbox( ICON_FK_LOCK"  ", &fieldLocked ) )
+                if ( LockCheckbox( fieldLocked ) )
                 {
                     if ( !fieldLocked )
                     {
@@ -759,8 +782,7 @@ namespace Divide
                     }
                     else if ( processField( field ) && !field._readOnly )
                     {
-                        Attorney::EditorComponentEditor::onChanged( *comp, field );
-                        sceneChanged = true;
+                        sceneChanged = Attorney::EditorComponentEditor::OnChanged( *comp, field ) || sceneChanged;
                     }
                     ImGui::Spacing();
                 }
@@ -1029,18 +1051,14 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Divide::Profiler::Category::GUI );
 
-        constexpr F32 buttonWidth = 105.0f;
-        constexpr F32 smallButtonWidth = 90.0f;
-
         skipAutoTooltip( false );
 
         bool sceneChanged = false;
-        const F32 xOffset = std::max( (ImGui::GetWindowSize().x - smallButtonWidth) * 0.5f, 0.f );
         I64 lockedGUID = -1;
         if ( _lockedComponent._editorComp != nullptr )
         {
             lockedGUID = _lockedComponent._editorComp->getGUID();
-            sceneChanged = printComponent( _lockedComponent._parentSGN, _lockedComponent._editorComp, xOffset, smallButtonWidth );
+            sceneChanged = printComponent( _lockedComponent._parentSGN, _lockedComponent._editorComp );
         }
 
         const Selections crtSelections = selections();
@@ -1059,10 +1077,15 @@ namespace Divide
                 SceneGraphNode* sgnNode = node( crtSelections._selections[i] );
                 if ( sgnNode != nullptr )
                 {
-                    ImGui::PushID( sgnNode->name().c_str() );
+                    ImGui::PushID( to_I32( sgnNode->getGUID() ) );
 
                     bool enabled = sgnNode->hasFlag( SceneGraphNode::Flags::ACTIVE );
-                    if ( ImGui::Checkbox( Util::StringFormat( "{} {}", getIconForNode( sgnNode ), sgnNode->name().c_str() ).c_str(), &enabled ) )
+                    // A long name ends at the lock
+                    const F32 nameWidth = ImGui::GetContentRegionAvail().x - LockWidth() - ImGui::GetStyle().ItemSpacing.x;
+                    ImGui::PushClipRect( ImVec2( -FLT_MAX, -FLT_MAX ), ImVec2( ImGui::GetCursorScreenPos().x + nameWidth, FLT_MAX ), true );
+                    const bool enabledChanged = ImGui::Checkbox( Util::StringFormat( "{} {}", getIconForNode( sgnNode ), sgnNode->name().c_str() ).c_str(), &enabled );
+                    ImGui::PopClipRect();
+                    if ( enabledChanged )
                     {
                         if ( enabled )
                         {
@@ -1080,9 +1103,8 @@ namespace Divide
                         skipAutoTooltip( true );
                     }
 
-                    ImGui::SameLine( ImGui::GetWindowSize().x - 80.f );
                     bool selectionLocked = sgnNode->hasFlag( SceneGraphNode::Flags::SELECTION_LOCKED );
-                    if ( ImGui::Checkbox( ICON_FK_LOCK"  ", &selectionLocked ) )
+                    if ( LockCheckbox( selectionLocked ) )
                     {
                         if ( selectionLocked )
                         {
@@ -1113,7 +1135,7 @@ namespace Divide
                     }
 
                     EditorComponent* nodeComp = sgnNode->node()->editorComponent();
-                    if ( nodeComp != nullptr && lockedGUID != nodeComp->getGUID() && printComponent( sgnNode, nodeComp, xOffset, smallButtonWidth))
+                    if ( nodeComp != nullptr && lockedGUID != nodeComp->getGUID() && printComponent( sgnNode, nodeComp ) )
                     {
                         sceneChanged = true;
                     }
@@ -1121,7 +1143,7 @@ namespace Divide
                     for ( SGNComponent* nodeComponent : Attorney::SceneGraphNodeEditor::components( sgnNode ) )
                     {
                         EditorComponent& comp = nodeComponent->editorComponent();
-                        if ( lockedGUID != comp.getGUID() && printComponent( sgnNode, &comp, xOffset, smallButtonWidth ) )
+                        if ( lockedGUID != comp.getGUID() && printComponent( sgnNode, &comp ) )
                         {
                             sceneChanged = true;
                         }
@@ -1129,13 +1151,14 @@ namespace Divide
                     ImGui::Separator();
                     ImGui::NewLine();
                     ImGui::NewLine();
-                    ImGui::SameLine( ImGui::GetWindowSize().x * 0.5f - (buttonWidth * 0.5f) );
-                    if ( ImGui::Button( ImGui::LocalisedIconLabel( ICON_FK_FLOPPY_O, LOCALE_TEXT( "EDITOR_PROP_SAVE_NODE" ) ).c_str(), ImVec2( buttonWidth, 25 ) ) )
+                    const Str<256> saveLabel = ImGui::LocalisedIconLabel( ICON_FK_FLOPPY_O, LOCALE_TEXT( "EDITOR_PROP_SAVE_NODE" ), "SaveNode" );
+                    AlignNextItem( ButtonWidth( saveLabel.c_str() ), 0.5f );
+                    if ( ImGui::Button( saveLabel.c_str() ) )
                     {
                         Attorney::EditorPropertyWindow::saveNode( _parent, sgnNode );
                     }
+                    ImGui::PopID();
                 }
-                ImGui::PopID();
             }
 
             //ToDo: Speed this up. Also, how do we handle adding stuff like RenderingComponents and creating materials and the like?
@@ -1165,11 +1188,11 @@ namespace Divide
                 return missing;
             };
 
-            const Str<256> addLabel = ImGui::LocalisedIconLabel( ICON_FK_PLUS, LOCALE_TEXT( "EDITOR_PROP_ADD_COMPONENT" ) );
+            const Str<256> addLabel = ImGui::LocalisedIconLabel( ICON_FK_PLUS, LOCALE_TEXT( "EDITOR_PROP_ADD_COMPONENT" ), "AddComponent" );
             ImGui::NewLine();
             ImGui::Separator();
             ImGui::NewLine();
-            ImGui::SameLine( ImGui::GetWindowSize().x - ImGui::CalcTextSize( addLabel.c_str() ).x - ImGui::GetStyle().FramePadding.x * 2.f - 20.f );
+            AlignNextItem( ButtonWidth( addLabel.c_str() ), 1.f );
             if ( ImGui::Button( addLabel.c_str() ) )
             {
                 ImGui::OpenPopup( "COMP_SELECTION_GROUP" );
@@ -1229,6 +1252,13 @@ namespace Divide
             field._labels = Util::FieldLabels;
         }
 
+        // Bounds draw child fields with the same names
+        ImGui::PushID( field._name.c_str() );
+        SCOPE_EXIT
+        {
+            ImGui::PopID();
+        };
+
         const auto printFieldName = [&field]()
         {
             ImGui::Text( "[%s]", field._name.c_str() );
@@ -1247,14 +1277,7 @@ namespace Divide
                 {
                     ImGui::BeginDisabled();
                 }
-                if ( field._range.y - field._range.x > 1.0f )
-                {
-                    ret = ImGui::Button( field._name.c_str(), ImVec2( field._range.x, field._range.y ) );
-                }
-                else
-                {
-                    ret = ImGui::Button( field._name.c_str() );
-                }
+                ret = ImGui::Button( field._name.c_str() );
                 if ( field._readOnly )
                 {
                     ImGui::EndDisabled();
@@ -1297,46 +1320,37 @@ namespace Divide
                 printFieldName();
                 const U32 entryStart = to_U32( field._range.offset );
                 const U32 entryCount = to_U32( field._range.count );
-                static UndoEntry<I32> typeUndo = {};
                 if ( entryCount > 0u && entryStart <= entryCount )
                 {
                     ImGui::PushID( field._name.c_str() );
 
-                    const U32 crtMode = field.get<U32>();
-                    ret = Util::BeginCombo( "", field.getDisplayName( crtMode ) );
-                    if ( ret )
+                    const U32 current = field.get<U32>();
+                    if ( Util::BeginCombo( "", field.getDisplayName( current ) ) )
                     {
+                        std::optional<U32> selection{};
                         for ( U32 n = entryStart; n < entryCount; ++n )
                         {
-                            const bool isSelected = crtMode == n;
-                            if ( ImGui::Selectable( field.getDisplayName( n ), isSelected ) )
+                            const bool isSelected = current == n;
+                            ImGui::PushID( to_I32( n ) );
+                            if ( ImGui::Selectable( "", isSelected ) )
                             {
-                                if ( field._onUndoRedo )
-                                {
-                                    Util::RegisterFieldUndo( _parent, field, field._name.c_str(), crtMode, n );
-                                }
-                                else
-                                {
-                                    typeUndo._type = PushConstantType::UINT;
-                                    typeUndo._name = LOCALE_TEXT( "EDITOR_PROP_UNDO_DROPDOWN" );
-                                    typeUndo._oldVal = crtMode;
-                                    typeUndo._newVal = n;
-                                    typeUndo._dataSetter = [&field]( const U32& data )
-                                    {
-                                        field.set( data );
-                                    };
-                                    _context.editor().registerUndoEntry( typeUndo );
-                                }
-
-                                field.set( n );
-                                break;
+                                selection = n;
                             }
                             if ( isSelected )
                             {
                                 ImGui::SetItemDefaultFocus();
                             }
+                            ImGui::SameLine( 0.f, 0.f );
+                            ImGui::TextUnformatted( field.getDisplayName( n ) ); // A name can contain ##
+                            ImGui::PopID();
                         }
                         ImGui::EndCombo();
+
+                        const auto registerUndo = [this, &field]( const U32 previous, const U32 selected )
+                        {
+                            Util::RegisterFieldUndo( _parent, field, field._name.c_str(), previous, selected );
+                        };
+                        ret = ApplyDropdownSelection( field, current, selection, registerUndo );
                     }
                     ImGui::PopID();
                 }
@@ -1758,7 +1772,7 @@ namespace Divide
         ImGui::EndDisabled();
 
         ImGui::BeginDisabled( transformReadOnly || rotationReadOnly || scaleReadOnly );
-        if ( ImGui::Button( ImGui::LocalisedIconLabel( ICON_FK_UNDO, LOCALE_TEXT( "EDITOR_PROP_RESET_BTN" ) ).c_str(), ImVec2( 90.f, 20 ) ) )
+        if ( ImGui::Button( ImGui::LocalisedIconLabel( ICON_FK_UNDO, LOCALE_TEXT( "EDITOR_PROP_RESET_BTN" ), "Reset" ).c_str() ) )
         {
             transform->reset();
             const AuthoredTransform authoredAfter = commitEdit( to_base( TransformType::ALL ) );

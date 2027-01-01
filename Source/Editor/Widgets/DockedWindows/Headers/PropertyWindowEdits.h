@@ -2,15 +2,40 @@
 
 #pragma once
 
+#include "ECS/Components/Headers/EditorComponent.h"
+#include "Editor/Headers/EditorCameraControl.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Rendering/Camera/Headers/Camera.h"
 
 namespace Divide
 {
+    /// Capture undo before the setter replaces the current value. An open combo may have no selection.
+    template<typename RegisterUndo>
+    [[nodiscard]] bool ApplyDropdownSelection( EditorComponentField& fieldInOut,
+                                               const U32 current,
+                                               const std::optional<U32> selection,
+                                               RegisterUndo&& registerUndo )
+    {
+        if ( !selection || *selection == current || fieldInOut._readOnly )
+        {
+            return false;
+        }
+
+        registerUndo( current, *selection );
+        fieldInOut.set( *selection );
+        return true;
+    }
+
     struct CameraEditTarget
     {
         U64 _nameHash;
         I64 _guid;
+
+        [[nodiscard]] Camera* find() const
+        {
+            Camera* camera = Camera::FindCamera( _nameHash );
+            return camera != nullptr && camera->getGUID() == _guid ? camera : nullptr;
+        }
 
         template<typename Value, typename Writer>
             requires std::is_empty_v<Writer>
@@ -18,13 +43,53 @@ namespace Divide
         {
             return [*this]( const void* data, void* )
             {
-                if ( Camera* camera = Camera::FindCamera( _nameHash ); camera != nullptr && camera->getGUID() == _guid )
+                if ( Camera* camera = find() )
                 {
                     Writer{}( *camera, *static_cast<const Value*>(data) );
                 }
             };
         }
     };
+
+    /// Needs the field's data pointer. Edits are clamped to the limits.
+    /// Undo brings back the value from before the edit, whatever it was
+    template<CameraLensField Lens>
+    void BindCameraLensField( EditorComponentField& field, const CameraEditTarget& target )
+    {
+        field._undoOwnerGUID = target._guid;
+        field._userData      = field._data;
+
+        field._dataSetter = [target]( const void* data, void* shownOut )
+        {
+            if ( Camera* camera = target.find() )
+            {
+                SetCameraLens( *camera, Lens, *static_cast<const F32*>( data ) );
+                *static_cast<F32*>( shownOut ) = CameraLens( *camera, Lens );
+            }
+        };
+
+        field._undoDataSetterFactory = [target]( const void* oldValue, [[maybe_unused]] const void* newValue )
+        {
+            return [target, original = *static_cast<const F32*>( oldValue )]( const void* data )
+            {
+                Camera* camera = target.find();
+                if ( camera == nullptr )
+                {
+                    return;
+                }
+
+                const F32 value = *static_cast<const F32*>( data );
+                if ( value == original )
+                {
+                    RestoreCameraLens( *camera, Lens, value );
+                }
+                else
+                {
+                    SetCameraLens( *camera, Lens, value );
+                }
+            };
+        };
+    }
 
     /// A node whose parent can move stays dynamic
     inline void SetUsageUnderParent( SceneGraphNode& node, const NodeUsageContext usage )

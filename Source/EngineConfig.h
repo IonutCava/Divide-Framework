@@ -163,6 +163,7 @@ namespace OpenGL
 
 namespace Shaders
 {
+    constexpr size_t MAX_ACTIVE_GL_PRELINKS = 4u; ///< Debug view programs that the OpenGL driver links at once
     /// Shader cache variant folders kept per build type and backend: the one in use plus the most recently used others
     constexpr size_t MAX_CACHE_VARIANTS = 4u;
     /// A folder used more recently than this is never pruned, so another running instance keeps the folder it is using
@@ -416,13 +417,51 @@ namespace Terrain
     constexpr U32 PARALLEL_TRIANGLE_VERTEX_THRESHOLD = 32u * 1024u;
     /// Approximate vertices covered by each task when generating triangles in parallel
     constexpr U32 TRIANGLE_PARTITION_VERTICES = 8u * 1024u;
+    /// Texels per side of a terrain's ground colour map (RGBA8, 1 MiB at 512)
+    constexpr U16 GROUND_COLOUR_MAP_SIZE = 512u;
+    /// Texels per side of the coverage map handed to a terrain's coverage tint (R8, 256 KiB at 512)
+    constexpr U16 COVERAGE_TINT_MAP_SIZE = 512u;
     constexpr U16 LAYER_MAP_SIZE = 1024u; // texels per side
     /// Times a layer's texture repeats along each side of a terrain at a tile factor of one, whatever its resolution
     constexpr U16 TEXTURE_TILE_REPEATS = 512u;
     /// Fewest height samples along each side of a terrain made in the editor
     constexpr U16 MIN_SIDE       = 64u;
     constexpr U8  MAX_BLEND_MAPS = 8u;
+    /// Pixels along each side of a ground material's images, one for each texture quality
+    inline constexpr U16 GROUND_IMAGE_SIDES[] = { 512u, 1024u, 4096u };
 } // namespace Terrain
+
+namespace Vegetation
+{
+    /// Furthest a terrain's grass placement may move a clump from its pattern point along each ground axis, in metres
+    constexpr F32 GRASS_MAX_JITTER = 4.f;
+    /// Smallest size in metres of the patches of taller grass
+    constexpr F32 GRASS_MIN_PATCH_SIZE = 0.5f;
+    /// Most a patch may grow above its billboard's scale, as a share of that scale
+    constexpr F32 GRASS_MAX_PATCH_VARIATION = 0.6f;
+    /// Most a clump may differ from its patch, as a share of its scale
+    constexpr F32 GRASS_MAX_CLUMP_VARIATION = 0.3f;
+    /// Furthest a clump may lean off the ground's normal, in degrees
+    constexpr F32 GRASS_MAX_LEAN_DEGREES = 30.f;
+    /// Bounds of a terrain's grass density: clumps for each point of the default placement pattern. Instance buffers
+    /// and placement caches grow with it (48 bytes a clump).
+    constexpr F32 GRASS_MIN_DENSITY = 0.25f;
+    constexpr F32 GRASS_MAX_DENSITY = 4.f;
+    /// The scale a density map alone gives a clump or a tree, as a multiple of its billboard's, card's or mesh's scale
+    constexpr F32 GRASS_MIN_DENSITY_SCALE = 0.75f;
+    constexpr F32 GRASS_MAX_DENSITY_SCALE = 1.25f;
+    /// Noise salts of the taller-grass patches and their finer detail. No clutter card's patches use them.
+    constexpr U32 GRASS_PATCH_SALT = 101u;
+    constexpr U32 GRASS_PATCH_DETAIL_SALT = 102u;
+    /// Size of the patches' finer detail as a share of the patch size
+    constexpr F32 GRASS_PATCH_DETAIL_SIZE = 0.37f;
+    /// Bounds of a grass billboard's or clutter card's height scale: its cards' height as a multiple of what the
+    /// clump's scale gives them
+    constexpr F32 GRASS_MIN_HEIGHT_SCALE = 0.25f;
+    constexpr F32 GRASS_MAX_HEIGHT_SCALE = 2.f;
+    /// The largest whole number an F32 terrain variable holds exactly, which bounds a terrain's placement seed
+    constexpr U32 MAX_PLACEMENT_SEED = (1u << 24u) - 1u;
+} // namespace Vegetation
 
 namespace Animation
 {
@@ -547,6 +586,14 @@ namespace EditorCamera
     constexpr F32 MIN_OVERVIEW_REACH = 50.f;
     constexpr F32 MAX_OVERVIEW_RADIUS = 250.f;
 
+    /// What the camera fields of the property window accept
+    constexpr F32 MIN_ASPECT_RATIO         = 0.1f;
+    constexpr F32 MAX_ASPECT_RATIO         = 10.f;
+    constexpr F32 MIN_VERTICAL_FOV_DEGREES = 1.f;
+    constexpr F32 MAX_VERTICAL_FOV_DEGREES = 179.f;
+    constexpr F32 MAX_FAR_PLANE            = 1.0e9f;
+    constexpr F32 MIN_CLIP_RANGE           = 0.01f; ///< Between the near and far plane
+
     constexpr F32 DEFAULT_SPEED = 8.f;
     constexpr F32 MIN_SPEED = 0.25f;
     constexpr F32 MAX_SPEED = 500.f;
@@ -591,6 +638,34 @@ namespace SmokeCapture
     /// Presents per [PerfMetrics] sceneGraph line in perf mode
     constexpr U32 SCENE_GRAPH_STATS_INTERVAL_PRESENTS = 8u;
 } // namespace SmokeCapture
+
+namespace Input
+{
+    constexpr I16 AXIS_DEADZONE = 8000; ///< Sent with every joystick and gamepad axis event
+} // namespace Input
+
+namespace InputRecording
+{
+    constexpr size_t MAX_EVENTS = 65536u; ///< 3 MiB, allocated when recording starts
+    constexpr size_t MAX_RELEASE_EVENTS = 256u + 8u; ///< One per key code and mouse button
+    constexpr size_t MAX_EVENT_TEXT_BYTES = 192u; ///< One event's line at its widest plus the wait line before it
+    /// A full recording, every event at its widest, stays below this
+    constexpr size_t MAX_SCRIPT_BYTES = ( MAX_EVENTS + MAX_RELEASE_EVENTS + 64u ) * MAX_EVENT_TEXT_BYTES;
+    constexpr size_t MAX_SCRIPT_OPS = 262144u; ///< After expanding repeat blocks and look moves
+    /// Bounds expansion that adds no ops, such as empty repeat bodies
+    constexpr size_t MAX_EXPANSION_STEPS = 4u * MAX_SCRIPT_OPS;
+    constexpr size_t EXPANSION_BYTES_PER_STEP = 64u; ///< A long line in a repeat block costs a step for each of these
+    constexpr size_t MAX_REPEAT_DEPTH = 8u;
+    constexpr U32 MAX_REPEAT_COUNT = 10000u;
+    constexpr U32 MAX_WAIT_SECONDS = 3600u;
+    constexpr I32 MAX_WHEEL_TICKS = 2147483; ///< The amount in thousandths fits an I32
+    constexpr I64 MAX_LOOK_COUNTS = 1'000'000; ///< Per 'look' line and axis
+    constexpr U32 MAX_RECORDING_NAME_SUFFIX = 99u; ///< For recordings started in the same second
+    constexpr const char* HOTKEY_KEY_NAME = "F9"; ///< SDL key name
+    constexpr bool HOTKEY_NEEDS_CTRL = true;
+    constexpr bool HOTKEY_NEEDS_SHIFT = true;
+    constexpr bool HOTKEY_NEEDS_ALT = false;
+} // namespace InputRecording
 
 namespace Startup
 {
@@ -781,6 +856,7 @@ namespace PlanarFilter { ///< See PlanarReflectionFilter and iblComposition.cmn
     constexpr F32 MIN_ROUGHNESS = 0.05f;           ///< Surfaces up to this roughness read the sharp level
     constexpr F32 MAX_ROUGHNESS = 0.8f;            ///< Of the last level. Rougher surfaces show the probes alone
     constexpr F32 FADE_START = 0.5f;               ///< The reflection starts to give way to the probes here
+    constexpr F32 MAX_CONTACT_SHARPNESS = 10.f;    ///< Divides the roughness where an object touches the surface
     constexpr F32 SHIFT_SCALE = 0.085f;            ///< Screen fraction by which a unit of normal tilt shifts the lookup
     constexpr F32 MAX_SHIFT = SHIFT_SCALE / 8.f;   ///< Screen fraction that the shift approaches
     constexpr F32 ORTHO_TAN_HALF_FOV = 0.4f;       ///< Stands in for the missing field of view of an orthographic view
@@ -898,6 +974,7 @@ namespace Lighting {
     /// Bits per world AO depth texel: 16 (unsigned normalised) or 32 (float). 16 bits resolve about 1/65535 of the scene's
     /// static height range plus margins, so a world several kilometres tall needs 32
     constexpr U8 WORLD_AO_DEPTH_BITS = 16u;
+    constexpr F32 WORLD_AO_MIN_CASTER_EXTENT = 1.75f; ///< Metres. Casters smaller than this along every axis stay out of world AO
 
     /// Maximum number of lights we process per frame. We need this upper bound for pre-allocating arrays and setting up shaders. Increasing it shouldn't hurt performance in a linear fashion
     constexpr U16 MAX_ACTIVE_LIGHTS_PER_FRAME = 1 << 12;
@@ -1056,6 +1133,8 @@ namespace DayNight {
     /// The day/night cycle moves the sun in steps of this size, about a 25th of the sun's disc: too small to see, but large enough
     /// that a scene at real-time speed redraws its cached shadows only every 5 seconds
     constexpr F32 SUN_STEP_DEGREES = 0.02f;
+    constexpr D64 SECONDS_PER_DAY = 86400.0;
+    constexpr F32 CLOCK_JUMP_SECONDS = 60.f; ///< A clock set from outside that moves further than this in one update has jumped
 
     constexpr F32 SKY_LIGHT_SUN_STEP_DEGREES = 3.f;       ///< Sun movement between two sky light captures
     constexpr F32 SKY_LIGHT_LOW_SUN_STEP_DEGREES = 0.5f;  ///< The same, between the two altitudes below

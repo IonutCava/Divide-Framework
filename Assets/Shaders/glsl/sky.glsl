@@ -37,6 +37,7 @@ DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform samplerCubeArray texSky;
 #define NO_POST_FX
 
 #include "sceneData.cmn"
+#include "skyGround.cmn"
 #include "skyTwilight.cmn"
 #include "utility.frag"
 #include "output.frag"
@@ -149,7 +150,8 @@ float henyey_greenstein( in float cos_theta, in float g )
 // clearSky is the same light without the sun's disk
 vec3 atmosphere( in vec3 eye_dir, in vec3 sunDir, out vec3 clearSky )
 {
-    const vec3 ground_color = dvd_GroundColour;
+    // The sky light shades its own ground and keeps the sky above it untinted
+    const vec3 ground_color = dvd_IsSkyLightCapture ? vec3( 1.f ) : dvd_GroundColour;
 
     float zenith_angle = clamp( SKY_LIT_SUN_HEIGHT( sunDirection.y ), -1.f, 1.f );
 
@@ -394,6 +396,13 @@ float nightHorizon( in vec3 rayDirection )
     return 2.f - smoothstep( -0.1f, 0.45f, rayDirection.y );
 }
 
+// The night sky's light without moon and stars
+vec3 clearNightColour( in vec3 rayDirection )
+{
+    const float nightLight = dvd_UseNightSkybox ? SKY_CLOUD_NIGHT_LIGHT( sunDirection.y ) : 1.f;
+    return U2Tone( dvd_NightSkyColour * nightLight * nightHorizon( rayDirection ) );
+}
+
 vec3 nightColour(in vec3 rayDirection, in float lerpValue)
 {
     vec3 skyColour = dvd_NightSkyColour;
@@ -415,10 +424,8 @@ vec3 nightColour(in vec3 rayDirection, in float lerpValue)
     return U2Tone( lerpValue > 0.f && dvd_MoonScale > 0.f ? drawMoon( ret, rayDirection ) : ret );
 }
 
-vec3 dayColour( in vec3 rayDirection, in float lerpValue, out vec3 clearSky )
+vec3 addDayPicture( in vec3 colour, in vec3 rayDirection, in float lerpValue )
 {
-    const vec3 colour = atmosphere( rayDirection, sunDirection, clearSky );
-
     const float pictureWeight = SKY_DAY_PICTURE_WEIGHT( lerpValue );
     if ( dvd_UseDaySkybox && pictureWeight > 0.f )
     {
@@ -430,6 +437,11 @@ vec3 dayColour( in vec3 rayDirection, in float lerpValue, out vec3 clearSky )
     }
 
     return colour;
+}
+
+vec3 dayColour( in vec3 rayDirection, in float lerpValue, out vec3 clearSky )
+{
+    return addDayPicture( atmosphere( rayDirection, sunDirection, clearSky ), rayDirection, lerpValue );
 }
 
 // clearDay is the day sky's light without the sun's disk and the day picture
@@ -470,9 +482,7 @@ vec3 computeClouds(in vec3 rayDirection, in float lerpValue)
         // Draw cloud shape
         // The light added to a cloud is the clear sky's. It holds no sun, moon or stars, which show only through the
         // cloud's thin parts.
-        const float nightLight = dvd_UseNightSkybox ? SKY_CLOUD_NIGHT_LIGHT( sunDirection.y ) : 1.f;
-        const vec3  nightRaw   = dvd_NightSkyColour * nightLight * nightHorizon( rayDirection );
-        const vec3  nightSky   = lerpValue > 0.f ? U2Tone( nightRaw ) : vec3( 0.f );
+        const vec3  nightSky   = lerpValue > 0.f ? clearNightColour( rayDirection ) : vec3( 0.f );
         const vec3  clearSky   = mix( clearDay, nightSky, lerpValue );
         const float clearLight = Luminance( clearSky );
         const float cloudLight = Luminance( volume.rgb );
@@ -499,6 +509,30 @@ vec3 atmosphereColour(in vec3 rayDirection, in float lerpValue)
     }
     
     return getSkyColour( rayDirection, lerpValue );
+}
+
+// Ground lit by the sun and by the clear sky above it. Constant over the capture.
+vec3 groundColour( in float lerpValue )
+{
+    const int SKY_SAMPLES = 16;
+
+    vec3 sky = vec3( 0.f );
+    for ( int i = 0; i < SKY_SAMPLES; ++i )
+    {
+        // Cosine-weighted directions on a spiral, so the plain mean is what flat ground receives
+        const float radiusSq  = (float( i ) + 0.5f) / float( SKY_SAMPLES );
+        const float radius    = sqrt( radiusSq );
+        const float angle     = float( i ) * 2.39996323f;
+        const vec3  direction = vec3( radius * cos( angle ), sqrt( 1.f - radiusSq ), radius * sin( angle ) );
+        // Without the sun's disk, which is the directional light's share. Moon and stars are too small to sample.
+        vec3 clearDay;
+        atmosphere( direction, sunDirection, clearDay );
+        const vec3 night = lerpValue > 0.f ? clearNightColour( direction ) : vec3( 0.f );
+        sky += mix( addDayPicture( clearDay, direction, lerpValue ), night, lerpValue );
+    }
+
+    const vec3 sun = dvd_sunColour.rgb * dvd_sunIntensity;
+    return SKY_GROUND_RADIANCE( dvd_GroundAlbedo, sun, sunDirection.y, sky / float( SKY_SAMPLES ) );
 }
 
 #if defined(MAIN_DISPLAY_PASS)
@@ -556,7 +590,11 @@ void main()
     }
 
 #else //MAIN_DISPLAY_PASS
-    const vec3 ret = atmosphereColour(rayDirection, lerpValue);
+    vec3 ret = atmosphereColour(rayDirection, lerpValue);
+    if (dvd_IsSkyLightCapture && rayDirection.y < 0.f)
+    {
+        ret = mix(ret, groundColour(lerpValue), SKY_GROUND_WEIGHT(rayDirection.y));
+    }
 #endif //MAIN_DISPLAY_PASS
 
     writeScreenColour(vec4(ret, 1.f), vec3( 0.f ), VAR._normalWV);
@@ -564,6 +602,17 @@ void main()
 
 -- Fragment.PrePass
 
+#undef USE_UNIT0_TEXTURE
+#undef USE_OPACITY_TEXTURE
+#undef USE_NORMALMAP_TEXTURE
+#undef USE_HEIGHTMAP_TEXTURE
+#undef USE_SPECULAR_TEXTURE
+#undef USE_METALNESS_TEXTURE
+#undef USE_ROUGHNESS_TEXTURE
+#undef USE_OCCLUSION_TEXTURE
+#undef USE_EMISSIVE_TEXTURE
+#undef USE_UNIT1_TEXTURE
+#define NO_SSAO
 #include "prePass.frag"
 
 void main() {

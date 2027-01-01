@@ -14,6 +14,7 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 
 #include "ECS/Components/Headers/BoundsComponent.h"
+#include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "ECS/Systems/Headers/ECSManager.h"
 #include "Editor/Widgets/DockedWindows/Headers/ContentExplorerWindow.h"
@@ -1509,6 +1510,11 @@ namespace Divide
         return ImGui::GetTopMostPopupModal() != nullptr;
     }
 
+    bool Editor::needsSelection() const noexcept
+    {
+        return _terrainWidget->needsSelection();
+    }
+
     SceneGraphNode* Editor::findSceneNode( const I64 guid ) const
     {
         const Scene* scene = activeSceneOrNull();
@@ -2024,6 +2030,12 @@ namespace Divide
     bool Editor::isNodeInView( const SceneGraphNode& node ) const noexcept
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
+
+        const RenderingComponent* rendering = node.get<RenderingComponent>();
+        if ( rendering != nullptr && !rendering->renderOptionEnabled( RenderingComponent::RenderOptions::IS_VISIBLE ) )
+        {
+            return false;
+        }
 
         const I64 targetGUID = node.getGUID();
 
@@ -3319,9 +3331,7 @@ namespace Divide
             previewWheel = _previewMouse.ownsMotion( argInOut._deviceIndex );
             if ( !previewWheel && running() && !WindowManager::IsRelativeMouseMode( _mainWindow ) )
             {
-                float2 posGlobal{};
-                WindowManager::GetMouseState( posGlobal, true );
-                previewWheel = isOverNodePreview( { posGlobal.x, posGlobal.y }, argInOut._sourceWindow ) && !sceneGestureActive( argInOut );
+                previewWheel = isOverNodePreview( MouseEventPosition( argInOut ), argInOut._sourceWindow ) && !sceneGestureActive( argInOut );
             }
         }
 
@@ -4135,9 +4145,19 @@ namespace Divide
         _undoManager->removeEntriesForOwner( ownerGUID );
     }
 
-    void Editor::onNodeReparented( const SceneGraphNode& node )
+    void Editor::onNodeReparented( SceneGraphNode& node )
     {
         unsavedSceneChanges( true );
+
+        const Str<64> oldName = node.name();
+        NodeCreator::SeparateSavedFiles( *node.sceneGraph(), node );
+        if ( node.name() != oldName )
+        {
+            showStatusMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_SE_REPARENT_RENAMED" ), oldName, node.name() ),
+                               Time::SecondsToMilliseconds<F32>( 5.f ),
+                               false );
+        }
+
         if ( const TransformComponent* transform = node.get<TransformComponent>() )
         {
             _undoManager->removeEntriesForOwner( transform->editorComponent().getGUID() );

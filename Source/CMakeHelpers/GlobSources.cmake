@@ -68,6 +68,8 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Headers/Hashable.h
                          Core/Headers/ImGUICustomConfig.h
                          Core/Headers/InputConsumerLock.h
+                         Core/Headers/InputRecording.h
+                         Core/Headers/InputScript.h
                          Core/Headers/KeyRouting.h
                          Core/Headers/Kernel.h
                          Core/Headers/KernelComponent.h
@@ -159,6 +161,8 @@ set( CORE_SOURCE Core/Application.cpp
                  Core/FrameListener.cpp
                  Core/GUIDWrapper.cpp
                  Core/Hashable.cpp
+                 Core/InputRecording.cpp
+                 Core/InputScript.cpp
                  Core/Kernel.cpp
                  Core/LoopTimingData.cpp
                  Core/Memory/AllocationTracker.cpp
@@ -329,6 +333,7 @@ set( ECS_SOURCE ECS/Components/AnimationComponent.cpp
 set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
                            Editor/Headers/EditorAppearance.h
                            Editor/Headers/Editor.inl
+                           Editor/Headers/DecalDefinitionPicker.h
                            Editor/Headers/EditorCameraControl.h
                            Editor/Headers/FieldEditStarts.h
                            Editor/Headers/GizmoSelectionRefresh.h
@@ -352,6 +357,7 @@ set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
                            Editor/Widgets/DockedWindows/Headers/SceneViewWindow.h
                            Editor/Widgets/DockedWindows/Headers/SolutionExplorerWindow.h
                            Editor/Widgets/Headers/AddNodeMenu.h
+                           Editor/Widgets/Headers/GroundMaterialWidget.h
                            Editor/Widgets/Headers/ImageField.h
                            Editor/Widgets/Headers/TerrainWidget.h
                            Editor/Widgets/Headers/DockedWindow.h
@@ -365,6 +371,7 @@ set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
 )
 
 set( EDITOR_SOURCE Editor/Editor.cpp
+                   Editor/DecalDefinitionPicker.cpp
                    Editor/EditorAppearance.cpp
                    Editor/EditorCameraControl.cpp
                    Editor/NodeCatalogue.cpp
@@ -373,6 +380,7 @@ set( EDITOR_SOURCE Editor/Editor.cpp
                    Editor/UndoManager.cpp
                    Editor/Utils.cpp
                    Editor/Widgets/AddNodeMenu.cpp
+                   Editor/Widgets/GroundMaterialWidget.cpp
                    Editor/Widgets/ImageField.cpp
                    Editor/Widgets/TerrainWidget.cpp
                    Editor/Widgets/DockedWindow.cpp
@@ -397,6 +405,7 @@ set( ENVIRONMENT_SOURCE_HEADERS Environment/Sky/Headers/CloudDrift.h
                                 Environment/Sky/Headers/CloudShadowMap.h
                                 Environment/Sky/Headers/Sky.h
                                 Environment/Sky/Headers/Sun.h
+                                Environment/Terrain/Headers/GroundMaterial.h
                                 Environment/Terrain/Headers/InfinitePlane.h
                                 Environment/Terrain/Headers/Terrain.h
                                 Environment/Terrain/Headers/TerrainChunk.h
@@ -409,6 +418,7 @@ set( ENVIRONMENT_SOURCE_HEADERS Environment/Sky/Headers/CloudDrift.h
                                 Environment/Vegetation/Headers/Vegetation.h
                                 Environment/Vegetation/Headers/VegetationDescriptor.h
                                 Environment/Vegetation/Headers/VegetationDescriptor.inl
+                                Environment/Vegetation/Headers/VegetationPlacement.h
                                 Environment/Water/Headers/Water.h
 )
 
@@ -416,6 +426,7 @@ set( ENVIRONMENT_SOURCE Environment/Sky/CloudDrift.cpp
                         Environment/Sky/CloudShadowMap.cpp
                         Environment/Sky/Sky.cpp
                         Environment/Sky/Sun.cpp
+                        Environment/Terrain/GroundMaterial.cpp
                         Environment/Terrain/InfinitePlane.cpp
                         Environment/Terrain/Terrain.cpp
                         Environment/Terrain/TerrainChunk.cpp
@@ -648,6 +659,7 @@ set( PHYSICS_SOURCE_HEADERS ${PHYSICS_SOURCE_HEADERS}
 set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Audio/Headers/AudioAPIWrapper.h
                              Platform/Audio/Headers/AudioDescriptor.h
+                             Platform/Audio/Headers/OfflineAudio.h
                              Platform/Audio/Headers/SFXDevice.h
                              Platform/Audio/openAl/Headers/ALWrapper.h
                              Platform/Audio/sdl_mixer/Headers/SDLWrapper.h
@@ -672,6 +684,7 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Headers/SDLEventListener.h
                              Platform/Headers/SDLEventManager.h
                              Platform/Input/Headers/AutoKeyRepeat.h
+                             Platform/Input/Headers/DeviceBindings.h
                              Platform/Input/Headers/GamepadSlots.h
                              Platform/Input/Headers/Input.h
                              Platform/Input/Headers/InputAggregatorInterface.h
@@ -1121,6 +1134,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/SceneSelectionTests.cpp
                         UnitTests/Test-Engine/SavedStateSettingTests.cpp
                         UnitTests/Test-Engine/SceneFogTests.cpp
+                        UnitTests/Test-Engine/SceneReflectionTests.cpp
                         UnitTests/Test-Engine/CameraFoVTests.cpp
                         UnitTests/Test-Engine/CameraTargetTests.cpp
                         UnitTests/Test-Engine/CameraTrackTests.cpp
@@ -1137,6 +1151,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ECSComponentTests.cpp
                         UnitTests/Test-Engine/EditorCameraControlTests.cpp
                         UnitTests/Test-Engine/EditorTests.cpp
+                        UnitTests/Test-Engine/DeviceBindingsTests.cpp
                         UnitTests/Test-Engine/EasingTests.cpp
                         UnitTests/Test-Engine/FrameArenaTests.cpp
                         UnitTests/Test-Engine/FrameListenerTests.cpp
@@ -1196,12 +1211,14 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/SceneStateCacheTests.cpp
                         UnitTests/Test-Engine/SeededRandomTests.cpp
                         UnitTests/Test-Engine/SmokeCameraScriptTests.cpp
+                        UnitTests/Test-Engine/InputScriptTests.cpp
                         UnitTests/Test-Engine/ShaderCompilerTests.cpp
                         UnitTests/Test-Engine/ScriptingTests.cpp
                         UnitTests/Test-Engine/OpenGLChunkPoolTests.cpp
                         UnitTests/Test-Engine/OpenGLSyncTests.cpp
                         UnitTests/Test-Engine/StartupLaunchTests.cpp
                         UnitTests/Test-Engine/TaskPoolTests.cpp
+                        UnitTests/Test-Engine/GroundMaterialTests.cpp
                         UnitTests/Test-Engine/TerrainFolderTests.cpp
                         UnitTests/Test-Engine/TerrainTests.cpp
                         UnitTests/Test-Engine/TextInputRequestsTests.cpp
@@ -1239,6 +1256,7 @@ set( TEST_PLATFORM_SOURCE UnitTests/unitTestCommon.h
                           UnitTests/Test-Platform/DataTypeTests.cpp
                           UnitTests/Test-Platform/EnumFlagsTests.cpp
                           UnitTests/Test-Platform/HashTests.cpp
+                          UnitTests/Test-Platform/OfflineAudioTests.cpp
                           UnitTests/Test-Platform/StringTests.cpp
                           UnitTests/Test-Platform/TemporaryDirectory.h
                           UnitTests/Test-Platform/ThreadingTests.cpp

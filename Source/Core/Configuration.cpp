@@ -134,6 +134,7 @@ void Configuration::readValues()
     GET_PARAM(runtime.simSpeed);
     GET_PARAM(runtime.cameraViewDistance);
     GET_PARAM(runtime.horizontalFOV);
+    GET_PARAM(runtime.splitScreenLayout);
     GET_PARAM(physics.maxBodies);
     GET_PARAM(physics.maxBodyPairs);
     GET_PARAM(physics.maxContactConstraints);
@@ -142,7 +143,11 @@ void Configuration::readValues()
     GET_PARAM(gui.consoleLayoutFile);
     GET_PARAM(terrain.detailLevel);
     GET_PARAM(terrain.textureQuality);
-    GET_PARAM(terrain.parallaxMode);
+    // Only occlusion mode marched in legacy terrain configurations.
+    if ( const XML::Node mode = SerializerContext.rootNode().child( "terrain" ).child( "parallaxMode" ) )
+    {
+        rendering.parallax.quality = mode.value<U8>( 0u ) >= 2u ? 2u : 0u;
+    }
     GET_PARAM(terrain.heightBlend);
     GET_PARAM(terrain.wireframe);
     GET_PARAM(terrain.showNormals);
@@ -162,7 +167,8 @@ void Configuration::readValues()
     GET_PARAM(rendering.decals.enabled);
     GET_PARAM(rendering.decals.decalsPerCluster);
     GET_PARAM(rendering.decals.visibleCap);
-    GET_PARAM(rendering.decals.parallaxQuality);
+    GET_PARAM(rendering.parallax.quality);
+    rendering.parallax.quality = std::min( rendering.parallax.quality, U8{ 2u } );
     GET_PARAM(rendering.enableFog);
     GET_PARAM(rendering.fogDensity);
     GET_PARAM(rendering.fogScatter);
@@ -372,6 +378,7 @@ void Configuration::writeValues() const
     PUT_PARAM(runtime.simSpeed);
     PUT_PARAM(runtime.cameraViewDistance);
     PUT_PARAM(runtime.horizontalFOV);
+    PUT_PARAM(runtime.splitScreenLayout);
     PUT_PARAM(physics.maxBodies);
     PUT_PARAM(physics.maxBodyPairs);
     PUT_PARAM(physics.maxContactConstraints);
@@ -380,7 +387,6 @@ void Configuration::writeValues() const
     PUT_PARAM(gui.consoleLayoutFile);
     PUT_PARAM(terrain.detailLevel);
     PUT_PARAM(terrain.textureQuality);
-    PUT_PARAM(terrain.parallaxMode);
     PUT_PARAM(terrain.heightBlend);
     PUT_PARAM(terrain.wireframe);
     PUT_PARAM(terrain.showNormals);
@@ -399,7 +405,7 @@ void Configuration::writeValues() const
     PUT_PARAM(rendering.decals.enabled);
     PUT_PARAM(rendering.decals.decalsPerCluster);
     PUT_PARAM(rendering.decals.visibleCap);
-    PUT_PARAM(rendering.decals.parallaxQuality);
+    PUT_PARAM(rendering.parallax.quality);
     PUT_PARAM(rendering.enableFog);
     PUT_PARAM(rendering.fogDensity);
     PUT_PARAM(rendering.fogScatter);

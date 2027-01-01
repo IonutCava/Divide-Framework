@@ -42,10 +42,6 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 enum class PushConstantType;
 
 namespace ImGui {
-    bool InputDoubleN(const char* label, double* v, int components, const char* display_format, ImGuiInputTextFlags extra_flags);
-    bool InputDouble2(const char* label, double v[2], const char* display_format, ImGuiInputTextFlags extra_flags);
-    bool InputDouble3(const char* label, double v[3], const char* display_format, ImGuiInputTextFlags extra_flags);
-    bool InputDouble4(const char* label, double v[4], const char* display_format, ImGuiInputTextFlags extra_flags);
     typedef int ImGuiPopupFlags;
 
 } // namespace ImGui
@@ -59,9 +55,6 @@ namespace Divide {
     void ClearImGuiInput( ImGuiIO& io );
 
 namespace Util {
-    constexpr F32 LabelColumnWidth = 200.f;
-    constexpr F32 LabelColumnWidthNarrow = 110.f;
-
     static const ImVec4 Colours[] = {
          {0.8f, 0.1f, 0.15f, 1.f},
          {0.2f, 0.7f, 0.2f, 1.f},
@@ -76,10 +69,6 @@ namespace Util {
     constexpr const char* FieldLabels[] = {
         "X", "Y", "Z", "W", "U", "V", "T"
     };
-    // Separate activate is used for stuff that do continuous value changes, e.g. colour selectors, but you only want to register the old val once
-    template<typename T, bool SeparateActivate, typename Pred>
-    void RegisterUndo(Editor& editor, PushConstantType type, const T& oldVal, const T& newVal, const char* name, Pred&& dataSetter,
-                      const DELEGATE<void, std::string_view>& onChanged = {}, I64 ownerGUID = -1);
 
     template<typename T>
     void RegisterFieldUndo(Editor& editor, const EditorComponentField& field, const char* name, const T& oldValue, const T& newValue);
@@ -102,17 +91,18 @@ namespace Util {
                             const char* format = "%.2f");
 
     template<typename T, size_t N, bool isSlider>
-    DrawReturnValue DrawVec(ImGuiDataType data_type, 
-                            const char* label, 
-                            const char* const compLabels[],
-                            T* values,
-                            ImGuiInputTextFlags flags,
-                            T resetValue = 0,
-                            T minValue = 0,
-                            T maxValue = 0,
-                            T step = 0,
-                            T stepFast = 0,
-                            const char* format = "%.2f");
+    DrawReturnValue DrawVec( ImGuiDataType data_type,
+                             const char* label,
+                             const char* const compLabels[],
+                             T* values,
+                             ImGuiInputTextFlags flags,
+                             T resetValue = 0,
+                             T minValue = 0,
+                             T maxValue = 0,
+                             T step = 0,
+                             T stepFast = 0,
+                             const char* format = "%.2f",
+                             U64 labelKey = 0u );
 
     template<typename T, bool isSlider>
     DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
@@ -135,13 +125,6 @@ namespace Util {
     bool colourInput4(Editor& parent, EditorComponentField& field);
     bool colourInput3(Editor& parent, EditorComponentField& field);
 
-    template<typename Pred>
-    bool colourInput4(Editor& parent, const char* name, FColour4& col, const bool readOnly, Pred&& dataSetter, I64 ownerGUID = -1);
-    template<typename Pred>
-    bool colourInput3(Editor& parent, const char* name, FColour3& col, const bool readOnly, Pred&& dataSetter, I64 ownerGUID = -1);
-    template<typename Pred>
-    bool colourInput3(Editor& parent, const char* name, FColour3& col, const bool readOnly, const ImGuiColorEditFlags flags, Pred&& dataSetter, I64 ownerGUID = -1);
-
     template<typename FieldDataType, typename ComponentType, size_t num_comp>
     bool inputOrSlider(Editor& parent, const bool isSlider, const char* label, const F32 stepIn, ImGuiDataType data_type, EditorComponentField& field, ImGuiInputTextFlags flags, const char* format);
 
@@ -152,9 +135,13 @@ namespace Util {
     bool inputMatrix(Editor& parent, const char* label, const F32 stepIn, const ImGuiDataType data_type, EditorComponentField& field, const ImGuiInputTextFlags flags, const char* format);
 
     [[nodiscard]] F32 GetLineHeight() noexcept;
+    [[nodiscard]] ImVec2 ResetButtonSize() noexcept;
     void AddUnderLine();
 
-    void BeginPropertyTable(I32 numComponents, const char* label);
+    /// otherItemsWidth is what the row needs next to its fields. The fields share the rest of the column if they don't fit otherwise
+    void BeginPropertyTable( I32 numComponents, const char* label, F32 otherItemsWidth = 0.f, U64 labelKey = 0u );
+    /// The colour field gets the room its channels need, up to the whole column
+    void BeginColourPropertyTable( I32 numChannels, const char* label );
     void EndPropertyTable();
 
     void PushButtonStyle(bool bold,

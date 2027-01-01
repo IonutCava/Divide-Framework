@@ -101,12 +101,14 @@ namespace Divide {
         _fields.push_back(field);
     }
 
-    void EditorComponent::onChanged(const EditorComponentField& field) const
+    bool EditorComponent::onChanged( const EditorComponentField& field ) const
     {
-        if (_onChangedCbk)
+        const bool editsScene = field._type != EditorComponentFieldType::BUTTON || field._buttonEditsScene;
+        if ( _onChangedCbk )
         {
-            _onChangedCbk(field._name.c_str());
+            _onChangedCbk( field._name.c_str() );
         }
+        return editsScene;
     }
 
     // May be wrong endpoint
@@ -375,7 +377,7 @@ namespace Divide {
         T GetClamped(const EditorComponentField& field, const XML::Node& entry)
         {
             T val = entry.value(field.get<T>());
-            if (field._range.max - field._range.min > 1.f)
+            if ( field._clampOnLoad && field._range.max - field._range.min > 1.f )
             {
                 CLAMP(val, static_cast<T>(field._range.min), static_cast<T>(field._range.max));
             }

@@ -369,7 +369,7 @@ namespace Divide
         /// Call it after the saved state of a newly opened scene was applied
         void onSceneStateRestored( const Scene& scene );
         void onUnloadActiveScene();
-        void onNodeReparented( const SceneGraphNode& node );
+        void onNodeReparented( SceneGraphNode& node );
         void onNodeSpatialChange( const SceneGraphNode& node);
 
         [[nodiscard]] bool Undo();
@@ -464,6 +464,7 @@ namespace Divide
         [[nodiscard]] U32               simulationRun() const noexcept;
         [[nodiscard]] bool              simulationBaselineActive() const noexcept;
         [[nodiscard]] bool              modalDialogOpen() const; ///< The scene must not change meanwhile
+        [[nodiscard]] bool              needsSelection() const noexcept; ///< A dialog ends when another node is selected
         [[nodiscard]] SceneGraphNode*   findSceneNode( I64 guid ) const;
         void                            onSceneDefaultEdited( SceneDefaultsField field );
         [[nodiscard]] Scene*            activeSceneOrNull() const noexcept;
@@ -1171,6 +1172,11 @@ namespace Divide
                 return editor.effectiveSceneViewCamera();
             }
 
+            [[nodiscard]] static bool needsSelection( const Editor& editor ) noexcept
+            {
+                return editor.needsSelection();
+            }
+
             static void clearSelectedCamera( Editor& editor ) noexcept
             {
                 editor.selectedCamera( nullptr );
@@ -1259,18 +1265,6 @@ namespace Divide
             friend class Divide::Kernel;
         };
     } //namespace Attorney
-
-    struct ScopedReadOnly final : NonCopyable
-    {
-        ScopedReadOnly()
-        {
-            ImGui::BeginDisabled();
-        }
-        ~ScopedReadOnly()
-        {
-            ImGui::EndDisabled();
-        }
-    };
 
     void PushImGuiContext(ImGuiContext* ctx);
     void PopImGuiContext();

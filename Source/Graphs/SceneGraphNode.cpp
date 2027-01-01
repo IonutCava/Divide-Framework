@@ -111,6 +111,11 @@ void SceneGraphNode::RemoveSGNComponentInternal(SGNComponent* comp)
         return;
     }
 
+    if (comp->type() == ComponentType::ANIMATION || comp->type() == ComponentType::RENDERING)
+    {
+        invalidateWorldAO();
+    }
+
     dvd_erase_if(Hacks._components, [comp](const SGNComponent* it) noexcept { return it == comp; });
 
     _componentMask &= ~to_U32(comp->type());
@@ -156,14 +161,17 @@ void SceneGraphNode::RemoveSGNComponentInternal(SGNComponent* comp)
             _sceneGraph->parentScene().onSunRemoved(*this);
         }
     }
-    if (comp->type() == ComponentType::ANIMATION || comp->type() == ComponentType::RENDERING)
-    {
-        invalidateWorldAO();
-    }
 }
 
 void SceneGraphNode::RemoveComponents(const U32 componentMask)
 {
+    constexpr U32 DRAWN_COMPONENTS = to_base(ComponentType::RENDERING) | to_base(ComponentType::ANIMATION);
+    const BoundsComponent* bounds = get<BoundsComponent>();
+    if (_sceneGraph != nullptr && bounds != nullptr && (componentMask & DRAWN_COMPONENTS) != 0u)
+    {
+        _sceneGraph->invalidateShadowBounds(*this, bounds->getBoundingSphere(), usageContext() == NodeUsageContext::NODE_STATIC);
+    }
+
     for (auto i = 1u; i < to_base(ComponentType::COUNT) + 1; ++i)
     {
         const U32 componentBit = 1 << i;
@@ -262,11 +270,12 @@ SceneGraphNode::~SceneGraphNode()
     RemoveAllComponents();
 }
 
-void SceneGraphNode::invalidateWorldAO() const noexcept
+void SceneGraphNode::invalidateWorldAO( const bool previouslyCastShadows ) const noexcept
 {
     if (_sceneGraph != nullptr && !isDetached())
     {
         _sceneGraph->invalidateWorldAO();
+        _sceneGraph->invalidateStaticShadows( *this, false, previouslyCastShadows );
     }
 }
 
@@ -764,6 +773,12 @@ U32 SceneGraphNode::generatedOccurrence() const
     return matches;
 }
 
+void SceneGraphNode::rename( const Str<64>& name )
+{
+    _name = name;
+    _nameHash = _ID( _name );
+}
+
 NodeSaveLocation SceneGraphNode::saveLocation() const
 {
     if ( parent() == nullptr )
@@ -1099,19 +1114,8 @@ void SceneGraphNode::processEvents()
                 }
                 if (static_cast<Flags>(evt._flag) == Flags::SELECTED)
                 {
-                    RenderingComponent* rComp = get<RenderingComponent>();
-                    if (rComp != nullptr)
-                    {
-                        bool state = false;
-                        SelectionComponent* sComp = get<SelectionComponent>();
-                        if ( sComp == nullptr || sComp->selectionWidgetEnabled())
-                        {
-                            state = evt._dataPair._first == 1u;
-                        }
-
-                        // A recursive selection sends every node below this one its own event
-                        rComp->toggleRenderOption(RenderingComponent::RenderOptions::RENDER_SELECTION, state, false);
-                    }
+                    // A recursive selection sends every node below this one its own event
+                    SelectionComponent::RefreshSelectionWidget( *this );
                 }
             } break;
             case ECS::CustomEvent::Type::NewShaderReady:

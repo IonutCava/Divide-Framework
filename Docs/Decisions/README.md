@@ -46,11 +46,14 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0041 · Navigation tile cache compression](0041-navigation-tile-cache-compression.md)
 - [0046 · Fixed tick rate](0046-fixed-tick-rate.md)
 - [0047 · Per-cascade directional shadow refresh](0047-per-cascade-shadow-refresh.md)
+- [0048 · Input recording and playback](0048-input-recording-and-playback.md)
 - [0049 · Editor and launcher appearance](0049-editor-launcher-appearance.md)
 - [0050 · Tree leaves shade with the canopy's shared normal](0050-tree-leaf-canopy-normal.md)
 - [0051 · Tree leaves transmit sunlight](0051-tree-leaf-transmission.md)
+- [0052 · Split-screen views](0052-split-screen-views.md)
 - [0053 · Split-screen shadow cache slots](0053-split-screen-shadow-slots.md)
 - [0055 · View-attached nodes](0055-view-attached-nodes.md)
+- [0056 · Ground in the sky light](0056-sky-light-ground.md)
 - [0057 · Network trust boundary](0057-network-trust-boundary.md)
 - [0058 · Game-stepped characters](0058-game-stepped-characters.md)
 - [0059 · Render thread](0059-render-thread.md)
@@ -65,6 +68,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0071 · Adding scene nodes from the editor](0071-adding-scene-nodes.md)
 - [0073 · Localised refraction](0073-localised-refraction.md)
 - [0078 · Materials are edited per object](0078-materials-per-object.md)
+- [0079 · Even frame pacing](0079-even-frame-pacing.md)
 - [0080 · Water in the navigation bake](0080-water-in-the-navigation-bake.md)
 
 ## Recording a decision

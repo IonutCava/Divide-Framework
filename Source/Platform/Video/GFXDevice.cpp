@@ -642,12 +642,10 @@ namespace Divide
             Configuration::Rendering::Decals& decals = config.rendering.decals;
             const U8 decalsPerCluster = to_U8( Decals::ResolveDecalsPerCluster( decals.decalsPerCluster ) );
             const U16 visibleCap = to_U16( Decals::ResolveVisibleCap( decals.visibleCap ) );
-            const U8 parallaxQuality = std::min( decals.parallaxQuality, U8{ 2u } );
-            if ( decalsPerCluster != decals.decalsPerCluster || visibleCap != decals.visibleCap || parallaxQuality != decals.parallaxQuality )
+            if ( decalsPerCluster != decals.decalsPerCluster || visibleCap != decals.visibleCap )
             {
                 decals.decalsPerCluster = decalsPerCluster;
                 decals.visibleCap = visibleCap;
-                decals.parallaxQuality = parallaxQuality;
                 config.changed( true );
             }
         }
@@ -1678,11 +1676,7 @@ namespace Divide
         if ( _queuedMaterialDebugFlag.has_value() )
         {
             materialDebugFlag( *_queuedMaterialDebugFlag );
-            if ( RenderSmokeTest::FixedCaptureStepRequested() )
-            {
-                // The first captured pose has no simulation tick to publish the queued view.
-                _sceneData->setMaterialDebugFlag( *_queuedMaterialDebugFlag );
-            }
+            _sceneData->setMaterialDebugFlag( *_queuedMaterialDebugFlag ); // Not every frame has a simulation tick to publish it
             Material::SelectDebugView( *_queuedMaterialDebugFlag );
             _queuedMaterialDebugFlag.reset();
         }
@@ -2195,6 +2189,23 @@ namespace Divide
         }
 
         _rtPool->getRenderTarget( RenderTargetNames::BACK_BUFFER )->resize( w, h );
+        _renderingResolution.set( w, h );
+        // The screen-sized targets follow the view, not the back buffer: the Kernel sizes them once it lays the views out
+        // in the resized back buffer
+
+        fitViewportInWindow();
+    }
+
+    void GFXDevice::setViewResolution( const vec2<U16> resolution )
+    {
+        const U16 w = resolution.width;
+        const U16 h = resolution.height;
+        // Some targets have half the view's size
+        if ( w < 2 || h < 2 || _viewResolution == resolution )
+        {
+            return;
+        }
+
         _rtPool->getRenderTarget( RenderTargetNames::SCREEN )->resize( w, h );
         _rtPool->getRenderTarget( RenderTargetNames::NORMALS_RESOLVED )->resize( w, h );
         for ( const RenderTargetID previousScreen : RenderTargetNames::SCREEN_PREV )
@@ -2216,9 +2227,7 @@ namespace Divide
         _rtPool->getRenderTarget( RenderTargetNames::GOD_RAYS_RESULT )->resize( w / 2, h / 2);
 
         _renderer->updateResolution( w, h );
-        _renderingResolution.set( w, h );
-
-        fitViewportInWindow();
+        _viewResolution = resolution;
     }
 
     void GFXDevice::fitViewportInWindow()

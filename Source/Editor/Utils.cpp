@@ -20,6 +20,12 @@ namespace Divide
         static const char* g_pushedTooltip = "";
         constexpr const char* IMAGE_FILE_PAYLOAD = "ImageFile";
 
+        // In font sizes, so that labels and fields keep their room at every interface scale
+        constexpr F32 LABEL_WIDTH        = 15.5f;
+        constexpr F32 LABEL_WIDTH_NARROW = 8.5f;
+        constexpr F32 LABEL_MAX_SHARE    = 0.45f; ///< Of the width of the row
+        constexpr F32 FIELD_MIN_WIDTH    = 3.25f;
+
         [[nodiscard]] constexpr bool HoldsFloatingPointValues( const PushConstantType type ) noexcept
         {
             switch ( type )
@@ -66,51 +72,6 @@ namespace Divide
         }
     }
 } //namespace Divide
-
-namespace ImGui
-{
-    bool InputDoubleN( const char* label, double* v, const int components, const char* display_format, const ImGuiInputTextFlags extra_flags )
-    {
-        const ImGuiWindow* window = GetCurrentWindow();
-        if ( window->SkipItems )
-            return false;
-
-        const ImGuiContext& g = *GImGui;
-        bool value_changed = false;
-        BeginGroup();
-        PushID( label );
-        PushMultiItemsWidths( components, CalcItemWidth() );
-        for ( int i = 0; i < components; i++ )
-        {
-            PushID( i );
-            value_changed |= InputDouble( "##v", &v[i], 0.0, 0.0, display_format, extra_flags );
-            SameLine( 0, g.Style.ItemInnerSpacing.x );
-            PopID();
-            PopItemWidth();
-        }
-        PopID();
-
-        TextUnformatted( label, FindRenderedTextEnd( label ) );
-        EndGroup();
-
-        return value_changed;
-    }
-
-    bool InputDouble2( const char* label, double v[2], const char* display_format, const ImGuiInputTextFlags extra_flags )
-    {
-        return InputDoubleN( label, v, 2, display_format, extra_flags );
-    }
-
-    bool InputDouble3( const char* label, double v[3], const char* display_format, const ImGuiInputTextFlags extra_flags )
-    {
-        return InputDoubleN( label, v, 3, display_format, extra_flags );
-    }
-
-    bool InputDouble4( const char* label, double v[4], const char* display_format, const ImGuiInputTextFlags extra_flags )
-    {
-        return InputDoubleN( label, v, 4, display_format, extra_flags );
-    }
-}
 
 namespace Divide
 {
@@ -319,6 +280,12 @@ namespace Divide
             return GImGui->FontSize + GImGui->Style.FramePadding.y * 2.f;
         }
 
+        ImVec2 ResetButtonSize() noexcept
+        {
+            const F32 lineHeight = GetLineHeight();
+            return ImVec2( lineHeight + 3.f, lineHeight );
+        }
+
         void AddUnderLine()
         {
             ImVec2 min = ImGui::GetItemRectMin();
@@ -327,15 +294,22 @@ namespace Divide
             ImGui::GetWindowDrawList()->AddLine( min, max, ImGui::GetColorU32( ImGuiCol_Text ), 1.0f );
         }
 
-        void BeginPropertyTable( const I32 numComponents, const char* label )
+        void BeginPropertyTable( const I32 numComponents, const char* label, const F32 otherItemsWidth, const U64 labelKey )
         {
-            ImFont* boldFont = ImGui::GetIO().Fonts->Fonts[1];
+            ImFont*   boldFont       = ImGui::GetIO().Fonts->Fonts[1];
+            const F32 rowWidth       = ImGui::GetContentRegionAvail().x;
+            const F32 labelWidth     = ImGui::GetFontSize() * ( g_isNarrowLabelWidthPushed ? LABEL_WIDTH_NARROW : LABEL_WIDTH );
+            const F32 minFieldsWidth = ImGui::GetFontSize() * FIELD_MIN_WIDTH * to_F32( numComponents );
 
             ImGui::PushID( label );
-            ImGui::Columns( 2 );
-            ImGui::SetColumnWidth( 0, g_isNarrowLabelWidthPushed ? LabelColumnWidthNarrow : LabelColumnWidth );
             ImGui::PushFont( boldFont, 0.f );
-            ImGui::TextUnformatted( label );
+            const char* const text = labelKey != 0u ? Locale::Get( labelKey, false ) : label;
+            // In a narrow row, a short label leaves its room to the fields
+            const F32 textWidth = ImGui::CalcTextSize( text ).x + ImGui::GetStyle().ItemSpacing.x;
+            const F32 widthLeft = std::max( textWidth, rowWidth - otherItemsWidth - minFieldsWidth );
+            ImGui::Columns( 2 );
+            ImGui::SetColumnWidth( 0, std::min( { labelWidth, rowWidth * LABEL_MAX_SHARE, widthLeft } ) );
+            ImGui::TextUnformatted( text );
             if ( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
             {
                 if ( Util::IsPushedTooltip() )
@@ -344,21 +318,30 @@ namespace Divide
                 }
                 else
                 {
-                    ImGui::SetTooltip( "%s", label );
+                    ImGui::SetTooltip( "%s", text );
                 }
             }
 
             ImGui::PopFont();
             ImGui::NextColumn();
+            const F32 fieldsWidth = std::max( minFieldsWidth, std::min( ImGui::CalcItemWidth(), ImGui::GetContentRegionAvail().x - otherItemsWidth ) );
             if ( numComponents == 1 )
             {
-                ImGui::PushItemWidth( ImGui::CalcItemWidth() );
+                ImGui::PushItemWidth( fieldsWidth );
             }
             else
             {
-                ImGui::PushMultiItemsWidths( numComponents, ImGui::CalcItemWidth() );
+                ImGui::PushMultiItemsWidths( numComponents, fieldsWidth );
             }
             g_lastComponentWidhtPushCount = numComponents;
+        }
+
+        void BeginColourPropertyTable( const I32 numChannels, const char* label )
+        {
+            BeginPropertyTable( 1, label );
+            const F32 channelWidth = ImGui::GetFontSize() * FIELD_MIN_WIDTH + ImGui::GetStyle().ItemInnerSpacing.x;
+            const F32 neededWidth  = channelWidth * to_F32( numChannels ) + ImGui::GetFrameHeight(); // With the colour square
+            ImGui::SetNextItemWidth( std::max( ImGui::CalcItemWidth(), std::min( neededWidth, ImGui::GetContentRegionAvail().x ) ) );
         }
 
         void EndPropertyTable()
@@ -649,7 +632,7 @@ namespace Divide
             const Colour previous = field.get<Colour>();
             Colour value = previous;
             const char* name = field._name.c_str();
-            BeginPropertyTable( 1, name );
+            BeginColourPropertyTable( std::is_same_v<Colour, FColour3> ? 3 : 4, name );
             if ( field._readOnly )
             {
                 ImGui::BeginDisabled();
@@ -1053,7 +1036,7 @@ namespace Divide
                                             textStart,                                 //min
                                             previewEnd - ImVec2( padding.x, 0.f ),     //max
                                             preview,                                   //text
-                                            ImGui::FindRenderedTextEnd( preview ),     //text end
+                                            nullptr,                                   //text end
                                             nullptr,                                   //text size
                                             ImVec2( 0.5f, 0.f ),                       //align
                                             &clipRect );                               //clip rect

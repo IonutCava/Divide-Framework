@@ -219,6 +219,9 @@ namespace Divide
         /// The inverse of findGeneratedChild: how many earlier generated siblings share this generated node's name
         [[nodiscard]] U32 generatedOccurrence() const;
 
+        /// Scripts and scene code that look the node up need the new name too
+        void rename( const Str<64>& name );
+
         [[nodiscard]] NodeSaveLocation saveLocation() const;
         /// The node file name without extension (see NodeSaveLocation)
         [[nodiscard]] string saveFileName() const;
@@ -266,7 +269,8 @@ namespace Divide
         /// Swaps the scene node for a loaded one of the same type. Keeps the name, components and children. Main thread only, outside scene updates
         void replaceNode( SceneNodeHandle nodeHandle );
 
-        void invalidateWorldAO() const noexcept;
+        /// Refreshes world AO whatever the node draws, and the cached static shadows if the node is a static caster
+        void invalidateWorldAO( bool previouslyCastShadows = false ) const noexcept;
 
         /// General purpose flag management. Certain flags propagate to children (e.g. selection)!
         void setFlag( Flags flag, bool recursive = true );

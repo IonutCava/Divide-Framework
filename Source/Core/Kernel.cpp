@@ -31,6 +31,7 @@
 #include "Platform/Video/Shaders/Headers/WarmupRevealGate.h"
 #include "Geometry/Material/Headers/ShaderComputeQueue.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
+#include "Core/Headers/RenderResolution.h"
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/Camera/Headers/CameraAnimator.h"
 #include "Resources/Headers/ResourceCache.h"
@@ -38,6 +39,8 @@
 #include "Utility/Headers/DDSCache.h"
 #include "Utility/Headers/XMLParser.h"
 #include "Utility/Headers/Localization.h"
+
+#include <ctime>
 
 namespace Divide
 {
@@ -352,7 +355,8 @@ void Kernel::updateLoopTiming()
         return;
     }
 
-    _timingData.update( elapsedUS, FIXED_UPDATE_RATE_US );
+    const U64 frameTimeUS = _platformContext.gfx().canRender() ? _frameClock.advance( elapsedUS ) : elapsedUS;
+    _timingData.update( frameTimeUS, FIXED_UPDATE_RATE_US );
 }
 
 void Kernel::onLoop()
@@ -814,6 +818,8 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
                     Attorney::MainThreadTaskPool::flushCallbackQueue(_platformContext.taskPool(static_cast<TaskPoolType>(i)));
                 }
 
+                updateInputPlayback();
+
                 {
                     PROFILE_SCOPE("Process input", Profiler::Category::IO );
                     _mainThreadTimings.inputUsed();
@@ -834,7 +840,11 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
                 {
                     RenderSmokeTest::RecordTick( evt._time._game._deltaTimeUS == 0u );
                 }
-                if ( !fixedCaptureStep )
+                if ( fixedCaptureStep )
+                {
+                    _platformContext.sfx().advanceOfflineMix( evt._time._game._deltaTimeUS );
+                }
+                else
                 {
                     Attorney::GFXDeviceKernel::update( _platformContext.gfx(), evt._time._game._deltaTimeUS, evt._time._app._deltaTimeUS );
                 }
@@ -848,6 +858,7 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
                 }
 
                 const bool canTickAgain = _timingData.finishTick();
+                ++_simulationTick;
                 cameraSimTicksThisFrame = _timingData.updateLoops();
 
                 if ( cameraSimTicksThisFrame == 1u )
@@ -910,103 +921,6 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
     return presentToScreen(evt);
 }
 
-static void ComputeViewports(const Rect<I32>& mainViewport, vector<Rect<I32>>& targetViewports, const U8 count) {
-    PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
-
-    const I32 xOffset = mainViewport.x;
-    const I32 yOffset = mainViewport.y;
-    const I32 width   = mainViewport.z;
-    const I32 height  = mainViewport.w;
-
-    targetViewports.resize(count);
-    if (count == 0) {
-        return;
-    } else if (count == 1) { //Single Player
-        targetViewports[0].set(mainViewport);
-        return;
-    } else if (count == 2) { //Split Screen
-        const I32 halfHeight = height / 2;
-        targetViewports[0].set(xOffset, halfHeight + yOffset, width, halfHeight);
-        targetViewports[1].set(xOffset, 0 + yOffset,          width, halfHeight);
-        return;
-    }
-
-    // Basic idea (X - viewport):
-    // Odd # of players | Even # of players
-    // X X              |      X X
-    //  X               |      X X
-    //                  |
-    // X X X            |     X X X 
-    //  X X             |     X X X
-    // etc
-    // Always try to match last row with previous one
-    // If they match, move the first viewport from the last row
-    // to the previous row and add a new entry to the end of the
-    // current row
-
-    using ViewportRow = vector<Rect<I32>>;
-    using ViewportRows = vector<ViewportRow>;
-    ViewportRows rows;
-
-    // Allocates storage for a N x N matrix of viewports that will hold numViewports
-    // Returns N;
-    const auto resizeViewportContainer = [&rows](const U32 numViewports) {
-        //Try to fit all viewports into an appropriately sized matrix.
-        //If the number of resulting rows is too large, drop empty rows.
-        //If the last row has an odd number of elements, center them later.
-        const U8 matrixSize = to_U8(minSquareMatrixSize(numViewports));
-        rows.resize(matrixSize);
-        std::for_each(std::begin(rows), std::end(rows), [matrixSize](ViewportRow& row) { row.resize(matrixSize); });
-
-        return matrixSize;
-    };
-
-    // Remove extra rows and columns, if any
-    const U8 columnCount = resizeViewportContainer(count);
-    const U8 extraColumns = columnCount * columnCount - count;
-    const U8 extraRows = extraColumns / columnCount;
-    for (U8 i = 0u; i < extraRows; ++i) {
-        rows.pop_back();
-    }
-    const U8 columnsToRemove = extraColumns - extraRows * columnCount;
-    for (U8 i = 0u; i < columnsToRemove; ++i) {
-        rows.back().pop_back();
-    }
-
-    const U8 rowCount = to_U8(rows.size());
-
-    const I32 playerWidth = width / columnCount;
-    const I32 playerHeight = height / to_I32(rowCount);
-
-    for (U8 i = 0u; i < rowCount; ++i) {
-        ViewportRow& row = rows[i];
-        const I32 playerYOffset = playerHeight * (rowCount - i - 1);
-        for (U8 j = 0; j < to_U8(row.size()); ++j) {
-            const I32 playerXOffset = playerWidth * j;
-            row[j].set(playerXOffset, playerYOffset, playerWidth, playerHeight);
-        }
-    }
-
-    //Slide the last row to center it
-    if (extraColumns > 0)
-    {
-        ViewportRow& lastRow = rows.back();
-        const I32 screenMidPoint = width / 2;
-        const I32 rowMidPoint = (to_I32(lastRow.size()) * playerWidth) / 2;
-        const I32 slideFactor = screenMidPoint - rowMidPoint;
-        for (Rect<I32>& viewport : lastRow) {
-            viewport.x += slideFactor;
-        }
-    }
-
-    U8 idx = 0u;
-    for (const ViewportRow& row : rows) {
-        for (const Rect<I32>& viewport : row) {
-            targetViewports[idx++].set(viewport);
-        }
-    }
-}
-
 static Time::ProfileTimer& GetTimer(Time::ProfileTimer& parentTimer, vector<Time::ProfileTimer*>& timers, const U8 index, const char* name) {
     while (timers.size() < to_size(index) + 1)
     {
@@ -1040,15 +954,22 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
     const auto& backBufferRT = _platformContext.gfx().renderTargetPool().getRenderTarget( RenderTargetNames::BACK_BUFFER );
     const Rect<I32> mainViewport{0, 0, to_I32(backBufferRT->getWidth()), to_I32(backBufferRT->getHeight())};
     
-    if ( _prevViewport != mainViewport || _prevPlayerCount != viewCount )
+    const SplitScreenLayout layout = SplitScreenLayoutFromSetting( _platformContext.config().runtime.splitScreenLayout );
+    if ( _prevViewport != mainViewport || _prevPlayerCount != viewCount || _prevSplitScreenLayout != to_base( layout ) )
     {
-        for ( U8 i = _prevPlayerCount; i < viewCount; ++i )
+        for ( U8 i = 0u; i < viewCount; ++i )
         {
-            _renderPassManager->onViewReturned( i );
+            _renderPassManager->onViewChanged( i );
         }
-        ComputeViewports( mainViewport, _targetViewports, viewCount );
+        ComputePlayerViewports( mainViewport, viewCount, layout, _targetViewports );
+        _prevSplitScreenLayout = to_base( layout );
         _prevViewport.set( mainViewport );
         _prevPlayerCount = viewCount;
+        if ( viewCount > 0u )
+        {
+            // Every view in a layout has the same size, so the screen-sized targets fit them all in turn
+            _platformContext.gfx().setViewResolution( vec2<U16>( to_U16( _targetViewports[0].z ), to_U16( _targetViewports[0].w ) ) );
+        }
     }
 
 
@@ -1057,7 +978,14 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
 
     for ( U8 i = 0u; i < viewCount; ++i )
     {
-        Attorney::ProjectManagerKernel::currentPlayerPass(_projectManager.get(), _projectManager->playerSlot(i));
+        // A view keeps the configured horizontal field of view and takes its own shape
+        const PlayerIndex slot = _projectManager->playerSlot( i );
+        Camera* camera = Attorney::ProjectManagerKernel::displayCamera( _projectManager.get(), slot );
+        if ( camera != nullptr && _targetViewports[i].z > 0 && _targetViewports[i].w > 0 )
+        {
+            ResizePerspectiveCamera( *camera, to_F32( _targetViewports[i].z ) / _targetViewports[i].w );
+        }
+        Attorney::ProjectManagerKernel::currentPlayerPass( _projectManager.get(), slot );
         renderParams._playerPass = i;
 
         if (!frameListenerMgr().createAndProcessEvent(FrameEventType::FRAME_SCENERENDER_START, evt))
@@ -1527,6 +1455,10 @@ ErrorCode Kernel::initialize(const string& entryPoint)
     ResourceCache::Init(renderingAPI, _platformContext);
     Attorney::TextureKernel::UseTextureDDSCache( config.debug.cache.enabled && config.debug.cache.textureDDS );
 
+    if ( RenderSmokeTest::Enabled() )
+    {
+        RenderSmokeTest::ConfigureMaterialView();
+    }
     Camera::InitPool();
     initError = _platformContext.gfx().initRenderingAPI(_commandLine._argc, _commandLine._argv, renderingAPI);
 
@@ -1575,6 +1507,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
 
     _inputConsumers.emplace_back(&_platformContext.gui(), InputConsumerType::GUI);
     _inputConsumers.emplace_back(_projectManager.get(), InputConsumerType::Scene);
+    _recordingHotkey = Input::DefaultRecordingHotkey();
 
     // Add our needed app-wide render passes. RenderPassManager is responsible for deleting these!
     // Shadow maps only need to be submitted first: stages record in parallel with SHADOW and LightPool patches shadow indices afterwards.
@@ -1756,6 +1689,12 @@ void Kernel::shutdown()
 {
     Console::printfn(LOCALE_STR("STOP_KERNEL"));
 
+    if ( _inputRecorder.isRecording() )
+    {
+        Console::warnfn( LOCALE_STR( "WARN_KERNEL_INPUT_RECORDING_ENDS_AT_SHUTDOWN" ) );
+        finishInputRecording( nullptr );
+    }
+
     if ( userDataEnabled() )
     {
         _platformContext.config().save();
@@ -1879,6 +1818,27 @@ bool Kernel::onResolutionChange(const SizeChangeParams& params)
 
 bool Kernel::onKeyInternal( Input::KeyEvent& argInOut )
 {
+    if ( !_deliveringScriptedInput )
+    {
+        if constexpr ( Config::Build::ENABLE_EDITOR )
+        {
+            if ( handleRecordingHotkey( argInOut ) )
+            {
+                return true;
+            }
+        }
+        // The gate may deliver presses of its own; they must not pass through it again
+        _deliveringScriptedInput = true;
+        const bool admitted = _deviceInputGate.admitKey( argInOut, _inputPlayer.isRunning(), *this, &_platformContext.mainWindow() );
+        _deliveringScriptedInput = false;
+        if ( !admitted )
+        {
+            return true;
+        }
+    }
+    _inputRecorder.observeKey( argInOut, _simulationTick );
+    stopFullInputRecording();
+
     if constexpr ( Config::Build::ENABLE_EDITOR )
     {
         Editor& editor = _platformContext.editor();
@@ -1936,6 +1896,13 @@ void Kernel::convertMousePosition( Input::MouseEvent& eventInOut ) const noexcep
 
 bool Kernel::onMouseMovedInternal( Input::MouseMoveEvent& argInOut )
 {
+    if ( !_deliveringScriptedInput && !_deviceInputGate.admitMouseMove( argInOut, _inputPlayer.isRunning() ) )
+    {
+        return true;
+    }
+    _inputRecorder.observeMouseMove( argInOut, _simulationTick, argInOut._sourceWindow == &_platformContext.mainWindow() );
+    stopFullInputRecording();
+
     if ( !argInOut._wheelEvent )
     {
         convertMousePosition( argInOut );
@@ -1963,6 +1930,19 @@ bool Kernel::onMouseMovedInternal( Input::MouseMoveEvent& argInOut )
 
 bool Kernel::onMouseButtonInternal( Input::MouseButtonEvent& argInOut )
 {
+    if ( !_deliveringScriptedInput )
+    {
+        _deliveringScriptedInput = true;
+        const bool admitted = _deviceInputGate.admitMouseButton( argInOut, _inputPlayer.isRunning(), *this, &_platformContext.mainWindow() );
+        _deliveringScriptedInput = false;
+        if ( !admitted )
+        {
+            return true;
+        }
+    }
+    _inputRecorder.observeMouseButton( argInOut, _simulationTick, argInOut._sourceWindow == &_platformContext.mainWindow() );
+    stopFullInputRecording();
+
     convertMousePosition( argInOut );
 
     for (auto& inputConsumer : _inputConsumers)
@@ -1995,6 +1975,12 @@ bool Kernel::onMouseButtonInternal( Input::MouseButtonEvent& argInOut )
 
 bool Kernel::onJoystickButtonInternal(Input::JoystickEvent& argInOut)
 {
+    if ( !admitsJoystick( argInOut ) )
+    {
+        return true;
+    }
+    _inputRecorder.observeUnsupported();
+
     for (auto& inputConsumer : _inputConsumers)
     {
         if (acceptsInput( inputConsumer ) && inputConsumer._ptr->onJoystickButton(argInOut))
@@ -2008,6 +1994,12 @@ bool Kernel::onJoystickButtonInternal(Input::JoystickEvent& argInOut)
 
 bool Kernel::onJoystickAxisMovedInternal(Input::JoystickEvent& argInOut)
 {
+    if ( !admitsJoystick( argInOut ) )
+    {
+        return true;
+    }
+    _inputRecorder.observeUnsupported();
+
     for (auto& inputConsumer : _inputConsumers)
     {
         if (acceptsInput( inputConsumer ) && inputConsumer._ptr->onJoystickAxisMoved(argInOut))
@@ -2021,6 +2013,12 @@ bool Kernel::onJoystickAxisMovedInternal(Input::JoystickEvent& argInOut)
 
 bool Kernel::onJoystickPovMovedInternal(Input::JoystickEvent& argInOut)
 {
+    if ( !admitsJoystick( argInOut ) )
+    {
+        return true;
+    }
+    _inputRecorder.observeUnsupported();
+
     for (auto& inputConsumer : _inputConsumers)
     {
         if (acceptsInput( inputConsumer ) && inputConsumer._ptr->onJoystickPovMoved(argInOut))
@@ -2034,6 +2032,12 @@ bool Kernel::onJoystickPovMovedInternal(Input::JoystickEvent& argInOut)
 
 bool Kernel::onJoystickBallMovedInternal(Input::JoystickEvent& argInOut)
 {
+    if ( !admitsJoystick( argInOut ) )
+    {
+        return true;
+    }
+    _inputRecorder.observeUnsupported();
+
     for (auto& inputConsumer : _inputConsumers)
     {
         if (acceptsInput( inputConsumer ) && inputConsumer._ptr->onJoystickBallMoved(argInOut))
@@ -2047,6 +2051,12 @@ bool Kernel::onJoystickBallMovedInternal(Input::JoystickEvent& argInOut)
 
 bool Kernel::onJoystickRemapInternal(Input::JoystickEvent& argInOut)
 {
+    if ( !admitsJoystick( argInOut ) )
+    {
+        return true;
+    }
+    _inputRecorder.observeUnsupported();
+
     for (auto& inputConsumer : _inputConsumers)
     {
         if (acceptsInput( inputConsumer ) && inputConsumer._ptr->onJoystickRemap(argInOut))
@@ -2060,6 +2070,12 @@ bool Kernel::onJoystickRemapInternal(Input::JoystickEvent& argInOut)
 
 bool Kernel::onTextInputInternal(Input::TextInputEvent& argInOut)
 {
+    if ( dropsDeviceInput() )
+    {
+        return true;
+    }
+    _inputRecorder.observeUnsupported();
+
     for (auto& inputConsumer : _inputConsumers)
     {
         if (acceptsInput( inputConsumer ) && inputConsumer._ptr->onTextInput(argInOut))
@@ -2073,6 +2089,12 @@ bool Kernel::onTextInputInternal(Input::TextInputEvent& argInOut)
 
 bool Kernel::onTextEditInternal(Input::TextEditEvent& argInOut)
 {
+    if ( dropsDeviceInput() )
+    {
+        return true;
+    }
+    _inputRecorder.observeUnsupported();
+
     for (auto& inputConsumer : _inputConsumers)
     {
         if (acceptsInput( inputConsumer ) && inputConsumer._ptr->onTextEdit(argInOut))
@@ -2086,6 +2108,11 @@ bool Kernel::onTextEditInternal(Input::TextEditEvent& argInOut)
 
 bool Kernel::onDeviceAddOrRemoveInternal(Input::InputEvent& argInOut)
 {
+    if ( argInOut._deviceType == Input::InputDeviceType::GAMEPAD && argInOut._eventType == Input::InputEventType::DEVICE_REMOVED )
+    {
+        _deviceInputGate.forgetGamepad( argInOut._deviceIndex );
+    }
+
     for (auto& inputConsumer : _inputConsumers)
     {
         if (acceptsInput( inputConsumer ) && inputConsumer._ptr->onDeviceAddOrRemove(argInOut))
@@ -2110,6 +2137,216 @@ void Kernel::lockInputToConsumer( const InputConsumerType type )
 void Kernel::unlockInputFromConsumer( const InputConsumerType type )
 {
     _inputConsumerLock.unlockFrom( type );
+}
+
+bool Kernel::dropsDeviceInput() const noexcept
+{
+    return _inputPlayer.isRunning() && !_deliveringScriptedInput;
+}
+
+bool Kernel::admitsJoystick( const Input::JoystickEvent& event ) noexcept
+{
+    return _deliveringScriptedInput || _deviceInputGate.admitJoystick( event, _inputPlayer.isRunning() );
+}
+
+bool Kernel::handleRecordingHotkey( const Input::KeyEvent& event )
+{
+    if ( event._key != _recordingHotkey._key || event._key == Input::KeyCode::KC_UNASSIGNED )
+    {
+        return false;
+    }
+    if ( _recordingHotkeyHeld )
+    {
+        _recordingHotkeyHeld = event._state != Input::InputState::RELEASED;
+        return true;
+    }
+    if ( !_recordingHotkey.matches( event ) )
+    {
+        return false;
+    }
+
+    _recordingHotkeyHeld = true;
+    if ( _inputRecorder.isRecording() )
+    {
+        finishInputRecording( &_recordingHotkey );
+    }
+    else
+    {
+        startHotkeyRecording();
+    }
+    return true;
+}
+
+void Kernel::startHotkeyRecording()
+{
+    if ( !userDataEnabled() )
+    {
+        Console::warnfn( LOCALE_STR( "WARN_KERNEL_INPUT_RECORDING_NO_USER_DATA" ) );
+        return;
+    }
+
+    const Scene* scene = _projectManager->activeProject() != nullptr ? _projectManager->activeProject()->getActiveScene() : nullptr;
+    if ( scene == nullptr )
+    {
+        Console::warnfn( LOCALE_STR( "WARN_KERNEL_INPUT_RECORDING_NO_ACTIVE_SCENE" ) );
+        return;
+    }
+
+    const ResourcePath directory = Scene::GetSceneDataPath( *scene, Paths::g_userDataLocation ) / "InputRecordings";
+    const std::time_t now = std::time( nullptr );
+    std::tm localTime{};
+#if defined(IS_WINDOWS_BUILD)
+    const bool hasLocalTime = localtime_s( &localTime, &now ) == 0;
+#else
+    const bool hasLocalTime = localtime_r( &now, &localTime ) != nullptr;
+#endif
+    std::array<char, 32> stamp{};
+    if ( !hasLocalTime || std::strftime( stamp.data(), stamp.size(), "%Y%m%d-%H%M%S", &localTime ) == 0u )
+    {
+        Console::errorfn( LOCALE_STR( "ERROR_KERNEL_INPUT_RECORDING_NO_LOCAL_TIME" ) );
+        return;
+    }
+
+    constexpr U32 MAX_SUFFIX = Config::InputRecording::MAX_RECORDING_NAME_SUFFIX;
+    string fileName = Util::StringFormat( "{}.inputscript", stamp.data() );
+    for ( U32 suffix = 2u; fileExists( directory, fileName.c_str() ); ++suffix )
+    {
+        if ( suffix > MAX_SUFFIX )
+        {
+            Console::errorfn( LOCALE_STR( "ERROR_KERNEL_INPUT_RECORDING_TOO_MANY_WITH_NAME" ), directory, MAX_SUFFIX, stamp.data() );
+            return;
+        }
+        fileName = Util::StringFormat( "{}-{}.inputscript", stamp.data(), suffix );
+    }
+
+    if ( !beginInputRecording( directory, fileName, true, &_recordingHotkey ) )
+    {
+        Console::warnfn( LOCALE_STR( "WARN_KERNEL_INPUT_RECORDING_BUSY" ) );
+    }
+}
+
+bool Kernel::startInputRecording( const ResourcePath& targetPath, const std::string_view fileName, const bool midSession )
+{
+    return beginInputRecording( targetPath, fileName, midSession, nullptr );
+}
+
+bool Kernel::stopInputRecording()
+{
+    return finishInputRecording( nullptr );
+}
+
+bool Kernel::beginInputRecording( const ResourcePath& targetPath, const std::string_view fileName, const bool midSession, const Input::RecordingHotkey* hotkey )
+{
+    if ( _inputRecorder.isRecording() || _inputPlayer.isRunning() )
+    {
+        return false;
+    }
+
+    const vec2<U16> windowSize = _platformContext.mainWindow().getDimensions();
+    Input::InputRecorder::StartParams params{};
+    params._tick = _simulationTick;
+    params._hotkey = hotkey;
+    params._swallowed = &_deviceInputGate.swallowed();
+    params._windowWidth = windowSize.width;
+    params._windowHeight = windowSize.height;
+    params._midSession = midSession;
+    if ( !_inputRecorder.start( params ) )
+    {
+        return false;
+    }
+
+    _inputRecordingPath = targetPath;
+    _inputRecordingFile = string{ fileName };
+    Console::printfn( LOCALE_STR( "LOG_KERNEL_INPUT_RECORDING_STARTED" ), _simulationTick, windowSize.width, windowSize.height );
+    return true;
+}
+
+bool Kernel::finishInputRecording( const Input::RecordingHotkey* hotkey )
+{
+    Input::InputScript script{};
+    Input::InputRecordingStats stats{};
+    if ( !_inputRecorder.stop( _simulationTick, hotkey, script, stats ) )
+    {
+        return false;
+    }
+
+    if ( stats._stoppedEarly )
+    {
+        Console::warnfn( LOCALE_STR( "WARN_KERNEL_INPUT_RECORDING_BUFFER_FULL" ), Config::InputRecording::MAX_EVENTS );
+    }
+    if ( stats._skippedEvents > 0u )
+    {
+        Console::warnfn( LOCALE_STR( "WARN_KERNEL_INPUT_RECORDING_SKIPPED_EVENTS" ), stats._skippedEvents );
+    }
+
+    std::string error;
+    if ( !Input::SaveInputScript( script, _inputRecordingPath, _inputRecordingFile.c_str(), error ) )
+    {
+        Console::errorfn( LOCALE_STR( "ERROR_KERNEL_INPUT_RECORDING_NOT_SAVED" ), _inputRecordingPath, _inputRecordingFile, error );
+        return false;
+    }
+
+    Console::printfn( LOCALE_STR( "LOG_KERNEL_INPUT_RECORDING_SAVED" ), _inputRecordingPath, _inputRecordingFile, stats._eventCount, script._durationTicks );
+    return true;
+}
+
+void Kernel::stopFullInputRecording()
+{
+    if ( _inputRecorder.isFull() )
+    {
+        finishInputRecording( nullptr );
+    }
+}
+
+Input::InputPlaybackError Kernel::startInputPlayback( Input::InputScript script )
+{
+    if ( _inputRecorder.isRecording() )
+    {
+        return Input::InputPlaybackError::BUSY;
+    }
+
+    const vec2<U16> windowSize = _platformContext.mainWindow().getDimensions();
+    const Input::InputPlaybackError error = _inputPlayer.start( MOV( script ), _simulationTick, windowSize.width, windowSize.height );
+    if ( error == Input::InputPlaybackError::NONE )
+    {
+        Console::printfn( LOCALE_STR( "LOG_KERNEL_INPUT_PLAYBACK_STARTED" ), _simulationTick, _inputPlayer.script()._ops.size(), _inputPlayer.script()._durationTicks );
+
+        const bool wasDelivering = std::exchange( _deliveringScriptedInput, true );
+        _deviceInputGate.releaseHeld( *this, &_platformContext.mainWindow() );
+        _deliveringScriptedInput = wasDelivering;
+    }
+    return error;
+}
+
+void Kernel::stopInputPlayback()
+{
+    if ( !_inputPlayer.isRunning() )
+    {
+        return;
+    }
+
+    // May run from a callback of an event the player is delivering
+    const bool wasDelivering = std::exchange( _deliveringScriptedInput, true );
+    _inputPlayer.stop( *this, &_platformContext.mainWindow() );
+    _deliveringScriptedInput = wasDelivering;
+    Console::printfn( LOCALE_STR( "LOG_KERNEL_INPUT_PLAYBACK_STOPPED" ), _simulationTick );
+}
+
+void Kernel::updateInputPlayback()
+{
+    if ( !_inputPlayer.isRunning() )
+    {
+        return;
+    }
+
+    const bool wasDelivering = std::exchange( _deliveringScriptedInput, true );
+    _inputPlayer.update( _simulationTick, *this, &_platformContext.mainWindow() );
+    _deliveringScriptedInput = wasDelivering;
+
+    if ( _inputPlayer.state() == Input::InputPlaybackState::FINISHED )
+    {
+        Console::printfn( LOCALE_STR( "LOG_KERNEL_INPUT_PLAYBACK_FINISHED" ), _simulationTick );
+    }
 }
 
 #pragma endregion

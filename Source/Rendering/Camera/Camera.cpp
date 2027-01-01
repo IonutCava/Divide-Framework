@@ -93,6 +93,16 @@ namespace Divide
                            (ndcMax.y - projection.m[3][1]) / projection.m[1][1] };
         }
 
+        /// Leaves the rectangle alone if the matrix swaps the axes, because then no rectangle can describe it
+        void UpdateOrthoRect( const CameraSnapshot& snapshot, float4& rectInOut ) noexcept
+        {
+            const mat4<F32>& projection = snapshot._projectionMatrix;
+            if ( projection.m[0][0] != 0.f && projection.m[1][1] != 0.f )
+            {
+                rectInOut = OrthoRectOf( snapshot );
+            }
+        }
+
         using CameraPool = eastl::list<CameraEntry>;
 
         std::array<Camera*, to_base( Camera::UtilityCamera::COUNT )> _utilityCameras;
@@ -420,6 +430,14 @@ namespace Divide
             // Nothing here can rebuild this matrix, and it already includes the snapshot's crop
             setProjection( snapshot._projectionMatrix, snapshot._zPlanes, snapshot._isOrthoCamera );
             _data._projectionCrop = snapshot._projectionCrop;
+            if ( orthoRect != nullptr )
+            {
+                _orthoRect = *orthoRect;
+            }
+            else if ( snapshot._isOrthoCamera )
+            {
+                UpdateOrthoRect( snapshot, _orthoRect );
+            }
         }
         else
         {
@@ -644,6 +662,10 @@ namespace Divide
         _data._hasCustomProjection = true;
         _projectionDirty           = false;
         _frustumDirty              = true;
+        if ( isOrtho )
+        {
+            UpdateOrthoRect( _data, _orthoRect );
+        }
 
         return _data._projectionMatrix;
     }

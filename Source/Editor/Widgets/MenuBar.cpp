@@ -10,6 +10,7 @@
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/DisplayManager.h"
 #include "Core/Headers/PlatformContext.h"
+#include "Core/Headers/RenderResolution.h"
 #include "Core/Headers/RenderSmokeTest.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 
@@ -1311,6 +1312,20 @@ namespace Divide
                     _context.sfx().setMusicEnabled( musicEnabled );
                 }
 
+                if ( ImGui::BeginMenu( LOCALE_TEXT( "EDITOR_MENU_PARALLAX" ) ) )
+                {
+                    const char* const names[] = { LOCALE_TEXT( "EDITOR_COMMON_OFF" ), LOCALE_TEXT( "EDITOR_MENU_PARALLAX_LOW" ), LOCALE_TEXT( "EDITOR_MENU_PARALLAX_HIGH" ) };
+                    for ( U8 tier = 0u; tier < std::size( names ); ++tier )
+                    {
+                        if ( ImGui::MenuItem( names[tier], nullptr, config.rendering.parallax.quality == tier ) )
+                        {
+                            _context.config().rendering.parallax.quality = tier;
+                            _context.config().changed( true );
+                        }
+                    }
+                    ImGui::EndMenu();
+                }
+
                 if ( ImGui::BeginMenu( LOCALE_TEXT( "EDITOR_MENU_MSAA" ) ) )
                 {
                     for ( U8 i = 0; 1 << i <= DisplayManager::MaxMSAASamples(); ++i )
@@ -1325,6 +1340,23 @@ namespace Divide
                             }
                         }
                     }
+                    ImGui::EndMenu();
+                }
+
+                if ( ImGui::BeginMenu( LOCALE_TEXT( "EDITOR_MENU_SPLIT_SCREEN" ) ) )
+                {
+                    U8& layout = _context.config().runtime.splitScreenLayout;
+                    const SplitScreenLayout current = SplitScreenLayoutFromSetting( layout );
+                    const auto entry = [this, &layout, current]( const char* label, const SplitScreenLayout choice )
+                    {
+                        if ( ImGui::MenuItem( label, "", current == choice ) )
+                        {
+                            layout = to_base( choice );
+                            _context.config().changed( true );
+                        }
+                    };
+                    entry( LOCALE_TEXT( "EDITOR_MENU_SPLIT_TOP_BOTTOM" ), SplitScreenLayout::TOP_BOTTOM );
+                    entry( LOCALE_TEXT( "EDITOR_MENU_SPLIT_SIDE_BY_SIDE" ), SplitScreenLayout::SIDE_BY_SIDE );
                     ImGui::EndMenu();
                 }
 
