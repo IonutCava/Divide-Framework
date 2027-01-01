@@ -28,7 +28,7 @@ void UpdateListener::handleFileAction([[maybe_unused]] const FW::WatchID watchid
         eastl::any_of(cbegin(_ignoredEndingCharacters),
                       cend(_ignoredEndingCharacters),
                       [filename](const char character) noexcept {
-                          return std::tolower(filename.back()) == std::tolower(character);
+                          return std::tolower(static_cast<U8>(filename.back())) == std::tolower(static_cast<U8>(character));
                       }))
     {
         return;
