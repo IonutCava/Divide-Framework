@@ -44,6 +44,9 @@ BEGIN_COMPONENT(Selection, ComponentType::SELECTION)
         void highlightChannel(U8 channel) noexcept;
         [[nodiscard]] U8 highlightChannel() const noexcept { return _highlightChannel; }
 
+        /// Shows or hides the widget of this node alone. A node without a SelectionComponent shows it while selected
+        static void RefreshSelectionWidget(const SceneGraphNode& node);
+
         [[nodiscard]] static U8 ActiveHighlightChannel(const SceneGraphNode& node);
         [[nodiscard]] static constexpr U8 PickHighlightChannel(const bool selected, const bool hovered, const U8 gameChannel) noexcept
         {

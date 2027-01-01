@@ -65,10 +65,12 @@ CloudShadowRows CloudShadowSchedule::next( const CloudShadowKey& key, const U64 
 {
     constexpr U32 STRIP_ROWS = Config::Sky::CLOUD_SHADOW_ROWS_PER_FRAME;
 
-    if ( !_drawn )
+    if ( !_drawn || _key._jumps != key._jumps )
     {
         _drawn = true;
         _key = key;
+        _nextStrip = 0u;
+        _staleStrips = 0u;
         _drawnWith.fill( key );
         return { ._first = 0u, ._count = Config::Sky::CLOUD_SHADOW_RESOLUTION };
     }

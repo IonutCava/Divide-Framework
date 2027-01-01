@@ -163,6 +163,7 @@ namespace OpenGL
 
 namespace Shaders
 {
+    constexpr size_t MAX_ACTIVE_GL_PRELINKS = 4u; ///< Debug view programs that the OpenGL driver links at once
     /// Shader cache variant folders kept per build type and backend: the one in use plus the most recently used others
     constexpr size_t MAX_CACHE_VARIANTS = 4u;
     /// A folder used more recently than this is never pruned, so another running instance keeps the folder it is using
@@ -399,6 +400,10 @@ namespace Terrain
     constexpr U32 PARALLEL_TRIANGLE_VERTEX_THRESHOLD = 32u * 1024u;
     /// Approximate vertices covered by each task when generating triangles in parallel
     constexpr U32 TRIANGLE_PARTITION_VERTICES = 8u * 1024u;
+    /// Texels per side of a terrain's ground colour map (RGBA8, 1 MiB at 512)
+    constexpr U16 GROUND_COLOUR_MAP_SIZE = 512u;
+    /// Texels per side of the coverage map handed to a terrain's coverage tint (R8, 256 KiB at 512)
+    constexpr U16 COVERAGE_TINT_MAP_SIZE = 512u;
     constexpr U16 LAYER_MAP_SIZE = 1024u; // texels per side
     /// Times a layer's texture repeats along each side of a terrain at a tile factor of one, whatever its resolution
     constexpr U16 TEXTURE_TILE_REPEATS = 512u;
@@ -1071,6 +1076,8 @@ namespace DayNight {
     /// The day/night cycle moves the sun in steps of this size, about a 25th of the sun's disc: too small to see, but large enough
     /// that a scene at real-time speed redraws its cached shadows only every 5 seconds
     constexpr F32 SUN_STEP_DEGREES = 0.02f;
+    constexpr D64 SECONDS_PER_DAY = 86400.0;
+    constexpr F32 CLOCK_JUMP_SECONDS = 60.f; ///< A clock set from outside that moves further than this in one update has jumped
 
     constexpr F32 SKY_LIGHT_SUN_STEP_DEGREES = 3.f;       ///< Sun movement between two sky light captures
     constexpr F32 SKY_LIGHT_LOW_SUN_STEP_DEGREES = 0.5f;  ///< The same, between the two altitudes below

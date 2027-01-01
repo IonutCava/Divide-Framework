@@ -354,7 +354,8 @@ void Kernel::updateLoopTiming()
         return;
     }
 
-    _timingData.update( elapsedUS, FIXED_UPDATE_RATE_US );
+    const U64 frameTimeUS = _platformContext.gfx().canRender() ? _frameClock.advance( elapsedUS ) : elapsedUS;
+    _timingData.update( frameTimeUS, FIXED_UPDATE_RATE_US );
 }
 
 void Kernel::onLoop()
@@ -838,7 +839,11 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
                 {
                     RenderSmokeTest::RecordTick( evt._time._game._deltaTimeUS == 0u );
                 }
-                if ( !fixedCaptureStep )
+                if ( fixedCaptureStep )
+                {
+                    _platformContext.sfx().advanceOfflineMix( evt._time._game._deltaTimeUS );
+                }
+                else
                 {
                     Attorney::GFXDeviceKernel::update( _platformContext.gfx(), evt._time._game._deltaTimeUS, evt._time._app._deltaTimeUS );
                 }
@@ -1532,6 +1537,10 @@ ErrorCode Kernel::initialize(const string& entryPoint)
     ResourceCache::Init(renderingAPI, _platformContext);
     Attorney::TextureKernel::UseTextureDDSCache( config.debug.cache.enabled && config.debug.cache.textureDDS );
 
+    if ( RenderSmokeTest::Enabled() )
+    {
+        RenderSmokeTest::ConfigureMaterialView();
+    }
     Camera::InitPool();
     initError = _platformContext.gfx().initRenderingAPI(_commandLine._argc, _commandLine._argv, renderingAPI);
 
