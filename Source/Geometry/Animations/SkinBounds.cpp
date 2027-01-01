@@ -39,11 +39,10 @@ namespace Divide::Animation
         } );
     }
 
-    SkinBoundsBuilder::SkinBoundsBuilder( const std::span<const mat4<F32>> inverseBind, const bool useDualQuaternions )
+    SkinBoundsBuilder::SkinBoundsBuilder( const std::span<const mat4<F32>> inverseBind )
         : _inverseBind( InvertibleOrIdentity( inverseBind ) )
         , _bind( Inverses( _inverseBind ) )
         , _joints( std::span<const mat4<F32>>{ _inverseBind.data(), _inverseBind.size() } )
-        , _useDualQuaternions( useDualQuaternions )
     {
         _unskinned.reset();
     }
@@ -62,8 +61,7 @@ namespace Divide::Animation
             return;
         }
 
-        // With no weights the shader's dual quaternion is the identity, but its blended matrix is zero
-        _unskinned.add( _useDualQuaternions ? position : VECTOR3_ZERO );
+        _unskinned.add( position );
     }
 
     void SkinBoundsBuilder::finish( const F32 padding, const std::span<const U64> hitTags, SkinBounds& boundsOut )

@@ -43,7 +43,7 @@ namespace Divide::Animation
     class SkinBoundsBuilder
     {
     public:
-        SkinBoundsBuilder( std::span<const mat4<F32>> inverseBind, bool useDualQuaternions );
+        explicit SkinBoundsBuilder( std::span<const mat4<F32>> inverseBind );
 
         void add( const float3& position, const vec4<U8>& boneIndices, const vec4<U8>& packedWeights ) noexcept;
         /// hitTags holds one tag per palette entry, or nothing to leave every hit volume untagged
@@ -55,7 +55,6 @@ namespace Divide::Animation
         vector<mat4<F32>> _bind;
         JointBoundsBuilder _joints;
         BoundingBox _unskinned{};
-        bool _useDualQuaternions{ false };
     };
 
     /// Mesh-space bounds of the pose in a skin palette, padding included

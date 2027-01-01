@@ -891,7 +891,7 @@ namespace Import
         }
 
         // Every level of detail draws with the same bounds
-        Animation::SkinBoundsBuilder builder( skeleton.inverseBind(), animator.useDualQuaternion() );
+        Animation::SkinBoundsBuilder builder( skeleton.inverseBind() );
         for ( const auto& triangles : subMeshData._triangles )
         {
             for ( const uint3& triangle : triangles )

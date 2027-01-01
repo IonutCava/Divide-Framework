@@ -64,7 +64,7 @@ void main()
 
     const uvec2 job = dvd_SkinningJobs[FIRST_JOB + gl_WorkGroupID.y];
     applyBoneTransforms(job.x);
-    // A vertex without bone weights ends up with no normal and no tangent, which cannot be packed
+    // A degenerate tangent frame cannot be packed.
     if (!(dot(dvd_Normal, dvd_Normal) > 0.f))
     {
         dvd_Normal = WORLD_Y_AXIS;
