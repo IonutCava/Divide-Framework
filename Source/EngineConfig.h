@@ -582,6 +582,14 @@ namespace EditorCamera
     constexpr F32 MIN_OVERVIEW_REACH = 50.f;
     constexpr F32 MAX_OVERVIEW_RADIUS = 250.f;
 
+    /// What the camera fields of the property window accept
+    constexpr F32 MIN_ASPECT_RATIO         = 0.1f;
+    constexpr F32 MAX_ASPECT_RATIO         = 10.f;
+    constexpr F32 MIN_VERTICAL_FOV_DEGREES = 1.f;
+    constexpr F32 MAX_VERTICAL_FOV_DEGREES = 179.f;
+    constexpr F32 MAX_FAR_PLANE            = 1.0e9f;
+    constexpr F32 MIN_CLIP_RANGE           = 0.01f; ///< Between the near and far plane
+
     constexpr F32 DEFAULT_SPEED = 8.f;
     constexpr F32 MIN_SPEED = 0.25f;
     constexpr F32 MAX_SPEED = 500.f;

@@ -37,7 +37,7 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, SCENE_DATA, std140) uniform dvd_SceneD
     vec4 dvd_cloudShadow;
     // Material preview: rgb - light of the sun, w - 1: lit by the scene, 0: by the studio
     vec4 dvd_previewLight;
-    // y - parallax quality, x,z,w - unused
+    // x - intensity of the sun's light, 0 once it has set, y - parallax quality, z,w - unused
     vec4 dvd_sunDetails;
     vec4 _padding[11];
 };
@@ -50,6 +50,7 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, SCENE_DATA, std140) uniform dvd_SceneD
 #define dvd_RenderTimeSeconds dvd_appData.w
 #define dvd_ParallaxQuality int(dvd_sunDetails.y)
 #define dvd_MaterialDebugFlag int(dvd_appData.z)
+#define dvd_sunIntensity dvd_sunDetails.x
 // -1 to 1. -1 = night, 1 = noon
 #define dvd_sunAltitude dvd_sunDirection.w
 #define dvd_sunAzimuth dvd_sunColour.w
