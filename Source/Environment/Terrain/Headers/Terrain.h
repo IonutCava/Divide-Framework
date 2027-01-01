@@ -50,6 +50,7 @@ T TER_COORD(T x, T y, T width) noexcept {
     return x + width * y;
 }
 
+class Texture;
 class Vegetation;
 class VertexBuffer;
 class TerrainChunk;
@@ -148,6 +149,32 @@ struct TerrainCollisionRawUpdate
 /// two running workers; the output is identical to the serial path. The calling thread must not hold locks that task work needs.
 [[nodiscard]] vector<uint3> GenerateTerrainTriangles( U16 width, U16 height, TaskPool* pool );
 
+/// The mean of tightly packed RGBA8 texels, per channel and as stored: the splat shader reads the albedo maps without
+/// decoding sRGB, with roughness in alpha.
+[[nodiscard]] FColour4 TerrainLayerAverage( std::span<const U8> rgba8 ) noexcept;
+
+/// One texel of a terrain's ground colour map: the average of every splat layer, weighted by its blend map channel the way
+/// terrainSplatting.frag weights the layers. blendWeights holds one colour per blend map; layerAverages holds the layers in
+/// blend map channel order, four per blend map. Layers without an average count as black and no weight at all gives black.
+[[nodiscard]] UColour4 TerrainGroundColourTexel( std::span<const FColour4> blendWeights, std::span<const FColour4> layerAverages ) noexcept;
+
+/// A colour the ground takes where a mask has coverage, fading in with distance from the viewer. The owner of the mask
+/// decides what it stands for.
+struct TerrainCoverageTint
+{
+    /// Coverage per texel from 0 to 255, row-major and laid over the terrain like its blend maps: _size * _size bytes
+    std::span<const U8> _coverage;
+    /// As the terrain's albedo maps store colour
+    FColour3 _colour{ 0.f, 0.f, 0.f };
+    const char* _label = nullptr; ///< What the editor calls the mask, from the language file
+    /// How much of the colour the ground takes at full coverage, 0 to 1
+    F32 _strength = 0.f;
+    U16 _size = 0u;
+};
+
+/// Decoded terrain maps, kept while the terrain loads so every reader of a file shares one decode
+struct TerrainMapImages;
+
 [[nodiscard]] U8 TerrainDominantLayer( std::span<const FColour4> blendWeights, std::span<const string> channelMaterials ) noexcept;
 
 [[nodiscard]] float2 TerrainMapCoordinates( float2 position, float2 centre, const vec2<U16>& size ) noexcept; // X and Z to 0..1
@@ -181,13 +208,6 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
            TESS_LEVELS,
            BLEND_MAP,
            COUNT
-       };
-
-       enum class ParallaxMode : U8
-       {
-           NONE = 0,
-           NORMAL,
-           OCCLUSION
        };
 
        enum class TextureUsageType : U8
@@ -224,6 +244,18 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
     [[nodiscard]] const vector<TerrainChunk*>& terrainChunks() const noexcept { return _terrainChunks; }
     [[nodiscard]] const TerrainDescriptor& descriptor() const noexcept { return _descriptor; }
 
+    /// The splatted surface at low resolution, for anything that has to match the ground: rgb = albedo as the terrain shades
+    /// it, a = roughness. A one-layer array stretched over getBounds() in X and Z, first texel at the minimum corner.
+    /// Invalid when the bake failed. The terrain owns it; take a reference to keep it.
+    [[nodiscard]] Handle<Texture> groundColourMap() const noexcept { return _groundColourMap; }
+
+    /// Sets the terrain's coverage tint. Call while the terrain loads, before a node uses its material.
+    /// Returns false, and leaves the ground untinted, when the mask cannot be used.
+    [[nodiscard]] bool coverageTint( const TerrainCoverageTint& tint );
+    /// Viewer distances, across the ground, at which the coverage tint starts and at which it is complete.
+    /// The tint stays off until this is called. Safe to call from any thread.
+    void coverageTintFade( F32 startDistance, F32 endDistance ) noexcept;
+
     [[nodiscard]] U8 dominantLayer( F32 x, F32 z ) const noexcept; // index into layerNames(), needs layerLookup
     [[nodiscard]] std::span<const string> layerNames() const noexcept { return _layerNames; }
 
@@ -251,14 +283,22 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
 
      void onEditorChange(std::string_view field);
 
-     void createVegetation( PlatformContext& context );
-     void bakeLayerMap( PlatformContext& context, std::span<const string> blendMaps );
+     /// The terrain's name, with the editor's reload count, so a reloaded terrain shares no resource with the one it replaces
+     [[nodiscard]] string uniqueName() const;
+     void createVegetation( PlatformContext& context, TerrainMapImages& maps );
+     /// Bakes the ground colour map from the blend maps and the average of each layer's albedo. Logs and leaves the map
+     /// invalid on failure.
+     void bakeGroundColourMap( PlatformContext& context,
+                               TerrainMapImages& maps,
+                               std::span<const string> blendMaps,
+                               std::span<const string> channelMaterials );
+     void bakeLayerMap( PlatformContext& context, TerrainMapImages& maps, std::span<const string> blendMaps );
      void addVegetationNodes( SceneGraphNode* sgn );
 
      void clearGeometryRejection(SceneGraphNode& node);
      void clearLoadedGeometryRejection();
 
-     [[nodiscard]] bool loadResources( PlatformContext& context );
+     [[nodiscard]] bool loadResources( PlatformContext& context, TerrainMapImages& maps );
 
      PROPERTY_R(TessellationParams, tessParams);
 
@@ -296,6 +336,11 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
     /// the vegetation is created on the asset loader.
     mutable Mutex _vegetationLock;
     Handle<Vegetation> _vegetation = INVALID_HANDLE<Vegetation>;
+    Handle<Texture> _groundColourMap = INVALID_HANDLE<Texture>;
+    /// rgb: the coverage tint's colour. a: its strength, 0 while no tint is set.
+    FColour4 _coverageTint{ 0.f, 0.f, 0.f, 0.f };
+    std::atomic<F32> _coverageTintStart{ F32_MAX };
+    std::atomic<F32> _coverageTintEnd{ F32_MAX };
     /// Vegetation settings from the node XML, applied when the vegetation is created. See VegetationSavedSettings().
     XML::Document _savedVegetationSettings;
     vector<string> _layerNames;

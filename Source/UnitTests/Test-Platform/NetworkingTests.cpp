@@ -762,6 +762,34 @@ namespace Divide::Networking
         CHECK(client.disconnectTimedOut());
     }
 
+    TEST_CASE("A failed connection does not count as connected", "[networking_tests]")
+    {
+        struct FailedClient final : Client
+        {
+            [[nodiscard]] bool disconnectTimedOut() const
+            {
+                return _disconnectTimedOut;
+            }
+        };
+
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        // Nothing can listen on port 0
+        FailedClient client;
+        REQUIRE(client.connect(LocalHostAddress, 0u));
+
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 30 };
+        while (client.isConnected() && std::chrono::steady_clock::now() < deadline)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+        }
+        CHECK_FALSE(client.isConnected());
+
+        client.disconnect();
+        CHECK_FALSE(client.disconnectTimedOut());
+    }
+
     TEST_CASE("Server shutdown closes accepted connections gracefully", "[networking_tests]")
     {
         platformInitRunListener::PlatformInit();
