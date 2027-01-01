@@ -220,7 +220,15 @@ void ECSManager::onSimulationBegin()
     }
 }
 
-void ECSManager::onSimulationReset()
+void ECSManager::resetAnimationPlayback()
+{
+    if ( AnimationSystem* animation = _ecsEngine.GetSystemManager()->GetSystem<AnimationSystem>() )
+    {
+        animation->onSimulationReset();
+    }
+}
+
+void ECSManager::resetPhysics()
 {
     if ( RigidBodySystem* rigidBodies = _ecsEngine.GetSystemManager()->GetSystem<RigidBodySystem>() )
     {
@@ -229,10 +237,6 @@ void ECSManager::onSimulationReset()
     if ( CharacterControllerSystem* characters = _ecsEngine.GetSystemManager()->GetSystem<CharacterControllerSystem>() )
     {
         characters->onSimulationReset();
-    }
-    if ( AnimationSystem* animation = _ecsEngine.GetSystemManager()->GetSystem<AnimationSystem>() )
-    {
-        animation->onSimulationReset();
     }
 }
 
