@@ -2544,6 +2544,11 @@ namespace Divide
         sceneRuntimeUS( sceneRuntimeUS() + deltaTimeUS );
 
         _lightPool->onSimulationTick();
+        // Before game logic, so the sounds it starts are placed around the current view
+        if ( const Camera* camera = playerCamera( to_U8( 0u ) ) )
+        {
+            _context.sfx().setListener( camera->viewMatrix() );
+        }
         updateSceneStateInternal( deltaTimeUS );
         if ( physicsToolsAvailable() )
         {
@@ -2909,6 +2914,10 @@ namespace Divide
             if ( _context.editor().inEditMode() )
             {
                 query._eligibility = PickEligibility::EDITOR;
+                if ( DecalSystem* decals = _sceneGraph->GetECSEngine().GetSystemManager()->GetSystem<DecalSystem>() )
+                {
+                    query._editorBoxes = decals->editorPickBoxes();
+                }
             }
         }
         return query;
