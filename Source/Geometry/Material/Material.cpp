@@ -4,6 +4,7 @@
 #include "Rendering/RenderPass/Headers/PassFeatures.h"
 #include "Headers/LegacyMaterialConversion.h"
 #include "Headers/ShaderComputeQueue.h"
+#include "Headers/SurfaceHeight.h"
 
 #include "Managers/Headers/ProjectManager.h"
 #include "Platform/Video/Headers/GFXDevice.h"
@@ -830,8 +831,19 @@ namespace Divide
         }
     }
 
+    bool Material::isSurfaceHeight( const TextureSlot textureUsageSlot ) const noexcept
+    {
+        const BumpMethod bump = properties().bumpMethod();
+        return textureUsageSlot == TextureSlot::HEIGHTMAP && ( bump == BumpMethod::PARALLAX || bump == BumpMethod::PARALLAX_OCCLUSION );
+    }
+
     TextureDescriptor Material::textureDescriptor( const TextureSlot textureUsageSlot, const bool srgb ) const
     {
+        if ( isSurfaceHeight( textureUsageSlot ) )
+        {
+            return SurfaceHeightDescriptor();
+        }
+
         const bool alphaIsOpacity = textureUsageSlot == TextureSlot::UNIT0 ||
                                     textureUsageSlot == TextureSlot::UNIT1 ||
                                     textureUsageSlot == TextureSlot::OPACITY;
@@ -1641,6 +1653,10 @@ namespace Divide
              UsesStandardMaterialStages( shaderDescriptor ) )
         {
             shaderDescriptor._globalDefines.emplace_back( "MESH_POM", true );
+            if ( !isPrePass && properties().parallaxSelfShadow() )
+            {
+                shaderDescriptor._globalDefines.emplace_back( "SURFACE_RELIEF_SHADOW", true );
+            }
         }
         appendTextureShaderDefines( shaderDescriptor, isPrePass, isShadowPass );
     }
@@ -2868,7 +2884,7 @@ namespace Divide
                     const bool wasSRGB = srgb;
 
                     op = TypeUtil::StringToTextureOperation( textureNode.child( "usage" ).textOr( TypeUtil::TextureOperationToString( op ) ) );
-                    srgb = textureNode.child("srgb").value<bool>(srgb);
+                    srgb = !isSurfaceHeight( usage ) && textureNode.child( "srgb" ).value<bool>( srgb );
 
                     const Handle<Texture> crtTex = _textures[to_base( usage )]._ptr;
                     const TextureDescriptor wanted = textureDescriptor( usage, srgb );
@@ -2877,12 +2893,17 @@ namespace Divide
                     {
                         return !options._alphaChannelTransparency || !wantedOptions._alphaChannelTransparency || options._alphaCutoff == wantedOptions._alphaCutoff;
                     };
+                    const auto fitsFormat = [&wantedOptions = wanted._textureOptions, usage]( const auto& options )
+                    {
+                        return usage != TextureSlot::HEIGHTMAP || options._outputFormat == wantedOptions._outputFormat;
+                    };
                     // Saved entries load as 2D arrays, so they cannot replace a cube or volume that code has set
                     if ( crtTex != INVALID_HANDLE<Texture> &&
                          ( Get(crtTex)->descriptor()._texType != TextureType::TEXTURE_2D_ARRAY ||
                            ( srgb == wasSRGB &&
                              (Get(crtTex)->assetLocation() / Get(crtTex)->assetName()) == (texPath / texName) &&
-                             fitsCutoff( Get(crtTex)->descriptor()._textureOptions ) ) ) )
+                             fitsCutoff( Get(crtTex)->descriptor()._textureOptions ) &&
+                             fitsFormat( Get(crtTex)->descriptor()._textureOptions ) ) ) )
                     {
                         if ( useInGeometryPasses != _textures[to_base( usage )]._useInGeometryPasses )
                         {

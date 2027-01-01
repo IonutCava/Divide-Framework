@@ -614,6 +614,7 @@ set( PHYSICS_SOURCE_HEADERS Physics/Headers/CollisionGeometry.h
                             Physics/Headers/PhysicsCharacter.h
                             Physics/Headers/PhysicsCharacterSettings.h
                             Physics/Headers/PhysicsCharacterState.h
+                            Physics/Headers/PhysicsRagdoll.h
                             Physics/Headers/PhysicsSceneSettings.h
                             Physics/Headers/PhysicsFluidSettings.h
                             Physics/Headers/PXDevice.h
@@ -623,6 +624,7 @@ set( PHYSICS_SOURCE Physics/PhysicsAPIWrapper.cpp
                     Physics/PhysicsAsset.cpp
                     Physics/PhysicsCharacter.cpp
                     Physics/PhysicsCharacterSettings.cpp
+                    Physics/PhysicsRagdoll.cpp
                     Physics/PhysicsSceneSettings.cpp
                     Physics/PhysicsFluidSettings.cpp
                     Physics/PXDevice.cpp
@@ -637,12 +639,14 @@ set ( PHYSICS_NONE_SOURCE_HEADERS Physics/None/Headers/None.h
 
 set ( JOLT_SOURCE Physics/Jolt/Jolt.cpp
                   Physics/Jolt/JoltFluidVolumes.cpp
+                  Physics/Jolt/JoltRagdoll.cpp
                   Physics/Jolt/JoltTestBodies.cpp
 )
 
 set ( JOLT_SOURCE_HEADERS Physics/Jolt/Headers/Jolt.h
                           Physics/Jolt/Headers/JoltFluidVolumes.h
                           Physics/Jolt/Headers/JoltLayers.h
+                          Physics/Jolt/Headers/JoltRagdoll.h
                           Physics/Jolt/Headers/JoltTestBodies.h
 )
 
@@ -1072,12 +1076,14 @@ set ( SCRIPTING_SOURCE_HEADERS Scripting/Headers/GameScript.h
                                Scripting/Headers/Script.inl
                                Scripting/Headers/SceneScript.h
                                Scripting/Headers/SceneScriptBindings.h
+                               Scripting/Headers/SceneSounds.h
 )
 
 set( SCRIPTING_SOURCE Scripting/GameScript.cpp
                       Scripting/Script.cpp
                       Scripting/SceneScript.cpp
                       Scripting/SceneScriptBindings.cpp
+                      Scripting/SceneSounds.cpp
 )
 
 set ( UTILITY_SOURCE_HEADERS Utility/Headers/Colours.h
@@ -1194,6 +1200,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ParticleTests.cpp
                         UnitTests/Test-Engine/ParticleAuthoringTests.cpp
                         UnitTests/Test-Engine/PhysicsNonBlockingTests.cpp
+                        UnitTests/Test-Engine/PhysicsRagdollTests.cpp
                         UnitTests/Test-Engine/PhysicsTests.cpp
                         UnitTests/Test-Engine/PlanarTargetsTests.cpp
                         UnitTests/Test-Engine/SelectionPickingTests.cpp
