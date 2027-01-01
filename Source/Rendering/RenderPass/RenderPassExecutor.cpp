@@ -434,8 +434,6 @@ namespace Divide
 
     void RenderPassExecutor::OnStartup( GFXDevice& gfx )
     {
-        Material::OnStartup();
-
         constexpr size_t initialSlotCount = Config::NodeCapacity::INITIAL_NODE_CAPACITY;
         s_indirectionBuffer._data._gpuData.resize(initialSlotCount);
         s_indirectionBuffer._data._freeList.resize(initialSlotCount, true);
