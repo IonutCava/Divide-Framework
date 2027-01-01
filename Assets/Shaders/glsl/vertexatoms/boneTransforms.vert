@@ -108,6 +108,11 @@ vec4 transformDualQuat(in vec4 vector, in DualQuaternion[4] quats)
 
 void applyBoneTransforms(in uint animationOffset) 
 {
+    // Unweighted vertices stay in mesh space, including their normal and tangent frame.
+    if (all(equal(dvd_BoneWeight, vec4(0.f))))
+    {
+        return;
+    }
     const transform_t transformMatrix[4] = GET_BONE_TRANSFORMS(animationOffset);
 
     dvd_Vertex = TRANSFORM_VECTOR(dvd_Vertex, transformMatrix);
@@ -144,6 +149,10 @@ void applyBoneTransforms(in uint animationOffset)
 #if defined(HAS_VELOCITY)
 vec4 applyBoneTransforms(in vec4 vector, in uint animationOffset)
 {
+    if (all(equal(dvd_BoneWeight, vec4(0.f))))
+    {
+        return vector;
+    }
     return TRANSFORM_VECTOR(vector, GET_BONE_TRANSFORMS(animationOffset));
 }
 #endif //HAS_VELOCITY

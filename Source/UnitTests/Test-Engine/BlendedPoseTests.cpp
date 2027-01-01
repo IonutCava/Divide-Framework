@@ -398,7 +398,7 @@ namespace Divide
         BlendFixture fixture{};
         const size_t entryCount = fixture.skeleton().paletteSize();
 
-        SkinBoundsBuilder builder( fixture.skeleton().inverseBind(), false );
+        SkinBoundsBuilder builder( fixture.skeleton().inverseBind() );
         for ( size_t v = 0u; v < fixture._positions.size(); ++v )
         {
             builder.add( fixture._positions[v], fixture._boneIndices[v], fixture._boneWeights[v] );
