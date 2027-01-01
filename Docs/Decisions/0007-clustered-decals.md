@@ -18,7 +18,7 @@ Describe each definition in its own descriptor under `Assets/Decals/`, shared by
 
 Project boxes along [local −Z](0001-world-conventions.md) in forward colour passes. Blend lower priorities first, oldest first within a priority. Use texture arrays for portability across both backends. Set receiver masks per material and require skinned surfaces to opt in. Give the solid parts of trees and undergrowth a layer of their own, so only definitions that name it reach them. Keep leaves, grass, water, particles and sky out of decal shading.
 
-Keep transient slots in a fixed ring. Reuse holes before evicting the oldest transient decal and preserve authored placements. Use the same game clock for fixed-step expiry and shader fading.
+Keep transient slots in a fixed ring. Reuse holes before evicting the oldest transient decal and preserve authored placements. Use the same game clock for fixed-step expiry and shader fading. A [simulation reset](0020-simulation-reset.md) removes every transient decal.
 
 Give each producer a fixed buffer selected by its stable requester key. Drain in key order and insertion order after transforms settle on each fixed tick. Reject overflow within that producer so worker scheduling cannot change which requests survive. Attached placements use node-local coordinates and expire with their owner. Node identifiers serve only to resolve ownership.
 

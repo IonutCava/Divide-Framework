@@ -130,7 +130,7 @@ void TestDecals::tickImpacts()
                   store.liveCount() == _authoredCount + 3u && store.evictedCount() == 0u )
         {
             _probeOwner = -1;
-            Console::printfn( "TestDecals: verified three scripted impacts and removal of the destroyed owner's decal" );
+            Console::printfn( LOCALE_STR( "LOG_SCENE_TESTDECALS_SPAWN_CHECK_PASSED" ) );
             RenderSmokeTest::EndSceneCheck();
         }
         else if ( _checkStep > 24u )

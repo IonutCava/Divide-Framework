@@ -487,6 +487,7 @@ namespace Divide
         }
 
         _physicsPlayTools->onSimulationReset();
+        _decalPool->resetTransients();
         _sceneGraph->restoreSimulationNodes();
 
         // Scripts can cache the restored pose, so restore before their hook and again after it
