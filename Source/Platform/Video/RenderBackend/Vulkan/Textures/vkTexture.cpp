@@ -10,6 +10,7 @@
 #include "Platform/Video/RenderBackend/Vulkan/Headers/VKWrapper.h"
 #include "Platform/Video/RenderBackend/Vulkan/Buffers/Headers/vkBufferImpl.h" //For staging buffers
 
+#include <glm/gtc/color_space.hpp>
 #include <glm/gtc/packing.hpp>
 
 namespace Divide
@@ -76,104 +77,84 @@ namespace Divide
             return ret;
         }
 
-        enum class CopyTextureType : U8
+        struct CopyImage
         {
-            COLOUR = 0,
-            DEPTH,
-            GENERAL
+            vkTexture::NamedVKImage _namedImage{};
+            VkImageAspectFlags _aspect{ 0u };
+            bool _is3D{ false };
+            bool _usesDepthSliceBarriers{ false };
         };
 
-        void CopyInternal( VkCommandBuffer cmdBuffer, vkTexture::NamedVKImage source, const VkImageAspectFlags sourceAspect, const CopyTextureType sourceType, vkTexture::NamedVKImage destination, const VkImageAspectFlags destinationAspect, const CopyTextureType destinationType, const CopyTexParams& params )
+        void CopyInternal( VkCommandBuffer cmdBuffer, const CopyImage& source, const CopyImage& destination, const CopyTexParams& params )
         {
             PROFILE_VK_EVENT_AUTO_AND_CONTEXT( cmdBuffer );
 
+            const U32 layerCount = params._layerRange.count == ALL_LAYERS ? VK_REMAINING_ARRAY_LAYERS : params._layerRange.count;
+            const VkImageSubresourceRange sourceRange{ source._aspect, params._sourceMipLevel, 1u, params._layerRange.offset, layerCount };
+            const VkImageSubresourceRange destinationRange{ destination._aspect, params._targetMipLevel, 1u, params._layerRange.offset, layerCount };
+
+            VkImageCopy region{};
+            region.srcSubresource = vkTexture::TransferSubresource( sourceRange, source._is3D );
+            region.dstSubresource = vkTexture::TransferSubresource( destinationRange, destination._is3D );
+            region.srcOffset      = { to_I32( params._sourceCoords.x ), to_I32( params._sourceCoords.y ), params._depthRange.offset };
+            region.dstOffset      = { to_I32( params._targetCoords.x ), to_I32( params._targetCoords.y ), 0 };
+            region.extent         = { params._dimensions.width, params._dimensions.height, params._depthRange.count };
+
+            const VkImageSubresourceRange sourceBarrier = vkTexture::CopyBarrierRange( region.srcSubresource,
+                                                                                       source._is3D,
+                                                                                       source._usesDepthSliceBarriers,
+                                                                                       to_U32( region.srcOffset.z ),
+                                                                                       region.extent.depth );
+            const VkImageSubresourceRange destinationBarrier = vkTexture::CopyBarrierRange( region.dstSubresource,
+                                                                                            destination._is3D,
+                                                                                            destination._usesDepthSliceBarriers,
+                                                                                            to_U32( region.dstOffset.z ),
+                                                                                            region.extent.depth );
+
             VkDependencyInfo dependencyInfo = vk::dependencyInfo();
-            dependencyInfo.imageMemoryBarrierCount = 2u;
-
             std::array<VkImageMemoryBarrier2, 2> imageBarriers{};
-
-            const VkImageSubresourceRange subResourceRangeSrc = {
-                .aspectMask = sourceAspect,
-                .baseMipLevel = params._sourceMipLevel,
-                .levelCount = 1u,
-                .baseArrayLayer = params._layerRange.offset,
-                .layerCount = params._layerRange.count == ALL_LAYERS ? VK_REMAINING_ARRAY_LAYERS : params._layerRange.count
-            };
-
-            const VkImageSubresourceRange subResourceRangeDst = {
-                .aspectMask = destinationAspect,
-                .baseMipLevel = params._targetMipLevel,
-                .levelCount = 1u,
-                .baseArrayLayer = params._layerRange.offset,
-                .layerCount = params._layerRange.count == ALL_LAYERS ? VK_REMAINING_ARRAY_LAYERS : params._layerRange.count
-            };
+            dependencyInfo.imageMemoryBarrierCount = to_U32( imageBarriers.size() );
+            dependencyInfo.pImageMemoryBarriers   = imageBarriers.data();
 
             vkTexture::TransitionTexture(
-                sourceType == CopyTextureType::GENERAL ? vkTexture::TransitionType::SHADER_READ_WRITE_TO_COPY_READ : vkTexture::TransitionType::SHADER_READ_TO_COPY_READ,
-                subResourceRangeSrc,
-                source,
+                vkTexture::TransitionType::SHADER_READ_TO_COPY_READ,
+                sourceBarrier,
+                source._namedImage,
                 imageBarriers[0]
             );
 
             vkTexture::TransitionTexture(
-                destinationType == CopyTextureType::GENERAL ? vkTexture::TransitionType::SHADER_READ_WRITE_TO_COPY_WRITE : vkTexture::TransitionType::SHADER_READ_TO_COPY_WRITE,
-                subResourceRangeDst,
-                destination,
+                vkTexture::TransitionType::SHADER_READ_TO_COPY_WRITE,
+                destinationBarrier,
+                destination._namedImage,
                 imageBarriers[1]
             );
 
-            dependencyInfo.pImageMemoryBarriers = imageBarriers.data();
-            vkTexture::FlushPipelineBarriers(cmdBuffer, dependencyInfo);
-
-            //ToDo: z and layer range need better handling for 3D textures and cubemaps!
-            VkImageCopy region{};
-            region.srcSubresource = 
-            {
-              .aspectMask     = subResourceRangeSrc.aspectMask,
-              .mipLevel       = subResourceRangeSrc.baseMipLevel,
-              .baseArrayLayer = subResourceRangeSrc.baseArrayLayer,
-              .layerCount     = subResourceRangeSrc.layerCount
-            };
-            region.srcOffset.x = params._sourceCoords.x;
-            region.srcOffset.y = params._sourceCoords.y;
-            region.srcOffset.z = params._depthRange.offset;
-            region.dstSubresource =
-            {
-              .aspectMask = subResourceRangeDst.aspectMask,
-              .mipLevel = subResourceRangeDst.baseMipLevel,
-              .baseArrayLayer = subResourceRangeDst.baseArrayLayer,
-              .layerCount = subResourceRangeDst.layerCount
-            };
-            region.dstOffset.x = params._targetCoords.x;
-            region.dstOffset.y = params._targetCoords.y;
-            region.dstOffset.z = 0;
-            region.extent.width = params._dimensions.width;
-            region.extent.height = params._dimensions.height;
-            region.extent.depth = params._depthRange.count;
+            vkTexture::FlushPipelineBarriers( cmdBuffer, dependencyInfo );
 
             VK_PROFILE( vkCmdCopyImage, cmdBuffer,
-                                        source._image,
+                                        source._namedImage._image,
                                         VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                                        destination._image,
+                                        destination._namedImage._image,
                                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                                        1,
+                                        1u,
                                         &region );
 
             vkTexture::TransitionTexture(
-                sourceType == CopyTextureType::GENERAL ? vkTexture::TransitionType::COPY_READ_TO_SHADER_READ_WRITE : vkTexture::TransitionType::COPY_READ_TO_SHADER_READ,
-                subResourceRangeSrc,
-                source,
+                vkTexture::TransitionType::COPY_READ_TO_SHADER_READ,
+                sourceBarrier,
+                source._namedImage,
                 imageBarriers[0]
             );
+
             vkTexture::TransitionTexture(
-                sourceType == CopyTextureType::GENERAL ? vkTexture::TransitionType::COPY_WRITE_TO_SHADER_READ_WRITE : vkTexture::TransitionType::COPY_WRITE_TO_SHADER_READ,
-                subResourceRangeDst,
-                destination,
+                vkTexture::TransitionType::COPY_WRITE_TO_SHADER_READ,
+                destinationBarrier,
+                destination._namedImage,
                 imageBarriers[1]
             );
 
-            dependencyInfo.pImageMemoryBarriers = imageBarriers.data();
-            vkTexture::FlushPipelineBarriers(cmdBuffer, dependencyInfo);
+            vkTexture::FlushPipelineBarriers( cmdBuffer, dependencyInfo );
         }
     }
 
@@ -262,7 +243,7 @@ namespace Divide
 
         if constexpr (ENABLED_DEBUG_PRINTING)
         {
-            Console::d_errorfn("vkTexture::generateMipmaps [ {} ]!", resourceName().c_str());
+            Console::d_errorfn(LOCALE_STR( "ERROR_VK_VKTEXTURE_GENERATEMIPMAPS" ), resourceName().c_str());
         }
 
         const Configuration& config = _context.context().config();
@@ -313,16 +294,12 @@ namespace Divide
             .baseArrayLayer = baseLayer,
             .layerCount = layerCount == ALL_LAYERS ? VK_REMAINING_ARRAY_LAYERS : layerCount
         };
-        // prepareTextureData creates every 3D image 2D-array compatible
-        const bool barriersNameDepthSlices = vkType() == VK_IMAGE_TYPE_3D && VK_API::GetStateTracker().supportsMaintenance9();
+        const bool barriersNameDepthSlices = usesDepthSliceBarriers();
+        const bool is3D = vkType() == VK_IMAGE_TYPE_3D;
 
         VkImageBlit image_blit{};
-        image_blit.srcSubresource.aspectMask = GetAspectFlags( _descriptor );
-        image_blit.srcSubresource.baseArrayLayer = baseLayer;
-        image_blit.srcSubresource.layerCount = layerCount == ALL_LAYERS ? VK_REMAINING_ARRAY_LAYERS : layerCount;
-        image_blit.dstSubresource.aspectMask = image_blit.srcSubresource.aspectMask;
-        image_blit.dstSubresource.baseArrayLayer = baseLayer;
-        image_blit.dstSubresource.layerCount = layerCount == ALL_LAYERS ? VK_REMAINING_ARRAY_LAYERS : layerCount;
+        image_blit.srcSubresource = TransferSubresource( layerRange, is3D );
+        image_blit.dstSubresource = image_blit.srcSubresource;
 
         for ( U16 m = baseLevel + 1u; m < mipCount(); ++m )
         {
@@ -335,7 +312,7 @@ namespace Divide
             image_blit.srcSubresource.mipLevel = m - 1u;
             image_blit.srcOffsets[1].x = mipWidthSrc > 1 ? mipWidthSrc : 1;
             image_blit.srcOffsets[1].y = mipHeightSrc > 1 ? mipHeightSrc : 1;
-            image_blit.srcOffsets[1].z = std::max( 1, to_I32( _depth ) >> (m - 1u) );
+            image_blit.srcOffsets[1].z = to_I32( MipDimension( _depth, m - 1u ) );
 
             // Destination
             const int32_t mipWidthDst = int32_t( _width >> m );
@@ -344,7 +321,7 @@ namespace Divide
             image_blit.dstSubresource.mipLevel = m;
             image_blit.dstOffsets[1].x = mipWidthDst > 1 ? mipWidthDst : 1;
             image_blit.dstOffsets[1].y = mipHeightDst > 1 ? mipHeightDst : 1;
-            image_blit.dstOffsets[1].z = std::max( 1, to_I32( _depth ) >> m );
+            image_blit.dstOffsets[1].z = to_I32( MipDimension( _depth, m ) );
 
             const VkImageSubresourceRange subResourceRange = MipBarrierRange( layerRange, m, barriersNameDepthSlices, _depth );
 
@@ -392,7 +369,7 @@ namespace Divide
 
         if constexpr (ENABLED_DEBUG_PRINTING)
         {
-            Console::d_errorfn("vkTexture::prepareTextureData [ {} ] Immutable [ {} ]!", resourceName().c_str(), makeImmutable );
+            Console::d_errorfn(LOCALE_STR( "ERROR_VK_VKTEXTURE_PREPARETEXTUREDATA_IMMUTABLE" ), resourceName().c_str(), makeImmutable );
         }
 
         ImageUsage ret = Texture::prepareTextureData( dimensions, layers, makeImmutable, suppliedMipCount );
@@ -557,28 +534,31 @@ namespace Divide
             PROFILE_VK_EVENT_AUTO_AND_CONTEXT( cmdBuffer );
 
             const bool is3D = Is3DTexture( _descriptor._texType );
-            const VkImageSubresourceRange region
+            const VkImageSubresourceRange layers
             {
-                .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-                .baseMipLevel = targetMip,
-                .levelCount = 1u,
-                .baseArrayLayer = is3D ? 0u : U32( offset.z ),
-                .layerCount = is3D ? 1u : U32( dimensions.z )
+                .aspectMask     = VK_IMAGE_ASPECT_COLOR_BIT,
+                .baseMipLevel   = targetMip,
+                .levelCount     = 1u,
+                .baseArrayLayer = offset.z,
+                .layerCount     = dimensions.z
             };
-            const NamedVKImage namedImage{ image()->_image, resourceName().c_str(), false };
-            FlushPipelineBarrier( cmdBuffer, TransitionType::SHADER_READ_TO_COPY_WRITE, region, namedImage );
 
             VkBufferImageCopy copyRegion{};
-            copyRegion.imageSubresource.aspectMask = region.aspectMask;
-            copyRegion.imageSubresource.mipLevel = targetMip;
-            copyRegion.imageSubresource.baseArrayLayer = region.baseArrayLayer;
-            copyRegion.imageSubresource.layerCount = region.layerCount;
-            copyRegion.imageOffset = { I32( offset.x ), I32( offset.y ), is3D ? I32( offset.z ) : 0 };
-            copyRegion.imageExtent = { U32( dimensions.x ), U32( dimensions.y ), is3D ? U32( dimensions.z ) : 1u };
+            copyRegion.imageSubresource = TransferSubresource( layers, is3D );
+            copyRegion.imageOffset      = { to_I32( offset.x ), to_I32( offset.y ), is3D ? to_I32( offset.z ) : 0 };
+            copyRegion.imageExtent      = { dimensions.x, dimensions.y, is3D ? to_U32( dimensions.z ) : 1u };
+
+            const VkImageSubresourceRange barrierRange = CopyBarrierRange( copyRegion.imageSubresource,
+                                                                          is3D,
+                                                                          usesDepthSliceBarriers(),
+                                                                          offset.z,
+                                                                          dimensions.z );
+            const NamedVKImage namedImage{ image()->_image, resourceName().c_str(), false };
+            FlushPipelineBarrier( cmdBuffer, TransitionType::SHADER_READ_TO_COPY_WRITE, barrierRange, namedImage );
             VK_PROFILE( vkCmdCopyBufferToImage, cmdBuffer, stagingBuffer->_buffer, _image->_image,
                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1u, &copyRegion );
 
-            FlushPipelineBarrier( cmdBuffer, TransitionType::COPY_WRITE_TO_SHADER_READ, region, namedImage );
+            FlushPipelineBarrier( cmdBuffer, TransitionType::COPY_WRITE_TO_SHADER_READ, barrierRange, namedImage );
         }, "vkTexture::replaceData" );
     }
 
@@ -593,7 +573,7 @@ namespace Divide
 
         if constexpr (ENABLED_DEBUG_PRINTING)
         {
-            Console::d_errorfn("vkTexture::loadDataInternal: [ {} ]!", resourceName().c_str());
+            Console::d_errorfn(LOCALE_STR( "ERROR_VK_VKTEXTURE_LOADDATAINTERNAL" ), resourceName().c_str());
         }
 
         DIVIDE_ASSERT(targetMip == ALL_MIPS || targetMip < mipCount());
@@ -656,11 +636,11 @@ namespace Divide
         {
             if ( size < totalSizeTarget )
             {
-                DIVIDE_ASSERT(false, Util::StringFormat("vkTexture::loadDataInternal: provided data size (%zu) is smaller than expected totalSizeTarget (%zu) for '%s' - treating as partial data", size, totalSizeTarget, resourceName().c_str()));
+                DIVIDE_ASSERT(false, Util::StringFormat("vkTexture::loadDataInternal: provided data size ({}) is smaller than expected totalSizeTarget ({}) for '{}' - treating as partial data", size, totalSizeTarget, resourceName().c_str()));
             }
             else if ( size > totalSizeTarget )
             {
-                DIVIDE_ASSERT(false, Util::StringFormat("vkTexture::loadDataInternal: provided data size (%zu) is larger than expected totalSizeTarget (%zu) for '%s' - extra bytes will be ignored", size, totalSizeTarget, resourceName().c_str()));
+                DIVIDE_ASSERT(false, Util::StringFormat("vkTexture::loadDataInternal: provided data size ({}) is larger than expected totalSizeTarget ({}) for '{}' - extra bytes will be ignored", size, totalSizeTarget, resourceName().c_str()));
             }
         }
 
@@ -685,7 +665,7 @@ namespace Divide
 
                 if constexpr (ENABLED_DEBUG_PRINTING)
                 {
-                    Console::d_errorfn("vkTexture::loadDataInternal: IMCmdContext flush upload [ {} ]!", resourceName().c_str());
+                    Console::d_errorfn(LOCALE_STR( "ERROR_VK_VKTEXTURE_LOADDATAINTERNAL_IMCMDCONTEXT_FLUSH_UPLOAD" ), resourceName().c_str());
                 }
 
                 VkImageSubresourceRange range{};
@@ -821,7 +801,7 @@ namespace Divide
 
                 if constexpr (ENABLED_DEBUG_PRINTING)
                 {
-                    Console::d_errorfn("vkTexture::loadDataInternal: IMCmdContext flush fallback [ {} ]!", resourceName().c_str());
+                    Console::d_errorfn(LOCALE_STR( "ERROR_VK_VKTEXTURE_LOADDATAINTERNAL_IMCMDCONTEXT_FLUSH_FALLBACK" ), resourceName().c_str());
                 }
 
                 const NamedVKImage namedImage{ image()->_image, resourceName().c_str(), false };
@@ -881,7 +861,7 @@ namespace Divide
 
         if constexpr (ENABLED_DEBUG_PRINTING)
         {
-            Console::d_errorfn("vkTexture::loadDataInternal image tools [ {} ]!", resourceName().c_str());
+            Console::d_errorfn(LOCALE_STR( "ERROR_VK_VKTEXTURE_LOADDATAINTERNAL_IMAGE_TOOLS" ), resourceName().c_str());
         }
 
         const U16 numLayers = imageData.layerCount();
@@ -967,7 +947,7 @@ namespace Divide
         {
             if constexpr (ENABLED_DEBUG_PRINTING)
             {
-                Console::d_errorfn("vkTexture::loadDataInternal: upload file data [ {} ]!", resourceName().c_str());
+                Console::d_errorfn(LOCALE_STR( "ERROR_VK_VKTEXTURE_LOADDATAINTERNAL_UPLOAD_FILE_DATA" ), resourceName().c_str());
             }
 
             VkImageMemoryBarrier2 barrier = vk::imageMemoryBarrier2();
@@ -1095,6 +1075,37 @@ namespace Divide
         return plan;
     }
 
+    /*static*/ VkClearColorValue vkTexture::MakeClearColour( const TextureDescriptor& descriptor, const UColour4& colour ) noexcept
+    {
+        if ( HasIntegerTexels( descriptor ) )
+        {
+            switch ( descriptor._dataType )
+            {
+                case GFXDataFormat::SIGNED_BYTE:
+                {
+                    // Vulkan leaves values outside the format's range undefined
+                    const UColour4 clamped{ std::min<U8>( colour.r, I8_MAX ),
+                                            std::min<U8>( colour.g, I8_MAX ),
+                                            std::min<U8>( colour.b, I8_MAX ),
+                                            std::min<U8>( colour.a, I8_MAX ) };
+                    return { .int32 = { clamped.r, clamped.g, clamped.b, clamped.a } };
+                }
+                case GFXDataFormat::SIGNED_SHORT:
+                case GFXDataFormat::SIGNED_INT: return { .int32 = { colour.r, colour.g, colour.b, colour.a } };
+                default:                        return { .uint32 = { colour.r, colour.g, colour.b, colour.a } };
+            }
+        }
+
+        // Util::ToFloatColour divides by 256. Dividing by 255, like OpenGL, stores the same byte again.
+        glm::vec4 value = glm::vec4{ colour.r, colour.g, colour.b, colour.a } / 255.f;
+        if ( descriptor._packing == GFXImagePacking::NORMALIZED_SRGB )
+        {
+            // Vulkan encodes clear colours for sRGB images. OpenGL stores them as they are.
+            value = glm::convertSRGBToLinear( value );
+        }
+        return { .float32 = { value.r, value.g, value.b, value.a } };
+    }
+
     void vkTexture::submitTextureData(ImageUsage& crtUsageInOut)
     {
         const ImageUsage targetUsage = InitialUsage( descriptor() );
@@ -1186,29 +1197,26 @@ namespace Divide
 
         if constexpr (ENABLED_DEBUG_PRINTING)
         {
-            Console::d_errorfn("vkTexture::clearData: [ {} ]!", resourceName().c_str());
+            Console::d_errorfn(LOCALE_STR( "ERROR_VK_VKTEXTURE_CLEARDATA" ), resourceName().c_str());
         }
 
         const NamedVKImage namedImage{ image()->_image, resourceName().c_str(), HasUsageFlagSet(descriptor(), ImageUsage::RT_RESOLVE_TARGET) };
 
-        VkImageSubresourceRange range;
-        range.aspectMask = GetAspectFlags( _descriptor );
-        range.baseArrayLayer = layerRange._offset;
-        range.layerCount = layerRange._count == ALL_LAYERS ? VK_REMAINING_ARRAY_LAYERS : layerRange._count;
-
-        if (mipLevel == ALL_MIPS)
+        DIVIDE_ASSERT( mipLevel == ALL_MIPS || mipLevel < mipCount() );
+        const VkImageSubresourceRange clearRange
         {
-            range.baseMipLevel = 0u;
-            range.levelCount = VK_REMAINING_MIP_LEVELS;
-        }
-        else
-        {
-            DIVIDE_ASSERT(mipLevel < mipCount());
-            range.baseMipLevel = mipLevel;
-            range.levelCount = 1u;
-        }
+            .aspectMask     = GetAspectFlags( _descriptor ),
+            .baseMipLevel   = mipLevel == ALL_MIPS ? 0u : to_U32( mipLevel ),
+            .levelCount     = mipLevel == ALL_MIPS ? VK_REMAINING_MIP_LEVELS : 1u,
+            .baseArrayLayer = layerRange._offset,
+            .layerCount     = layerRange._count == ALL_LAYERS ? VK_REMAINING_ARRAY_LAYERS : layerRange._count
+        };
+        const VkImageSubresourceRange barrierRange = ClearBarrierRange( clearRange,
+                                                                        vkType() == VK_IMAGE_TYPE_3D,
+                                                                        usesDepthSliceBarriers(),
+                                                                        _depth );
 
-        FlushPipelineBarrier(cmdBuffer, TransitionType::SHADER_READ_TO_BLIT_WRITE, range, namedImage );
+        FlushPipelineBarrier( cmdBuffer, TransitionType::SHADER_READ_TO_BLIT_WRITE, barrierRange, namedImage );
 
         if ( IsDepthTexture( _descriptor._packing ) )
         {
@@ -1217,19 +1225,16 @@ namespace Divide
                 .stencil = to_U32(clearColour.g)
             };
 
-            VK_PROFILE( vkCmdClearDepthStencilImage, cmdBuffer, _image->_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clearValue, 1, &range);
+            VK_PROFILE( vkCmdClearDepthStencilImage, cmdBuffer, _image->_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clearValue, 1u, &clearRange );
         }
         else
         {
-            const VkClearColorValue clearValue =
-            {
-                .uint32 = {clearColour.r,clearColour.g,clearColour.b,clearColour.a}
-            };
+            const VkClearColorValue clearValue = MakeClearColour( _descriptor, clearColour );
 
-            VK_PROFILE( vkCmdClearColorImage, cmdBuffer, _image->_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clearValue, 1, &range);
+            VK_PROFILE( vkCmdClearColorImage, cmdBuffer, _image->_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clearValue, 1u, &clearRange );
         }
 
-        FlushPipelineBarrier(cmdBuffer, TransitionType::BLIT_WRITE_TO_SHADER_READ, range, namedImage );
+        FlushPipelineBarrier( cmdBuffer, TransitionType::BLIT_WRITE_TO_SHADER_READ, barrierRange, namedImage );
     }
 
     VKSmokeReadback::~VKSmokeReadback() = default;
@@ -1402,7 +1407,7 @@ namespace Divide
 
         if (mipLevel == ALL_MIPS )
         {
-            Console::errorfn("vkTexture::readData: ALL_MIPS not a valid mipLevel target!");
+            Console::errorfn(LOCALE_STR( "ERROR_VK_VKTEXTURE_READDATA_ALL_MIPS_NOT_VALID" ));
             return {};
         }
 
@@ -1449,21 +1454,19 @@ namespace Divide
         const size_t byteCount = to_size( layoutOut._width ) * layoutOut._height * _descriptor._layerCount * layoutOut._bpp;
         VMABuffer_uptr staging = VKUtil::createStagingBuffer( byteCount, "STAGING_BUFFER_READ_TEXTURE", true );
 
-        const VkImageSubresourceRange range
-        {
-            .aspectMask = GetAspectFlags( _descriptor ),
-            .baseMipLevel = mipLevel,
-            .levelCount = 1u,
-            .baseArrayLayer = 0u,
-            .layerCount = _descriptor._layerCount
-        };
+        VkBufferImageCopy copyRegion{};
+        copyRegion.imageSubresource = { GetAspectFlags( _descriptor ), mipLevel, 0u, _descriptor._layerCount };
+        copyRegion.imageExtent = { layoutOut._width, layoutOut._height, 1u };
+
+        const VkImageSubresourceRange range = CopyBarrierRange( copyRegion.imageSubresource,
+                                                                vkType() == VK_IMAGE_TYPE_3D,
+                                                                usesDepthSliceBarriers(),
+                                                                to_U32( copyRegion.imageOffset.z ),
+                                                                copyRegion.imageExtent.depth );
         const NamedVKImage source{ _image->_image, resourceName().c_str(), HasUsageFlagSet( _descriptor, ImageUsage::RT_RESOLVE_TARGET ) };
 
         FlushPipelineBarrier( cmdBuffer, TransitionType::SHADER_READ_TO_COPY_READ, range, source );
 
-        VkBufferImageCopy copyRegion{};
-        copyRegion.imageSubresource = { range.aspectMask, range.baseMipLevel, range.baseArrayLayer, range.layerCount };
-        copyRegion.imageExtent = { layoutOut._width, layoutOut._height, 1u };
         VK_PROFILE( vkCmdCopyImageToBuffer, cmdBuffer, _image->_image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, staging->_buffer, 1u, &copyRegion );
 
         FlushPipelineBarrier( cmdBuffer, TransitionType::COPY_READ_TO_SHADER_READ, range, source );
@@ -1493,6 +1496,12 @@ namespace Divide
         LockGuard<Mutex> w_lock( VK_API::GetStateTracker()._allocatorInstance._allocatorLock );
         VK_CHECK( vmaInvalidateAllocation( *VK_API::GetStateTracker()._allocatorInstance._allocator, staging._allocation, 0u, byteCount ) );
         std::memcpy( dataInOut._data.data(), staging._allocInfo.pMappedData, byteCount );
+    }
+
+    bool vkTexture::usesDepthSliceBarriers() const noexcept
+    {
+        // prepareTextureData creates every 3D image 2D-array compatible.
+        return vkType() == VK_IMAGE_TYPE_3D && VK_API::GetStateTracker().supportsMaintenance9();
     }
 
     VkImageSubresourceRange vkTexture::GetViewSubresourceRange( const TextureType targetType, const ImageSubRange& range,
@@ -1563,7 +1572,7 @@ namespace Divide
 
         if constexpr (ENABLED_DEBUG_PRINTING)
         {
-            Console::d_errorfn("vkTexture::Copy: [ {} ] -> [ {} ]", source->resourceName().c_str(), destination->resourceName().c_str());
+            Console::d_errorfn(LOCALE_STR( "ERROR_VK_VKTEXTURE_COPY" ), source->resourceName().c_str(), destination->resourceName().c_str());
         }
 
         // We could handle this with a custom shader pass and temp render targets, so leaving the option i
@@ -1575,7 +1584,7 @@ namespace Divide
         DIVIDE_ASSERT( srcType != TextureType::COUNT && dstType != TextureType::COUNT );
 
         U32 layerOffset = params._layerRange.offset;
-        U32 layerCount = params._layerRange.count == ALL_LAYERS ? source->_depth : params._layerRange.count;
+        U32 layerCount  = params._layerRange.count == ALL_LAYERS ? source->_depth : params._layerRange.count;
         if ( IsCubeTexture( srcType ) )
         {
             layerOffset *= 6;
@@ -1585,14 +1594,23 @@ namespace Divide
 
         if ( srcType != TextureType::COUNT && dstType != TextureType::COUNT )
         {
-            CopyInternal( cmdBuffer, 
-                          { source->_image->_image, source->resourceName().c_str(), HasUsageFlagSet(source->descriptor(), ImageUsage::RT_RESOLVE_TARGET) },
-                          GetAspectFlags( source->_descriptor ),
-                          IsDepthTexture( source->_descriptor._packing ) ? CopyTextureType::DEPTH : CopyTextureType::COLOUR,
-                          { destination->_image->_image, destination->resourceName().c_str(), HasUsageFlagSet(destination->descriptor(), ImageUsage::RT_RESOLVE_TARGET) },
-                          GetAspectFlags( destination->_descriptor ),
-                          IsDepthTexture( destination->_descriptor._packing ) ? CopyTextureType::DEPTH : CopyTextureType::COLOUR,
-                          params );
+            const CopyImage sourceImage
+            {
+                ._namedImage             = { source->_image->_image, source->resourceName().c_str(),
+                                             HasUsageFlagSet( source->descriptor(), ImageUsage::RT_RESOLVE_TARGET ) },
+                ._aspect                 = GetAspectFlags( source->_descriptor ),
+                ._is3D                   = Is3DTexture( srcType ),
+                ._usesDepthSliceBarriers = source->usesDepthSliceBarriers()
+            };
+            const CopyImage destinationImage
+            {
+                ._namedImage             = { destination->_image->_image, destination->resourceName().c_str(),
+                                             HasUsageFlagSet( destination->descriptor(), ImageUsage::RT_RESOLVE_TARGET ) },
+                ._aspect                 = GetAspectFlags( destination->_descriptor ),
+                ._is3D                   = Is3DTexture( dstType ),
+                ._usesDepthSliceBarriers = destination->usesDepthSliceBarriers()
+            };
+            CopyInternal( cmdBuffer, sourceImage, destinationImage, params );
         }
     }
 
@@ -1613,10 +1631,125 @@ namespace Divide
     {
         if constexpr (ENABLED_DEBUG_PRINTING)
         {
-            Console::d_errorfn("FlushPipelineBarriers: [ {} ] barriers", pDependencyInfo.imageMemoryBarrierCount); 
+            Console::d_errorfn(LOCALE_STR( "ERROR_VK_FLUSHPIPELINEBARRIERS_BARRIERS" ), pDependencyInfo.imageMemoryBarrierCount); 
         }
 
         VK_PROFILE(vkCmdPipelineBarrier2, cmdBuffer, &pDependencyInfo);
+    }
+
+    namespace
+    {
+        struct ImageState
+        {
+            VkPipelineStageFlags2 _stages{ VK_PIPELINE_STAGE_2_NONE };
+            VkAccessFlags2 _access{ VK_ACCESS_2_NONE };
+            VkImageLayout _layout{ VK_IMAGE_LAYOUT_UNDEFINED };
+        };
+
+        struct ImageTransition
+        {
+            ImageState _from;
+            ImageState _to;
+        };
+
+        // Only reads can happen while an image is in READ_ONLY_OPTIMAL, so states in that layout must not name other
+        // accesses: they synchronise nothing and newer validation layers report them (BestPractices-ImageBarrierAccessLayout).
+        [[nodiscard]] ImageTransition GetImageTransition( const vkTexture::TransitionType type, const bool isResolve )
+        {
+            using enum vkTexture::TransitionType;
+
+            constexpr VkPipelineStageFlags2 COLOUR_STAGE  = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+            constexpr VkPipelineStageFlags2 COMPUTE_STAGE = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+            constexpr VkPipelineStageFlags2 DEPTH_STAGES  = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+            constexpr VkPipelineStageFlags2 BLIT_STAGES   = VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_BLIT_BIT;
+            constexpr VkPipelineStageFlags2 COPY_STAGES   = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+            const VkPipelineStageFlags2 SHADER_STAGES     = VK_API::AllShaderStages();
+
+            constexpr VkAccessFlags2 COLOUR_ACCESS     = VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+            constexpr VkAccessFlags2 DEPTH_ACCESS      = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+            constexpr VkAccessFlags2 SHADER_READ_WRITE = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT;
+
+            // Depth resolves write in the colour output domain.
+            const VkPipelineStageFlags2 colourResolveStage = isResolve ? VK_PIPELINE_STAGE_2_RESOLVE_BIT : VK_PIPELINE_STAGE_2_NONE;
+            const VkPipelineStageFlags2 depthResolveStages = isResolve ? VK_PIPELINE_STAGE_2_RESOLVE_BIT | COLOUR_STAGE : VK_PIPELINE_STAGE_2_NONE;
+            const VkAccessFlags2 depthResolveAccess        = isResolve ? VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT : VK_ACCESS_2_NONE;
+
+            constexpr ImageState undefined{ VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, VK_ACCESS_2_NONE, VK_IMAGE_LAYOUT_UNDEFINED };
+            constexpr ImageState blitRead{ BLIT_STAGES, VK_ACCESS_2_TRANSFER_READ_BIT, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL };
+            constexpr ImageState blitWrite{ BLIT_STAGES, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL };
+            constexpr ImageState copyRead{ COPY_STAGES, VK_ACCESS_2_TRANSFER_READ_BIT, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL };
+            constexpr ImageState copyWrite{ COPY_STAGES, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL };
+            constexpr ImageState shaderWrite{ COMPUTE_STAGE, VK_ACCESS_2_SHADER_WRITE_BIT, VK_IMAGE_LAYOUT_GENERAL };
+            constexpr ImageState computeReadWrite{ COMPUTE_STAGE, SHADER_READ_WRITE, VK_IMAGE_LAYOUT_GENERAL };
+            const ImageState shaderReadWrite{ SHADER_STAGES, SHADER_READ_WRITE, VK_IMAGE_LAYOUT_GENERAL };
+            const ImageState colour{ COLOUR_STAGE | colourResolveStage, COLOUR_ACCESS, VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL };
+            const ImageState depth{ DEPTH_STAGES | depthResolveStages, DEPTH_ACCESS | depthResolveAccess, VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL };
+            constexpr ImageState colourNoResolve{ COLOUR_STAGE, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL };
+            constexpr ImageState depthNoResolve{ DEPTH_STAGES, DEPTH_ACCESS, VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL };
+
+            const auto shaderRead = [SHADER_STAGES]( const VkPipelineStageFlags2 extraStages = VK_PIPELINE_STAGE_2_NONE,
+                                                     const VkAccessFlags2 extraAccess = VK_ACCESS_2_NONE ) noexcept
+            {
+                return ImageState{ SHADER_STAGES | extraStages, VK_ACCESS_2_SHADER_READ_BIT | extraAccess, VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL };
+            };
+
+            switch ( type )
+            {
+                case UNDEFINED_TO_COLOUR_ATTACHMENT:         return { undefined, colour };
+                case UNDEFINED_TO_DEPTH_ATTACHMENT:          return { undefined, depth };
+                case UNDEFINED_TO_SHADER_READ:               return { undefined, shaderRead() };
+                case UNDEFINED_TO_SHADER_READ_WRITE:         return { undefined, shaderReadWrite };
+                case UNDEFINED_TO_SHADER_WRITE:              return { undefined, computeReadWrite };
+                case UNDEFINED_TO_COPY_WRITE:                return { undefined, copyWrite };
+
+                case SHADER_READ_TO_COLOUR_ATTACHMENT:       return { shaderRead( COLOUR_STAGE | colourResolveStage, isResolve ? VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT : VK_ACCESS_2_NONE ), colour };
+                case SHADER_READ_TO_DEPTH_ATTACHMENT:        return { shaderRead( isResolve ? COLOUR_STAGE : VK_PIPELINE_STAGE_2_NONE ), depth };
+                case SHADER_READ_TO_SHADER_WRITE:            return { shaderRead(), shaderWrite };
+                case SHADER_READ_TO_SHADER_READ_WRITE:       return { shaderRead(), shaderReadWrite };
+                case SHADER_READ_TO_BLIT_READ:               return { shaderRead(), blitRead };
+                case SHADER_READ_TO_BLIT_WRITE:              return { shaderRead(), blitWrite };
+                case SHADER_READ_TO_COPY_READ:               return { shaderRead(), copyRead };
+                case SHADER_READ_TO_COPY_WRITE:              return { shaderRead(), copyWrite };
+
+                case SHADER_WRITE_TO_SHADER_READ:            return { shaderWrite, shaderRead() };
+                case SHADER_READ_WRITE_TO_SHADER_READ:       return { shaderReadWrite, shaderRead( isResolve ? COLOUR_STAGE : VK_PIPELINE_STAGE_2_NONE ) };
+                case SHADER_READ_WRITE_TO_COPY_READ:         return { shaderReadWrite, copyRead };
+                case SHADER_READ_WRITE_TO_COPY_WRITE:        return { shaderReadWrite, copyWrite };
+
+                case COLOUR_ATTACHMENT_TO_SHADER_READ:       return { { colour._stages, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, colour._layout },
+                                                                      shaderRead( COLOUR_STAGE, VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT ) };
+                case COLOUR_ATTACHMENT_TO_SHADER_WRITE:      return { colourNoResolve, shaderWrite };
+                case COLOUR_ATTACHMENT_TO_SHADER_READ_WRITE: return { colourNoResolve, shaderReadWrite };
+                case DEPTH_ATTACHMENT_TO_SHADER_READ:        return { depth, isResolve ? shaderRead( COLOUR_STAGE )
+                                                                                       : shaderRead( VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT, VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT ) };
+                case DEPTH_ATTACHMENT_TO_SHADER_WRITE:       return { depthNoResolve, shaderWrite };
+                case DEPTH_ATTACHMENT_TO_SHADER_READ_WRITE:  return { depthNoResolve, shaderReadWrite };
+
+                case ATTACHMENT_TO_BLIT_READ_COLOUR:         return { colour, blitRead };
+                case ATTACHMENT_TO_BLIT_READ_DEPTH:          return { depth, blitRead };
+                case ATTACHMENT_TO_BLIT_WRITE_COLOUR:        return { colour, blitWrite };
+                case ATTACHMENT_TO_BLIT_WRITE_DEPTH:         return { depth, blitWrite };
+
+                case BLIT_READ_TO_SHADER_READ:               return { blitRead, shaderRead() };
+                case BLIT_READ_TO_ATTACHMENT_COLOUR:         return { blitRead, colour };
+                case BLIT_READ_TO_ATTACHMENT_DEPTH:          return { blitRead, depth };
+                case BLIT_WRITE_TO_SHADER_READ:              return { blitWrite, shaderRead() };
+                case BLIT_WRITE_TO_ATTACHMENT_COLOUR:        return { blitWrite, colour };
+                case BLIT_WRITE_TO_ATTACHMENT_DEPTH:         return { blitWrite, depth };
+
+                case COPY_READ_TO_SHADER_READ:               return { copyRead, shaderRead() };
+                case COPY_READ_TO_SHADER_READ_WRITE:         return { copyRead, shaderReadWrite };
+                case COPY_READ_TO_COPY_WRITE:                return { copyRead, copyWrite };
+                case COPY_WRITE_TO_SHADER_READ:              return { copyWrite, shaderRead() };
+                case COPY_WRITE_TO_SHADER_READ_WRITE:        return { copyWrite, shaderReadWrite };
+                case COPY_WRITE_TO_COPY_READ:                return { copyWrite, copyRead };
+
+                case COUNT:
+                default: break;
+            }
+
+            DIVIDE_UNEXPECTED_CALL();
+        }
     }
 
     /*static*/ void vkTexture::TransitionTexture(const TransitionType type, const VkImageSubresourceRange & subresourceRange, const NamedVKImage namedImage, VkImageMemoryBarrier2 & memBarrier)
@@ -1625,476 +1758,19 @@ namespace Divide
 
         if constexpr (ENABLED_DEBUG_PRINTING)
         {
-            Console::d_errorfn("TransitionTexture [ {} ] to [ {} ]. IsResolve [ {} ] Layer [ {} - {} ]. Mip [ {} - {} ].", namedImage._name, Names::transitionType[to_base(type)], namedImage._isResolveImage, subresourceRange.baseArrayLayer, subresourceRange.layerCount, subresourceRange.baseMipLevel, subresourceRange.levelCount);
+            Console::d_errorfn(LOCALE_STR( "ERROR_VK_TRANSITIONTEXTURE_ISRESOLVE_LAYER_MIP" ), namedImage._name, Names::transitionType[to_base(type)], namedImage._isResolveImage, subresourceRange.baseArrayLayer, subresourceRange.layerCount, subresourceRange.baseMipLevel, subresourceRange.levelCount);
         }
 
         memBarrier = vk::imageMemoryBarrier2();
         memBarrier.image = namedImage._image;
         memBarrier.subresourceRange = subresourceRange;
 
-        constexpr auto SHADER_READ_WRITE_BIT = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT;
-
-        static auto SHADER_SAMPLE_STAGE_MASK = VK_API::AllShaderStages();
-
-        switch ( type )
-        {
-            case TransitionType::UNDEFINED_TO_COLOUR_ATTACHMENT:
-            {
-                memBarrier.srcAccessMask = VK_ACCESS_2_NONE;
-                memBarrier.srcStageMask  = VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT;
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_UNDEFINED;
-
-                memBarrier.dstAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT;
-                memBarrier.dstStageMask  = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
-                if (namedImage._isResolveImage)
-                {
-                    memBarrier.dstStageMask |= VK_PIPELINE_STAGE_2_RESOLVE_BIT;
-                }
-                memBarrier.newLayout = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
-            } break;
-            case TransitionType::UNDEFINED_TO_DEPTH_ATTACHMENT:
-            {
-                memBarrier.srcAccessMask = VK_ACCESS_2_NONE;
-                memBarrier.srcStageMask  = VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT;
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_UNDEFINED;
-
-                memBarrier.dstStageMask  = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
-                memBarrier.dstAccessMask = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-
-                if (namedImage._isResolveImage)
-                {
-                    // Resolve images may also be written by color/resolve domains; include those stages/accesses conservatively.
-                    memBarrier.dstStageMask  |= VK_PIPELINE_STAGE_2_RESOLVE_BIT | VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
-                    memBarrier.dstAccessMask |= VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
-                }
-
-                memBarrier.newLayout = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
-            } break;
-            case TransitionType::SHADER_READ_TO_COLOUR_ATTACHMENT:
-            {
-                if (namedImage._isResolveImage)
-                {
-                    memBarrier.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_SHADER_READ_BIT;
-                    memBarrier.srcStageMask  = SHADER_SAMPLE_STAGE_MASK | VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_2_RESOLVE_BIT;
-                    memBarrier.oldLayout     = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
-                }
-                else
-                {
-                    memBarrier.srcAccessMask = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
-                    memBarrier.srcStageMask  = SHADER_SAMPLE_STAGE_MASK | VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
-                    memBarrier.oldLayout     = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
-                }
-
-                memBarrier.dstAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT;
-                memBarrier.dstStageMask  = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT | (namedImage._isResolveImage ? VK_PIPELINE_STAGE_2_RESOLVE_BIT : 0u);
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
-            } break;
-            case TransitionType::SHADER_READ_TO_DEPTH_ATTACHMENT:
-            {
-                if (namedImage._isResolveImage)
-                {
-                    memBarrier.srcAccessMask = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
-                    memBarrier.srcStageMask  = SHADER_SAMPLE_STAGE_MASK | VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
-                    memBarrier.oldLayout     = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
-                }
-                else
-                {
-                    memBarrier.srcStageMask  = SHADER_SAMPLE_STAGE_MASK;
-                    memBarrier.srcAccessMask = VK_ACCESS_2_SHADER_READ_BIT;
-                    memBarrier.oldLayout     = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
-                }
-
-                memBarrier.dstStageMask  = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT  | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT
-                                         | (namedImage._isResolveImage ? (VK_PIPELINE_STAGE_2_RESOLVE_BIT | VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT) : 0);
-                memBarrier.dstAccessMask = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
-                                         | (namedImage._isResolveImage ? VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT : 0);
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
-            } break;
-            case TransitionType::COLOUR_ATTACHMENT_TO_SHADER_READ:
-            {
-                memBarrier.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
-                memBarrier.srcStageMask  = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT | (namedImage._isResolveImage ? VK_PIPELINE_STAGE_2_RESOLVE_BIT : 0u);
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
-
-                memBarrier.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
-                memBarrier.dstStageMask  = SHADER_SAMPLE_STAGE_MASK | VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
-            } break;
-            case TransitionType::DEPTH_ATTACHMENT_TO_SHADER_READ:
-            {
-                // After inline resolve, depth resolve images have writes in COLOR_ATTACHMENT_OUTPUT domain
-                memBarrier.srcStageMask  = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT
-                                         | (namedImage._isResolveImage ? (VK_PIPELINE_STAGE_2_RESOLVE_BIT | VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT) : 0);
-                memBarrier.srcAccessMask = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT
-                                         | (namedImage._isResolveImage ? VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT : 0);
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
-
-                memBarrier.dstStageMask  = SHADER_SAMPLE_STAGE_MASK | (namedImage._isResolveImage ? VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT : VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT);
-                memBarrier.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT | (namedImage._isResolveImage ? VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT: VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT);
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
-            } break;
-            case TransitionType::COLOUR_ATTACHMENT_TO_SHADER_WRITE:
-            {
-                memBarrier.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
-                memBarrier.srcStageMask  = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
-
-                memBarrier.dstAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT;
-                memBarrier.dstStageMask  = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_GENERAL;
-            } break;
-            case TransitionType::DEPTH_ATTACHMENT_TO_SHADER_WRITE:
-            {
-                memBarrier.srcAccessMask = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT
-                                         | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-                memBarrier.srcStageMask  = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
-
-                memBarrier.dstAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT;
-                memBarrier.dstStageMask  = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_GENERAL;
-            } break;
-            case TransitionType::COLOUR_ATTACHMENT_TO_SHADER_READ_WRITE:
-            {
-                memBarrier.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
-                memBarrier.srcStageMask  = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
-
-                memBarrier.dstAccessMask = SHADER_READ_WRITE_BIT;
-                memBarrier.dstStageMask  = SHADER_SAMPLE_STAGE_MASK;
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_GENERAL;
-            } break;
-            case TransitionType::DEPTH_ATTACHMENT_TO_SHADER_READ_WRITE:
-            {
-                memBarrier.srcAccessMask = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-                memBarrier.srcStageMask  = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
-
-                memBarrier.dstAccessMask = SHADER_READ_WRITE_BIT;
-                memBarrier.dstStageMask  = SHADER_SAMPLE_STAGE_MASK;
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_GENERAL;
-            } break;
-            case TransitionType::UNDEFINED_TO_SHADER_READ:
-            {
-                memBarrier.srcAccessMask = VK_ACCESS_2_NONE;
-                memBarrier.srcStageMask  = VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT;
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_UNDEFINED;
-
-                memBarrier.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT;
-                memBarrier.dstStageMask  = SHADER_SAMPLE_STAGE_MASK;
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
-            } break;
-            case TransitionType::UNDEFINED_TO_SHADER_READ_WRITE:
-            {
-                memBarrier.srcAccessMask = VK_ACCESS_2_NONE;
-                memBarrier.srcStageMask  = VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT;
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_UNDEFINED;
-
-                memBarrier.dstAccessMask = SHADER_READ_WRITE_BIT;
-                memBarrier.dstStageMask  = SHADER_SAMPLE_STAGE_MASK;
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_GENERAL;
-            } break;
-            case TransitionType::SHADER_WRITE_TO_SHADER_READ:
-            {
-                memBarrier.srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT;
-                memBarrier.srcStageMask  = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_GENERAL;
-
-                memBarrier.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT;
-                memBarrier.dstStageMask  = SHADER_SAMPLE_STAGE_MASK;
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
-            } break;
-            case TransitionType::UNDEFINED_TO_SHADER_WRITE:
-            {
-                memBarrier.srcAccessMask = VK_ACCESS_2_NONE;
-                memBarrier.srcStageMask  = VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT;
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_UNDEFINED;
-
-                memBarrier.dstAccessMask = SHADER_READ_WRITE_BIT;
-                memBarrier.dstStageMask  = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_GENERAL;
-            } break;
-            case TransitionType::SHADER_READ_TO_SHADER_WRITE:
-            {
-                memBarrier.srcAccessMask = VK_ACCESS_2_SHADER_READ_BIT;
-                memBarrier.srcStageMask  = SHADER_SAMPLE_STAGE_MASK;
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
-
-                memBarrier.dstAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT;
-                memBarrier.dstStageMask  = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_GENERAL;
-            } break;
-            case TransitionType::SHADER_READ_TO_SHADER_READ_WRITE:
-            {
-                memBarrier.srcAccessMask = VK_ACCESS_2_SHADER_READ_BIT;
-                memBarrier.srcStageMask  = SHADER_SAMPLE_STAGE_MASK;
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
-
-                memBarrier.dstAccessMask = SHADER_READ_WRITE_BIT;
-                memBarrier.dstStageMask  = SHADER_SAMPLE_STAGE_MASK;
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_GENERAL;
-            } break;
-            case TransitionType::SHADER_READ_WRITE_TO_SHADER_READ:
-            {
-                memBarrier.srcAccessMask = SHADER_READ_WRITE_BIT;
-                memBarrier.srcStageMask  = SHADER_SAMPLE_STAGE_MASK;
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_GENERAL;
-
-                memBarrier.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT | ( namedImage._isResolveImage ? VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT : 0);
-                memBarrier.dstStageMask  = SHADER_SAMPLE_STAGE_MASK | (namedImage._isResolveImage ? VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT : 0);
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
-            } break;
-            case TransitionType::SHADER_READ_TO_BLIT_READ:
-            {
-                memBarrier.srcAccessMask = VK_ACCESS_2_SHADER_READ_BIT;
-                memBarrier.srcStageMask  = SHADER_SAMPLE_STAGE_MASK;
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
-
-                memBarrier.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
-                memBarrier.dstStageMask  = VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_BLIT_BIT;
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-            } break;
-            case TransitionType::SHADER_READ_TO_BLIT_WRITE:
-            {
-                memBarrier.srcAccessMask = VK_ACCESS_2_SHADER_READ_BIT;
-                memBarrier.srcStageMask  = SHADER_SAMPLE_STAGE_MASK;
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
-
-                memBarrier.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-                memBarrier.dstStageMask  = VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_BLIT_BIT;
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-            } break;
-            case TransitionType::BLIT_READ_TO_SHADER_READ:
-            {
-                memBarrier.srcAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
-                memBarrier.srcStageMask  = VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_BLIT_BIT;
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-
-                memBarrier.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT;
-                memBarrier.dstStageMask  = SHADER_SAMPLE_STAGE_MASK;
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
-            } break;
-            case TransitionType::BLIT_WRITE_TO_SHADER_READ:
-            {
-                memBarrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-                memBarrier.srcStageMask  = VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_BLIT_BIT;
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-
-                memBarrier.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT;
-                memBarrier.dstStageMask  = SHADER_SAMPLE_STAGE_MASK;
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
-            } break;
-            case TransitionType::UNDEFINED_TO_COPY_WRITE:
-            {
-                memBarrier.srcAccessMask = VK_ACCESS_2_NONE;
-                memBarrier.srcStageMask  = VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT;
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_UNDEFINED;
-
-                memBarrier.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-                memBarrier.dstStageMask  = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-            } break;
-            case TransitionType::SHADER_READ_TO_COPY_WRITE:
-            {
-                memBarrier.srcAccessMask = VK_ACCESS_2_SHADER_READ_BIT;
-                memBarrier.srcStageMask  = SHADER_SAMPLE_STAGE_MASK;
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
-
-                memBarrier.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-                memBarrier.dstStageMask  = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-            } break;
-            case TransitionType::SHADER_READ_WRITE_TO_COPY_WRITE:
-            {
-                memBarrier.srcAccessMask = SHADER_READ_WRITE_BIT;
-                memBarrier.srcStageMask  = SHADER_SAMPLE_STAGE_MASK;
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_GENERAL;
-
-                memBarrier.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-                memBarrier.dstStageMask  = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-            } break;
-            case TransitionType::SHADER_READ_TO_COPY_READ:
-            {
-                memBarrier.srcAccessMask = VK_ACCESS_2_SHADER_READ_BIT;
-                memBarrier.srcStageMask  = SHADER_SAMPLE_STAGE_MASK;
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
-
-                memBarrier.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
-                memBarrier.dstStageMask  = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-            } break;
-            case TransitionType::COPY_READ_TO_SHADER_READ:
-            {
-                memBarrier.srcAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
-                memBarrier.srcStageMask  = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-
-                memBarrier.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT;
-                memBarrier.dstStageMask  = SHADER_SAMPLE_STAGE_MASK;
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
-            } break;
-            case TransitionType::COPY_READ_TO_SHADER_READ_WRITE:
-            {
-                memBarrier.srcAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
-                memBarrier.srcStageMask  = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-
-                memBarrier.dstAccessMask = SHADER_READ_WRITE_BIT;
-                memBarrier.dstStageMask  = SHADER_SAMPLE_STAGE_MASK;
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_GENERAL;
-            } break;
-            case TransitionType::COPY_WRITE_TO_SHADER_READ:
-            {
-                memBarrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-                memBarrier.srcStageMask  = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-
-                memBarrier.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT;
-                memBarrier.dstStageMask  = SHADER_SAMPLE_STAGE_MASK;
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
-            } break;
-            case TransitionType::COPY_WRITE_TO_SHADER_READ_WRITE:
-            {
-                memBarrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-                memBarrier.srcStageMask  = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-                
-                memBarrier.dstAccessMask = SHADER_READ_WRITE_BIT;
-                memBarrier.dstStageMask  = SHADER_SAMPLE_STAGE_MASK;
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_GENERAL;
-            } break;
-            case TransitionType::SHADER_READ_WRITE_TO_COPY_READ:
-            {
-                memBarrier.srcAccessMask = SHADER_READ_WRITE_BIT;
-                memBarrier.srcStageMask  = SHADER_SAMPLE_STAGE_MASK;
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_GENERAL;
-
-                memBarrier.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
-                memBarrier.dstStageMask  = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-            } break;
-            case TransitionType::COPY_WRITE_TO_COPY_READ:
-            {
-                memBarrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-                memBarrier.srcStageMask  = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-
-                memBarrier.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
-                memBarrier.dstStageMask  = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-            } break;
-            case TransitionType::COPY_READ_TO_COPY_WRITE:
-            {
-                memBarrier.srcAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
-                memBarrier.srcStageMask  = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-
-                memBarrier.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-                memBarrier.dstStageMask  = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-            } break;
-            case TransitionType::ATTACHMENT_TO_BLIT_READ_COLOUR:
-            {
-                memBarrier.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
-                memBarrier.srcStageMask  = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT | (namedImage._isResolveImage ? VK_PIPELINE_STAGE_2_RESOLVE_BIT : 0);
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
-
-                memBarrier.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
-                memBarrier.dstStageMask  = VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_BLIT_BIT;
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-            } break;
-            case TransitionType::ATTACHMENT_TO_BLIT_READ_DEPTH:
-            {
-                memBarrier.srcStageMask  = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT
-                                         | (namedImage._isResolveImage ? (VK_PIPELINE_STAGE_2_RESOLVE_BIT | VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT) : 0);
-                memBarrier.srcAccessMask = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
-                                         | (namedImage._isResolveImage ? VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT : 0);
-
-                memBarrier.dstStageMask  = VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_BLIT_BIT;
-                memBarrier.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-            } break;
-            case TransitionType::ATTACHMENT_TO_BLIT_WRITE_COLOUR:
-            {
-                memBarrier.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
-                memBarrier.srcStageMask  = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT | (namedImage._isResolveImage ? VK_PIPELINE_STAGE_2_RESOLVE_BIT : 0);
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
-
-                memBarrier.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-                memBarrier.dstStageMask  = VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_BLIT_BIT;
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-            } break;
-            case TransitionType::ATTACHMENT_TO_BLIT_WRITE_DEPTH:
-            {
-                memBarrier.srcAccessMask = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
-                                         | (namedImage._isResolveImage ? VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT : 0);
-                memBarrier.srcStageMask  = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT
-                                         | (namedImage._isResolveImage ? (VK_PIPELINE_STAGE_2_RESOLVE_BIT | VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT) : 0);
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
-
-                memBarrier.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-                memBarrier.dstStageMask  = VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_BLIT_BIT;
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-            } break;
-            case TransitionType::BLIT_READ_TO_ATTACHMENT_COLOUR:
-            {
-                memBarrier.srcAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
-                memBarrier.srcStageMask  = VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_BLIT_BIT;
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-
-                memBarrier.dstAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
-                memBarrier.dstStageMask  = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT | (namedImage._isResolveImage ? VK_PIPELINE_STAGE_2_RESOLVE_BIT : 0);
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
-            } break;
-            case TransitionType::BLIT_READ_TO_ATTACHMENT_DEPTH:
-            {
-                memBarrier.srcAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
-                memBarrier.srcStageMask  = VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_BLIT_BIT;
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-
-                memBarrier.dstAccessMask = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
-                                         | (namedImage._isResolveImage ? VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT : 0);
-                memBarrier.dstStageMask  = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT
-                                         | (namedImage._isResolveImage ? (VK_PIPELINE_STAGE_2_RESOLVE_BIT | VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT) : 0);
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
-            } break;
-            case TransitionType::BLIT_WRITE_TO_ATTACHMENT_COLOUR:
-            {
-                memBarrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-                memBarrier.srcStageMask  = VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_BLIT_BIT;
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-
-                memBarrier.dstAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
-                memBarrier.dstStageMask  = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT | (namedImage._isResolveImage ? VK_PIPELINE_STAGE_2_RESOLVE_BIT : 0);
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
-            } break;
-            case TransitionType::BLIT_WRITE_TO_ATTACHMENT_DEPTH:
-            {
-                memBarrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-                memBarrier.srcStageMask  = VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_BLIT_BIT;
-                memBarrier.oldLayout     = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-
-                memBarrier.dstAccessMask = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
-                                         | (namedImage._isResolveImage ? VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT : 0);
-                memBarrier.dstStageMask  = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT
-                                         | (namedImage._isResolveImage ? (VK_PIPELINE_STAGE_2_RESOLVE_BIT | VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT) : 0);
-                memBarrier.newLayout     = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
-            } break;
-            default:
-                DIVIDE_UNEXPECTED_CALL();
-        }
-
-        // Only reads can happen while an image is in READ_ONLY_OPTIMAL, so other accesses on that side of the barrier
-        // synchronise nothing and newer validation layers report them (BestPractices-ImageBarrierAccessLayout).
-        if ( memBarrier.oldLayout == VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL )
-        {
-            memBarrier.srcAccessMask &= READ_ONLY_LAYOUT_ACCESS_MASK;
-        }
-        if ( memBarrier.newLayout == VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL )
-        {
-            memBarrier.dstAccessMask &= READ_ONLY_LAYOUT_ACCESS_MASK;
-        }
+        const ImageTransition transition = GetImageTransition( type, namedImage._isResolveImage );
+        memBarrier.srcStageMask  = transition._from._stages;
+        memBarrier.srcAccessMask = transition._from._access;
+        memBarrier.oldLayout     = transition._from._layout;
+        memBarrier.dstStageMask  = transition._to._stages;
+        memBarrier.dstAccessMask = transition._to._access;
+        memBarrier.newLayout     = transition._to._layout;
     }
 }; //namespace Divide

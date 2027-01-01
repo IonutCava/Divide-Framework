@@ -20,9 +20,9 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, SKINNED_VERTICES, std430) SKINNED_VERT
 #define SKINNED_POSITION_WORD(INDEX) ((INDEX) * 3u)
 #define SKINNED_TANGENT_FRAME_WORD(INDEX) ((uint(dvd_SkinnedVertices.length()) / 4u) * 3u + (INDEX))
 
-// A tangent frame takes 11 bits for each half of the packed normal, and 10 bits for the angle of the tangent around the normal
+// A tangent frame takes 11 bits for each half of the packed normal, 9 for the angle of the tangent around the normal, and 1 that is set if the pose mirrors the vertex
 #define TANGENT_FRAME_NORMAL_STEPS 2047.f
-#define TANGENT_FRAME_RADIANS_PER_STEP (TWO_M_PI / 1024.f)
+#define TANGENT_FRAME_RADIANS_PER_STEP (TWO_M_PI / 512.f)
 
 // Two directions at right angles to the normal and to each other. Packing and unpacking have to use the same ones.
 void tangentFrameAxes(in vec3 n, out vec3 axis0, out vec3 axis1)
@@ -44,11 +44,16 @@ vec3 unpackTangentFrameTangent(in uint tangentFrame, in vec3 n)
 {
     vec3 axis0, axis1;
     tangentFrameAxes(n, axis0, axis1);
-    const float angle = float(tangentFrame >> 22u) * TANGENT_FRAME_RADIANS_PER_STEP;
+    const float angle = float((tangentFrame >> 22u) & 0x1FFu) * TANGENT_FRAME_RADIANS_PER_STEP;
     return cos(angle) * axis0 + sin(angle) * axis1;
 }
 
-uint packTangentFrame(in vec3 n, in vec3 tangent)
+float unpackTangentFrameSign(in uint tangentFrame)
+{
+    return (tangentFrame >> 31u) != 0u ? -1.f : 1.f;
+}
+
+uint packTangentFrame(in vec3 n, in vec3 tangent, in float tangentSign)
 {
     const uvec2 normalSteps = uvec2(round(packNormal(n) * TANGENT_FRAME_NORMAL_STEPS));
     const uint packedNormal = normalSteps.x | (normalSteps.y << 11u);
@@ -56,7 +61,8 @@ uint packTangentFrame(in vec3 n, in vec3 tangent)
     vec3 axis0, axis1;
     tangentFrameAxes(unpackTangentFrameNormal(packedNormal), axis0, axis1);
     const float angle = atan(dot(tangent, axis1), dot(tangent, axis0));
-    return packedNormal | ((uint(int(round(angle / TANGENT_FRAME_RADIANS_PER_STEP))) & 0x3FFu) << 22u);
+    const uint angleSteps = uint(int(round(angle / TANGENT_FRAME_RADIANS_PER_STEP))) & 0x1FFu;
+    return packedNormal | (angleSteps << 22u) | ((tangentSign < 0.f ? 1u : 0u) << 31u);
 }
 
 #endif //_SKINNED_VERTICES_CMN_

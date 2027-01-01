@@ -65,6 +65,7 @@ FWD_DECLARE_MANAGED_CLASS( AnimEvaluator );
 class SceneAnimator
 {
     friend class Attorney::SceneAnimatorMeshImporter;
+    friend class Attorney::SceneAnimatorTestAccess;
 
   public:
     // index = frameIndex; entry = vectorIndex;
@@ -107,6 +108,8 @@ class SceneAnimator
     [[nodiscard]] AnimEvaluator& animationByIndex(const U32 animationIndex);
 
     [[nodiscard]] U32 frameCount(const U32 animationIndex) const;
+    /// The nearest baked frame inside the clip, for a time at the speed the clip was baked with
+    [[nodiscard]] U32 bakedFrameNear( U32 animationIndex, D64 seconds ) const;
 
     [[nodiscard]] const vector<std::unique_ptr<AnimEvaluator>>& animations() const noexcept;
 
@@ -132,6 +135,9 @@ class SceneAnimator
 
     [[nodiscard]] U8 boneCount() const noexcept;
 
+    /// The bind transform of the skeleton's root bone. Every skinned pose already includes it.
+    [[nodiscard]] const mat4<F32>& rootBindTransform() const noexcept;
+
     /// The flat skeleton and sampled clips of decision 0012. Not used for rendering yet.
     [[nodiscard]] const Animation::Skeleton& skeleton() const noexcept { return _flatSkeleton; }
     [[nodiscard]] const vector<Animation::AnimationClip>& clips() const noexcept { return _clips; }
@@ -152,7 +158,7 @@ class SceneAnimator
     void  saveSkeleton(ByteBuffer& dataOut, const Bone& parentIn) const;
     [[nodiscard]] Bone* loadSkeleton(ByteBuffer& dataIn,  Bone* parentIn);
 
-    void calculate(U32 animationIndex, D64 pTime);
+    void calculate(U32 animationIndex, D64 ticks);
     void buildFlatAnimationData();
 
    private:

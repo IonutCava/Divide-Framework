@@ -36,6 +36,7 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_DRAW, SSBO_0, std430) COMP_ONLY_R buffer dvd_
 vec4 dvd_Vertex;
 vec3 dvd_Normal;
 vec3 dvd_Tangent;
+float dvd_TangentSign;
 vec4 dvd_BoneWeight;
 uvec4 dvd_BoneIndices;
 
@@ -55,7 +56,8 @@ void main()
 
     dvd_Vertex      = vec4(uintBitsToFloat(uvec3(dvd_SkinSource[source], dvd_SkinSource[source + 1u], dvd_SkinSource[source + 2u])), 1.f);
     dvd_Normal      = UnpackVec3(uintBitsToFloat(dvd_SkinSource[source + 3u]));
-    // The sign is the bitangent handedness, which draws read from the vertex attribute
+    // The sign is the bitangent handedness, which draws read from the vertex attribute. Only what the pose does to it is stored.
+    dvd_TangentSign = 1.f;
     dvd_Tangent     = UnpackVec3(abs(uintBitsToFloat(dvd_SkinSource[source + 4u])));
     dvd_BoneWeight  = unpackUnorm4x8(dvd_SkinSource[source + 5u]);
     dvd_BoneIndices = uvec4(indices, indices >> 8u, indices >> 16u, indices >> 24u) & 0xFFu;
@@ -78,5 +80,5 @@ void main()
     dvd_SkinnedVertices[firstPositionWord]      = position.x;
     dvd_SkinnedVertices[firstPositionWord + 1u] = position.y;
     dvd_SkinnedVertices[firstPositionWord + 2u] = position.z;
-    dvd_SkinnedVertices[SKINNED_TANGENT_FRAME_WORD(target)] = packTangentFrame(dvd_Normal, dvd_Tangent);
+    dvd_SkinnedVertices[SKINNED_TANGENT_FRAME_WORD(target)] = packTangentFrame(dvd_Normal, dvd_Tangent, dvd_TangentSign);
 }

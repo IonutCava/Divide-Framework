@@ -126,7 +126,7 @@ namespace Divide
                 gl46core::glGetIntegerv( gl46core::GL_MAX_LABEL_LENGTH, &s_maxLabelLength );
                 if ( s_maxLabelLength <= 0 )
                 {
-                    Console::errorfn( "OpenGL reported an invalid maximum object-label length: {}.", s_maxLabelLength );
+                    Console::errorfn( LOCALE_STR( "ERROR_GL_OPENGL_REPORTED_INVALID_MAXIMUM_OBJECT_LABEL" ), s_maxLabelLength );
                 }
             }
 
