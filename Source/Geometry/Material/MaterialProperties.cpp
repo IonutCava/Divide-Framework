@@ -202,6 +202,15 @@ void Material::Properties::alphaModeFromContent(const bool state) noexcept
     }
 }
 
+void Material::Properties::parallaxSelfShadow( const bool state ) noexcept
+{
+    if ( _parallaxSelfShadow != state )
+    {
+        _parallaxSelfShadow = state;
+        _needsNewShader     = true;
+    }
+}
+
 void Material::Properties::specularAntiAliasing(const bool state) noexcept
 {
     if (_specularAntiAliasing != state)
@@ -341,6 +350,7 @@ void Material::Properties::saveToXML(const XML::Node& node) const
     node.ensureChild("bumpMethod").setText(TypeUtil::BumpMethodToString(bumpMethod()));
 
     node.ensureChild("parallaxFactor").setValue(parallaxFactor());
+    node.ensureChild( "parallaxSelfShadow" ).setValue( parallaxSelfShadow() );
 
     node.ensureChild("normalScale").setValue(normalScale());
 
@@ -452,6 +462,7 @@ void Material::Properties::loadFromXML(const XML::Node& node)
     bumpMethod(TypeUtil::StringToBumpMethod(node.child("bumpMethod").textOr(TypeUtil::BumpMethodToString(bumpMethod()))));
 
     parallaxFactor(node.child("parallaxFactor").value<F32>(parallaxFactor()));
+    parallaxSelfShadow( node.child( "parallaxSelfShadow" ).value<bool>( parallaxSelfShadow() ) );
 
     normalScale(node.child("normalScale").value<F32>(normalScale()));
 

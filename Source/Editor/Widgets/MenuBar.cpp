@@ -1323,6 +1323,10 @@ namespace Divide
                             _context.config().changed( true );
                         }
                     }
+                    if ( ImGui::MenuItem( LOCALE_TEXT( "EDITOR_MENU_PARALLAX_SELF_SHADOW" ), nullptr, &_context.config().rendering.parallax.selfShadow ) )
+                    {
+                        _context.config().changed( true );
+                    }
                     ImGui::EndMenu();
                 }
 
