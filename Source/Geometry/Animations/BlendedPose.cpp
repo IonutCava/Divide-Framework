@@ -154,6 +154,10 @@ namespace Divide::Animation
     void BlendedPose::advance( const Playback& playback ) noexcept
     {
         syncBase( playback );
+        if ( playback._deltaSeconds == 0.0 )
+        {
+            return;
+        }
 
         const D64 clipStep = playback._deltaSeconds * playback._speed;
         for ( size_t i = 0u; i < _layers.size(); ++i )

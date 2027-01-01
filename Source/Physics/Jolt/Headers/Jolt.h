@@ -51,6 +51,7 @@ namespace Divide
 class PhysicsAsset;
 class SceneGraphNode;
 class JoltDebugRenderer;
+class JoltRagdoll;
 class JoltShapeCache;
 class PhysicsCharacterJolt;
 class PhysicsJolt final : public PhysicsAPIWrapper
@@ -86,6 +87,7 @@ public:
     [[nodiscard]] PhysicsAsset* createRigidActor(SceneGraphNode* node, RigidBodyComponent& parentComp) override;
     [[nodiscard]] bool supportsRigidActor(const SceneGraphNode* node) const override;
     [[nodiscard]] PhysicsCharacter* createCharacter(SceneGraphNode* node, CharacterControllerComponent& parentComp) override;
+    [[nodiscard]] PhysicsRagdoll_uptr createRagdoll( const PhysicsRagdollDescription& description ) override;
 
     [[nodiscard]] PhysicsBodyCounts bodyCounts() const override;
     void debugDraw( const float3& cameraPosition, bool allColliders, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut ) override;
@@ -100,8 +102,8 @@ public:
     [[nodiscard]] PhysicsCastResult castClosest( const PhysicsCast& query ) const override;
 
 private:
-    /// False, logging once until there is room again, when the world holds its maximum body count
-    [[nodiscard]] bool hasBodyCapacity(const char* nodeName);
+    /// False, logging once until there is room again, when the world cannot hold that many more bodies
+    [[nodiscard]] bool hasBodyCapacity( const char* ownerName, U32 bodyCount = 1u );
     /// Each counts every call and logs the first
     void reportContactOverflow(const char* nodeName);
     void reportContactReject(const char* nodeName);
@@ -148,6 +150,7 @@ private:
     JoltFluidVolumes _fluidVolumes;
     /// Live characters in creation order, which is also their update order
     vector<PhysicsCharacterJolt*> _characters;
+    vector<JoltRagdoll*> _ragdolls; ///< All whose bodies are in _physicsSystem, parked ones included
     /// Advances once per write-back pass; bodies record when the simulation last moved them against it
     U64 _writeBackGeneration = 0u;
     std::unique_ptr<JPH::Factory> _factory;
