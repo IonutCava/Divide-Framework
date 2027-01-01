@@ -14,6 +14,7 @@
 
 namespace Divide
 {
+    struct EditorPickBox;
     class DecalDefinitionPicker;
     class DecalPool;
     class GFXDevice;
@@ -107,6 +108,9 @@ namespace Divide
         /// Discover picker entries at scene load, off the frame thread.
         void prepareDefinitionPicker();
 
+        /// Valid until the next query or scene mutation.
+        [[nodiscard]] std::span<const EditorPickBox> editorPickBoxes();
+
         /// Editor builds: draws the box and projection direction of every selected decal. Call after syncToPool.
         void drawSelectedBoxes( GFXDevice& gfxInOut, bool editMode );
 
@@ -119,6 +123,7 @@ namespace Divide
         std::bitset<Decals::DecalStore::AUTHORED_SLOT_COUNT> _ownedSlots{};
         /// Components waiting for a slot in this sync, sorted by path before they register
         vector<DecalComponent*> _pendingRegistrations;
+        vector<EditorPickBox> _pickBoxes;
         U64 _reconciledGeneration{ U64_MAX };
         std::unique_ptr<DecalDefinitionPicker> _picker;
         U32 _definitionGeneration{ 0u }; ///< Of the pool, when names were last resolved
