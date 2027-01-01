@@ -38,7 +38,11 @@ float rainValueNoise(in vec2 p)
 // Faces the camera on double-sided materials, like the shading normal, so the underside of a thin roof stays dry.
 vec3 rainGeometricNormalW(in NodeMaterialData data)
 {
+#if defined(USE_SHARED_FACE_NORMAL)
+    const float side = 1.f;
+#else //USE_SHARED_FACE_NORMAL
     const float side = dvd_IsDoubleSided(data) && !gl_FrontFacing ? -1.f : 1.f;
+#endif //USE_SHARED_FACE_NORMAL
     return normalize(mat3(dvd_InverseViewMatrix) * VAR._normalWV) * side;
 }
 

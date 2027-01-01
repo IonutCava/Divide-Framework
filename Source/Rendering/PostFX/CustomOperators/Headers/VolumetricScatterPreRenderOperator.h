@@ -12,7 +12,7 @@
 
 #include "Rendering/PostFX/Headers/PreRenderOperator.h"
 #include "Rendering/Lighting/Headers/VolumetricScattering.h"
-#include "Platform/Video/Headers/PushConstants.h"
+#include "Platform/Video/Headers/UniformDataSnapshots.h"
 
 namespace Divide {
 
@@ -29,6 +29,7 @@ class VolumetricScatterPreRenderOperator final : public PreRenderOperator {
     [[nodiscard]] bool execute(PlayerIndex idx, const CameraSnapshot& cameraSnapshot, const RenderTargetHandle& input, const RenderTargetHandle& output, GFX::CommandBuffer& bufferInOut) override;
     void reshape(U16 width, U16 height) override;
     void onToggle(bool state) override;
+    void onCameraCut(PlayerIndex idx) override;
 
     /// Re-reads rendering.postFX.volumetricScattering from the configuration.
     void parametersChanged();
@@ -49,9 +50,8 @@ class VolumetricScatterPreRenderOperator final : public PreRenderOperator {
     SamplerDescriptor _linearSampler{};
     SamplerDescriptor _nearestSampler{};
 
-    UniformData _marchUniforms;
-    UniformData _temporalUniforms;
-    UniformData _compositeUniforms;
+    /// All views are recorded before the first one is submitted, so each view's commands read their own copy
+    UniformDataSnapshots _viewUniforms{ 3u * Config::MAX_LOCAL_PLAYER_COUNT };
 
     Handle<ShaderProgram> _marchShader{ INVALID_HANDLE<ShaderProgram> };
     Handle<ShaderProgram> _temporalShader{ INVALID_HANDLE<ShaderProgram> };

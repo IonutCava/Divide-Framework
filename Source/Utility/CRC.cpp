@@ -49,7 +49,6 @@ U32 CRC32::mTable[0x100] = {
     0x54DE5729, 0x23D967BF, 0xB3667A2E, 0xC4614AB8, 0x5D681B02, 0x2A6F2B94,
     0xB40BBE37, 0xC30C8EA1, 0x5A05DF1B, 0x2D02EF8D};
 
-//=====================================================
 
 U32 CRC32::Reflect(const U32 v, I32 bits) noexcept {
     U32 ret = 0;
@@ -61,10 +60,8 @@ U32 CRC32::Reflect(const U32 v, I32 bits) noexcept {
     return ret;
 }
 
-//=====================================================
 
 void CRC32::Hash(const void* buf, const size_t siz) noexcept {
-    //=============================
     const U8* p = static_cast<const U8*>(buf);
 
     for (size_t i = 0; i < siz; ++i) {

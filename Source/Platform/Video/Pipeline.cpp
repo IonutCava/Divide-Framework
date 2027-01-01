@@ -6,12 +6,20 @@
 #include "Geometry/Material/Headers/ShaderComputeQueue.h"
 
 namespace Divide {
+namespace
+{
+    /// Hash_combine alone lets a newer generation cancel out against a nearby slot
+    [[nodiscard]] size_t HashProgram( const Handle<ShaderProgram> handle ) noexcept
+    {
+        return to_size( to_U32( handle ) * 0x9E3779B97F4A7C15ull );
+    }
+}
+
 size_t GetHash( const PipelineDescriptor& descriptor )
 {
     size_t hash = GetHash(descriptor._stateBlock);
     Util::Hash_combine( hash, descriptor._multiSampleCount,
-                        descriptor._shaderProgramHandle._generation,
-                        descriptor._shaderProgramHandle._index,
+                        HashProgram( descriptor._shaderProgramHandle ),
                         descriptor._primitiveTopology,
                         descriptor._alphaToCoverage );
 
@@ -52,11 +60,11 @@ namespace
     {
         size_t hash = compiledStateHash;
 
-        Util::Hash_combine( hash, blendStateHash ); //VK_DYNAMIC_STATE_COLOR_BLEND_ENABLE_EXT + VK_DYNAMIC_STATE_COLOR_BLEND_EQUATION_EXT + VK_DYNAMIC_STATE_COLOR_WRITE_MASK_EXT
+        Util::Hash_combine( hash, blendStateHash );
 
         const RenderStateBlock& block = pipeline.descriptor()._stateBlock;
         Util::Hash_combine( hash,
-                            block._colourWrite.i,                                    //VK_DYNAMIC_STATE_COLOR_WRITE_MASK_EXT when supported
+                            block._colourWrite.i,
                             to_I32( std::floor( block._zBias * 1000.0f + 0.5f ) ),   //VK_DYNAMIC_STATE_DEPTH_BIAS
                             to_I32( std::floor( block._zUnits * 1000.0f + 0.5f ) ),  //VK_DYNAMIC_STATE_DEPTH_BIAS
                             to_U32( block._cullMode ),                               //VK_DYNAMIC_STATE_CULL_MODE
@@ -90,8 +98,7 @@ namespace
 
         Util::Hash_combine( hash,
                             descriptor._multiSampleCount,
-                            descriptor._shaderProgramHandle._generation,
-                            descriptor._shaderProgramHandle._index,
+                            HashProgram( descriptor._shaderProgramHandle ),
                             descriptor._primitiveTopology,
                             descriptor._alphaToCoverage);
 

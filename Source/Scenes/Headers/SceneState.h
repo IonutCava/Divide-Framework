@@ -35,7 +35,10 @@
 
 #include "Scenes/Headers/SceneComponent.h"
 #include "Physics/Headers/PhysicsSceneSettings.h"
+#include "Platform/Video/Headers/RenderAPIEnums.h"
 #include "Rendering/PostFX/Headers/ToneMapSettings.h"
+#include "Rendering/PostFX/Headers/ScreenSpaceShadowSettings.h"
+#include "Rendering/PostFX/Headers/ViewEffects.h"
 
 namespace Divide {
 
@@ -43,7 +46,6 @@ FWD_DECLARE_MANAGED_CLASS(AudioDescriptor);
 
 enum class MusicType : U8 {
     TYPE_BACKGROUND = 0,
-    TYPE_COMBAT,
     COUNT
 };
 
@@ -99,6 +101,34 @@ void SaveSceneFog( const XML::Node& sceneTree, const FogDetails& fog );
 /// Writes the ceiling, or removes it when the scene has none.
 void SaveSceneWorldAOCeiling( const XML::Node& sceneTree, F32 ceiling );
 
+/// The fog's colour once the sky is dark. A scene without `<fogNightColour>` keeps one colour day and night.
+[[nodiscard]] std::optional<FColour3> LoadSceneNightFogColour( const XML::Node& sceneTree );
+void SaveSceneNightFogColour( const XML::Node& sceneTree, const std::optional<FColour3>& colour );
+[[nodiscard]] FColour3 FogColourInDarkness( const FColour3& day, const std::optional<FColour3>& night, F32 darkness ) noexcept;
+
+/// Reads a scene's `<savedState enabled="..." />`, see SceneState::saveLoadDisabled. A scene without it saves its state
+[[nodiscard]] bool LoadSavedStateEnabled( const XML::Node& sceneTree );
+void SaveSavedStateEnabled( const XML::Node& sceneTree, bool enabled );
+
+/// A scene's overrides of `Configuration::rendering.reflection` for planar reflections. An empty field inherits the global value.
+struct SceneReflectionSettings
+{
+    std::optional<bool> _includeDynamicObjects;
+
+    /// Cube captures always use the global value. They are cached, so a moving object could stay in one after it has left.
+    [[nodiscard]] bool includeDynamicObjects( const bool globalValue, const ReflectorType reflector ) const noexcept
+    {
+        return reflector == ReflectorType::PLANAR ? _includeDynamicObjects.value_or( globalValue ) : globalValue;
+    }
+
+    bool operator==( const SceneReflectionSettings& ) const = default;
+};
+
+/// Reads a scene's `<reflection>`. Invalid fields are left empty, so they inherit the global value.
+[[nodiscard]] SceneReflectionSettings LoadSceneReflectionSettings( const XML::Node& sceneTree );
+/// Writes only the fields the scene sets, and removes `<reflection>` when it sets none.
+void SaveSceneReflectionSettings( const XML::Node& sceneTree, const SceneReflectionSettings& settings );
+
 /// Reads `<weather><rain>`, clamped to [0, 1]. 0, meaning dry, when the scene leaves it out or gets it wrong.
 [[nodiscard]] F32 LoadSceneRain( const XML::Node& sceneTree );
 /// Writes the rain intensity, or removes it when the scene is dry.
@@ -129,7 +159,9 @@ class SceneRenderState : public SceneComponent {
         RENDER_WIREFRAME = toBit(7),
         SELECTION_GIZMO = toBit(8),
         ALL_GIZMOS = toBit(9),
-        COUNT = 9
+        /// Show/hide the shapes that physics uses
+        RENDER_COLLIDERS = toBit(10),
+        COUNT = 10
     };
 
     explicit SceneRenderState(Scene& parentScene) noexcept;
@@ -151,7 +183,10 @@ class SceneRenderState : public SceneComponent {
     PROPERTY_RW(F32, rainIntensity, 0.f);
     PROPERTY_RW(U8, renderPass, 0u);
     PROPERTY_RW(FogDetails, fogDetails);
+    PROPERTY_RW(std::optional<FColour3>, nightFogColour);
     PROPERTY_RW(SceneToneMapSettings, toneMapSettings);
+    PROPERTY_RW(SceneScreenSpaceShadowSettings, screenSpaceShadowSettings);
+    PROPERTY_RW(SceneReflectionSettings, reflectionSettings);
     PROPERTY_RW(I64, singleNodeRenderGUID, -1);
     [[nodiscard]] vec4<U16>& lodThresholds() noexcept { return _lodThresholds; }
     [[nodiscard]] vec4<U16> lodThresholds(RenderStage stage = RenderStage::DISPLAY) const noexcept;
@@ -172,13 +207,29 @@ enum class MoveDirection : I8
     POSITIVE = 1
 };
 
-constexpr F32 DEFAULT_PLAYER_HEIGHT = 1.82f;
-
 struct MoveDirectionRequest
 {
     U8 _speedPercentage = 0u; ///< 0...255 maps to 0...100%
     MoveDirection _direction = MoveDirection::NONE;
 };
+
+/// The request for an analogue axis. Movement starts outside the dead zone, and an axis at either end is full speed.
+[[nodiscard]] constexpr MoveDirectionRequest AxisMoveRequest( const I16 value, const I16 deadZone, const MoveDirection positiveDirection ) noexcept
+{
+    // The lowest value has no positive counterpart, so measure in 32 bits
+    const I32 magnitude = std::min<I32>( value < 0 ? -static_cast<I32>(value) : value, I16_MAX );
+    if ( magnitude <= deadZone )
+    {
+        return { ._speedPercentage = 255u, ._direction = MoveDirection::NONE };
+    }
+
+    const bool positive = (value > 0) == (positiveDirection == MoveDirection::POSITIVE);
+    return
+    {
+        ._speedPercentage = static_cast<U8>(magnitude * 255 / I16_MAX),
+        ._direction = positive ? MoveDirection::POSITIVE : MoveDirection::NEGATIVE
+    };
+}
 
 struct MovementStack
 {
@@ -217,6 +268,8 @@ struct SceneStatePerPlayer {
     void resetMoveDirections() noexcept;
     void resetAll() noexcept;
 
+    /// Post effects of this player's view only. Change them on the main thread, which reads them while it records the view.
+    PROPERTY_RW(ViewEffects, viewEffects);
     PROPERTY_RW(bool, cameraUnderwater, false);
     PROPERTY_RW(bool, cameraUpdated, false);
 
@@ -229,8 +282,6 @@ struct SceneStatePerPlayer {
     MovementStack _zoom;
 
     POINTER_RW(Camera, overrideCamera, nullptr);
-
-    const F32 _headHeight = DEFAULT_PLAYER_HEIGHT;
 };
 
 using WaterBodyDataContainer = std::array<WaterBodyData, GLOBAL_WATER_BODIES_COUNT>;
@@ -264,7 +315,7 @@ class SceneState : public SceneComponent {
     [[nodiscard]] inline const WaterBodyDataContainer& waterBodies() const noexcept { return _waterBodies; }
 
     PROPERTY_RW(U8, playerPass, 0u);
-    PROPERTY_RW(bool, saveLoadDisabled, false);
+    PROPERTY_RW(bool, saveLoadDisabled, false); // the scene starts from its files; an older saved state is left alone
     PROPERTY_RW(F32, windSpeed, 1.0f);
     PROPERTY_RW(F32, windDirX, 0.1f);
     PROPERTY_RW(F32, windDirZ, 0.7f);
@@ -272,6 +323,7 @@ class SceneState : public SceneComponent {
     PROPERTY_RW(F32, minShadowVariance, 0.0000001f);
     PROPERTY_RW(bool, screenshotRequestQueued, false);
     PROPERTY_RW(PhysicsSceneSettings, physicsSettings);
+    PROPERTY_RW(bool, physicsPlayToolsEnabled, false); ///< Editor builds only
 
 protected:
     SceneRenderState _renderState;

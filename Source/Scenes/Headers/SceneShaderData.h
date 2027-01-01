@@ -62,14 +62,18 @@ class SceneShaderData
         FColour4 _sunColour = DefaultColours::WHITE;
         // x,y,z - direction, w - speed
         float4 _windDetails = VECTOR4_ZERO;
-        // x - elapsed game time (ms), y - elapsed app time (ms), z - material debug flag, w - unused
+        // x - elapsed game time (ms), y - elapsed app time (ms), z - material debug flag, w - parallax quality
         float4 _appData = {0.f, 0.f, to_F32(MaterialDebugFlag::COUNT), 0.f};
         FogDetails _fogDetails{};
         WaterBodyData _waterEntities[GLOBAL_WATER_BODIES_COUNT] = {};
+        // x,y - how far the wind has carried the clouds, z - height of the clouds' underside, w - strength (0 = off)
+        float4 _cloudShadow = VECTOR4_ZERO;
+        // Material preview: rgb - light of the sun, w - 1: lit by the scene, 0: by the studio
+        float4 _previewLight = VECTOR4_ZERO;
         // Must match dvd_SceneData in sceneData.cmn
         // x - rain intensity
         float4 _weatherData = VECTOR4_ZERO;
-        float4 _padding[15];
+        float4 _padding[13];
     };
     static_assert(sizeof(SceneShaderBufferData) % Config::Shaders::MAX_UNIFORM_BUFFER_OFFSET_ALIGNMENT == 0u,
                   "SceneShaderBufferData must be padded to the largest uniform buffer offset alignment");
@@ -77,7 +81,8 @@ class SceneShaderData
   public:
     explicit SceneShaderData(GFXDevice& context);
 
-    void appData(const U32 elapsedGameTimeMS, const U32 elapsedAppTimeMS,const MaterialDebugFlag materialDebugFlag)
+    void appData( const U32 elapsedGameTimeMS, const U32 elapsedAppTimeMS,
+                  const MaterialDebugFlag materialDebugFlag, const U8 parallaxQuality )
     {
         if (!COMPARE(_sceneBufferData._appData.x, to_F32(elapsedGameTimeMS)))
         {
@@ -87,6 +92,11 @@ class SceneShaderData
         if (!COMPARE(_sceneBufferData._appData.y, to_F32(elapsedAppTimeMS)))
         {
             _sceneBufferData._appData.y = to_F32(elapsedAppTimeMS);
+            _sceneDataDirty = true;
+        }
+        if ( !COMPARE( _sceneBufferData._appData.w, to_F32( parallaxQuality ) ) )
+        {
+            _sceneBufferData._appData.w = to_F32( parallaxQuality );
             _sceneDataDirty = true;
         }
         setMaterialDebugFlag( materialDebugFlag );
@@ -104,7 +114,7 @@ class SceneShaderData
     void sunDetails(const float3& sunDirection, const FColour3& colour, const F32 altitude, const F32 azimuth) noexcept
     {
         if (_sceneBufferData._sunDirection.xyz != sunDirection ||
-            _sceneBufferData._sunColour.xyz != colour ||
+            _sceneBufferData._sunColour.rgb != colour ||
             !COMPARE(_sceneBufferData._sunDirection.w, altitude) ||
             !COMPARE(_sceneBufferData._sunColour.w, azimuth))
         {
@@ -112,6 +122,11 @@ class SceneShaderData
             _sceneBufferData._sunColour.set(colour, azimuth);
             _sceneDataDirty = true;
         }
+    }
+
+    [[nodiscard]] const float3& sunDirection() const noexcept
+    {
+        return _sceneBufferData._sunDirection.xyz;
     }
 
     void fogDetails(const FogDetails& details) noexcept
@@ -153,6 +168,24 @@ class SceneShaderData
             !COMPARE(_sceneBufferData._windDetails.w, speed))
         {
             _sceneBufferData._windDetails.set(directionX, directionY, directionZ, speed);
+            _sceneDataDirty = true;
+        }
+    }
+
+    void cloudShadow(const float4& details) noexcept
+    {
+        if (_sceneBufferData._cloudShadow != details)
+        {
+            _sceneBufferData._cloudShadow = details;
+            _sceneDataDirty = true;
+        }
+    }
+
+    void previewLight( const float4& light ) noexcept
+    {
+        if ( _sceneBufferData._previewLight != light )
+        {
+            _sceneBufferData._previewLight = light;
             _sceneDataDirty = true;
         }
     }

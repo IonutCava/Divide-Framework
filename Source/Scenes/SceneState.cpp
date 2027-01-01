@@ -2,6 +2,7 @@
 
 #include "Headers/SceneState.h"
 #include "Platform/Video/Headers/RenderStagePass.h"
+#include "Utility/Headers/Localization.h"
 #include "Utility/Headers/XMLNode.h"
 #include "Core/Headers/Console.h"
 
@@ -43,10 +44,11 @@ namespace Divide
             return F32_MAX;
         }
 
+        constexpr F32 MAX_CEILING_HEIGHT = 1e6f; // metres, beyond which F32 loses the detail below a metre
         const std::optional<F32> ceiling = node.tryValue<F32>();
-        if ( !ceiling || !std::isfinite( *ceiling ) )
+        if ( !ceiling || !( std::abs( *ceiling ) <= MAX_CEILING_HEIGHT ) )
         {
-            Console::warnfn( "Invalid worldAOCeiling. The scene uses no world AO ceiling." );
+            Console::warnfn( LOCALE_STR( "WARN_SCENE_INVALID_WORLD_AO_CEILING" ) );
             return F32_MAX;
         }
         return *ceiling;
@@ -64,6 +66,78 @@ namespace Divide
         }
     }
 
+    std::optional<FColour3> LoadSceneNightFogColour( const XML::Node& sceneTree )
+    {
+        const XML::Node colour = sceneTree.child( "fog" ).child( "fogNightColour" );
+        if ( !colour.valid() )
+        {
+            return std::nullopt;
+        }
+        return FColour3{ colour.attribute<F32>( "r", 0.f ), colour.attribute<F32>( "g", 0.f ), colour.attribute<F32>( "b", 0.f ) };
+    }
+
+    void SaveSceneNightFogColour( const XML::Node& sceneTree, const std::optional<FColour3>& colour )
+    {
+        if ( colour.has_value() )
+        {
+            const XML::Node node = sceneTree.ensureChild( "fog" ).ensureChild( "fogNightColour" );
+            node.setAttribute( "r", colour->r );
+            node.setAttribute( "g", colour->g );
+            node.setAttribute( "b", colour->b );
+        }
+    }
+
+    FColour3 FogColourInDarkness( const FColour3& day, const std::optional<FColour3>& night, const F32 darkness ) noexcept
+    {
+        return night.has_value() ? Lerp( day, *night, darkness ) : day;
+    }
+
+    bool LoadSavedStateEnabled( const XML::Node& sceneTree )
+    {
+        return sceneTree.child( "savedState" ).attribute( "enabled", true );
+    }
+
+    void SaveSavedStateEnabled( const XML::Node& sceneTree, const bool enabled )
+    {
+        sceneTree.ensureChild( "savedState" ).setAttribute( "enabled", enabled );
+    }
+
+    SceneReflectionSettings LoadSceneReflectionSettings( const XML::Node& sceneTree )
+    {
+        SceneReflectionSettings settings{};
+        const XML::Node reflection = sceneTree.child( "reflection" );
+        if ( !reflection )
+        {
+            return settings;
+        }
+
+        const XML::Node dynamicObjects = reflection.child( "includeDynamicObjects" );
+        settings._includeDynamicObjects = dynamicObjects.tryValue<bool>();
+        if ( dynamicObjects && !settings._includeDynamicObjects )
+        {
+            Console::warnfn( LOCALE_STR( "WARN_SCENE_INVALID_REFLECTION_FIELDS_WILL_INHERIT" ) );
+        }
+        return settings;
+    }
+
+    void SaveSceneReflectionSettings( const XML::Node& sceneTree, const SceneReflectionSettings& settings )
+    {
+        if ( const XML::Node previous = sceneTree.child( "reflection" ) )
+        {
+            sceneTree.removeChild( previous );
+        }
+        if ( settings == SceneReflectionSettings{} )
+        {
+            return;
+        }
+
+        const XML::Node reflection = sceneTree.ensureChild( "reflection" );
+        if ( settings._includeDynamicObjects )
+        {
+            reflection.ensureChild( "includeDynamicObjects" ).setValue( *settings._includeDynamicObjects );
+        }
+    }
+
     F32 LoadSceneRain( const XML::Node& sceneTree )
     {
         const XML::Node node = sceneTree.child( "weather" ).child( "rain" );
@@ -75,7 +149,7 @@ namespace Divide
         const std::optional<F32> intensity = node.tryValue<F32>();
         if ( !intensity || !std::isfinite( *intensity ) )
         {
-            Console::warnfn( "Invalid rain intensity. The scene stays dry." );
+            Console::warnfn( LOCALE_STR( "WARN_SCENE_INVALID_RAIN" ) );
             return 0.f;
         }
         return CLAMPED_01( *intensity );
@@ -108,6 +182,7 @@ namespace Divide
     {
         resetMoveDirections();
 
+        _viewEffects = {};
         _cameraUnderwater = false;
         _cameraUpdated = false;
         _overrideCamera = nullptr;

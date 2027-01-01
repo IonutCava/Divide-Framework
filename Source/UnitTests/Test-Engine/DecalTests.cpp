@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "EditorComponentTestAccess.h"
 
 #include "Rendering/Decals/Headers/DecalPool.h"
 #include "Rendering/Decals/Headers/DecalStore.h"
@@ -9,27 +10,16 @@
 #include "ECS/Components/Headers/DecalComponent.h"
 #include "ECS/Components/Headers/EditorComponent.h"
 #include "ECS/Systems/Headers/DecalSystem.h"
+#include "Editor/Headers/DecalDefinitionPicker.h"
+#include "Editor/Widgets/DockedWindows/Headers/PropertyWindowEdits.h"
+#include "Environment/Vegetation/Headers/Vegetation.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Rendering/Camera/Headers/CameraSnapshot.h"
 #include "Utility/Headers/XMLNode.h"
-
-namespace Divide::Attorney
-{
-    class EditorComponentTestAccess
-    {
-    public:
-        static void Save(const EditorComponent& component, const XML::Node& tree)
-        {
-            component.saveToXML(tree);
-        }
-
-        static void Load(EditorComponent& component, const XML::Node& tree)
-        {
-            component.loadFromXML(tree);
-        }
-    };
-}
+#include <ECS/ComponentManager.h>
+#include <ECS/Engine.h>
+#include <ECS/EntityManager.h>
 
 namespace DecalTests
 {
@@ -671,6 +661,8 @@ TEST_CASE( "Decal channel and blend enums match the shader defines", "[decals][s
     }
     CHECK( ShaderDefineValue( math, "DECAL_BLEND_COUNT" ) == to_base( BlendMode::COUNT ) );
     CHECK( ShaderDefineValue( loop, "DECAL_NO_LAYER" ) == NO_LAYER );
+    CHECK( loop.find( "#define DECAL_PROJECTED_NORMAL (1u << 26u)" ) != std::string::npos );
+    static_assert( ( to_U32( DefinitionFlags::PROJECTED_NORMAL ) << 24u ) == ( 1u << 26u ) );
 }
 
 TEST_CASE( "Decal definitions round-trip every field through XML", "[decals][serialization]" )
@@ -694,6 +686,7 @@ TEST_CASE( "Decal definitions round-trip every field through XML", "[decals][ser
     definition._parallaxMaxSteps = 16u;
     definition._sortPriority = 7u;
     definition._projectsOntoMask = 0x5u;
+    definition._flags = DefinitionFlags::PROJECTED_NORMAL;
 
     XML::Document tree;
     const XML::Node root = tree.root().appendChild( "decal" );
@@ -727,8 +720,16 @@ TEST_CASE( "Decal definitions round-trip every field through XML", "[decals][ser
     CHECK( read._parallaxMaxSteps == 16u );
     CHECK( read._sortPriority == 7u );
     CHECK( read._projectsOntoMask == 0x5u );
+    CHECK( ( read._flags & DefinitionFlags::PROJECTED_NORMAL ) != 0u );
     // A parallax scale turns on the height march
     CHECK( ( read._flags & DefinitionFlags::HAS_HEIGHT ) != 0u );
+
+    // Saving over an existing tree clears the flag again
+    saved._definition._flags = 0u;
+    SaveDefinitionXML( saved, root );
+    DefinitionAsset cleared{};
+    CHECK( LoadDefinitionXML( root, cleared ) );
+    CHECK( ( cleared._definition._flags & DefinitionFlags::PROJECTED_NORMAL ) == 0u );
 
     // Layers are assigned by the pool, never read from a descriptor
     CHECK( read._colourLayer == NO_LAYER );
@@ -743,7 +744,7 @@ TEST_CASE( "Decal definitions round-trip every field through XML", "[decals][ser
     CHECK( fromEmpty._sheetColumns == defaults._sheetColumns );
     CHECK( fromEmpty._definition._strengths == defaults._definition._strengths );
     CHECK( fromEmpty._definition._angleFadeEnd.value == defaults._definition._angleFadeEnd.value );
-    CHECK( ( fromEmpty._definition._flags & DefinitionFlags::HAS_HEIGHT ) == 0u );
+    CHECK( fromEmpty._definition._flags == 0u );
 }
 
 TEST_CASE( "Decal definition XML keeps defaults for invalid values and reports them", "[decals][serialization]" )
@@ -757,6 +758,7 @@ TEST_CASE( "Decal definition XML keeps defaults for invalid values and reports t
     const XML::Node channels = root.ensureChild( "channels" );
     channels.ensureChild( "albedo" ).setAttribute( "strength", 1.5f );
     channels.ensureChild( "normal" ).setAttribute( "blend", std::string_view{ "MULTIPLY" } );
+    channels.ensureChild( "normal" ).setAttribute( "projected", std::string_view{ "maybe" } );
     channels.ensureChild( "roughness" ).setAttribute( "blend", std::string_view{ "SCREEN" } );
     channels.ensureChild( "metalness" ).setAttribute( "strength", std::string_view{ "shiny" } );
     const XML::Node angleFade = root.ensureChild( "angleFade" );
@@ -774,7 +776,7 @@ TEST_CASE( "Decal definition XML keeps defaults for invalid values and reports t
     DefinitionAsset loaded{};
     string errors;
     CHECK_FALSE( LoadDefinitionXML( root, loaded, &errors ) );
-    for ( const char* element : { "version", "sheet", "albedo", "normal", "roughness", "metalness", "angleFade", "distanceFade", "parallax", "sortPriority", "projectsOnto" } )
+    for ( const char* element : { "version", "sheet", "albedo", "normal", "roughness", "metalness", "projected", "angleFade", "distanceFade", "parallax", "sortPriority", "projectsOnto" } )
     {
         INFO( "error for <" << element << "> in: " << errors );
         CHECK( errors.find( element ) != string::npos );
@@ -792,7 +794,7 @@ TEST_CASE( "Decal definition XML keeps defaults for invalid values and reports t
     // An invalid parallax group keeps its whole default, so the scale does not turn on the height march
     CHECK( loaded._definition._parallaxScale == defaults._definition._parallaxScale );
     CHECK( loaded._definition._parallaxMinSteps == defaults._definition._parallaxMinSteps );
-    CHECK( ( loaded._definition._flags & DefinitionFlags::HAS_HEIGHT ) == 0u );
+    CHECK( loaded._definition._flags == 0u );
     CHECK( loaded._definition._sortPriority == defaults._definition._sortPriority );
     CHECK( loaded._definition._projectsOntoMask == defaults._definition._projectsOntoMask );
 
@@ -866,6 +868,54 @@ TEST_CASE( "Decal textures share layers by file and stop at the array layer cap"
     CHECK( many.back()._definition._colourLayer == NO_LAYER );
 }
 
+TEST_CASE( "Decal definitions appended after a load keep the earlier definitions' layers", "[decals]" )
+{
+    // The editor adds definitions after the loaded ones and rebuilds the arrays; loaded definitions keep their store
+    // entries, and after a failed rebuild their layers must still index the arrays that were kept
+    constexpr U8 COLOUR = to_base( TextureArray::COLOUR );
+    constexpr U8 NORMAL = to_base( TextureArray::NORMAL );
+
+    vector<DefinitionAsset> loaded( 3u );
+    loaded[0]._textures = { Str<64>{ "blood.png" }, Str<64>{ "blood_n.png" }, Str<64>{} };
+    loaded[1]._textures = { Str<64>{ "holes.png" }, Str<64>{}, Str<64>{ "holes_s.png" } };
+    loaded[2]._textures = { Str<64>{ "checker.png" }, Str<64>{ "blood_n.png" }, Str<64>{} };
+
+    LayerFiles loadedFiles{};
+    CHECK( AssignTextureLayers( loaded, loadedFiles ) == 0u );
+
+    vector<DefinitionAsset> appended = loaded;
+
+    appended.emplace_back()._textures = { Str<64>{ "scorch.png" }, Str<64>{ "holes_n.png" }, Str<64>{} };
+    appended.emplace_back()._textures = { Str<64>{ "holes.png" }, Str<64>{ "blood_n.png" }, Str<64>{ "holes_s.png" } };
+
+    LayerFiles appendedFiles{};
+    CHECK( AssignTextureLayers( appended, appendedFiles ) == 0u );
+
+    for ( size_t i = 0u; i < loaded.size(); ++i )
+    {
+        INFO( "definition " << i );
+        CHECK( appended[i]._definition._colourLayer == loaded[i]._definition._colourLayer );
+        CHECK( appended[i]._definition._normalLayer == loaded[i]._definition._normalLayer );
+        CHECK( appended[i]._definition._surfaceLayer == loaded[i]._definition._surfaceLayer );
+    }
+    for ( U8 array = 0u; array < to_base( TextureArray::COUNT ); ++array )
+    {
+        INFO( "array " << to_U32( array ) );
+        REQUIRE( appendedFiles[array].size() >= loadedFiles[array].size() );
+        for ( size_t layer = 0u; layer < loadedFiles[array].size(); ++layer )
+        {
+            CHECK( std::string_view{ appendedFiles[array][layer] } == std::string_view{ loadedFiles[array][layer] } );
+        }
+    }
+
+    // New textures take new layers; textures already loaded keep theirs
+    CHECK( appended[3]._definition._colourLayer == loadedFiles[COLOUR].size() );
+    CHECK( appended[3]._definition._normalLayer == loadedFiles[NORMAL].size() );
+    CHECK( appended[4]._definition._colourLayer == loaded[1]._definition._colourLayer );
+    CHECK( appended[4]._definition._normalLayer == loaded[0]._definition._normalLayer );
+    CHECK( appended[4]._definition._surfaceLayer == loaded[1]._definition._surfaceLayer );
+}
+
 TEST_CASE( "Decal component fields round-trip through scene XML", "[decals][serialization]" )
 {
     platformInitRunListener::PlatformInit();
@@ -914,6 +964,21 @@ TEST_CASE( "Decal component fields round-trip through scene XML", "[decals][seri
     CHECK( changes == 5u );
 }
 
+TEST_CASE( "A decal that is switched off stays off after a save and load", "[decals][serialization]" )
+{
+    platformInitRunListener::PlatformInit();
+    Application app;
+    PlatformContext context{ app };
+    DecalComponent decal{ nullptr, context };
+
+    XML::Document tree;
+    decal.enabled( false );
+    decal.saveToXML( tree.root() );
+    decal.enabled( true );
+    decal.loadFromXML( tree.root() );
+    CHECK_FALSE( decal.enabled() );
+}
+
 TEST_CASE( "Decal component settings reject sizes and colours a box cannot use", "[decals]" )
 {
     DecalSettings settings{};
@@ -941,6 +1006,149 @@ TEST_CASE( "Decal component settings reject sizes and colours a box cannot use",
     CHECK( settings.opacity() == 1.f );
     CHECK_FALSE( settings.opacity( std::numeric_limits<F32>::quiet_NaN() ) );
     CHECK( settings.opacity() == 1.f );
+}
+
+TEST_CASE( "A decal without a definition name asks the pool for nothing", "[decals]" )
+{
+    struct DecalEntity final : ECS::Entity<DecalEntity>
+    {
+    };
+
+    platformInitRunListener::PlatformInit();
+    Application     app{};
+    PlatformContext context{ app };
+    ECS::ECSEngine  engine{};
+    DecalSystem     system{ engine };
+    vector<Str<64>> names;
+
+    const auto addDecal = [&engine, &context]( const std::string_view definition )
+    {
+        const ECS::EntityId   entity = engine.GetEntityManager()->CreateEntity<DecalEntity>();
+        SceneGraphNode* const noNode = nullptr;
+        engine.GetComponentManager()->AddComponent<DecalComponent>( entity, noNode, context )->definitionName( definition );
+    };
+
+    addDecal( "" );
+    system.collectDefinitionNames( names );
+    CHECK( names.empty() );
+
+    addDecal( "blood" );
+    addDecal( "" );
+    addDecal( "a" );
+    addDecal( "blood" );
+    system.collectDefinitionNames( names );
+    REQUIRE( names.size() == 2u );
+    CHECK( names[0] == "a" );
+    CHECK( names[1] == "blood" );
+}
+
+TEST_CASE( "Decal definition catalogue lists descriptor names sorted and once", "[decals]" )
+{
+    const std::array<ResourcePath, 8> files
+    {
+        ResourcePath{ "blood.xml" },
+        ResourcePath{ "bullet_holes.xml" },
+        ResourcePath{ "blood.xml" },
+        ResourcePath{ "notes.txt" },
+        // The loader opens "<name>.xml", so other spellings of the extension never load
+        ResourcePath{ "UPPER.XML" },
+        ResourcePath{ ".xml" },
+        ResourcePath{ "checker.xml.bak" },
+        ResourcePath{ "a.xml" }
+    };
+
+    platformInitRunListener::PlatformInit();
+    Application           app{};
+    PlatformContext       context{ app };
+    DecalDefinitionPicker picker{};
+    DecalComponent        component{ nullptr, context };
+    const std::array      components{ &component };
+    component.definitionName( "typed" );
+    picker.setFiles( files );
+    picker.sync( components, 1u );
+
+    auto&      fields = component.editorComponent().fields();
+    const auto entry  = eastl::find_if( fields.begin(), fields.end(), []( const EditorComponentField& field )
+    {
+        return field._type == EditorComponentFieldType::DROPDOWN_TYPE;
+    } );
+    REQUIRE( entry != fields.end() );
+    REQUIRE( entry->_range.y == 3.f );
+    CHECK( std::string_view{ entry->getDisplayName( 0u ) } == "a" );
+    CHECK( std::string_view{ entry->getDisplayName( 1u ) } == "blood" );
+    CHECK( std::string_view{ entry->getDisplayName( 2u ) } == "bullet_holes" );
+
+    EditorComponentField::UndoSetter undo{};
+    const auto registerUndo = [&entry, &undo]( const U32 previous, const U32 selected )
+    {
+        undo = entry->_undoDataSetterFactory( &previous, &selected );
+    };
+
+    SECTION( "Browsing and reselecting a definition leave the scene and undo history clean" )
+    {
+        component.definitionName( "blood" );
+        const U32 current = entry->get<U32>();
+        CHECK_FALSE( ApplyDropdownSelection( *entry, current, std::nullopt, registerUndo ) );
+        CHECK_FALSE( ApplyDropdownSelection( *entry, current, current, registerUndo ) );
+        CHECK_FALSE( undo );
+        CHECK( component.settings().definitionName() == "blood" );
+    }
+
+    SECTION( "Rescan notifies the component without reporting a scene edit" )
+    {
+        const auto button = eastl::find_if( fields.begin(), fields.end(), []( const EditorComponentField& field )
+        {
+            return field._type == EditorComponentFieldType::BUTTON;
+        } );
+        REQUIRE( button != fields.end() );
+
+        EditorComponent& editor = component.editorComponent();
+        const std::array synthetic{ ResourcePath{ "test_picker_rescan_only.xml" } };
+        picker.setFiles( synthetic );
+        picker.sync( components, 1u );
+        component.definitionName( "test_picker_rescan_only" );
+        REQUIRE( entry->get<U32>() == 0u );
+        CHECK_FALSE( Attorney::EditorComponentTestAccess::Notify( editor, *button ) );
+        picker.sync( components, 1u );
+        CHECK( entry->get<U32>() == to_U32( entry->_range.count ) );
+        CHECK( component.settings().definitionName() == "test_picker_rescan_only" );
+    }
+
+    SECTION( "Ordinary action buttons still notify and report scene edits" )
+    {
+        U32             notifications = 0u;
+        EditorComponent editor{ context, ComponentType::DECAL, "Action" };
+        editor.onChangedCbk( [&notifications]( const std::string_view )
+        {
+            ++notifications;
+        } );
+        EditorComponentField ordinaryButton{};
+        ordinaryButton._type      = EditorComponentFieldType::BUTTON;
+        ordinaryButton._serialise = false;
+        CHECK( Attorney::EditorComponentTestAccess::Notify( editor, ordinaryButton ) );
+        CHECK( notifications == 1u );
+    }
+
+    SECTION( "Undo and redo use names after a rescan moves the selected entry" )
+    {
+        const U32 previous = entry->get<U32>();
+        const U32 selected = 1u;
+        REQUIRE( previous == 3u );
+        REQUIRE( ApplyDropdownSelection( *entry, previous, selected, registerUndo ) );
+        REQUIRE( undo );
+        CHECK( Attorney::EditorComponentTestAccess::Notify( component.editorComponent(), *entry ) );
+        CHECK( component.settings().definitionName() == "blood" );
+
+        const std::array rescanned{ ResourcePath{ "blood.xml" }, ResourcePath{ "other.xml" } };
+        picker.setFiles( rescanned );
+        picker.sync( components, 1u );
+        REQUIRE( entry->_range.y == 2.f );
+        CHECK( entry->get<U32>() == 0u );
+        undo( &previous );
+        CHECK( component.settings().definitionName() == "typed" );
+        undo( &selected );
+        CHECK( component.settings().definitionName() == "blood" );
+    }
 }
 
 TEST_CASE( "Decal definition XML rejects texture paths and non-finite numbers", "[decals][serialization]" )
@@ -1030,6 +1238,17 @@ TEST_CASE( "Material decal masks default per skinning mode until set explicitly"
     properties.decalLayerMask( 0x5u );
     properties.skinningMode( SkinningMode::MATRIX );
     CHECK( properties.decalLayerMask() == 0x5u );
+}
+
+TEST_CASE( "Decals reach solid vegetation only if their definition asks for it", "[decals]" )
+{
+    CHECK( VegetationDecalLayerMask( false, std::nullopt ) == Config::Decals::VEGETATION_LAYER_MASK );
+    CHECK( VegetationDecalLayerMask( false, U8{ 5u } ) == 5u );
+    CHECK( VegetationDecalLayerMask( false, U8{ 0u } ) == 0u );
+    CHECK( VegetationDecalLayerMask( true, std::nullopt ) == 0u );
+    CHECK( VegetationDecalLayerMask( true, U8{ 5u } ) == 0u );
+    CHECK( ( DefinitionAsset{}._definition._projectsOntoMask & Config::Decals::VEGETATION_LAYER_MASK ) == 0u );
+    CHECK( ( Material::Properties{}.decalLayerMask() & Config::Decals::VEGETATION_LAYER_MASK ) == 0u );
 }
 
 TEST_CASE( "Material XML keeps inherited decal masks inherited", "[decals]" )

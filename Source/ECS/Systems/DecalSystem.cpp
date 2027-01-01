@@ -3,8 +3,12 @@
 #include "Headers/DecalSystem.h"
 
 #include "ECS/Components/Headers/TransformComponent.h"
+#include "Editor/Headers/DecalDefinitionPicker.h"
 #include "Graphs/Headers/SceneGraphNode.h"
+#include "Platform/Video/Headers/GFXDevice.h"
+#include "Platform/Video/Headers/IMPrimitiveDescriptors.h"
 #include "Rendering/Decals/Headers/DecalPool.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -22,11 +26,32 @@ namespace Divide
         _pendingRegistrations.reserve( Decals::DecalStore::AUTHORED_SLOT_COUNT );
     }
 
+    void DecalSystem::prepareDefinitionPicker()
+    {
+        if ( !_picker )
+        {
+            _picker = std::make_unique<DecalDefinitionPicker>();
+        }
+        _picker->rescan();
+        refreshComponentCache();
+        _picker->sync( _componentCache, _componentsGeneration );
+    }
+
     DecalSystem::~DecalSystem() = default;
 
     void DecalSystem::syncToPool( DecalPool& pool )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+        refreshComponentCache();
+
+        if constexpr ( Config::Build::ENABLE_EDITOR )
+        {
+            if ( _picker )
+            {
+                _picker->sync( _componentCache, _componentsGeneration );
+            }
+        }
 
         if ( !pool.enabled() )
         {
@@ -35,7 +60,17 @@ namespace Divide
 
         Decals::DecalStore& store = pool.store();
 
-        refreshComponentCache();
+        if ( pool.definitionGeneration() != _definitionGeneration )
+        {
+            _definitionGeneration = pool.definitionGeneration();
+            for ( DecalComponent* comp : _componentCache )
+            {
+                if ( DecalComponent::Attorney::definition( *comp ) == Decals::INVALID_DEFINITION )
+                {
+                    DecalComponent::Attorney::MarkDirty( *comp );
+                }
+            }
+        }
 
         bool slotReleased = false;
         if ( _reconciledGeneration != _componentsGeneration )
@@ -63,16 +98,37 @@ namespace Divide
             U16& definition = DecalComponent::Attorney::definition( comp );
             if ( definition == Decals::INVALID_DEFINITION )
             {
-                definition = pool.findDefinition( comp.settings().definitionName() );
+                const Str<64>& name = comp.settings().definitionName();
+                if ( name.empty() )
+                {
+                    return false;
+                }
+                definition = pool.findDefinition( name );
                 if ( definition == Decals::INVALID_DEFINITION )
                 {
+                    if constexpr ( Config::Build::ENABLE_EDITOR )
+                    {
+                        if ( pool.requestDefinition( name ) )
+                        {
+                            return false;
+                        }
+                    }
+
                     bool& reported = DecalComponent::Attorney::reportedMissingDefinition( comp );
                     if ( !reported )
                     {
                         reported = true;
-                        Console::errorfn( "DecalSystem: node [ {} ] names decal definition [ {} ], which the scene did not load; the decal is not drawn",
-                                          comp.parentSGN()->name(),
-                                          comp.settings().definitionName() );
+                        if constexpr ( Config::Build::ENABLE_EDITOR )
+                        {
+                            Console::errorfn( LOCALE_STR( "ERROR_DECAL_DECALSYSTEM_DEFINITION_TABLE_FULL" ),
+                                              comp.parentSGN()->name(),
+                                              name,
+                                              Config::Decals::MAX_DECAL_DEFINITIONS );
+                        }
+                        else
+                        {
+                            Console::errorfn( LOCALE_STR( "ERROR_DECAL_DECALSYSTEM_NODE_NAMES_DECAL_DEFINITION_WHICH" ), comp.parentSGN()->name(), name );
+                        }
                     }
                     return false;
                 }
@@ -167,7 +223,7 @@ namespace Divide
                 if ( !_reportedSlotsFull )
                 {
                     _reportedSlotsFull = true;
-                    Console::errorfn( "DecalSystem: all {} authored decal slots are in use; further decals are not drawn until slots free up",
+                    Console::errorfn( LOCALE_STR( "ERROR_DECAL_DECALSYSTEM_ALL_AUTHORED_DECAL_SLOTS_USE" ),
                                       Decals::DecalStore::AUTHORED_SLOT_COUNT );
                 }
                 break;
@@ -186,6 +242,55 @@ namespace Divide
         _pendingRegistrations.clear();
     }
 
+    void DecalSystem::drawSelectedBoxes( GFXDevice& gfxInOut, const bool editMode )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+        // Negative, as other debug primitives use a GUID plus a small offset
+        const auto debugID = []( const I64 guid, const I64 part ) noexcept
+        {
+            return -( guid * 2 + part ) - 1;
+        };
+        const UColour4 colour = editMode ? UColour4( 255, 255, 255, 255 ) : UColour4( 64, 255, 128, 255 );
+
+        refreshComponentCache();
+        for ( const DecalComponent* comp : _componentCache )
+        {
+            const SceneGraphNode* const node = comp->parentSGN();
+            if ( !node->hasFlag( SceneGraphNode::Flags::SELECTED ) )
+            {
+                continue;
+            }
+
+            const TransformComponent* const transform = node->get<TransformComponent>();
+
+            const quatf&  orientation = transform->getWorldOrientation();
+            const float3& scale       = transform->getWorldScale();
+            const float3  size        = comp->settings().size() * float3{ std::abs( scale.x ), std::abs( scale.y ), std::abs( scale.z ) };
+            const float3  position    = transform->getWorldPosition();
+            const float3  axisZ       = Normalized( orientation * WORLD_Z_AXIS );
+
+            IM::OBBDescriptor box{};
+            const OBB::OBBAxis axes
+            {
+                Normalized( orientation * WORLD_X_AXIS ),
+                Normalized( orientation * WORLD_Y_AXIS ),
+                axisZ
+            };
+            box.box    = OBB( position, size * 0.5f, axes );
+            box.colour = colour;
+            gfxInOut.debugDrawOBB( debugID( node->getGUID(), 0 ), box );
+
+            IM::ConeDescriptor direction{};
+            direction.root      = position - axisZ * ( size.z * 0.5f );
+            direction.direction = axisZ;
+            direction.length    = size.z * 0.5f;
+            direction.radius    = 0.15f * std::min( size.x, size.y );
+            direction.colour    = colour;
+            gfxInOut.debugDrawCone( debugID( node->getGUID(), 1 ), direction );
+        }
+    }
+
     void DecalSystem::collectDefinitionNames( vector<Str<64>>& namesOut )
     {
         refreshComponentCache();
@@ -194,7 +299,10 @@ namespace Divide
         namesOut.reserve( _componentCache.size() );
         for ( const DecalComponent* comp : _componentCache )
         {
-            namesOut.push_back( comp->settings().definitionName() );
+            if ( !comp->settings().definitionName().empty() )
+            {
+                namesOut.push_back( comp->settings().definitionName() );
+            }
         }
 
         const auto nameLess = []( const Str<64>& lhs, const Str<64>& rhs ) noexcept

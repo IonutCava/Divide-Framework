@@ -1,10 +1,12 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "UnitTests/Test-Platform/TemporaryDirectory.h"
 #include "Platform/File/Headers/FileManagement.h"
 
 #include "Core/Headers/Configuration.h"
 #include "Platform/Video/Textures/Headers/SamplerDescriptor.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Rendering/PostFX/Headers/ScreenSpaceShadowSettings.h"
 #include "Rendering/PostFX/Headers/ToneMapSettings.h"
 #include "Utility/Headers/XMLNode.h"
 #include "Utility/Headers/XMLParser.h"
@@ -36,10 +38,10 @@ namespace Divide
             { "GrassCameraPushSettings::saveToXML", "Grass camera push settings round-trip and reject invalid values" },
             { "Material::Properties::loadFromXML", "Alpha-tested material state survives XML round trips" },
             { "Material::Properties::saveToXML", "Alpha-tested material state survives XML round trips" },
-            { "Material::loadFromXML", "Material render states round-trip through indexed State elements" },
-            { "Material::loadRenderStatesFromXML", "Material render states round-trip through indexed State elements" },
-            { "Material::saveRenderStatesToXML", "Material render states round-trip through indexed State elements" },
-            { "Material::saveToXML", "Material render states round-trip through indexed State elements" },
+            { "Material::loadFromXML", "Only render states set by hand are saved" },
+            { "Material::loadRenderStatesFromXML", "Only render states set by hand are saved" },
+            { "Material::saveRenderStatesToXML", "Only render states set by hand are saved" },
+            { "Material::saveToXML", "Only render states set by hand are saved" },
             { "ParticleEmitter::loadFromXML", "Particle authoring accepts empty XML and round-trips versioned settings" },
             { "ParticleEmitter::saveToXML", "Particle authoring accepts empty XML and round-trips versioned settings" },
             { "ParticleEmitterSettings::LoadParticleEmitterSettings", "Particle authoring accepts empty XML and round-trips versioned settings" },
@@ -50,13 +52,18 @@ namespace Divide
             { "RenderStateBlock::SaveToXML", "Render state block stencil state round-trips through XML" },
             { "SamplerDescriptor::loadFromXML", "Sampler descriptors survive an XML round trip" },
             { "SamplerDescriptor::saveToXML", "Sampler descriptors survive an XML round trip" },
+            { "ScreenSpaceShadowSettings::LoadSceneScreenSpaceShadowSettings", "Scene screen-space shadow overrides round-trip and fall back to global settings" },
+            { "ScreenSpaceShadowSettings::SaveSceneScreenSpaceShadowSettings", "Scene screen-space shadow overrides round-trip and fall back to global settings" },
             { "SceneNode::loadEditorFieldsFromXML", "Sky XML saved by the editor loads back unchanged" },
             { "SceneNode::loadFromXML", "Water settings load from XML before graph insertion" },
             { "SceneNode::saveToXML", "Water settings load from XML before graph insertion" },
+            { "SceneState::LoadSceneReflectionSettings", "Scene reflection settings survive a save and load, and an empty set leaves no element" },
+            { "SceneState::SaveSceneReflectionSettings", "Scene reflection settings survive a save and load, and an empty set leaves no element" },
             { "Terrain::loadFromXML", "Saved terrain node vegetation settings survive until the vegetation exists" },
             { "Terrain::saveToXML", "Saved terrain node vegetation settings survive until the vegetation exists" },
             { "TerrainDescriptor::LoadFromXML", "Terrain descriptors round-trip underwater blend tuning" },
             { "TerrainDescriptor::SaveToXML", "Terrain descriptors round-trip underwater blend tuning" },
+            { "TerrainFolder::LoadTerrainSettings", "A new terrain folder loads and reads back as it was asked for" },
             { "ToneMapSettings::LoadSceneToneMapSettings", "Scene tone mapping saves only explicit overrides" },
             { "ToneMapSettings::SaveSceneToneMapSettings", "Scene tone mapping saves only explicit overrides" },
             { "Vegetation::loadSettingsFromXML", "Grass camera push settings round-trip and reject invalid values" },
@@ -76,6 +83,7 @@ namespace Divide
             { "Editor::loadFromXML", "Projects/Games/Scenes/WarScene" },
             { "Material::loadTextureDataFromXML", "Projects/Feature Tests/Scenes/TestNavigation" },
             { "Object3D::loadFromXML", "Projects/Feature Tests/Scenes/TestPhysics" },
+            { "Quad3D::loadFromXML", "Projects/Feature Tests/Scenes/TestPhysics" },
             { "RigidBodyComponent::loadFromXML", "Projects/Feature Tests/Scenes/TestPhysics" },
             { "SGNComponent::loadFromXML", "Projects/Games/Scenes/WarScene" },
             { "Scene::loadXML", "Projects/Games/Scenes/WarScene" },
@@ -95,6 +103,7 @@ namespace Divide
             "LoadSave::saveNodeToXML",
             "Material::saveTextureDataToXML",
             "Object3D::saveToXML",
+            "Quad3D::saveToXML",
             "SGNComponent::saveToXML",
             "Scene::loadNodeFromXML",
             "Scene::saveNodeToXML",
@@ -217,9 +226,11 @@ namespace Divide
         CHECK_FALSE( root.child( "postFX" ).valid() );
 
         const SceneToneMapSettings cases[] = {
-            { ToneMapFunction::GT, 1.85f, true },
-            { ToneMapFunction::NONE, std::nullopt, false },
-            { std::nullopt, 2.f, std::nullopt }
+            { {}, 1.85f, ToneMapFunction::GT, true },
+            { {}, std::nullopt, ToneMapFunction::NONE, false },
+            { {}, 2.f, std::nullopt, std::nullopt },
+            { { ._gain = float3{ 1.1f, 1.f, 0.9f }, ._contrast = 1.2f }, std::nullopt, ToneMapFunction::ACES_PER_CHANNEL, std::nullopt },
+            { { ._temperature = -0.25f }, std::nullopt, std::nullopt, std::nullopt }
         };
         for ( const SceneToneMapSettings& settings : cases )
         {
@@ -230,16 +241,94 @@ namespace Divide
             CHECK( toneMap.child( "mappingFunction" ).valid() == settings._function.has_value() );
             CHECK( toneMap.child( "manualExposureFactor" ).valid() == settings._manualExposureFactor.has_value() );
             CHECK( toneMap.child( "adaptive" ).valid() == settings._adaptive.has_value() );
+            CHECK( toneMap.child( "grading" ).valid() == ( settings._grading != SceneColourGrading{} ) );
 
             XML::Document reloaded;
             REQUIRE( reloaded.parse( snapshot.toString( XML::Indent::TAB ), XML::Whitespace::KEEP, "scene tone mapping" ) );
             CHECK( LoadSceneToneMapSettings( reloaded.root() ) == settings );
-            const SceneToneMapSettings replacement{ std::nullopt, std::nullopt, true };
+            const SceneToneMapSettings replacement{ {}, std::nullopt, std::nullopt, true };
             SaveSceneToneMapSettings( reloaded.root(), replacement );
             CHECK( LoadSceneToneMapSettings( reloaded.root() ) == replacement );
             SaveSceneToneMapSettings( reloaded.root(), {} );
             CHECK_FALSE( reloaded.root().child( "postFX" ).valid() );
         }
+    }
+
+    TEST_CASE( "Scene screen-space shadow overrides round-trip and fall back to global settings", "[xml][postfx][screen_space_shadows]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        using namespace ScreenSpaceShadows;
+        Configuration config{};
+        auto& global = config.rendering.postFX.screenSpaceShadows;
+        global.strength = 0.6f;
+        global.reach = 0.3f;
+
+        const SceneScreenSpaceShadowSettings cases[] = { {}, { 0.25f, std::nullopt }, { std::nullopt, 1.5f }, { 0.f, 0.75f } };
+        for ( const SceneScreenSpaceShadowSettings& settings : cases )
+        {
+            XML::Document saved;
+            SaveSceneScreenSpaceShadowSettings( saved.root(), settings );
+            CHECK( saved.root().child( "postFX" ).valid() == ( settings != SceneScreenSpaceShadowSettings{} ) );
+
+            const SceneScreenSpaceShadowSettings loaded = LoadSceneScreenSpaceShadowSettings( saved.root() );
+            CHECK( loaded == settings );
+            const ScreenSpaceShadowParams params = Resolve( config, loaded );
+            CHECK( params._strength == settings._strength.value_or( global.strength ) );
+            CHECK( params._reach == settings._reach.value_or( global.reach ) );
+        }
+
+        // Clearing one effect's overrides leaves the other's in place
+        XML::Document shared;
+        SaveSceneToneMapSettings( shared.root(), { {}, 2.f, std::nullopt, std::nullopt } );
+        SaveSceneScreenSpaceShadowSettings( shared.root(), { 0.5f, std::nullopt } );
+        SaveSceneScreenSpaceShadowSettings( shared.root(), {} );
+        CHECK( LoadSceneToneMapSettings( shared.root() )._manualExposureFactor == 2.f );
+
+        XML::Document broken;
+        REQUIRE( broken.parse( "<postFX><screenSpaceShadows><strength>-1</strength><reach>wide</reach></screenSpaceShadows></postFX>", XML::Whitespace::KEEP, "broken scene" ) );
+        CHECK( LoadSceneScreenSpaceShadowSettings( broken.root() ) == SceneScreenSpaceShadowSettings{} );
+    }
+
+    TEST_CASE( "Screen-space shadows are skipped when their settings cannot darken anything", "[postfx][screen_space_shadows]" )
+    {
+        using namespace ScreenSpaceShadows;
+        Configuration config{};
+        auto& global = config.rendering.postFX.screenSpaceShadows;
+        CHECK( HasEffect( Resolve( config, {} ) ) );
+        CHECK_FALSE( HasEffect( Resolve( config, { 0.f, std::nullopt } ) ) );
+        CHECK_FALSE( HasEffect( Resolve( config, { std::nullopt, 0.f } ) ) );
+
+        global.strength = 7.f;
+        global.sampleCount = 0u;
+        global.rayCount = 0u;
+        CHECK( Resolve( config, {} )._strength == 1.f );
+        CHECK( Resolve( config, {} )._sampleCount == MIN_SAMPLE_COUNT );
+        CHECK( Resolve( config, {} )._rayCount == MIN_RAY_COUNT );
+        global.sampleCount = U8_MAX;
+        global.rayCount = U8_MAX;
+        CHECK( Resolve( config, {} )._sampleCount == MAX_SAMPLE_COUNT );
+        CHECK( Resolve( config, {} )._rayCount == MAX_RAY_COUNT );
+
+        global.fadeDistance = std::numeric_limits<F32>::quiet_NaN();
+        CHECK_FALSE( HasEffect( Resolve( config, {} ) ) );
+        global.fadeDistance = 40.f;
+        global.thickness = -1.f;
+        CHECK_FALSE( HasEffect( Resolve( config, {} ) ) );
+    }
+
+    TEST_CASE( "Every tone map function survives a scene save and load", "[xml][postfx]" )
+    {
+        for ( U8 i = 0u; i < to_base( ToneMapFunction::COUNT ); ++i )
+        {
+            CAPTURE( Names::toneMapFunctions[i] );
+            SceneToneMapSettings settings{};
+            settings._function = static_cast<ToneMapFunction>( i );
+            XML::Document saved;
+            SaveSceneToneMapSettings( saved.root(), settings );
+            CHECK( LoadSceneToneMapSettings( saved.root() ) == settings );
+        }
+        CHECK( std::string_view{ Names::toneMapFunctions[to_base( ToneMapFunction::ACES_PER_CHANNEL )] } == "ACES_PER_CHANNEL" );
     }
 
     TEST_CASE( "Scene tone mapping follows the active scene and live global settings", "[xml][postfx]" )
@@ -249,18 +338,20 @@ namespace Divide
         global.mappingFunction = "ACES";
         global.manualExposureFactor = 3.f;
         global.adaptive = false;
+        // A scene that authors no grading takes the global one, whatever look the defaults hold
+        const ColourGrading look = ResolveToneMap( config, {} )._grading;
         XML::Document scene;
         REQUIRE( scene.parse( "<postFX><toneMap><mappingFunction>\n  GT  \n</mappingFunction>"
                               "<manualExposureFactor>1.85</manualExposureFactor><adaptive>true</adaptive>"
                               "</toneMap></postFX>", XML::Whitespace::KEEP, "authored scene" ) );
         SceneToneMapSettings authored = LoadSceneToneMapSettings( scene.root() );
-        const ToneMapParams expected{ ToneMapFunction::GT, 1.85f, true };
+        const ToneMapParams expected{ look, 1.85f, ToneMapFunction::GT, true };
         CHECK( ResolveToneMap( config, authored ) == expected );
 
         XML::Document legacy;
         REQUIRE( legacy.parse( "<assets>assets.xml</assets>", XML::Whitespace::KEEP, "legacy scene" ) );
         const SceneToneMapSettings inherited = LoadSceneToneMapSettings( legacy.root() );
-        CHECK( ResolveToneMap( config, inherited ) == ToneMapParams{ ToneMapFunction::ACES, 3.f, false } );
+        CHECK( ResolveToneMap( config, inherited ) == ToneMapParams{ look, 3.f, ToneMapFunction::ACES, false } );
         CHECK( ResolveToneMap( config, authored ) == expected );
         CHECK_FALSE( config.changed() );
 
@@ -270,27 +361,195 @@ namespace Divide
         global.mappingFunction = "REINHARD";
         global.manualExposureFactor = 2.f;
         global.adaptive = true;
-        CHECK( ResolveToneMap( config, authored ) == ToneMapParams{ ToneMapFunction::REINHARD, 2.f, false } );
+        CHECK( ResolveToneMap( config, authored ) == ToneMapParams{ look, 2.f, ToneMapFunction::REINHARD, false } );
         authored._adaptive.reset();
-        CHECK( ResolveToneMap( config, authored ) == ToneMapParams{ ToneMapFunction::REINHARD, 2.f, true } );
-        CHECK( ResolveToneMap( config, { ToneMapFunction::NONE, 1.f, true } ) == ToneMapParams{ ToneMapFunction::NONE, 1.f, false } );
+        CHECK( ResolveToneMap( config, authored ) == ToneMapParams{ look, 2.f, ToneMapFunction::REINHARD, true } );
+        CHECK( ResolveToneMap( config, { {}, 1.f, ToneMapFunction::NONE, true } ) == ToneMapParams{ look, 1.f, ToneMapFunction::NONE, false } );
     }
 
     TEST_CASE( "Malformed tone mapping fields inherit without dropping valid siblings", "[xml][postfx]" )
     {
         platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         XML::Document scene;
         const XML::Node toneMap = scene.root().ensureChild( "postFX" ).ensureChild( "toneMap" );
         toneMap.ensureChild( "mappingFunction" ).setText( "\xC3\x84" "CES" );
         toneMap.ensureChild( "adaptive" ).setText( "maybe" );
         const XML::Node manual = toneMap.ensureChild( "manualExposureFactor" );
         manual.setValue( 1.5f );
-        CHECK( LoadSceneToneMapSettings( scene.root() ) == SceneToneMapSettings{ std::nullopt, 1.5f, std::nullopt } );
+        CHECK( LoadSceneToneMapSettings( scene.root() ) == SceneToneMapSettings{ {}, 1.5f, std::nullopt, std::nullopt } );
         for ( const char* value : { "nan", "inf", "-1", "0", "1.5oops" } )
         {
             CAPTURE( value );
             manual.setText( value );
             CHECK( LoadSceneToneMapSettings( scene.root() ) == SceneToneMapSettings{} );
+        }
+    }
+
+    TEST_CASE( "Scene colour grading round-trips every field and inherits the rest", "[xml][postfx]" )
+    {
+        platformInitRunListener::PlatformInit();
+        Configuration config{};
+        auto& global = config.rendering.postFX.toneMap.grading;
+        global.contrast = 1.25f;
+        global.gain = { 1.f, 0.9f, 0.8f };
+
+        SceneToneMapSettings settings{};
+        settings._function = ToneMapFunction::ACES_PER_CHANNEL;
+        settings._grading._lift = float3{ 0.01f, 0.02f, 0.03f };
+        settings._grading._gamma = float3{ 0.9f, 1.f, 1.1f };
+        settings._grading._gain = float3{ 1.2f, 1.1f, 1.f };
+        settings._grading._temperature = 0.15f;
+        settings._grading._tint = -0.05f;
+        settings._grading._exposureOffset = 0.5f;
+        settings._grading._contrast = 1.1f;
+        settings._grading._saturation = 0.85f;
+        settings._grading._vibrance = 0.2f;
+
+        XML::Document saved;
+        SaveSceneToneMapSettings( saved.root(), settings );
+        XML::Document reloaded;
+        REQUIRE( reloaded.parse( saved.toString( XML::Indent::TAB ), XML::Whitespace::KEEP, "scene grading" ) );
+        CHECK( LoadSceneToneMapSettings( reloaded.root() ) == settings );
+
+        const ColourGrading expected{ float3{ 0.01f, 0.02f, 0.03f }, float3{ 0.9f, 1.f, 1.1f }, float3{ 1.2f, 1.1f, 1.f },
+                                      0.15f, -0.05f, 0.5f, 1.1f, 0.85f, 0.2f };
+        CHECK( ResolveToneMap( config, settings )._grading == expected );
+
+        XML::Document partial;
+        REQUIRE( partial.parse( "<postFX><toneMap><grading><saturation>0.5</saturation></grading></toneMap></postFX>",
+                                XML::Whitespace::KEEP, "partial grading" ) );
+        const SceneToneMapSettings authored = LoadSceneToneMapSettings( partial.root() );
+        CHECK( authored == SceneToneMapSettings{ { ._saturation = 0.5f } } );
+        ColourGrading inherited = ResolveToneMap( Configuration{}, {} )._grading;
+        inherited._gain = { 1.f, 0.9f, 0.8f };
+        inherited._contrast = 1.25f;
+        inherited._saturation = 0.5f;
+        CHECK( ResolveToneMap( config, authored )._grading == inherited );
+        global.contrast = 0.75f;
+        CHECK( ResolveToneMap( config, authored )._grading._contrast == 0.75f );
+
+        SaveSceneToneMapSettings( partial.root(), {} );
+        CHECK_FALSE( partial.root().child( "postFX" ).valid() );
+    }
+
+    TEST_CASE( "Malformed and out-of-range grading values never reach the shader", "[xml][postfx]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        XML::Document scene;
+        const XML::Node grading = scene.root().ensureChild( "postFX" ).ensureChild( "toneMap" ).ensureChild( "grading" );
+        grading.ensureChild( "contrast" ).setText( "nan" );
+        grading.ensureChild( "tint" ).setText( "warm" );
+        grading.ensureChild( "vibrance" ).setValue( 0.25f );
+        const XML::Node lift = grading.ensureChild( "lift" );
+        lift.setAttribute( "r", 0.1f );
+        lift.setAttribute( "g", 0.1f );
+        CHECK( LoadSceneToneMapSettings( scene.root() ) == SceneToneMapSettings{ { ._vibrance = 0.25f } } );
+
+        Configuration config{};
+        auto& global = config.rendering.postFX.toneMap.grading;
+        global.saturation = std::numeric_limits<F32>::quiet_NaN();
+        global.gamma = { 0.f, 1.f, 100.f };
+        SceneToneMapSettings wild{};
+        wild._grading._exposureOffset = 64.f;
+        wild._grading._temperature = -3.f;
+        const ColourGrading resolved = ResolveToneMap( config, wild )._grading;
+        CHECK( resolved._saturation == 1.f );
+        CHECK( resolved._gamma == float3{ Config::ColourGrading::MIN_GAMMA, 1.f, Config::ColourGrading::MAX_GAMMA } );
+        CHECK( resolved._exposureOffset == Config::ColourGrading::MAX_EXPOSURE_OFFSET );
+        CHECK( resolved._temperature == -Config::ColourGrading::MAX_WHITE_BALANCE );
+    }
+
+    TEST_CASE( "Identity colour grading asks the shader for no work", "[postfx]" )
+    {
+        // A scene that authors every control as neutral takes nothing from the default look
+        XML::Document neutral;
+        REQUIRE( neutral.parse( "<postFX><toneMap><grading><lift r=\"0\" g=\"0\" b=\"0\"/><gamma r=\"1\" g=\"1\" b=\"1\"/><gain r=\"1\" g=\"1\" b=\"1\"/>"
+                                "<temperature>0</temperature><tint>0</tint><exposureOffset>0</exposureOffset><contrast>1</contrast>"
+                                "<saturation>1</saturation><vibrance>0</vibrance></grading></toneMap></postFX>",
+                                XML::Whitespace::KEEP, "neutral grading" ) );
+        Configuration config{};
+        auto& look = config.rendering.postFX.toneMap.grading;
+        look.lift = look.gamma = look.gain = float3{ 0.05f, 1.1f, 1.2f };
+        look.temperature = look.tint = look.exposureOffset = look.contrast = look.saturation = look.vibrance = 0.5f;
+        CHECK_FALSE( IsIdentity( ResolveToneMap( config, {} )._grading ) );
+        CHECK( IsIdentity( ResolveToneMap( config, LoadSceneToneMapSettings( neutral.root() ) )._grading ) );
+
+        const ColourGradingShaderData identity = ComputeColourGradingShaderData( {} );
+        CHECK_FALSE( identity._hasSceneGrade );
+        CHECK_FALSE( identity._hasDisplayGrade );
+
+        ColourGrading display{};
+        display._gamma = { 1.f, 1.f, 2.f };
+        CHECK_FALSE( IsIdentity( display ) );
+        const ColourGradingShaderData displayData = ComputeColourGradingShaderData( display );
+        CHECK_FALSE( displayData._hasSceneGrade );
+        CHECK( displayData._hasDisplayGrade );
+        CHECK( displayData._inverseGamma == float3{ 1.f, 1.f, 0.5f } );
+
+        const auto apply = []( const ColourGradingShaderData& data, const FColour3& colour )
+        {
+            return float3{ Dot( data._sceneMatrix[0], colour ), Dot( data._sceneMatrix[1], colour ), Dot( data._sceneMatrix[2], colour ) };
+        };
+        const float3 grey{ 0.18f };
+        const float3 leaf{ 0.1f, 0.4f, 0.05f };
+
+        ColourGrading scene{};
+        scene._saturation = 0.f;
+        ColourGradingShaderData sceneData = ComputeColourGradingShaderData( scene );
+        CHECK( sceneData._hasSceneGrade );
+        CHECK_FALSE( sceneData._hasDisplayGrade );
+        CHECK( apply( sceneData, grey ).compare( grey, 0.0005f ) );
+        const float3 desaturated = apply( sceneData, leaf );
+        CHECK( desaturated.compare( float3{ desaturated.g }, 0.0005f ) );
+
+        scene = {};
+        scene._exposureOffset = 1.f;
+        CHECK( apply( ComputeColourGradingShaderData( scene ), leaf ).compare( leaf * 2.f, 0.0005f ) );
+
+        scene = {};
+        scene._temperature = 0.5f;
+        const float3 warm = apply( ComputeColourGradingShaderData( scene ), grey );
+        CHECK( warm.r > grey.r );
+        CHECK( warm.b < grey.b );
+        scene._temperature = 0.f;
+        scene._tint = 0.5f;
+        const float3 magenta = apply( ComputeColourGradingShaderData( scene ), grey );
+        CHECK( magenta.g < grey.g );
+        CHECK( magenta.r > grey.r );
+    }
+
+    TEST_CASE( "Colour grading shader data stays finite at every limit", "[postfx]" )
+    {
+        Configuration config{};
+        for ( const F32 sign : { -1.f, 1.f } )
+        {
+            for ( const F32 colourLimit : { -1000.f, 1000.f } )
+            {
+                CAPTURE( sign, colourLimit );
+                SceneToneMapSettings extreme{};
+                extreme._grading._lift           = float3{ colourLimit };
+                extreme._grading._gamma          = float3{ colourLimit };
+                extreme._grading._gain           = float3{ colourLimit };
+                extreme._grading._temperature    = sign * 1000.f;
+                extreme._grading._tint           = -sign * 1000.f;
+                extreme._grading._exposureOffset = sign * 1000.f;
+                extreme._grading._contrast       = sign * 1000.f;
+                extreme._grading._saturation     = sign * 1000.f;
+                extreme._grading._vibrance       = sign * 1000.f;
+
+                const ColourGradingShaderData data = ComputeColourGradingShaderData( ResolveToneMap( config, extreme )._grading );
+                for ( const float3& value : { data._sceneMatrix[0], data._sceneMatrix[1], data._sceneMatrix[2], data._lift, data._inverseGamma, data._gain } )
+                {
+                    CHECK( std::isfinite( value.x ) );
+                    CHECK( std::isfinite( value.y ) );
+                    CHECK( std::isfinite( value.z ) );
+                }
+                CHECK( std::isfinite( data._contrast ) );
+                CHECK( data._contrast > 0.f );
+                CHECK( std::isfinite( data._vibrance ) );
+            }
         }
     }
 
@@ -321,6 +580,8 @@ namespace Divide
 
     TEST_CASE( "Sampler descriptors survive an XML round trip", "[xml][texture]" )
     {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         SamplerDescriptor source{};
         source._customBorderColour = UColour4{ 12u, 34u, 56u, 78u };
         source._lod = { -4.f, 12.5f, 0.25f };
@@ -410,14 +671,8 @@ namespace Divide
         const string swapped = SwapTagCase( original );
         REQUIRE( swapped != original );
 
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const ResourcePath directory = getTemporaryDirectory() / Util::StringFormat<string>( "divide-config-case-{}", suffix );
-        REQUIRE( createDirectory( directory ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( directory );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-config-case" };
+        const ResourcePath& directory = temporary._path;
 
         REQUIRE( writeFile( directory, "original.xml", original.c_str(), original.size(), FileType::TEXT ) == FileError::NONE );
         REQUIRE( writeFile( directory, "swapped.xml", swapped.c_str(), swapped.size(), FileType::TEXT ) == FileError::NONE );
@@ -445,6 +700,39 @@ namespace Divide
             return text;
         };
         CHECK( lowered( swappedSaved ) == lowered( originalSaved ) );
+    }
+
+    TEST_CASE( "The server address survives an XML round trip", "[xml][configuration]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        const TemporaryDirectory temporary{ "divide-server-address" };
+        const ResourcePath& directory = temporary._path;
+
+        constexpr std::string_view SHARED = "<config><serverAddress>192.0.2.7</serverAddress></config>";
+        REQUIRE( writeFile( directory, "Config.xml", SHARED.data(), SHARED.size(), FileType::TEXT ) == FileError::NONE );
+
+        Configuration loaded{};
+        REQUIRE( XML::loadFromXML( loaded, directory, "Config.xml" ) );
+        CHECK( loaded.serverAddress == "192.0.2.7" );
+
+        loaded.serverAddress = "host.example";
+        REQUIRE( XML::saveToXML( loaded, directory, "saved.xml" ) );
+        Configuration saved{};
+        REQUIRE( XML::loadFromXML( saved, directory, "saved.xml" ) );
+        CHECK( saved.serverAddress == "host.example" );
+
+        // Joining a host is a personal setting, so it must also reach the user's own file
+        const ResourcePath personal = directory / "UserData";
+        Configuration settings{};
+        REQUIRE( settings.loadSettings( directory, personal, "Config.xml" ) );
+        settings.serverAddress = "198.51.100.3";
+        settings.changed( true );
+        settings.save();
+        Configuration next{};
+        REQUIRE( next.loadSettings( directory, personal, "Config.xml" ) );
+        CHECK( next.serverAddress == "198.51.100.3" );
     }
 
     TEST_CASE( "Every XML serializer has round-trip coverage", "[xml][coverage]" )

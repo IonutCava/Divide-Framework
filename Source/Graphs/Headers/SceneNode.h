@@ -62,6 +62,7 @@ class BoundsComponent;
 class RenderingComponent;
 class NetworkingComponent;
 struct WaterBodyData;
+struct CollisionGeometry;
 
 class Light;
 class SpotLightComponent;
@@ -149,6 +150,8 @@ class SceneNode : public CachedResource
 
     [[nodiscard]] inline U32 requiredComponentMask() const noexcept { return _requiredComponentMask; }
 
+    [[nodiscard]] virtual CollisionGeometry collisionGeometry() const; ///< Main thread only
+
     virtual bool saveCache(ByteBuffer& outputBuffer) const;
     virtual bool loadCache(ByteBuffer& inputBuffer);
 
@@ -160,6 +163,8 @@ class SceneNode : public CachedResource
     virtual void saveToXML(const XML::Node& pt) const;
     /// Editor field values are kept until the node's postLoad(sgn) has registered its fields, then applied by finishPostLoad().
     virtual void loadFromXML(const XML::Node& pt);
+    /// False when pt was saved by another type of node or for another model
+    [[nodiscard]] virtual bool matchesXML( const XML::Node& pt ) const;
 
     EditorComponent* editorComponent() const noexcept { return _editorComponent.get(); }
 

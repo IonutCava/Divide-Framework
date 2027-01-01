@@ -114,10 +114,11 @@ namespace Divide
     }
 
     // Vertical span a level renders, bottom then top. The margin leaves room for casters outside the static height range, and a
-    // ceiling cuts into it. A ceiling below the ground would leave nothing to render, so it stops there.
+    // ceiling cuts into it. It is at least a metre high, so the projection stays valid.
     [[nodiscard]] constexpr std::array<F32, 2> WorldAOVerticalSpan(const WorldAOCacheKey& key, const F32 margin) noexcept
     {
-        return { key._height[0] - margin, std::clamp(key._ceiling, key._height[0], key._height[1] + margin) };
+        const F32 top = std::min(key._ceiling, key._height[1] + margin);
+        return { std::min(key._height[0] - margin, top - 1.f), top };
     }
 
     // Level centres sit on whole texels, so a recentred level rasterises unmoved geometry onto the same texels.
@@ -220,12 +221,19 @@ namespace Divide
 
     struct ShadowRefreshPlan
     {
-        U32 _staticMask = 0u;
+        U32 _staticMask  = 0u;
         U32 _dynamicMask = 0u;
+        U32 _viewMask    = 0u; ///< Layers to redraw only if the view they are drawn from has changed since they were last drawn
+        PlayerIndex _player = 0u; ///< Whose view the cascades are fitted to
 
         [[nodiscard]] constexpr U32 updateMask() const noexcept
         {
             return _staticMask | _dynamicMask;
+        }
+
+        [[nodiscard]] constexpr U32 candidateMask() const noexcept
+        {
+            return updateMask() | _viewMask;
         }
     };
 
@@ -267,11 +275,41 @@ namespace Divide
         }
     };
 
+    enum class ShadowStaticCacheAction : U8
+    {
+        REUSE,  // Restore the cached static base and draw the dynamic casters over it.
+        BUILD,  // Redraw the static base into the cache, then continue as for REUSE.
+        BYPASS  // Draw every caster straight to the shadow map and leave the cache as it is.
+    };
+
     struct ShadowStaticCacheState
     {
         [[nodiscard]] bool needsRefresh(const ShadowStaticCacheKey& key, const bool staticDirty) const noexcept
         {
             return !_valid || staticDirty || _key != key;
+        }
+
+        /// A static base is cached only once it is asked for twice in a row with nothing invalidating it in between.
+        /// A base that changes on every refresh (a camera cut, casters animated every frame) would pay for the cache
+        /// write and the restore without ever being reused.
+        /// allowBuild lets the caller spread the cache writes of several layers over consecutive refreshes.
+        [[nodiscard]] ShadowStaticCacheAction plan( const ShadowStaticCacheKey& key, const bool staticDirty, const bool allowBuild ) noexcept
+        {
+            const bool repeated = _hasRequested && _requested == key;
+            _requested    = key;
+            _hasRequested = true;
+            if ( !needsRefresh( key, staticDirty ) )
+            {
+                return ShadowStaticCacheAction::REUSE;
+            }
+            const bool build = !staticDirty && repeated && allowBuild;
+            // A bypass leaves the cached base untouched, so it stays good for the view it was built from unless
+            // a static caster changed. A build rewrites it and complete() says when it is whole.
+            if ( staticDirty || build )
+            {
+                _valid = false;
+            }
+            return build ? ShadowStaticCacheAction::BUILD : ShadowStaticCacheAction::BYPASS;
         }
 
         void complete(const ShadowStaticCacheKey& key, const bool pendingCasters) noexcept
@@ -281,16 +319,104 @@ namespace Divide
         }
 
         ShadowStaticCacheKey _key{};
-        bool _valid = false;
+        ShadowStaticCacheKey _requested{};
+        bool                 _valid        = false;
+        bool                 _hasRequested = false;
     };
 
-    [[nodiscard]] constexpr ShadowRefreshPlan BuildShadowRefreshPlan(const U8 layerCount, const U32 dirtyLayers,
-                                                                       const bool cacheValid, const bool staticDirty,
-                                                                       const bool dynamicDirty) noexcept
+    /// pendingCascades are the layers with a caster still waiting for its shader. dynamicLayers are the layers whose
+    /// dynamic casters changed. viewDirty asks about every layer and forces none.
+    [[nodiscard]] constexpr ShadowRefreshPlan BuildShadowRefreshPlan( const U8 layerCount,
+                                                                      const U32 dirtyLayers,
+                                                                      const bool cacheValid,
+                                                                      const bool staticDirty,
+                                                                      const bool dynamicDirty,
+                                                                      const U32 pendingCascades = 0u,
+                                                                      const U32 dynamicLayers = 0u,
+                                                                      const bool viewDirty = false,
+                                                                      const PlayerIndex player = 0u ) noexcept
     {
-        const U32 staticMask = ShadowLayerUpdateMask(layerCount, dirtyLayers, cacheValid, staticDirty);
+        const U32 staticMask = ShadowLayerUpdateMask( layerCount, dirtyLayers, cacheValid, staticDirty );
         // A rebuilt static base must have dynamic casters composited again too.
-        return {staticMask, staticMask | ShadowLayerUpdateMask(layerCount, dirtyLayers, cacheValid, dynamicDirty)};
+        // An incomplete static layer already invalidated its own base. A pending dynamic caster can reuse it.
+        const U32 dynamicMask = ShadowLayerUpdateMask( layerCount, dirtyLayers | pendingCascades | dynamicLayers, cacheValid, dynamicDirty );
+        return { staticMask, staticMask | dynamicMask, viewDirty ? ShadowLayerMask( layerCount ) : 0u, player };
+    }
+
+    /// Bit i is set when flags[i] is.
+    template<size_t N>
+    [[nodiscard]] constexpr U32 ShadowLayerFlagMask( const std::array<bool, N>& flags ) noexcept
+    {
+        static_assert( N <= 32u );
+        U32 mask = 0u;
+        for ( size_t i = 0u; i < N; ++i )
+        {
+            if ( flags[i] )
+            {
+                mask |= 1u << i;
+            }
+        }
+        return mask;
+    }
+
+    /// What a shadow refresh learned from its passes. Pass recording may finish after render() returns, so the light
+    /// pool owns these flags until the batch joins.
+    struct ShadowRefreshFeedback
+    {
+        [[nodiscard]] U32 pendingCascadeMask() const noexcept
+        {
+            return ShadowLayerFlagMask( _pendingCascades );
+        }
+
+        [[nodiscard]] U32 dynamicCascadeMask() const noexcept
+        {
+            return ShadowLayerFlagMask( _dynamicCascades );
+        }
+
+        std::array<bool, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _pendingCascades{}; ///< Skipped a caster still waiting for its shader
+        std::array<bool, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _dynamicCascades{}; ///< Drew at least one dynamic caster in this refresh
+        bool _hasPendingCasters = false; ///< A light without cascades skipped a caster still waiting for its shader
+    };
+
+    /// The layers to redraw when dynamic casters move. reached are the layers the casters overlap. Any layer that holds
+    /// a dynamic caster's shadow may hold an old one of theirs, so it is redrawn as well.
+    [[nodiscard]] constexpr U32 ShadowLayersForMovedCasters( const U32 reached, const U32 holdingDynamic ) noexcept
+    {
+        return reached | holdingDynamic;
+    }
+
+    /// The layers that hold a dynamic caster's shadow after a refresh. A redrawn layer reports what it drew. The others
+    /// keep what they held.
+    [[nodiscard]] constexpr U32 ShadowDynamicLayersAfterRefresh( const U32 holdingDynamic, const U32 redrawn, const U32 drewDynamic ) noexcept
+    {
+        return ( holdingDynamic & ~redrawn ) | ( drewDynamic & redrawn );
+    }
+
+    /// Which Config::Lighting::CSM_CASTER_SIZE_BANDS keep a caster out of their cascades if it is too small
+    enum class CasterSizeCull : U8
+    {
+        ALL_BANDS,
+        UNMARKED_BANDS, ///< SceneGraphNode::Flags::SHADOW_AT_ANY_SIZE: only bands that do not draw marked casters
+        NONE            ///< SceneGraphNode::Flags::VISIBILITY_LOCKED
+    };
+
+    /// Whether a moved caster can change a cascade's shadow map. shadowMatrix maps world positions to the map's [0, 1]
+    /// coordinates. Only the footprint across the light is tested: a caster anywhere along the light can reach the map.
+    [[nodiscard]] inline bool CSMCasterReachesCascade( const mat4<F32>& shadowMatrix, const float3& centre, const F32 radius, const F32 minCasterExtent ) noexcept
+    {
+        // The size cull compares the largest box extent, which never exceeds the diameter of the bounding sphere.
+        if ( 2.f * radius < minCasterExtent )
+        {
+            return false;
+        }
+        const float4 origin = shadowMatrix * float4{ centre.x, centre.y, centre.z, 1.f };
+        const float4 axisX  = shadowMatrix * float4{ 1.f, 0.f, 0.f, 0.f };
+        const float4 axisY  = shadowMatrix * float4{ 0.f, 1.f, 0.f, 0.f };
+        const float4 axisZ  = shadowMatrix * float4{ 0.f, 0.f, 1.f, 0.f };
+        const F32    reachX = radius * std::sqrt( axisX.x * axisX.x + axisY.x * axisY.x + axisZ.x * axisZ.x );
+        const F32    reachY = radius * std::sqrt( axisX.y * axisX.y + axisY.y * axisY.y + axisZ.y * axisZ.y );
+        return origin.x + reachX >= 0.f && origin.x - reachX <= 1.f &&
+               origin.y + reachY >= 0.f && origin.y - reachY <= 1.f;
     }
 
     [[nodiscard]] constexpr F32 ShadowBlurTexelScale(const U8 firstLayer) noexcept
@@ -337,6 +463,56 @@ namespace Divide
         return std::clamp( splitCount, U8{ 1u }, maxCascades );
     }
 
+    /// The size of a shadow map whose setting may hold any value: a power of two that every device supports
+    [[nodiscard]] constexpr U16 ShadowMapResolution( const U32 configured ) noexcept
+    {
+        return static_cast<U16>( nextPOW2( std::clamp( configured,
+                                                       Config::Lighting::MIN_SHADOW_MAP_RESOLUTION,
+                                                       Config::Lighting::MAX_SHADOW_MAP_RESOLUTION ) ) );
+    }
+
+    /// How the cascaded shadow maps are split between the directional lights and local players (decision 0053).
+    struct CSMSlotLayout
+    {
+        U16 _resolution = 0u;
+        U8 _slotCount = 0u;
+        U8 _cascadesPerSlot = 0u;
+
+        [[nodiscard]] constexpr U16 layerCount() const noexcept
+        {
+            return static_cast<U16>( _slotCount * _cascadesPerSlot );
+        }
+
+        [[nodiscard]] constexpr bool operator==( const CSMSlotLayout& ) const noexcept = default;
+    };
+
+    /// Slots start at minSlots and double until every light and player pair has one. Each doubling halves the cascade
+    /// resolution, down to minResolution, so the maps never grow past the minSlots layout until the floor is reached.
+    [[nodiscard]] constexpr CSMSlotLayout ComputeCSMSlotLayout( const U8 directionalLights,
+                                                                const U8 localPlayers,
+                                                                const U8 cascadesPerSlot,
+                                                                const U16 configuredResolution,
+                                                                const U8 minSlots,
+                                                                const U16 minResolution ) noexcept
+    {
+        const U32 pairs = U32{ std::max( directionalLights, U8{ 1u } ) } * std::max( localPlayers, U8{ 1u } );
+        const U32 floor = std::min( configuredResolution, minResolution );
+        U32 slots = std::max( minSlots, U8{ 1u } );
+        U32 resolution = configuredResolution;
+        while ( slots < pairs )
+        {
+            slots *= 2u;
+            resolution = std::max( resolution / 2u, floor );
+        }
+        return { static_cast<U16>( resolution ), static_cast<U8>( slots ), cascadesPerSlot };
+    }
+
+    /// Owner of a slot's shadow layers: one light seen by one local player. Other light types use view 0.
+    [[nodiscard]] constexpr I64 ShadowLayerOwner( const I64 lightGUID, const U8 view, const U8 viewCount ) noexcept
+    {
+        return lightGUID * viewCount + view;
+    }
+
     template<typename Bounds>
     [[nodiscard]] bool ShadowVolumeAffectsLight(const bool directional, const Bounds& volume,
                                                  const Bounds& lightBounds) noexcept
@@ -346,10 +522,10 @@ namespace Divide
 
     template<typename Queue, typename Bounds>
     void AppendShadowVolumeChange(Queue& pending, const Bounds& previous, const bool previousStatic,
-                                  const Bounds& current, const bool currentStatic)
+                                  const Bounds& current, const bool currentStatic, const CasterSizeCull sizeCull)
     {
-        pending.push_back({ previous, previousStatic });
-        pending.push_back({ current, currentStatic });
+        pending.push_back({ previous, previousStatic, sizeCull });
+        pending.push_back({ current, currentStatic, sizeCull });
     }
 
     template<typename Layers, typename Owner>
@@ -386,6 +562,16 @@ namespace Divide
                 layer._lightGUID = -1;
                 layer._contentLayers = 0u;
             }
+        }
+    }
+
+    /// Releases what a light holds for `firstView` and every later one
+    template<typename Layers, typename Lifetime>
+    void ReleaseShadowViews( Layers& layers, const I64 lightGUID, const U8 firstView, const U8 viewCount, const Lifetime expired ) noexcept
+    {
+        for ( U8 view = firstView; view < viewCount; ++view )
+        {
+            ReleaseShadowLayers( layers, ShadowLayerOwner( lightGUID, view, Config::MAX_LOCAL_PLAYER_COUNT ), expired );
         }
     }
 
@@ -593,14 +779,15 @@ namespace Divide
     class ShadowDirectionalSettingsState
     {
       public:
-        [[nodiscard]] bool update(const F32 nearClipOffset, const std::array<bool, SplitCount>& sceneFit) noexcept
+        [[nodiscard]] bool update(const F32 nearClipOffset, const std::array<bool, SplitCount>& sceneFit, const bool softSource) noexcept
         {
             const bool changed = !_valid || !COMPARE_TOLERANCE(_nearClipOffset, nearClipOffset, SHADOW_DISTANCE_TOLERANCE) ||
-                                 _sceneFit != sceneFit;
+                                 _sceneFit != sceneFit || _softSource != softSource;
             if (changed)
             {
                 _nearClipOffset = nearClipOffset;
                 _sceneFit = sceneFit;
+                _softSource = softSource;
                 _valid = true;
             }
             return changed;
@@ -609,6 +796,7 @@ namespace Divide
       private:
         std::array<bool, SplitCount> _sceneFit{};
         F32 _nearClipOffset = 0.f;
+        bool _softSource = false; // The blur stores different caster depths for soft shadows
         bool _valid = false;
     };
 }
