@@ -73,6 +73,7 @@
 		<simSpeed>1</simSpeed>
 		<cameraViewDistance>1000</cameraViewDistance>
 		<horizontalFOV>90</horizontalFOV>
+		<splitScreenLayout>0</splitScreenLayout>
 	</runtime>
 	<GUI>
 		<CEGUI>
