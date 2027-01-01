@@ -73,51 +73,6 @@ namespace Divide
     }
 } //namespace Divide
 
-namespace ImGui
-{
-    bool InputDoubleN( const char* label, double* v, const int components, const char* display_format, const ImGuiInputTextFlags extra_flags )
-    {
-        const ImGuiWindow* window = GetCurrentWindow();
-        if ( window->SkipItems )
-            return false;
-
-        const ImGuiContext& g = *GImGui;
-        bool value_changed = false;
-        BeginGroup();
-        PushID( label );
-        PushMultiItemsWidths( components, CalcItemWidth() );
-        for ( int i = 0; i < components; i++ )
-        {
-            PushID( i );
-            value_changed |= InputDouble( "##v", &v[i], 0.0, 0.0, display_format, extra_flags );
-            SameLine( 0, g.Style.ItemInnerSpacing.x );
-            PopID();
-            PopItemWidth();
-        }
-        PopID();
-
-        TextUnformatted( label, FindRenderedTextEnd( label ) );
-        EndGroup();
-
-        return value_changed;
-    }
-
-    bool InputDouble2( const char* label, double v[2], const char* display_format, const ImGuiInputTextFlags extra_flags )
-    {
-        return InputDoubleN( label, v, 2, display_format, extra_flags );
-    }
-
-    bool InputDouble3( const char* label, double v[3], const char* display_format, const ImGuiInputTextFlags extra_flags )
-    {
-        return InputDoubleN( label, v, 3, display_format, extra_flags );
-    }
-
-    bool InputDouble4( const char* label, double v[4], const char* display_format, const ImGuiInputTextFlags extra_flags )
-    {
-        return InputDoubleN( label, v, 4, display_format, extra_flags );
-    }
-}
-
 namespace Divide
 {
     namespace
@@ -1080,7 +1035,7 @@ namespace Divide
                                             textStart,                                 //min
                                             previewEnd - ImVec2( padding.x, 0.f ),     //max
                                             preview,                                   //text
-                                            ImGui::FindRenderedTextEnd( preview ),     //text end
+                                            nullptr,                                   //text end
                                             nullptr,                                   //text size
                                             ImVec2( 0.5f, 0.f ),                       //align
                                             &clipRect );                               //clip rect
