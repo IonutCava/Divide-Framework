@@ -31,6 +31,8 @@
 
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "Environment/Terrain/Headers/Terrain.h"
+#include "Rendering/Lighting/Headers/CascadeGridAnchor.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -42,7 +44,7 @@ namespace Divide
         }
     }
 
-    float3 ShadowMap::SnapCascadeCenter( const float3& center, const float3& lightDirection, const F32 step ) noexcept
+    float3 ShadowMap::SnapCascadeCenter( const float3& center, const float3& lightDirection, const F32 step, const float3& anchor ) noexcept
     {
         if ( step <= 0.f || lightDirection.lengthSquared() <= EPSILON_F32 )
         {
@@ -58,7 +60,8 @@ namespace Divide
         {
             return std::round( value / step ) * step;
         };
-        return right * snap( Dot( center, right ) ) + up * snap( Dot( center, up ) ) + forward * snap( Dot( center, forward ) );
+        const float3 offset = center - anchor;
+        return anchor + right * snap( Dot( offset, right ) ) + up * snap( Dot( offset, up ) ) + forward * snap( Dot( offset, forward ) );
     }
 
     float4 ShadowMap::CascadeSliceSphere( const CameraSnapshot& camera, const F32 nearFraction, const F32 farFraction,
@@ -101,8 +104,16 @@ namespace Divide
 
     float3 ShadowMap::FitCascadeCamera( Camera& camera, const float4& sliceSphere, const float3& lightDirection,
                                         const F32 nearOffset, const U32 resolution, const BoundingBox* casters, F32& coverageRadius,
-                                        const F32 minLightReach )
+                                        const F32 minLightReach, CascadeGridAnchor* grid )
     {
+        if ( grid != nullptr && grid->_lightDirection != lightDirection )
+        {
+            // The last centre lies on the old grid, so turning the grid about it moves the texels around the camera least.
+            grid->_point = grid->_center;
+            grid->_lightDirection = lightDirection;
+        }
+        const float3 anchor = grid != nullptr ? grid->_point : VECTOR3_ZERO;
+
         // Changing texel size resamples every leaf shadow. Tighten only after a meaningful zoom,
         // and leave room for growth without immediately crossing the shrink threshold on reversal.
         constexpr F32 slack = Config::Lighting::CSM_RADIUS_SLACK;
@@ -122,7 +133,11 @@ namespace Divide
         const F32 texelFraction = resolution > 1u ? 1.f / resolution : 0.f;
         const F32 halfWidth = radius / (1.f - cellFraction - texelFraction);
         const F32 snapStep = 2.f * halfWidth * cellFraction;
-        const float3 center = SnapCascadeCenter( sliceSphere.xyz, lightDirection, snapStep );
+        const float3 center = SnapCascadeCenter( sliceSphere.xyz, lightDirection, snapStep, anchor );
+        if ( grid != nullptr )
+        {
+            grid->_center = center;
+        }
 
         // Keep the margin in depth too, including the positive near clip even for small slices.
         // Scene fitting may only extend depth towards the light, never change the lateral grid.
@@ -147,7 +162,7 @@ namespace Divide
         if ( resolution > 1u )
         {
             const mat4<F32> shadowMatrix = mat4<F32>::Multiply( projection, view );
-            const float4 origin = shadowMatrix * float4{ VECTOR3_ZERO, 1.f } * (resolution * 0.5f);
+            const float4 origin = shadowMatrix * float4{ anchor, 1.f } * (resolution * 0.5f);
             float4 roundedOrigin = origin;
             roundedOrigin.round();
             projection.translate( float3{ (roundedOrigin.xy - origin.xy) * 2.f / resolution, 0.f } );
@@ -156,6 +171,11 @@ namespace Divide
         camera.updateLookAt();
         return position;
     }
+
+    // ShadowStaticCacheKey tells the bands apart by their minimum extent alone.
+    static_assert( std::ranges::adjacent_find( Config::Lighting::CSM_CASTER_SIZE_BANDS,
+                                               std::ranges::greater_equal{},
+                                               &Config::Lighting::CSMCasterSizeBand::_minExtent ) == std::ranges::end( Config::Lighting::CSM_CASTER_SIZE_BANDS ) );
 
     const Config::Lighting::CSMCasterSizeBand& ShadowMap::CascadeCasterSizeBand( const std::span<const F32> splitEnds,
                                                                                  const U8 cascade ) noexcept
@@ -175,10 +195,28 @@ namespace Divide
 
     F32 ShadowMap::CascadeMinCasterExtent( const std::span<const F32> splitEnds,
                                            const U8 cascade,
-                                           const bool shadowAtAnySize ) noexcept
+                                           const CasterSizeCull sizeCull ) noexcept
     {
         const Config::Lighting::CSMCasterSizeBand& band = CascadeCasterSizeBand( splitEnds, cascade );
-        return shadowAtAnySize && band._drawsMarkedCasters ? 0.f : band._minExtent;
+        const bool sizeCulled = sizeCull == CasterSizeCull::ALL_BANDS || (sizeCull == CasterSizeCull::UNMARKED_BANDS && !band._drawsMarkedCasters);
+        return sizeCulled ? band._minExtent : 0.f;
+    }
+
+    U32 ShadowMap::CascadesReachedBy( const std::span<const mat4<F32>> shadowMatrices,
+                                      const std::span<const F32> splitEnds,
+                                      const BoundingSphere& caster,
+                                      const CasterSizeCull sizeCull ) noexcept
+    {
+        U32 reached = 0u;
+        for ( U8 i = 0u; i < shadowMatrices.size(); ++i )
+        {
+            const F32 minCasterExtent = CascadeMinCasterExtent( splitEnds, i, sizeCull );
+            if ( CSMCasterReachesCascade( shadowMatrices[i], caster._sphere.center, caster._sphere.radius, minCasterExtent ) )
+            {
+                reached |= 1u << i;
+            }
+        }
+        return reached;
     }
 
     F32 ShadowMap::CascadeCasterDepthExtension( const BoundingBox& casters, const float3& center, const float3& lightDirection,
@@ -217,7 +255,7 @@ namespace Divide
         ShadowStaticCacheKey key
         {
             ._owner = light.getGUID(),
-            ._coverageRevision = light.sgn()->sceneGraph()->worldAORevision(),
+            ._coverageRevision = sceneGraph->staticShadowRevision(),
             ._renderMask = (filter.primitives ? toBit(0) : 0u) |
                            (filter.meshes ? toBit(1) : 0u) |
                            (filter.terrain ? toBit(2) : 0u) |
@@ -301,7 +339,7 @@ namespace Divide
     Mutex ShadowMap::s_shadowMapUsageLock;
     std::array<ShadowMap::LayerLifetimeMask, to_base( ShadowType::COUNT )> ShadowMap::s_shadowMapLifetime;
     std::array<std::unique_ptr<ShadowMapGenerator>, to_base( ShadowType::COUNT )> ShadowMap::s_shadowMapGenerators;
-    std::unique_ptr<WorldAOGenerator> ShadowMap::s_worldAOGenerator;
+    std::array<std::unique_ptr<WorldAOGenerator>, Config::MAX_LOCAL_PLAYER_COUNT> ShadowMap::s_worldAOGenerators;
 
     vector<DebugView_ptr> ShadowMap::s_debugViews;
     std::array<RenderTargetHandle, to_base( ShadowType::COUNT )> ShadowMap::s_shadowMaps;
@@ -310,12 +348,158 @@ namespace Divide
 
     std::array<U16, to_base( ShadowType::COUNT )> ShadowMap::s_shadowPassIndex;
     std::array<ShadowMap::ShadowCameraPool, to_base( ShadowType::COUNT )> ShadowMap::s_shadowCameras;
-    U8 ShadowMap::s_csmCascadesPerLight = 1u;
+    CSMSlotLayout ShadowMap::s_csmLayout{};
 
     ShadowMapGenerator::ShadowMapGenerator( GFXDevice& context, const ShadowType type ) noexcept
         : _context( context ),
         _type( type )
     {
+    }
+
+    Pipeline* ShadowMapGenerator::createBlurPipeline( const U32 invocationCount, const std::span<const char* const> fragmentDefines, Handle<ShaderProgram>& shaderOut ) const
+    {
+        ShaderModuleDescriptor vertModule{ ShaderType::VERTEX,   "baseVertexShaders.glsl", "FullScreenQuad" };
+        ShaderModuleDescriptor geomModule{ ShaderType::GEOMETRY, "blur.glsl",              "GaussBlur" };
+        ShaderModuleDescriptor fragModule{ ShaderType::FRAGMENT, "blur.glsl",              "GaussBlur.Layered" };
+
+        geomModule._defines.emplace_back( "verticalBlur uint(PushData0[1].x)" );
+        geomModule._defines.emplace_back( "layerCount int(PushData0[1].y)" );
+        geomModule._defines.emplace_back( "layerOffsetRead int(PushData0[1].z)" );
+        geomModule._defines.emplace_back( "layerOffsetWrite int(PushData0[1].w)" );
+
+        fragModule._defines.emplace_back( "LAYERED" );
+        fragModule._defines.emplace_back( "layer uint(PushData0[0].x)" );
+        fragModule._defines.emplace_back( "size PushData0[0].yz" );
+        fragModule._defines.emplace_back( "verticalBlur uint(PushData0[1].x)" );
+        for ( const char* define : fragmentDefines )
+        {
+            fragModule._defines.emplace_back( define );
+        }
+
+        ShaderProgramDescriptor shaderDescriptor = {};
+        shaderDescriptor._modules.push_back( vertModule );
+        shaderDescriptor._modules.push_back( geomModule );
+        shaderDescriptor._modules.push_back( fragModule );
+        shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "GS_MAX_INVOCATIONS {}", invocationCount ) );
+
+        ResourceDescriptor<ShaderProgram> blurShader( Util::StringFormat( "GaussBlur_{}_invocations", invocationCount ), shaderDescriptor );
+        blurShader.waitForReady( true );
+        shaderOut = CreateResource( blurShader );
+
+        PipelineDescriptor pipelineDescriptor = {};
+        pipelineDescriptor._stateBlock = _context.get2DStateBlock();
+        pipelineDescriptor._shaderProgramHandle = shaderOut;
+        pipelineDescriptor._primitiveTopology = PrimitiveTopology::POINTS;
+        return _context.newPipeline( pipelineDescriptor );
+    }
+
+    RenderTargetHandle ShadowMapGenerator::allocateDrawBuffer( const char* name, const U8 msaaSamples ) const
+    {
+        const RenderTarget* rt = ShadowMap::getShadowMap( _type )._rt;
+        const auto& texDescriptor = Get( rt->getAttachment( RTAttachmentType::COLOUR )->texture() )->descriptor();
+
+        TextureDescriptor colourDescriptor{};
+        colourDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
+        colourDescriptor._dataType = texDescriptor._dataType;
+        colourDescriptor._baseFormat = texDescriptor._baseFormat;
+        colourDescriptor._layerCount = 1u;
+        colourDescriptor._mipMappingState = MipMappingState::OFF;
+
+        TextureDescriptor depthDescriptor{};
+        depthDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
+        depthDescriptor._dataType = GFXDataFormat::UNSIGNED_INT;
+        depthDescriptor._baseFormat = GFXImageFormat::RED;
+        depthDescriptor._packing = GFXImagePacking::DEPTH;
+        depthDescriptor._layerCount = 1u;
+        depthDescriptor._mipMappingState = MipMappingState::OFF;
+
+        RenderTargetDescriptor desc = {};
+        desc._attachments =
+        {
+            InternalRTAttachmentDescriptor{ colourDescriptor, BlurSampler(), RTAttachmentType::COLOUR, RTColourAttachmentSlot::SLOT_0 },
+            InternalRTAttachmentDescriptor{ depthDescriptor, BlurSampler(), RTAttachmentType::DEPTH, RTColourAttachmentSlot::SLOT_0 }
+        };
+        desc._resolution = rt->getResolution();
+        desc._name = name;
+        desc._msaaSamples = msaaSamples;
+
+        RenderTargetHandle handle = _context.renderTargetPool().allocateRT( desc );
+        handle._rt->allowSkippedDraws( true );
+        return handle;
+    }
+
+    SamplerDescriptor ShadowMapGenerator::BlurSampler() noexcept
+    {
+        SamplerDescriptor sampler{};
+        sampler._wrapU = TextureWrap::CLAMP_TO_EDGE;
+        sampler._wrapV = TextureWrap::CLAMP_TO_EDGE;
+        sampler._wrapW = TextureWrap::CLAMP_TO_EDGE;
+        sampler._mipSampling = TextureMipSampling::NONE;
+        sampler._anisotropyLevel = 0u;
+        return sampler;
+    }
+
+    void ShadowMapGenerator::SetBlurOffsets( const U16 resolution, PushConstantsStruct& constantsOut ) noexcept
+    {
+        // Twelve offsets, each half the previous one, packed in pairs from the third vector on.
+        F32 offset = 1.f / resolution;
+        for ( U8 i = 2u; i < 8u; ++i )
+        {
+            constantsOut.data[i / 4u]._vec[i % 4u].set( offset, offset, offset * 0.5f, offset * 0.5f );
+            offset *= 0.25f;
+        }
+    }
+
+    void ShadowMapGenerator::blurLayers( const RenderTargetHandle& blurBuffer,
+                                         const std::span<const RTColourAttachmentSlot> colourSlots,
+                                         Pipeline* pipeline,
+                                         PushConstantsStruct constants,
+                                         const U16 layerOffset,
+                                         const U16 layerCount,
+                                         GFX::CommandBuffer& bufferInOut ) const
+    {
+        constexpr std::array textureSlots{ PerDrawSlot::TEX_0, PerDrawSlot::TEX_1 };
+        DIVIDE_ASSERT( colourSlots.size() <= textureSlots.size() );
+
+        const RenderTargetHandle& shadowMap = ShadowMap::getShadowMap( _type );
+
+        for ( const bool vertical : { false, true } )
+        {
+            const RenderTargetHandle& source = vertical ? blurBuffer : shadowMap;
+
+            GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = vertical ? "Shadow Blur Vertical" : "Shadow Blur Horizontal";
+
+            GFX::BeginRenderPassCommand beginRenderPassCmd{};
+            beginRenderPassCmd._target = vertical ? shadowMap._targetID : blurBuffer._targetID;
+            beginRenderPassCmd._name = vertical ? "DO_SHADOW_BLUR_PASS_VERTICAL" : "DO_SHADOW_BLUR_PASS_HORIZONTAL";
+            for ( const RTColourAttachmentSlot slot : colourSlots )
+            {
+                beginRenderPassCmd._clearDescriptor[to_base( slot )] = { DefaultColours::WHITE, !vertical };
+                beginRenderPassCmd._descriptor._drawMask[to_base( slot )] = true;
+                beginRenderPassCmd._descriptor._writeLayers[to_base( slot )]._layer._count = ALL_LAYERS;
+            }
+            GFX::EnqueueCommand( bufferInOut, beginRenderPassCmd );
+
+            GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = pipeline;
+            {
+                auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
+                for ( size_t i = 0u; i < colourSlots.size(); ++i )
+                {
+                    const auto& attachment = source._rt->getAttachment( RTAttachmentType::COLOUR, colourSlots[i] );
+                    DescriptorSetBinding& binding = AddBinding( *cmd, textureSlots[i], ShaderStageVisibility::FRAGMENT );
+                    Set( binding._data, attachment->texture(), attachment->_descriptor._sampler );
+                }
+            }
+
+            // Direction, layer count, first layer read, first layer written
+            constants.data[0]._vec[1].set( vertical ? 1.f : 0.f, to_F32( layerCount ), vertical ? 0.f : to_F32( layerOffset ), vertical ? to_F32( layerOffset ) : 0.f );
+            GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData = constants;
+
+            GFX::EnqueueCommand<GFX::DrawCommand>( bufferInOut )->_drawCommands.emplace_back();
+
+            GFX::EnqueueCommand<GFX::EndRenderPassCommand>( bufferInOut );
+            GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
+        }
     }
 
     ShadowType ShadowMap::getShadowTypeForLightType( const LightType type ) noexcept
@@ -389,23 +573,15 @@ namespace Divide
 
         Configuration::Rendering::ShadowMapping& settings = context.context().config().rendering.shadowMapping;
 
-        // The CSM layers below are allocated for this count, so it holds until the next start.
-        s_csmCascadesPerLight   = CSMCascadeCount( settings.csm.splitCount, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT );
-        const U16 csmLayerCount = CSMLayerCount( s_csmCascadesPerLight );
-        Console::printfn( "[ShadowMap] CSM cascades per light: {}, layers: {}", s_csmCascadesPerLight, csmLayerCount );
+        settings.csm.shadowMapResolution = ShadowMapResolution( settings.csm.shadowMapResolution );
 
-        if ( !isPowerOfTwo( settings.csm.shadowMapResolution ) )
-        {
-            settings.csm.shadowMapResolution = nextPOW2( settings.csm.shadowMapResolution );
-        }
-        if ( !isPowerOfTwo( settings.spot.shadowMapResolution ) )
-        {
-            settings.spot.shadowMapResolution = nextPOW2( settings.spot.shadowMapResolution );
-        }
-        if ( !isPowerOfTwo( settings.point.shadowMapResolution ) )
-        {
-            settings.point.shadowMapResolution = nextPOW2( settings.point.shadowMapResolution );
-        }
+        // Start with the smallest layout. updateCSMLayout grows it when local players join.
+        s_csmLayout = RequiredCSMLayout( context.context().config(), 1u, 1u );
+        const U16 csmLayerCount = s_csmLayout.layerCount();
+        Console::printfn( LOCALE_STR( "LOG_LIGHT_SHADOWMAP_CSM_SLOTS_CASCADES_PER_SLOT" ),
+                          s_csmLayout._slotCount, s_csmLayout._cascadesPerSlot, s_csmLayout._resolution );
+        settings.spot.shadowMapResolution = ShadowMapResolution( settings.spot.shadowMapResolution );
+        settings.point.shadowMapResolution = ShadowMapResolution( settings.point.shadowMapResolution );
 
         SamplerDescriptor shadowMapSampler = {};
         shadowMapSampler._wrapU = TextureWrap::CLAMP_TO_EDGE;
@@ -425,11 +601,11 @@ namespace Divide
         {
             generator.reset();
         }
-        s_worldAOGenerator.reset();
+        s_worldAOGenerators = {};
         // World AO renders in the shadow stage, which only runs while shadow mapping is enabled.
         if ( settings.enabled )
         {
-            s_worldAOGenerator = std::make_unique<WorldAOGenerator>( context );
+            s_worldAOGenerators[0] = std::make_unique<WorldAOGenerator>( context, PlayerIndex{ 0u } );
         }
 
         for ( U8 i = 0; i < to_U8( ShadowType::COUNT ); ++i )
@@ -461,7 +637,7 @@ namespace Divide
                     shadowMapDescriptor._layerCount      = isCSM ? csmLayerCount : Config::Lighting::MAX_SHADOW_CASTING_SPOT_LIGHTS;
 
                     RenderTargetDescriptor desc = {};
-                    desc._resolution.set( to_U16( isCSM ? settings.csm.shadowMapResolution : settings.spot.shadowMapResolution ) );
+                    desc._resolution.set( isCSM ? s_csmLayout._resolution : to_U16( settings.spot.shadowMapResolution ) );
                     {
                         desc._attachments = 
                         {
@@ -590,25 +766,23 @@ namespace Divide
             s_shadowCameras[t].clear();
         }
 
-        for ( RenderTargetHandle& handle : s_shadowMaps )
+        // A start that failed before the shadow maps were created may not have a render target pool either
+        for ( auto* handles : { &s_shadowMaps, &s_shadowMapCaches } )
         {
-            DIVIDE_EXPECTED_CALL( context.renderTargetPool().deallocateRT( handle ) );
-
-            handle._rt = nullptr;
-        }
-
-        for ( RenderTargetHandle& handle : s_shadowMapCaches )
-        {
-            DIVIDE_EXPECTED_CALL( context.renderTargetPool().deallocateRT( handle ) );
-
-            handle._rt = nullptr;
+            for ( RenderTargetHandle& handle : *handles )
+            {
+                if ( handle._rt != nullptr )
+                {
+                    DIVIDE_EXPECTED_CALL( context.renderTargetPool().deallocateRT( handle ) );
+                }
+            }
         }
 
         for ( auto& generator : s_shadowMapGenerators )
         {
             generator.reset();
         }
-        s_worldAOGenerator.reset();
+        s_worldAOGenerators = {};
     }
 
     void ShadowMap::reset()
@@ -644,7 +818,7 @@ namespace Divide
         }
     }
 
-    void ShadowMap::bindShadowMaps( GFX::CommandBuffer& bufferInOut )
+    void ShadowMap::bindShadowMaps( const PlayerIndex playerPass, GFX::CommandBuffer& bufferInOut )
     {
         constexpr std::array<PerFrameSlot, to_base( ShadowType::COUNT )> shadowBindSlots
         {
@@ -676,9 +850,9 @@ namespace Divide
             }
         }
 
-        if ( s_worldAOGenerator != nullptr )
+        if ( const auto& generator = s_worldAOGenerators[playerPass]; generator != nullptr )
         {
-            RTAttachment* worldAODepth = s_worldAOGenerator->target()._rt->getAttachment( RTAttachmentType::DEPTH );
+            RTAttachment* worldAODepth = generator->target()._rt->getAttachment( RTAttachmentType::DEPTH );
             DescriptorSetBinding& worldAOBinding = AddBinding( *cmd, PerFrameSlot::WORLD_AO, ShaderStageVisibility::FRAGMENT );
             Set( worldAOBinding._data, worldAODepth->texture(), worldAODepth->_descriptor._sampler );
         }
@@ -687,19 +861,13 @@ namespace Divide
         Set( binding._data, LightPool::ShadowBuffer(), { 0u, 1u } );
     }
 
-    bool ShadowMap::freeShadowMapOffset( const Light& light )
-    {
-        LockGuard<Mutex> w_lock( s_shadowMapUsageLock );
-        return freeShadowMapOffsetLocked( light );
-    }
-
-    bool ShadowMap::freeShadowMapOffsetLocked( const Light& light )
+    void ShadowMap::freeShadowMapOffset( const Light& light, const U8 firstView )
     {
         const ShadowType sType = getShadowTypeForLightType( light.getLightType() );
 
-        LayerLifetimeMask& lifetimeMask = s_shadowMapLifetime[to_U32( sType )];
-        ReleaseShadowLayers( lifetimeMask, light.getGUID(), MAX_SHADOW_FRAME_LIFETIME );
-        return true;
+        LockGuard<Mutex> w_lock( s_shadowMapUsageLock );
+        LayerLifetimeMask& layers = s_shadowMapLifetime[to_U32( sType )];
+        ReleaseShadowViews( layers, light.getGUID(), firstView, light.shadowViewCount(), MAX_SHADOW_FRAME_LIFETIME );
     }
 
     bool ShadowMap::tryReuseShadowMaps( const Light& light )
@@ -715,7 +883,7 @@ namespace Divide
         const U32        contentCount = getLightLayerRequirements( light );
 
         const size_t reservationCount = ShadowReservationCount( contentCount,
-                                                                s_csmCascadesPerLight,
+                                                                s_csmLayout._cascadesPerSlot,
                                                                 shadowType == ShadowType::CSM );
         if ( offset == ALL_LAYERS || reservationCount == 0u )
         {
@@ -723,18 +891,18 @@ namespace Divide
         }
 
         LayerLifetimeMask& lifetimeMask = s_shadowMapLifetime[to_U32( shadowType )];
-        return TryReuseShadowLayers( lifetimeMask, light.getGUID(), offset, reservationCount, contentCount );
+        return TryReuseShadowLayers( lifetimeMask, LayerOwner( light ), offset, reservationCount, contentCount );
     }
 
     bool ShadowMap::commitLayerRange( Light& light )
     {
         const ShadowType shadowType   = getShadowTypeForLightType( light.getLightType() );
         const U32        contentCount = getLightLayerRequirements( light );
-        DIVIDE_ASSERT( shadowType != ShadowType::CSM || contentCount <= s_csmCascadesPerLight,
-                       "Directional light exceeds the cascade count reserved at startup." );
+        DIVIDE_ASSERT( shadowType != ShadowType::CSM || contentCount <= s_csmLayout._cascadesPerSlot,
+                       "Directional light exceeds the cascade count of the CSM slots." );
 
         const size_t reservationCount = ShadowReservationCount( contentCount,
-                                                                s_csmCascadesPerLight,
+                                                                s_csmLayout._cascadesPerSlot,
                                                                 shadowType == ShadowType::CSM );
         if ( reservationCount == 0u ) [[unlikely]]
         {
@@ -751,14 +919,16 @@ namespace Divide
             {
                 return true;
             }
-            freeShadowMapOffsetLocked( light );
+            ReleaseShadowLayers( lifetimeMask, LayerOwner( light ), MAX_SHADOW_FRAME_LIFETIME );
             light.setShadowArrayOffset( ALL_LAYERS );
         }
         size_t offset = FindAvailableShadowLayers( lifetimeMask, reservationCount, MAX_SHADOW_FRAME_LIFETIME );
         if ( offset == lifetimeMask.size() )
         {
-            // Layers not used in this pass can be reclaimed before their cache lifetime expires.
-            offset = FindAvailableShadowLayers( lifetimeMask, reservationCount, 1u );
+            // Layers not used recently can be reclaimed before their cache lifetime expires. Every player pass ages the
+            // layers, so a directional layer must miss a whole frame of passes: another player may hold it this frame.
+            const U16 unusedPasses = shadowType == ShadowType::CSM ? to_U16( Config::MAX_LOCAL_PLAYER_COUNT + 1u ) : 1u;
+            offset = FindAvailableShadowLayers( lifetimeMask, reservationCount, unusedPasses );
         }
         if ( offset == lifetimeMask.size() )
         {
@@ -768,11 +938,73 @@ namespace Divide
         for ( size_t i = offset; i < offset + reservationCount; ++i )
         {
             lifetimeMask[i]._lifetime = 0u;
-            lifetimeMask[i]._lightGUID = light.getGUID();
+            lifetimeMask[i]._lightGUID = LayerOwner( light );
             lifetimeMask[i]._contentLayers = to_U16( contentCount );
         }
         light.setShadowArrayOffset( to_U16( offset ) );
         return true;
+    }
+
+    CSMSlotLayout ShadowMap::RequiredCSMLayout( const Configuration& config, const U32 directionalLights, const U8 localPlayers ) noexcept
+    {
+        const auto& csm = config.rendering.shadowMapping.csm;
+        return ComputeCSMSlotLayout( to_U8( std::min( directionalLights, U32{ Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS } ) ),
+                                     std::min( localPlayers, Config::MAX_LOCAL_PLAYER_COUNT ),
+                                     CSMCascadeCount( csm.splitCount, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT ),
+                                     ShadowMapResolution( csm.shadowMapResolution ),
+                                     Config::Lighting::MIN_CSM_SLOTS,
+                                     Config::Lighting::MIN_CSM_SLOT_RESOLUTION );
+    }
+
+    bool ShadowMap::updateCSMLayout( GFXDevice& context, const CSMSlotLayout& layout )
+    {
+        constexpr U8 csmIndex = to_base( ShadowType::CSM );
+        if ( layout == s_csmLayout || s_shadowMaps[csmIndex]._rt == nullptr )
+        {
+            return false;
+        }
+        DIVIDE_ASSERT( layout.layerCount() <= CSM_LAYER_COUNT && layout._resolution > 0u );
+
+        Console::printfn( LOCALE_STR( "LOG_LIGHT_SHADOWMAP_CSM_SLOTS_CASCADES_PER_SLOT_2" ),
+                          s_csmLayout._slotCount, layout._slotCount,
+                          s_csmLayout._cascadesPerSlot, layout._cascadesPerSlot,
+                          s_csmLayout._resolution, layout._resolution );
+        s_csmLayout = layout;
+
+        {
+            LockGuard<Mutex> w_lock( s_shadowMapUsageLock );
+            const U16 layerCount = layout.layerCount();
+            bool usable = s_shadowMaps[csmIndex]._rt->resizeLayers( layout._resolution, layout._resolution, layerCount );
+            usable = s_shadowMapCaches[csmIndex]._rt->resizeLayers( layout._resolution, layout._resolution, layerCount ) && usable;
+
+            // Every reservation is dropped: the callers clear the lights' offsets to match.
+            LayerLifetimeMask& lifetimeMask = s_shadowMapLifetime[csmIndex];
+            lifetimeMask.clear();
+            lifetimeMask.resize( layerCount );
+
+            if ( s_shadowMapGenerators[csmIndex] != nullptr )
+            {
+                usable = static_cast<CascadedShadowMapsGenerator&>( *s_shadowMapGenerators[csmIndex] ).updateLayout( layout ) && usable;
+            }
+            if ( !usable )
+            {
+                Console::errorfn( LOCALE_STR( "ERROR_LIGHT_SHADOWMAP_FAILED_RECREATE_CSM_TARGETS_WITH" ),
+                                  layerCount, layout._resolution, layout._resolution );
+            }
+        }
+
+        // The preview holds the replaced textures and layer offsets. Selecting the light again shows the new ones.
+        LockGuard<Mutex> previewLock( s_shadowPreviewLock );
+        if ( s_shadowPreviewLight != nullptr && s_shadowPreviewLight->getLightType() == LightType::DIRECTIONAL )
+        {
+            setDebugViewLightLocked( context, nullptr );
+        }
+        return true;
+    }
+
+    I64 ShadowMap::LayerOwner( const Light& light ) noexcept
+    {
+        return ShadowLayerOwner( light.getGUID(), light.shadowView(), Config::MAX_LOCAL_PLAYER_COUNT );
     }
 
     U32 ShadowMap::getLightLayerRequirements( const Light& light )
@@ -794,7 +1026,7 @@ namespace Divide
     {
         if ( !commitLayerRange( light ) )
         {
-            Console::errorfn( "Unable to allocate shadow layers for light [{}] (requested {}).",
+            Console::errorfn( LOCALE_STR( "ERROR_LIGHT_UNABLE_ALLOCATE_SHADOW_LAYERS_LIGHT_REQUESTED" ),
                               light.getGUID(), getLightLayerRequirements( light ) );
             return false;
         }
@@ -802,20 +1034,33 @@ namespace Divide
         return true;
     }
 
-    bool ShadowMap::generateShadowMaps( const Camera& playerCamera, Light& light, bool& pendingCastersOut, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut, const ShadowRefreshPlan& refreshPlan )
+    bool ShadowMap::generateShadowMaps( const Camera& playerCamera,
+                                        Light& light,
+                                        ShadowRefreshFeedback& feedbackOut,
+                                        GFX::CommandBuffer& bufferInOut,
+                                        GFX::MemoryBarrierCommand& memCmdInOut,
+                                        const ShadowRefreshPlan& refreshPlan,
+                                        U32& refreshedLayersOut )
     {
+        refreshedLayersOut = 0u;
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
         const U8 shadowTypeIdx = to_base( getShadowTypeForLightType( light.getLightType() ) );
         if ( s_shadowMapGenerators[shadowTypeIdx] == nullptr ) [[unlikely]]
         {
-            Console::errorfn( "Missing shadow generator for light [{}] (shadow type {}).", light.getGUID(), shadowTypeIdx );
+            Console::errorfn( LOCALE_STR( "ERROR_LIGHT_MISSING_SHADOW_GENERATOR_LIGHT_SHADOW_TYPE" ), light.getGUID(), shadowTypeIdx );
             return false;
         }
 
         if ( markShadowMapsUsed( light ) ) [[likely]]
         {
-            s_shadowMapGenerators[shadowTypeIdx]->render( playerCamera, light, s_shadowPassIndex[shadowTypeIdx]++, pendingCastersOut, bufferInOut, memCmdInOut, refreshPlan );
+            refreshedLayersOut = s_shadowMapGenerators[shadowTypeIdx]->render( playerCamera,                       //playerCamera
+                                                                               light,                              //light
+                                                                               s_shadowPassIndex[shadowTypeIdx]++, //lightIndex
+                                                                               feedbackOut,                        //feedbackOut
+                                                                               bufferInOut,                        //bufferInOut
+                                                                               memCmdInOut,                        //memCmdInOut
+                                                                               refreshPlan );                      //refreshPlan
             return true;
         }
 
@@ -840,13 +1085,13 @@ namespace Divide
             const Light::ShadowProperties& properties = light->getShadowProperties();
             const F32 sourceAngle = settings.softShadows ? light->shadowSourceAngle() : 0.f;
             const U8 coarsestSplit = to_U8( std::clamp( to_I32( light->csmSplitCount() ) - 1, 0, to_I32( Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT ) - 1 ) );
-            const F32 texelsPerMetre = DirectionalLightComponent::CascadeTexelsPerMetre( properties._lightVP[coarsestSplit], settings.shadowMapResolution );
+            const F32 texelsPerMetre = DirectionalLightComponent::CascadeTexelsPerMetre( properties._lightVP[coarsestSplit], s_csmLayout._resolution );
 
             target._details = properties._lightDetails;
             target._softness = DirectionalLightComponent::ShadowSoftness( Angle::DEGREES_F{ sourceAngle }, texelsPerMetre );
             // Only the blur writes the caster depths.
             target._softness.w = settings.enableBlurring ? 1.f : 0.f;
-            target._direction = { light->directionCache(), 0.f };
+            target._direction = { light->directionCache(), sources[i]._shadedByClouds ? 1.f : 0.f };
             target._scattering = VolumetricScattering::LightScattering( light->volumetricScattering(), light->getDiffuseColour(),
                                                                         sources[i]._intensity, light->volumetricIntensity() );
             if ( target._scattering.w > 0.f )
@@ -870,10 +1115,28 @@ namespace Divide
         }
     }
 
-    const WorldAOLevelData& ShadowMap::generateWorldAO( const WorldAOCacheKey& key, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
+    void ShadowMap::updateWorldAOViews( GFXDevice& context, const U8 localPlayerCount )
     {
-        DIVIDE_ASSERT( s_worldAOGenerator != nullptr, "World AO needs shadow mapping enabled when the shadow maps are created." );
-        return s_worldAOGenerator->generate( key, bufferInOut, memCmdInOut );
+        // Without a first one, shadow mapping was off when the shadow maps were created
+        for ( PlayerIndex i = 1u; i < s_worldAOGenerators.size() && s_worldAOGenerators[0] != nullptr; ++i )
+        {
+            auto& generator = s_worldAOGenerators[i];
+            if ( i >= localPlayerCount )
+            {
+                generator.reset();
+            }
+            else if ( generator == nullptr )
+            {
+                generator = std::make_unique<WorldAOGenerator>( context, i );
+            }
+        }
+    }
+
+    const WorldAOLevelData& ShadowMap::generateWorldAO( const PlayerIndex playerPass, const WorldAOCacheKey& key, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
+    {
+        const auto& generator = s_worldAOGenerators[playerPass];
+        DIVIDE_ASSERT( generator != nullptr, "World AO needs shadow mapping enabled when the shadow maps are created." );
+        return generator->generate( key, bufferInOut, memCmdInOut );
     }
 
     const RenderTargetHandle& ShadowMap::getShadowMap( const LightType type )
@@ -907,7 +1170,7 @@ namespace Divide
     {
         if ( type == LightType::COUNT )
         {
-            Console::errorfn( "[Shadow Preview] Cannot preview an invalid light type." );
+            Console::errorfn( LOCALE_STR( "ERROR_LIGHT_SHADOW_PREVIEW_CANNOT_PREVIEW_INVALID_LIGHT" ) );
             return false;
         }
 
@@ -923,7 +1186,7 @@ namespace Divide
         Handle<ShaderProgram> created = CreateShadowPreviewShader( cubemap );
         if ( created == INVALID_HANDLE<ShaderProgram> )
         {
-            Console::errorfn( "[Shadow Preview] Failed to load the shadow preview shader." );
+            Console::errorfn( LOCALE_STR( "ERROR_LIGHT_SHADOW_PREVIEW_FAILED_LOAD_SHADOW_PREVIEW" ) );
             return false;
         }
 
@@ -978,14 +1241,14 @@ namespace Divide
             const LightType lightType = light->getLightType();
             if ( lightType == LightType::COUNT )
             {
-                Console::errorfn( "[Shadow Preview] Cannot preview an invalid light type." );
+                Console::errorfn( LOCALE_STR( "ERROR_LIGHT_SHADOW_PREVIEW_CANNOT_PREVIEW_INVALID_LIGHT" ) );
                 s_shadowPreviewLight = nullptr;
                 return;
             }
             const Handle<ShaderProgram> previewShader = lightType == LightType::POINT ? s_cubePreviewShader : s_layeredPreviewShader;
             if ( previewShader == INVALID_HANDLE<ShaderProgram> )
             {
-                Console::errorfn( "[Shadow Preview] Failed to load the shadow preview shader." );
+                Console::errorfn( LOCALE_STR( "ERROR_LIGHT_SHADOW_PREVIEW_FAILED_LOAD_SHADOW_PREVIEW" ) );
                 s_shadowPreviewLight = nullptr;
                 return;
             }

@@ -6,6 +6,7 @@
 #include "ECS/Components/Headers/BoundsComponent.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
+#include "Geometry/Shapes/Headers/SubMesh.h"
 
 namespace Divide {
     namespace
@@ -42,9 +43,12 @@ namespace Divide {
 
         for (AnimationComponent* comp : _componentCache)
         {
-            if ( !comp->_characterSettingsApplied )
+            if ( _simulating && !comp->_simulationStart )
             {
-                // Runs once the scene has loaded, so the character root's settings have been read from XML
+                comp->capturePlayback();
+            }
+            else if ( !comp->_characterSettingsApplied )
+            {
                 comp->applyCharacterRootSettings();
             }
 
@@ -178,6 +182,64 @@ namespace Divide {
         }
 
         return false;
+    }
+
+    void AnimationSystem::onSimulationBegin() noexcept
+    {
+        _simulating = true;
+        refreshComponentCache();
+        for ( AnimationComponent* comp : _componentCache )
+        {
+            comp->capturePlayback();
+        }
+    }
+
+    void AnimationSystem::onSimulationReset()
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+        _simulating = false;
+        refreshComponentCache();
+        for ( AnimationComponent* comp : _componentCache )
+        {
+            if ( comp->parentSGN()->isDetached() )
+            {
+                continue;
+            }
+
+            if ( comp->_simulationStart )
+            {
+                const auto& start = *comp->_simulationStart;
+                comp->playAnimations( start._playing );
+                comp->setPlaybackDirection( start._reverse );
+                comp->animationSpeed( start._speed );
+                comp->timeOffset( start._offset );
+                const U32 startIndex = start._clip == U32_MAX ? 0u : start._clip;
+                if ( comp->animationIndex() != U32_MAX && comp->animationIndex() != startIndex )
+                {
+                    comp->playAnimation( startIndex );
+                }
+                comp->_simulationStart.reset();
+            }
+
+            // Every sibling is switched back by this loop, so a pending change must not fan out again
+            comp->_resyncAllSiblings = false;
+            comp->resetTimers( 0.0 );
+
+            // Bounds follow the restored clip now; the queued AnimationChanged would otherwise wait for a later tick
+            if ( comp->takeAnimationChange() )
+            {
+                SceneGraphNode* node = comp->parentSGN();
+                if ( comp->_animationIndex != U32_MAX && node != nullptr && node->getNode().type() == SceneNodeType::TYPE_SUBMESH )
+                {
+                    Attorney::SubMeshMeshSceneGraphNode::onAnimationChange( node->getNode<SubMesh>(),
+                                                                            node,
+                                                                            comp->_animationIndex,
+                                                                            false,
+                                                                            comp->_playInReverse );
+                }
+            }
+        }
     }
 
     void AnimationSystem::toggleAnimationState(const bool state) noexcept

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
+#include "UnitTests/Test-Platform/TemporaryDirectory.h"
 #include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
 #include "Core/Headers/Application.h"
 #include "Core/Headers/ByteBuffer.h"
@@ -18,6 +19,7 @@
 #include "Geometry/Material/Headers/LegacyMaterialConversion.h"
 #include "UnitTests/Test-Engine/ConsoleScope.h"
 #include "Geometry/Shapes/Headers/Mesh.h"
+#include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Geometry/Shapes/Headers/Object3DTriangleList.h"
 #include "Graphs/Headers/SceneNode.h"
 #include "Graphs/Headers/SceneGraphNode.h"
@@ -472,11 +474,12 @@ namespace Divide
     TEST_CASE( "Vertex colours round to the nearest 16-bit value and clamp to the unit range", "[mesh_import]" )
     {
         using Colour = VertexBuffer::Colour;
-        CHECK( VertexBuffer::PackColour( float4( 1.f, 1.f, 1.f, 1.f ) ) == Colour( U16_MAX ) );
-        CHECK( VertexBuffer::PackColour( float4( 0.f, 0.5f, 0.25f, 0.75f ) ) == Colour( 0u, 32768u, 16384u, 49151u ) );
-        CHECK( VertexBuffer::PackColour( float4( -1.f, 2.f, 1.f / 65535.f, 0.499f / 65535.f ) ) == Colour( 0u, U16_MAX, 1u, 0u ) );
+        CHECK( VertexBuffer::PackColour( FColour4( 1.f, 1.f, 1.f, 1.f ) ) == Colour( U16_MAX ) );
+        CHECK( VertexBuffer::PackColour( FColour4( 0.f, 0.5f, 0.25f, 0.75f ) ) == Colour( 0u, 32768u, 16384u, 49151u ) );
+        CHECK( VertexBuffer::PackColour( FColour4( -1.f, 2.f, 1.f / 65535.f, 0.499f / 65535.f ) ) == Colour( 0u, U16_MAX, 1u, 0u ) );
         // 8-bit sources expand exactly
-        CHECK( VertexBuffer::PackColour( float4( 128.f / 255.f, 1.f / 255.f, 0.f, 1.f ) ) == Colour( 128u * 257u, 257u, 0u, U16_MAX ) );
+        CHECK( VertexBuffer::PackColour( FColour4( 128.f / 255.f, 1.f / 255.f, 0.f, 1.f ) ) == Colour( 128u * 257u, 257u, 0u, U16_MAX ) );
+        CHECK( VertexBuffer::PackColour( FColour3( 0.f, 0.5f, 0.25f ) ) == Colour( 0u, 32768u, 16384u, U16_MAX ) );
     }
 
     TEST_CASE( "Vertex colours land at their attribute offset without overwriting neighbouring attributes", "[mesh_import]" )
@@ -700,6 +703,8 @@ namespace Divide
 
     TEST_CASE( "Import normalization rejects invalid settings before changing the scene", "[mesh_import][render_smoke]" )
     {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         aiScene scene;
         scene.mRootNode = new aiNode{};
         const aiMatrix4x4 original = scene.mRootNode->mTransformation;
@@ -713,14 +718,8 @@ namespace Divide
     TEST_CASE( "Model source hashes follow every recorded file", "[mesh_import][cooked_assets]" )
     {
         platformInitRunListener::PlatformInit();
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() / ("divide-model-hash-" + std::to_string( suffix ));
-        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( ResourcePath{ directory } );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-model-hash" };
+        const std::filesystem::path directory = temporary._path.fileSystemPath();
         const auto write = [&]( const char* name, const std::string_view text )
         {
             REQUIRE( writeFile( ResourcePath{ directory }, name, text.data(), text.size(), FileType::BINARY ) == FileError::NONE );
@@ -764,14 +763,8 @@ namespace Divide
     {
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const ResourcePath texturesRoot = getTemporaryDirectory() / ResourcePath{ "divide-tex-fallback-" + std::to_string( suffix ) };
-        REQUIRE( createDirectory( texturesRoot ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( texturesRoot );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-tex-fallback" };
+        const ResourcePath& texturesRoot = temporary._path;
 
         const ResourcePath previousTextures = Paths::g_texturesLocation;
         Paths::g_texturesLocation = texturesRoot;
@@ -834,14 +827,9 @@ namespace Divide
     TEST_CASE( "Backup texture extensions keep the authored folder", "[mesh_import][cooked_assets]" )
     {
         platformInitRunListener::PlatformInit();
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const ResourcePath texturesRoot = getTemporaryDirectory() / ResourcePath{ "divide-tex-backup-" + std::to_string( suffix ) };
+        const TemporaryDirectory temporary{ "divide-tex-backup" };
+        const ResourcePath& texturesRoot = temporary._path;
         REQUIRE( createDirectory( texturesRoot / "nested" ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( texturesRoot );
-            DIVIDE_UNUSED( removeError );
-        };
 
         const ResourcePath previousTextures = Paths::g_texturesLocation;
         Paths::g_texturesLocation = texturesRoot;
@@ -869,14 +857,8 @@ namespace Divide
     {
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const ResourcePath texturesRoot = getTemporaryDirectory() / ResourcePath{ "divide-tex-conflict-" + std::to_string( suffix ) };
-        REQUIRE( createDirectory( texturesRoot ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( texturesRoot );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-tex-conflict" };
+        const ResourcePath& texturesRoot = temporary._path;
 
         const ResourcePath previousTextures = Paths::g_texturesLocation;
         Paths::g_texturesLocation = texturesRoot;
@@ -989,14 +971,8 @@ namespace Divide
     {
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const ResourcePath texturesRoot = getTemporaryDirectory() / ResourcePath{ "divide-tex-hash0-" + std::to_string( suffix ) };
-        REQUIRE( createDirectory( texturesRoot ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( texturesRoot );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-tex-hash0" };
+        const ResourcePath& texturesRoot = temporary._path;
 
         const ResourcePath previousTextures = Paths::g_texturesLocation;
         Paths::g_texturesLocation = texturesRoot;
@@ -1164,14 +1140,8 @@ namespace Divide
     TEST_CASE( "A geometry cache is rejected when its sources changed or its animation cache is missing", "[mesh_import][cooked_assets]" )
     {
         platformInitRunListener::PlatformInit();
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() / ("divide-geometry-cache-" + std::to_string( suffix ));
-        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( ResourcePath{ directory } );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-geometry-cache" };
+        const std::filesystem::path directory = temporary._path.fileSystemPath();
         const auto write = [&]( const char* name, const std::string_view text )
         {
             REQUIRE( writeFile( ResourcePath{ directory }, name, text.data(), text.size(), FileType::BINARY ) == FileError::NONE );
@@ -1426,6 +1396,85 @@ namespace Divide
         secondOwned = false;
         ResourceCache::OnFrameStart();
         CHECK( Get( original ) == nullptr );
+    }
+
+    TEST_CASE( "Submesh resources stay with the owning geometry buffer", "[mesh_import][editor]" )
+    {
+        Import::SubMeshData data{};
+        data.name( "shared-name" );
+        data._index = 7u;
+        const auto original = Import::SubMeshDescriptor( data, 1u, 3u );
+        CHECK( original.data().x == 3u );
+        CHECK( original.data().y == 7u );
+        CHECK( original.getHash() == Import::SubMeshDescriptor( data, 1u, 3u ).getHash() );
+        CHECK( original.getHash() != Import::SubMeshDescriptor( data, 2u, 3u ).getHash() );
+        CHECK( original.getHash() != Import::SubMeshDescriptor( data, 0x100000001ull, 3u ).getHash() );
+    }
+
+    TEST_CASE( "The node of an animated model only keeps the axis correction of the import", "[mesh_import]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        Application app;
+        PlatformContext context{ app };
+
+        aiNode root;
+        aiMatrix4x4 rotation, translation, basis;
+        aiMatrix4x4::RotationX( -AI_MATH_HALF_PI_F, rotation );
+        aiMatrix4x4::Translation( { 1.f, 2.f, 3.f }, translation );
+        aiMatrix4x4::Scaling( { 0.01f, 0.01f, 0.01f }, basis );
+        root.mTransformation = translation * rotation;
+
+        MeshNodeData imported;
+        CHECK( DVDConverter::PopulateNodeData( &root, imported, basis ) == 0u );
+        CHECK( ModelNodeTransform( imported, nullptr ).compare( imported._transform, EPSILON_F32 ) );
+
+        Animation::GreyboxCharacterDescriptor descriptor{};
+        descriptor._jointCount = Animation::GreyboxCharacterDescriptor::MIN_JOINTS;
+        Animation::GreyboxCharacter character = Animation::BuildGreyboxCharacter( descriptor );
+        REQUIRE( character._root != nullptr );
+        AnimUtils::TransformMatrix( root.mTransformation, character._root->_localTransform );
+
+        SceneAnimator animator{ false };
+        REQUIRE( animator.init( context, MOV( character._root ) ) );
+
+        mat4<F32> expected;
+        AnimUtils::TransformMatrix( basis, expected );
+        CHECK( ModelNodeTransform( imported, &animator ).compare( expected, 0.0001f ) );
+    }
+
+    TEST_CASE( "Rigid parts of an animated model keep the root transform that its skinned meshes get from their pose", "[mesh_import]" )
+    {
+        const auto toMatrix = []( const aiVector3D& scale, const F32 angle, const aiVector3D& translation )
+        {
+            mat4<F32> ret;
+            AnimUtils::TransformMatrix( aiMatrix4x4( scale, aiQuaternion( aiVector3D( 1.f, 0.f, 0.f ), angle ), translation ), ret );
+            return ret;
+        };
+
+        // root -> armature -> skinned character and rigid belt, armature -> hand -> rigid weapon
+        const mat4<F32> root     = toMatrix( { 2.f, 2.f, 2.f }, -AI_MATH_HALF_PI_F, { 1.f, 2.f, 3.f } );
+        const mat4<F32> armature = toMatrix( { 0.5f, 0.5f, 0.5f }, 0.7f, { -4.f, 0.f, 1.f } );
+        const mat4<F32> hand     = toMatrix( { 1.f, 1.f, 1.f }, 0.3f, { 0.f, 5.f, 0.f } );
+        const mat4<F32> weapon   = toMatrix( { 1.f, 1.f, 3.f }, 1.1f, { 0.f, 0.f, 6.f } );
+
+        mat4<F32> rigid = root;
+        const mat4<F32> armatureNode = ModelChildTransform( armature, true, rigid );
+        CHECK( armatureNode.compare( armature, EPSILON_F32 ) );
+        CHECK( (rigid * armatureNode).compare( armature * root, 0.0001f ) );
+
+        const mat4<F32> handNode = ModelChildTransform( hand, false, rigid );
+        CHECK( rigid.compare( MAT4_IDENTITY, EPSILON_F32 ) );
+        const mat4<F32> weaponNode = ModelChildTransform( weapon, false, rigid );
+        CHECK( weaponNode.compare( weapon, EPSILON_F32 ) );
+        CHECK( (weaponNode * handNode * armatureNode).compare( weapon * hand * armature * root, 0.0001f ) );
+
+        // A node scaled to zero has no inverse
+        const mat4<F32> hidden = toMatrix( { 0.f, 0.f, 0.f }, 0.3f, { 1.f, 0.f, 0.f } );
+        rigid = root;
+        CHECK( ModelChildTransform( hidden, true, rigid ).compare( hidden, EPSILON_F32 ) );
+        CHECK( rigid.compare( MAT4_IDENTITY, EPSILON_F32 ) );
     }
 
     TEST_CASE( "Model transform nodes carry their own names", "[mesh_import]" )
@@ -1713,26 +1762,6 @@ namespace Divide
 
     namespace
     {
-        /// A uniquely named folder under the system temp directory, removed with everything in it
-        struct ScopedImportDirectory
-        {
-            ScopedImportDirectory()
-                : _path( getTemporaryDirectory() / Util::StringFormat( "divide-mesh-import-{}", std::chrono::steady_clock::now().time_since_epoch().count() ) )
-            {
-                REQUIRE( createDirectory( _path ) == FileError::NONE );
-            }
-
-            ~ScopedImportDirectory()
-            {
-                CHECK( removeDirectory( _path ) == FileError::NONE );
-            }
-
-            ScopedImportDirectory( const ScopedImportDirectory& ) = delete;
-            ScopedImportDirectory& operator=( const ScopedImportDirectory& ) = delete;
-
-            ResourcePath _path;
-        };
-
         void WriteTestFile( const ResourcePath& directory, const std::string_view name, const std::span<const Byte> content )
         {
             REQUIRE( createDirectory( directory ) == FileError::NONE );
@@ -1777,7 +1806,7 @@ namespace Divide
     {
         using namespace DVDConverter::detail;
 
-        const ScopedImportDirectory directory;
+        const TemporaryDirectory directory{ "divide-mesh-import" };
         const ResourcePath modelDirectory = directory._path / "Model" / "glTF";
         WriteTestFile( modelDirectory, "base.png", g_pngBytes );
         WriteTestFile( modelDirectory / "images", "with space.png", g_pngBytes );
@@ -1835,7 +1864,7 @@ namespace Divide
     {
         using namespace DVDConverter::detail;
 
-        const ScopedImportDirectory directory;
+        const TemporaryDirectory directory{ "divide-mesh-import" };
 
         aiScene scene;
         scene.mNumTextures = 2u;
@@ -2052,7 +2081,7 @@ namespace Divide
 
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
-        const ScopedImportDirectory directory;
+        const TemporaryDirectory directory{ "divide-mesh-import" };
         WriteTestFile( directory._path, "strength.png", g_pngBytes );
 
         aiScene scene{};
@@ -2522,7 +2551,7 @@ namespace Divide
 
         const DielectricSpecular specular{ ._colour = { 0.5f, 2.f, 1.f }, ._factor = 0.25f, ._ior = 1.5f };
         const F32 reflectance = IORReflectance( specular._ior );
-        const float4 expectedSpecular{ reflectance * 0.5f, reflectance * 2.f, reflectance, 0.25f };
+        const FColour4 expectedSpecular{ reflectance * 0.5f, reflectance * 2.f, reflectance, 0.25f };
 
         SECTION( "Dielectric specular terms alone make a block with an empty transform mask" )
         {
@@ -2667,15 +2696,8 @@ namespace Divide
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
 
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const ResourcePath cacheDir = getTemporaryDirectory() /
-                                      Util::StringFormat( "divide-mesh-cache-identity-{}", suffix );
-        REQUIRE( createDirectory( cacheDir ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( cacheDir );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-mesh-cache-identity" };
+        const ResourcePath& cacheDir = temporary._path;
 
         Application app;
         Kernel kernel{ EngineCommandLine{}, app };
@@ -2751,15 +2773,8 @@ namespace Divide
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
 
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const ResourcePath cacheDir = getTemporaryDirectory() /
-                                      Util::StringFormat( "divide-mesh-anim-cache-{}", suffix );
-        REQUIRE( createDirectory( cacheDir ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( cacheDir );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-mesh-anim-cache" };
+        const ResourcePath& cacheDir = temporary._path;
 
         const ResourcePath modelPath{ "Assets/Models" };
         const Str<256> modelName{ "animated.fbx" };

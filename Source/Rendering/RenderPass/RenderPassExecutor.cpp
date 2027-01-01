@@ -2,6 +2,7 @@
 // Copyright (c) 2009-2026 Ionut Cava
 
 #include "Headers/RenderPassExecutor.h"
+#include "Rendering/RenderPass/Headers/PassFeatures.h"
 #include "Core/Memory/Headers/AllocationTracker.h"
 #include "Headers/RenderQueue.h"
 
@@ -40,15 +41,67 @@
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/SelectionComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
+#include "Utility/Headers/Localization.h"
 
 
 namespace Divide
 {
     namespace
     {
+        [[nodiscard]] bool DrawsDepthFirst( const RenderingComponent& rComp, const RenderStage stage )
+        {
+            const Handle<Material> material = rComp.getMaterialInstance();
+            return material != INVALID_HANDLE<Material> && Get( material )->hasAlphaTestedDepthPass( stage );
+        }
+
+        [[nodiscard]] bool SkipsPrePass( const RenderingComponent& rComp, const RenderBinType binType, const RenderStagePass stagePass )
+        {
+            // Only the bin it applies to needs its material
+            return binType == RenderBinType::ALPHA_TESTED &&
+                   RenderQueue::PopulateQueueParams::SkipsPrePass( stagePass, binType, DrawsDepthFirst( rComp, stagePass._stage ) );
+        }
+
         // Use to partition parallel jobs
-        constexpr U32 g_nodesPerPrepareDrawPartition = 16u;
+        constexpr U32 g_nodesPerPrepareDrawPartition = 64u;
         U64 g_nodePreparationEpoch = 0u;
+
+        const std::array<float4, Config::Stencil::HIGHLIGHT_CHANNEL_COUNT> HIGHLIGHT_COLOURS
+        {
+            float4{ 0.f,   0.f,   0.f,   0.f }, // None
+            float4{ 0.f,   0.17f, 1.f,   1.f }, // Team 1: blue
+            float4{ 1.f,   0.06f, 0.f,   1.f }, // Team 2: vermilion
+            float4{ 1.f,   0.65f, 0.f,   1.f }, // Team 3: yellow
+            float4{ 0.75f, 0.1f,  0.6f,  1.f }, // Team 4: purple
+            float4{ 0.f,   0.7f,  1.f,   1.f }, // Team 5: cyan
+            float4{ 1.f,   1.f,   1.f,   1.f }, // Hovered: white
+            float4{ 0.f,   1.f,   0.f,   1.f }  // Selected: green
+        };
+
+        constexpr I32 OUTLINE_WIDTH = Config::Stencil::HIGHLIGHT_OUTLINE_WIDTH;
+        constexpr I32 OUTLINE_DIAGONAL = (OUTLINE_WIDTH + 1) / 2;
+        const std::array<int2, 8> OUTLINE_OFFSETS
+        {
+            int2{  OUTLINE_WIDTH,     0 },
+            int2{ -OUTLINE_WIDTH,     0 },
+            int2{  0,                 OUTLINE_WIDTH },
+            int2{  0,                -OUTLINE_WIDTH },
+            int2{  OUTLINE_DIAGONAL,  OUTLINE_DIAGONAL },
+            int2{ -OUTLINE_DIAGONAL,  OUTLINE_DIAGONAL },
+            int2{  OUTLINE_DIAGONAL, -OUTLINE_DIAGONAL },
+            int2{ -OUTLINE_DIAGONAL, -OUTLINE_DIAGONAL }
+        };
+
+        [[nodiscard]] bool SupportsOutline( const SceneGraphNode& node )
+        {
+            const SceneNodeType type = node.getNode().type();
+            return (IsPrimitive( type ) || type == SceneNodeType::TYPE_SUBMESH || type == SceneNodeType::TYPE_WATER) &&
+                   !node.hasFlag( SceneGraphNode::Flags::VEGETATION_TREE );
+        }
+
+        [[nodiscard]] constexpr bool DrawsHighlights( const RenderStage stage, const bool doPrePass ) noexcept
+        {
+            return stage == RenderStage::DISPLAY && doPrePass;
+        }
 
         template<typename DataContainer>
         using ExecutorBuffer = RenderPassExecutor::ExecutorBuffer<DataContainer>;
@@ -209,6 +262,24 @@ namespace Divide
             executorBuffer._pendingUpdateRange.store( RenderPassExecutor::EMPTY_PACKED_UPDATE_RANGE, std::memory_order_release );
             std::ranges::fill( executorBuffer._slotUpdateRanges, RenderPassExecutor::BufferUpdateRange{} );
         }
+
+        [[nodiscard]] bool HasRenderArea( const RenderPassParams& params ) noexcept
+        {
+            return params._renderArea.z > 0 && params._renderArea.w > 0;
+        }
+
+        [[nodiscard]] Rect<I32> PassArea( const RenderPassParams& params, const RenderTarget& target ) noexcept
+        {
+            return HasRenderArea( params ) ? params._renderArea : Rect<I32>{ 0, 0, target.getWidth(), target.getHeight() };
+        }
+
+        void EnqueueRenderArea( const RenderPassParams& params, GFX::CommandBuffer& bufferInOut )
+        {
+            if ( HasRenderArea( params ) )
+            {
+                GFX::EnqueueCommand<GFX::SetViewportCommand>( bufferInOut )->_viewport = params._renderArea;
+            }
+        }
     }
 
     bool RenderPassExecutor::s_globalDataInit = false;
@@ -221,6 +292,7 @@ namespace Divide
     
     std::array<Pipeline*, to_base( RenderPassExecutor::OITCompositionVariant::COUNT )> RenderPassExecutor::s_OITCompositionPipelines{};
     Pipeline* RenderPassExecutor::s_ResolveGBufferPipeline = nullptr;
+    std::array<Pipeline*, Config::Stencil::HIGHLIGHT_CHANNEL_COUNT> RenderPassExecutor::s_HighlightFillPipelines{};
 
 
     [[nodiscard]] U32 RenderPassExecutor::BufferUpdateRange::range() const noexcept
@@ -355,15 +427,13 @@ namespace Divide
         {
             // Regular pages are sized for the old pass capacity. The old buffers go through the usual deferred deletion.
             buffers._pages.clear();
-            Console::printfn( "RenderPassExecutor: [ {} ] indirect command capacity per pass is now {}",
+            Console::printfn( LOCALE_STR( "LOG_RENDER_RENDERPASSEXECUTOR_INDIRECT_COMMAND_CAPACITY_PER_PASS" ),
                               TypeUtil::RenderStageToString( _stage ), buffers._tracker.passCapacity() );
         }
     }
 
     void RenderPassExecutor::OnStartup( GFXDevice& gfx )
     {
-        Material::OnStartup();
-
         constexpr size_t initialSlotCount = Config::NodeCapacity::INITIAL_NODE_CAPACITY;
         s_indirectionBuffer._data._gpuData.resize(initialSlotCount);
         s_indirectionBuffer._data._freeList.resize(initialSlotCount, true);
@@ -381,6 +451,7 @@ namespace Divide
         s_globalDataInit = false;
         s_OITCompositionPipelines.fill( nullptr );
         s_ResolveGBufferPipeline = nullptr;
+        s_HighlightFillPipelines.fill( nullptr );
         s_materialUsedSlotBound.store( 0u, std::memory_order_release );
         Reset(s_materialBuffer);
         Reset(s_transformBuffer);
@@ -426,7 +497,7 @@ namespace Divide
 
             if ( transformSlotsGrew || indirectionSlotsGrew )
             {
-                Console::printfn( "RenderPassExecutor: per-node slots grew to {} transform and {} indirection entries", transformCount, indirectionCount );
+                Console::printfn( LOCALE_STR( "LOG_RENDER_RENDERPASSEXECUTOR_PER_NODE_SLOTS_GREW_TRANSFORM" ), transformCount, indirectionCount );
             }
             ResizeGPUBuffers(context, indirectionCount, transformCount, materialCount, ringLength);
         }
@@ -592,7 +663,8 @@ namespace Divide
 
     void RenderPassExecutor::PostInit( GFXDevice& context,
                                        const OITCompositionShaders& OITShaders,
-                                       const Handle<ShaderProgram> ResolveGBufferShaderMS )
+                                       const Handle<ShaderProgram> ResolveGBufferShaderMS,
+                                       const Handle<ShaderProgram> HighlightFillShader )
     {
         if ( !s_globalDataInit )
         {
@@ -605,6 +677,14 @@ namespace Divide
             pipelineDescriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
             pipelineDescriptor._shaderProgramHandle = ResolveGBufferShaderMS;
             s_ResolveGBufferPipeline = context.newPipeline( pipelineDescriptor );
+
+            for ( U8 channel = Config::Stencil::NO_HIGHLIGHT_CHANNEL + 1u; channel < Config::Stencil::HIGHLIGHT_CHANNEL_COUNT; ++channel )
+            {
+                PipelineDescriptor fillDescriptor = pipelineDescriptor;
+                fillDescriptor._shaderProgramHandle = HighlightFillShader;
+                ConfigureHighlightFill( fillDescriptor._stateBlock, channel );
+                s_HighlightFillPipelines[channel] = context.newPipeline( fillDescriptor );
+            }
 
             ConfigureOITCompositeStencilTest( pipelineDescriptor._stateBlock );
 
@@ -679,7 +759,7 @@ namespace Divide
 
         const SceneGraphNode* node = rComp->parentSGN();
 
-        transformOut._prevTransform = transformOut._transform;
+        const TransformData lastDrawn = transformOut._transform;
 
         if ( COMPARE(interpolationFactor, 1.))
         {
@@ -708,6 +788,29 @@ namespace Divide
         }
 
         transformOut._boundingSphere = node->get<BoundsComponent>()->getBoundingSphere()._sphere;
+        transformOut._transform._position.w = 0.f;
+
+        const ViewAttachment& attachment = rComp->viewAttachment();
+        const bool attachedToView = attachment.attached() && _viewCamera != nullptr;
+        if ( attachedToView )
+        {
+            const TransformValues viewSpace
+            {
+                ._orientation = quatf{ transformOut._transform._rotation },
+                ._translation = transformOut._transform._position.xyz,
+                ._scale = transformOut._transform._scale.xyz
+            };
+            const TransformValues placed = PlaceInView( viewSpace, *_viewCamera, attachment );
+            transformOut._transform._position.xyz = placed._translation;
+            transformOut._transform._position.w   = ProjectionScale( *_viewCamera, attachment );
+            transformOut._transform._scale.xyz    = placed._scale;
+            transformOut._transform._rotation     = placed._orientation._elements;
+            transformOut._boundingSphere.xyz      = _viewCamera->_eye;
+        }
+
+        const U32 snapCount = node->get<TransformComponent>()->world()._snapCount;
+        DrawnTransformHistory& history = Attorney::RenderingCompRenderPassExecutor::getDrawnTransform( rComp );
+        transformOut._prevTransform = history.advance( lastDrawn, transformOut._transform, snapCount );
 
         transformOut._data = VECTOR4_ZERO;
 
@@ -721,38 +824,19 @@ namespace Divide
 
         transformOut._data.z = rComp->displayLoDLevel();
 
-        U8 selectionFlag = 0u;
-        if ( node->HasComponents( ComponentType::SELECTION ) )
-        {
-            auto selComp = node->get<SelectionComponent>();
-            selectionFlag = to_U8(selComp->selectionType() );
-
-            if (selectionFlag != 0u)
-            {
-                if (!selComp->hoverHighlightEnabled() &&
-                    (selectionFlag == to_U8(SelectionComponent::SelectionType::HOVERED) ||
-                     selectionFlag == to_U8(SelectionComponent::SelectionType::PARENT_HOVERED)))
-                {
-                    selectionFlag = 0u;
-                }
-                if (!selComp->selectionHighlightEnabled() &&
-                    (selectionFlag == to_U8(SelectionComponent::SelectionType::SELECTED) ||
-                     selectionFlag == to_U8(SelectionComponent::SelectionType::PARENT_SELECTED)))
-                {
-                    selectionFlag = 0u;
-                }
-            }
-        }
+        const bool skipOcclusion = SupportsOutline( *node ) &&
+                                   SelectionComponent::ActiveHighlightChannel( *node ) != Config::Stencil::NO_HIGHLIGHT_CHANNEL;
 
         // One prepass channel is shared by all local lights. Respect variant and per-light/face exclusions.
-        const bool castsLocalShadows = rComp->drawStateForAllSubPasses( ShadowMap::LocalCasterPass( ShadowType::CUBEMAP ) ) &&
+        const bool castsLocalShadows = !attachedToView &&
+                                       rComp->drawStateForAllSubPasses( ShadowMap::LocalCasterPass( ShadowType::CUBEMAP ) ) &&
                                        rComp->drawStateForAllSubPasses( ShadowMap::LocalCasterPass( ShadowType::SINGLE ) );
         transformOut._data.w = to_F32
         (
             Util::PACK_UNORM4x8
             (
-                rComp->occlusionCull() ? 1u : 0u,
-                selectionFlag,
+                to_U8( rComp->occlusionCull() && !attachedToView && !skipOcclusion ? 1u : 0u ),
+                0u,
                 castsLocalShadows ? 1u : 0u,
                 0u
             )
@@ -784,6 +868,10 @@ namespace Divide
 
         NodeMaterialData tempData{};
         // Get the colour matrix (base colour, metallic, etc)
+        if ( rComp->viewAttachment().attached() && _viewCamera != nullptr )
+        {
+            Attorney::RenderingCompRenderPassExecutor::setReflectionProbePosition( rComp, _viewCamera->_eye );
+        }
         rComp->getMaterialData( tempData );
 
         // Match materials (lock-free fast path over fixed-capacity material table)
@@ -956,7 +1044,13 @@ namespace Divide
         return N == 0u ? L : N;
     }
 
-    RenderPassExecutor::PreparedNodeData RenderPassExecutor::buildDrawCommands( const PlayerIndex index, const RenderPassParams& params, const bool doPrePass, const bool doOITPass, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
+    RenderPassExecutor::PreparedNodeData RenderPassExecutor::buildDrawCommands( const PlayerIndex index,
+                                                                                const RenderPassParams& params,
+                                                                                const bool doPrePass,
+                                                                                const bool doOITPass,
+                                                                                const bool drawTranslucents,
+                                                                                GFX::CommandBuffer& bufferInOut,
+                                                                                GFX::MemoryBarrierCommand& memCmdInOut )
     {
         const Memory::ScopedAllocationTag allocationTag{ Memory::AllocationPhase::DRAW_COMMANDS };
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
@@ -985,62 +1079,29 @@ namespace Divide
 
         const D64 interpFactor = GFXDevice::FrameInterpolationFactor();
 
-        TaskPool& pool = _context.context().taskPool( TaskPoolType::RENDERER );
-        TaskGroup updateTasks( pool );
         {
-            PROFILE_SCOPE( "buildDrawCommands - process nodes: Transforms", Profiler::Category::Scene );
+            PROFILE_SCOPE( "buildDrawCommands - process nodes: Transforms and materials", Profiler::Category::Scene );
 
+            TaskPool& pool = _context.context().taskPool( TaskPoolType::RENDERER );
             U32& nodeCount = *passData._lastNodeCount;
             nodeCount = 0u;
             for ( RenderBin::SortedQueue& queue : _sortedQueues )
             {
-                const U32 queueSize = to_U32( queue.size() );
-                if ( queueSize > g_nodesPerPrepareDrawPartition )
+                const ParallelForDescriptor descriptor
                 {
-                    const U32 midPoint = queueSize / 2;
-                    updateTasks.enqueue( [this, index, interpFactor, &queue, midPoint]( const Task& )
-                                        {
-                                            parseTransformRange( queue, 0u, midPoint, index, interpFactor );
-                                        } );
-                    updateTasks.enqueue( [this, index, interpFactor, &queue, midPoint, queueSize]( const Task& )
-                                        {
-                                            parseTransformRange(queue, midPoint, queueSize, index, interpFactor );
-                                        } );
-                }
-                else
+                    ._iterCount = to_U32( queue.size() ),
+                    ._partitionSize = Config::NODE_DATA_PARTITION_SIZE,
+                    ._priority = TaskPriority::DONT_CARE
+                };
+
+                Parallel_For( pool, descriptor, [this, index, interpFactor, &queue]( const U32 start, const U32 end )
                 {
-                    parseTransformRange(queue, 0u, queueSize, index, interpFactor );
-                }
-                nodeCount += queueSize;
+                    parseTransformRange( queue, start, end, index, interpFactor );
+                    parseMaterialRange( queue, start, end );
+                } );
+
+                nodeCount += descriptor._iterCount;
             }
-        }
-        {
-            PROFILE_SCOPE( "buildDrawCommands - process nodes: Materials", Profiler::Category::Scene );
-            for ( RenderBin::SortedQueue& queue : _sortedQueues )
-            {
-                const U32 queueSize = to_U32( queue.size() );
-                if ( queueSize > g_nodesPerPrepareDrawPartition )
-                {
-                    const U32 midPoint = queueSize / 2;
-                    updateTasks.enqueue( [this, &queue, midPoint]( const Task& )
-                                        {
-                                            parseMaterialRange( queue, 0u, midPoint );
-                                        } );
-                    updateTasks.enqueue( [this, &queue, midPoint, queueSize]( const Task& )
-                                        {
-                                            parseMaterialRange( queue, midPoint, queueSize );
-                                        } );
-                }
-                else
-                {
-                    parseMaterialRange( queue, 0u, queueSize );
-                }
-            }
-        }
-        if ( !updateTasks.empty() )
-        {
-            PROFILE_SCOPE( "buildDrawCommands - process nodes: Waiting for tasks to finish", Profiler::Category::Scene );
-            updateTasks.wait();
         }
 
         RenderStagePass stagePass = params._stagePass;
@@ -1050,22 +1111,32 @@ namespace Divide
             DIVIDE_UNEXPECTED_CALL_MSG( "Indirect command pass index exceeds its stage buffer" );
         }
         const U16 stageIndex = passIndex / _laneCount;
+        const auto retrieveNodeCommands = [&]( RenderingComponent& rComp, const U32 startOffset )
+        {
+            const size_t firstCommand = _drawCommands.size();
+            Attorney::RenderingCompRenderPass::retrieveDrawCommands( rComp, stagePass, startOffset, _drawCommands );
+            const auto [countSource, countElement] = Attorney::RenderingCompRenderPass::instanceCountSource( rComp );
+            if ( countSource != nullptr )
+            {
+                for ( size_t i = firstCommand; i < _drawCommands.size(); ++i )
+                {
+                    _instanceCountPatches.push_back( { countSource, to_U32( i ), countElement } );
+                }
+            }
+        };
         const auto retrieveCommands = [&]( const U32 startOffset )
         {
-            for ( RenderBin::SortedQueue& queue : _sortedQueues )
+            const RenderQueue::PopulateQueueParams drawnBins = RenderQueue::PopulateQueueParams::DrawnBins( stagePass );
+            for ( U8 binIndex = 0u; binIndex < to_base( RenderBinType::COUNT ); ++binIndex )
             {
-                for ( RenderingComponent* rComp : queue )
+                if ( !drawnBins.includes( static_cast<RenderBinType>( binIndex ) ) )
                 {
-                    const size_t firstCommand = _drawCommands.size();
-                    Attorney::RenderingCompRenderPass::retrieveDrawCommands( *rComp, stagePass, startOffset, _drawCommands );
-                    const auto [countSource, countElement] = Attorney::RenderingCompRenderPass::instanceCountSource( *rComp );
-                    if ( countSource != nullptr )
-                    {
-                        for ( size_t i = firstCommand; i < _drawCommands.size(); ++i )
-                        {
-                            _instanceCountPatches.push_back( { countSource, to_U32( i ), countElement } );
-                        }
-                    }
+                    continue;
+                }
+
+                for ( RenderingComponent* rComp : _sortedQueues[binIndex] )
+                {
+                    retrieveNodeCommands( *rComp, startOffset );
                 }
             }
         };
@@ -1085,6 +1156,13 @@ namespace Divide
                 PROFILE_SCOPE( "buildDrawCommands - retrieve draw commands: MAIN_PASS", Profiler::Category::Scene );
                 stagePass._passType = RenderPassType::MAIN_PASS;
                 retrieveCommands( startOffset );
+                if ( DrawsHighlights( _stage, doPrePass ) )
+                {
+                    VisitHighlightOnlyNodes( _visibleNodesCache, stagePass, [&]( const VisibleNode& node )
+                    {
+                        retrieveNodeCommands( *node._node->get<RenderingComponent>(), startOffset );
+                    } );
+                }
             }
             if ( doOITPass )
             {
@@ -1092,7 +1170,7 @@ namespace Divide
                 stagePass._passType = RenderPassType::OIT_PASS;
                 retrieveCommands( startOffset );
             }
-            else
+            else if ( drawTranslucents )
             {
                 PROFILE_SCOPE( "buildDrawCommands - retrieve draw commands: TRANSPARENCY_PASS", Profiler::Category::Scene );
                 stagePass._passType = RenderPassType::TRANSPARENCY_PASS;
@@ -1248,6 +1326,7 @@ namespace Divide
                                                                               const bool hasInvalidNodes,
                                                                               const bool doPrePass,
                                                                               const bool doOITPass,
+                                                                              const bool drawTranslucents,
                                                                               GFX::CommandBuffer& bufferInOut,
                                                                               GFX::MemoryBarrierCommand& memCmdInOut )
     {
@@ -1263,6 +1342,7 @@ namespace Divide
         }
 
         RenderStagePass stagePass = params._stagePass;
+        const bool drawsHighlights = DrawsHighlights( _stage, doPrePass );
         const SceneRenderState& sceneRenderState = _parent.parent().projectManager()->activeProject()->getActiveScene()->state()->renderState();
         {
             std::atomic_bool pendingShader{ false };
@@ -1300,7 +1380,16 @@ namespace Divide
                              return Attorney::RenderingCompRenderPass::prepareDrawPackage( *rComp, cameraSnapshot, sceneRenderState, stagePass, postDrawMemCmd, true );
                          } ) )
                     {
-                        _renderQueue->addNodeToQueue( node._node, stagePass, node._distanceToCameraSq );
+                        node._binType = RenderQueue::getBinForNode( node._node, rComp->getMaterialInstance() );
+                        if ( drawsHighlights && SupportsOutline( *node._node ) )
+                        {
+                            node._highlightChannel = SelectionComponent::ActiveHighlightChannel( *node._node );
+                        }
+                        _renderQueue->addNodeToQueue( node._node,               //sgn
+                                                      stagePass,                //stagePass
+                                                      node._distanceToCameraSq, //minDistToCameraSq
+                                                      RenderBinType::COUNT,     //targetBinType
+                                                      node._binType );          //nodeBinType
                     }
                     else if ( params._pendingShaderOut != nullptr &&
                               rComp->renderOptionEnabled( RenderingComponent::RenderOptions::IS_VISIBLE ) &&
@@ -1355,7 +1444,13 @@ namespace Divide
 
         _renderQueue->populateRenderQueues( RenderQueue::PopulateQueueParams::AllBins( stagePass ), _renderQueuePackages );
 
-        const PreparedNodeData prepared = buildDrawCommands( index, params, doPrePass, doOITPass, bufferInOut, memCmdInOut );
+        const PreparedNodeData prepared = buildDrawCommands( index,            //index
+                                                             params,           //params
+                                                             doPrePass,        //doPrePass
+                                                             doOITPass,        //doOITPass
+                                                             drawTranslucents, //drawTranslucents
+                                                             bufferInOut,      //bufferInOut
+                                                             memCmdInOut );    //memCmdInOut
         _preparationOwners.clear();
         _preparedPackages.clear();
         for ( const auto& [rComp, pkg] : _renderQueuePackages )
@@ -1404,6 +1499,8 @@ namespace Divide
 
         const U32 nodeCount = to_U32( _visibleNodesCache.size() );
         const RenderQueue::PopulateQueueParams queueParams = RenderQueue::PopulateQueueParams::ForPass( stagePass, content );
+        DIVIDE_ASSERT( ( queueParams._binMask & ~RenderQueue::PopulateQueueParams::DrawnBins( stagePass )._binMask ) == 0u,
+                       "A pass draws render bins that have no draw commands for it" );
         _renderQueue->reserveForAppend( nodeCount, targetBin == RenderBinType::COUNT ? queueParams._binMask
                                                                                       : RenderQueue::PopulateQueueParams::BinBit( targetBin ) );
 
@@ -1431,9 +1528,9 @@ namespace Divide
                 {
                     continue;
                 }
-                const RenderBinType binType = RenderQueue::getBinForNode( sgn, rComp->getMaterialInstance() );
+                const RenderBinType binType = node._binType;
                 DIVIDE_ASSERT( binType != RenderBinType::COUNT );
-                if ( !queueParams.includes( binType ) )
+                if ( !queueParams.includes( binType ) || SkipsPrePass( *rComp, binType, stagePass ) )
                 {
                     continue;
                 }
@@ -1543,6 +1640,7 @@ namespace Divide
         renderPassCmd._clearDescriptor = params._clearDescriptorPrePass;
 
         GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut, renderPassCmd );
+        EnqueueRenderArea( params, bufferInOut );
 
         prepareRenderQueues( params, cameraSnapshot, RenderBinContent::OPAQUE, RenderingOrder::COUNT, bufferInOut, memCmdInOut );
         GFX::EnqueueCommand( bufferInOut, GFX::EndRenderPassCommand{} );
@@ -1628,6 +1726,7 @@ namespace Divide
             renderPassCmd._clearDescriptor = params._clearDescriptorMainPass;
 
             GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut, renderPassCmd );
+            EnqueueRenderArea( params, bufferInOut );
 
             bindColourPassResources( params, target, prePassExecuted, hasHiZ, bufferInOut );
 
@@ -1682,6 +1781,29 @@ namespace Divide
         }
     }
 
+    void RenderPassExecutor::alphaTestedDepthPass( const RenderPassParams& params, const CameraSnapshot& cameraSnapshot, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+        DIVIDE_ASSERT( params._stagePass._passType == RenderPassType::PRE_PASS && HasAlphaTestedDepthPass( params._stagePass._stage ) );
+
+        GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = " - Alpha Tested Depth Pass";
+
+        GFX::BeginRenderPassCommand renderPassCmd{};
+        renderPassCmd._name = "DO_ALPHA_TESTED_DEPTH_PASS";
+        renderPassCmd._target = params._target;
+        // Depth only. Resolved again, so that later readers see the cutout geometry
+        renderPassCmd._descriptor._autoResolveMSAA = true;
+        renderPassCmd._descriptor._keepMSAADataAfterResolve = true;
+        GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut, renderPassCmd );
+        EnqueueRenderArea( params, bufferInOut );
+
+        prepareRenderQueues( params, cameraSnapshot, RenderBinContent::ALPHA_TESTED, RenderingOrder::COUNT, bufferInOut, memCmdInOut );
+        GFX::EnqueueCommand( bufferInOut, GFX::EndRenderPassCommand{} );
+
+        GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
+    }
+
     void RenderPassExecutor::alphaTestedPass( const RenderPassParams& params, const CameraSnapshot& cameraSnapshot, RenderTarget& target, const bool prePassExecuted, const bool hasHiZ, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
@@ -1707,6 +1829,7 @@ namespace Divide
             renderPassCmd._clearDescriptor[i] = params._clearDescriptorMainPass[i];
         }
         GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut, renderPassCmd );
+        EnqueueRenderArea( params, bufferInOut );
 
         bindColourPassResources( params, target, prePassExecuted, hasHiZ, bufferInOut );
 
@@ -1715,7 +1838,7 @@ namespace Divide
 
         if ( writeVelocity && params._useMSAA )
         {
-            // The pre-pass already resolved velocity. Resolve it again so post effects see alpha-tested motion.
+            // The pre-pass already resolved velocity and depth. Resolve both again so post effects see alpha-tested geometry.
             GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "Alpha Tested Velocity Resolve";
             GFX::BeginRenderPassCommand resolveCmd{};
             resolveCmd._name = "RESOLVE_ALPHA_TESTED_VELOCITY";
@@ -1752,6 +1875,7 @@ namespace Divide
         beginRenderPassOitCmd->_descriptor._drawMask[to_base( GFXDevice::ScreenTargets::MODULATE )]  = true;
         beginRenderPassOitCmd->_descriptor._autoResolveMSAA = params._targetDescriptorMainPass._autoResolveMSAA;
         beginRenderPassOitCmd->_descriptor._keepMSAADataAfterResolve = params._targetDescriptorMainPass._keepMSAADataAfterResolve;
+        EnqueueRenderArea( params, bufferInOut );
 
         prepareRenderQueues( params, cameraSnapshot, RenderBinContent::TRANSLUCENT, RenderingOrder::COUNT, bufferInOut, memCmdInOut );
         GFX::EnqueueCommand<GFX::EndRenderPassCommand>( bufferInOut )->_transitionMask[to_base( GFXDevice::ScreenTargets::MODULATE )] = false;
@@ -1774,6 +1898,7 @@ namespace Divide
         beginRenderPassCompCmd->_descriptor._drawMask[to_base( GFXDevice::ScreenTargets::NORMALS )] = writeNormals;
         beginRenderPassCompCmd->_descriptor._autoResolveMSAA = params._targetDescriptorMainPass._autoResolveMSAA;
         beginRenderPassCompCmd->_descriptor._keepMSAADataAfterResolve = params._targetDescriptorMainPass._keepMSAADataAfterResolve;
+        EnqueueRenderArea( params, bufferInOut );
 
         GFX::EnqueueCommand<GFX::SetCameraCommand>( bufferInOut )->_cameraSnapshot = Camera::GetUtilityCamera( Camera::UtilityCamera::_2D )->snapshot();
         const auto variant = SelectOITCompositionVariant( writeNormals, params._useMSAA );
@@ -1808,8 +1933,149 @@ namespace Divide
         beginRenderPassTransparentCmd._descriptor = params._targetDescriptorMainPass;
 
         GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut, beginRenderPassTransparentCmd );
+        EnqueueRenderArea( params, bufferInOut );
         prepareRenderQueues( params, cameraSnapshot, RenderBinContent::TRANSLUCENT, RenderingOrder::BACK_TO_FRONT, bufferInOut, memCmdInOut );
         GFX::EnqueueCommand<GFX::EndRenderPassCommand>( bufferInOut );
+    }
+
+    void RenderPassExecutor::highlightPass( const RenderPassParams& params,
+                                            const CameraSnapshot& cameraSnapshot,
+                                            const RenderTarget& target,
+                                            GFX::CommandBuffer& bufferInOut,
+                                            GFX::MemoryBarrierCommand& memCmdInOut )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+        const SceneRenderState& sceneRenderState = _parent.parent().projectManager()->activeProject()->getActiveScene()->state()->renderState();
+
+        std::array<bool, Config::Stencil::HIGHLIGHT_CHANNEL_COUNT> channelUsed{};
+        std::array<bool, 2> targetsUsed{};
+        _highlightDraws.clear();
+        for ( size_t i = 0u; i < _visibleNodesCache.size(); ++i )
+        {
+            const VisibleNode& node = _visibleNodesCache.node( i );
+            const U8 channel = node._highlightChannel;
+            if ( channel == Config::Stencil::NO_HIGHLIGHT_CHANNEL )
+            {
+                continue;
+            }
+            RenderingComponent* rComp = node._node->get<RenderingComponent>();
+            if ( !HasBackedPerNodeSlots( rComp ) )
+            {
+                continue;
+            }
+
+            // Only the opaque bins and depth-first cutouts prepare pre-pass packages.
+            // The main pass of those cutouts would fill their holes.
+            const bool isOpaque = node._binType != RenderBinType::ALPHA_TESTED && node._binType != RenderBinType::TRANSLUCENT;
+            const bool drawsDepthFirst = node._binType == RenderBinType::ALPHA_TESTED && DrawsDepthFirst( *rComp, params._stagePass._stage );
+            RenderStagePass stagePass = params._stagePass;
+            stagePass._passType = RenderPassType::PRE_PASS;
+            if ( ( !isOpaque && !drawsDepthFirst ) || !rComp->drawState( stagePass ) )
+            {
+                stagePass._passType = RenderPassType::MAIN_PASS;
+            }
+            if ( rComp->drawState( stagePass ) &&
+                 Attorney::RenderingCompRenderPass::prepareDrawPackage( *rComp,           //renderable
+                                                                        cameraSnapshot,   //cameraSnapshot
+                                                                        sceneRenderState, //sceneRenderState
+                                                                        stagePass,        //renderStagePass
+                                                                        memCmdInOut,      //postDrawMemCmd
+                                                                        false ) )         //refreshData
+            {
+                HighlightDraw& draw = _highlightDraws.emplace_back();
+                draw._usesMainPassTargets = drawsDepthFirst || stagePass._passType == RenderPassType::MAIN_PASS;
+                draw._rComp = rComp;
+                draw._pkg   = &Attorney::RenderingCompRenderPassExecutor::getDrawPackage( rComp, stagePass );
+
+                PipelineDescriptor descriptor = draw._pkg->pipelineCmd()._pipeline->descriptor();
+                descriptor._blendStates = {};
+                if ( !isOpaque )
+                {
+                    descriptor._stateBlock._cullMode = CullMode::NONE;
+                }
+                ConfigureHighlightMark( descriptor._stateBlock, channel );
+                draw._markPipeline = _context.newPipeline( descriptor );
+                ConfigureHighlightOutline( descriptor._stateBlock, channel );
+                draw._outlinePipeline = _context.newPipeline( descriptor );
+                channelUsed[channel] = true;
+                targetsUsed[draw._usesMainPassTargets ? 1u : 0u] = true;
+            }
+        }
+
+        if ( _highlightDraws.empty() )
+        {
+            return;
+        }
+
+        GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "Highlight Outlines";
+
+        // OIT composition leaves its own camera bound
+        GFX::EnqueueCommand<GFX::SetCameraCommand>( bufferInOut )->_cameraSnapshot = cameraSnapshot;
+
+        const Rect<I32> viewport = PassArea( params, target );
+        for ( const bool usesMainPassTargets : { false, true } )
+        {
+            if ( !targetsUsed[usesMainPassTargets ? 1u : 0u] )
+            {
+                continue;
+            }
+
+            // Vulkan wants an attachment for every shader output, even with colour writes off
+            GFX::BeginRenderPassCommand* maskPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut );
+            maskPassCmd->_name = usesMainPassTargets ? "HIGHLIGHT_MASK_MAIN" : "HIGHLIGHT_MASK_PRE_PASS";
+            maskPassCmd->_target = params._target;
+            maskPassCmd->_descriptor = params._targetDescriptorMainPass;
+            maskPassCmd->_descriptor._drawMask[to_base( GFXDevice::ScreenTargets::ALBEDO )] = usesMainPassTargets;
+            maskPassCmd->_descriptor._drawMask[to_base( GFXDevice::ScreenTargets::VELOCITY )] = true;
+            maskPassCmd->_descriptor._drawMask[to_base( GFXDevice::ScreenTargets::NORMALS )] = !usesMainPassTargets;
+            EnqueueRenderArea( params, bufferInOut );
+
+            for ( const HighlightDraw& draw : _highlightDraws )
+            {
+                if ( draw._usesMainPassTargets == usesMainPassTargets )
+                {
+                    Attorney::RenderingCompRenderPassExecutor::getCommandBuffer( draw._rComp, draw._pkg, _drawSnapshots, bufferInOut, draw._markPipeline );
+                }
+            }
+
+            GFX::EnqueueCommand<GFX::PushViewportCommand>( bufferInOut )->_viewport = viewport;
+            // Every viewport change uploads the camera block again, so draw all nodes per shift
+            for ( const int2& offset : OUTLINE_OFFSETS )
+            {
+                Rect<I32> shifted = viewport;
+                shifted.offsetX += offset.x;
+                shifted.offsetY += offset.y;
+                GFX::EnqueueCommand<GFX::SetViewportCommand>( bufferInOut )->_viewport = shifted;
+                for ( const HighlightDraw& draw : _highlightDraws )
+                {
+                    if ( draw._usesMainPassTargets == usesMainPassTargets )
+                    {
+                        Attorney::RenderingCompRenderPassExecutor::getCommandBuffer( draw._rComp, draw._pkg, _drawSnapshots, bufferInOut, draw._outlinePipeline );
+                    }
+                }
+            }
+            GFX::EnqueueCommand<GFX::PopViewportCommand>( bufferInOut );
+            GFX::EnqueueCommand<GFX::EndRenderPassCommand>( bufferInOut );
+        }
+
+        GFX::BeginRenderPassCommand* fillPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut );
+        fillPassCmd->_name = "HIGHLIGHT_FILL";
+        fillPassCmd->_target = params._target;
+        fillPassCmd->_descriptor = params._targetDescriptorMainPass;
+        EnqueueRenderArea( params, bufferInOut );
+        for ( U8 channel = 0u; channel < Config::Stencil::HIGHLIGHT_CHANNEL_COUNT; ++channel )
+        {
+            if ( channelUsed[channel] )
+            {
+                GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = s_HighlightFillPipelines[channel];
+                GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData.data[0]._vec[0] = HIGHLIGHT_COLOURS[channel];
+                GFX::EnqueueCommand<GFX::DrawCommand>( bufferInOut )->_drawCommands.emplace_back();
+            }
+        }
+
+        GFX::EnqueueCommand<GFX::EndRenderPassCommand>( bufferInOut );
+        GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
     }
 
     void RenderPassExecutor::resolveMainScreenTarget( const RenderPassParams& params, GFX::CommandBuffer& bufferInOut ) const
@@ -1860,7 +2126,7 @@ namespace Divide
                     const RenderBinType binType = RenderQueue::getBinForNode( node._node, rComp->getMaterialInstance() );
                     DIVIDE_ASSERT( binType != RenderBinType::COUNT );
                     if ( !RenderQueue::PopulateQueueParams::RequiresMaterialForPreparation(
-                             stagePass, binType, rComp->drawState( stagePass ) ) )
+                             stagePass, binType, rComp->drawState( stagePass ) && !SkipsPrePass( *rComp, binType, stagePass ) ) )
                     {
                         continue;
                     }
@@ -1898,6 +2164,10 @@ namespace Divide
         {
             _lightDataBinding = Attorney::ProjectManagerRenderPass::prepareLightData( _parent.parent().projectManager().get(), params._stagePass, camSnapshot, memCmdInOut );
         }
+        else
+        {
+            _lightDataBinding = {};
+        }
         doCustomPass( playerIdx, camSnapshot, camera->getFrustum(), params, _lightDataBinding, bufferInOut, memCmdInOut, false );
     }
 
@@ -1909,9 +2179,17 @@ namespace Divide
         const Memory::ScopedAllocationTag allocationTag{ Memory::AllocationPhase::VIEW_RECORDING };
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
         DIVIDE_ASSERT( params._stagePass._stage == _stage );
+        DIVIDE_ASSERT( !HasRenderArea( params ) || _stage == RenderStage::REFLECTION, "SampleScreenTexture needs a viewport that covers the target" );
         _lightDataBinding = lightData;
         const CameraSnapshot& activeCameraSnapshot =
-            _parent.parent().projectManager()->activeProject()->getActiveScene()->playerCamera( playerIdx )->snapshot();
+            _parent.parent().projectManager()->activeProject()->getActiveScene()->displayCamera()->snapshot();
+
+        const bool ownView = params._eyePlayer != ViewAttachment::NO_PLAYER && _stage == RenderStage::DISPLAY;
+        _viewCamera = ownView ? &camSnapshot : nullptr;
+        SCOPE_EXIT
+        {
+            _viewCamera = nullptr;
+        };
 
         GFX::BeginDebugScopeCommand* beginDebugScopeCmd = GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut );
         if ( params._passName.empty() )
@@ -1951,6 +2229,8 @@ namespace Divide
             cullParams._rangeCameraEyePos = _stage == RenderStage::NODE_PREVIEW ? camSnapshot._eye : activeCameraSnapshot._eye;
             cullParams._frustum = &frustum;
             cullParams._maxLoD = params._maxLoD;
+            cullParams._viewPlayer = ownView ? params._eyePlayer : ViewAttachment::NO_PLAYER;
+            cullParams._eyePlayer = params._eyePlayer;
 
             U16 cullFlags = params._cullFlags;
             if ( _stage == RenderStage::REFLECTION )
@@ -1964,7 +2244,10 @@ namespace Divide
                 {
                     cullFlags |= to_base( CullOptions::CULL_REFLECTION_TREES );
                 }
-                if ( !reflection.includeDynamicObjects )
+                const auto  activeScene     = _parent.parent().projectManager()->activeProject()->getActiveScene();
+                const auto& sceneReflection = activeScene->state()->renderState().reflectionSettings();
+                const auto  reflector       = static_cast<ReflectorType>( params._stagePass._variant );
+                if ( !sceneReflection.includeDynamicObjects( reflection.includeDynamicObjects, reflector ) )
                 {
                     cullFlags |= to_base( CullOptions::CULL_REFLECTION_DYNAMIC_OBJECTS );
                 }
@@ -1982,7 +2265,12 @@ namespace Divide
         else
         {
             const Memory::ScopedAllocationTag visibilityTag{ Memory::AllocationPhase::VISIBILITY };
-            Attorney::ProjectManagerRenderPass::findNode( _parent.parent().projectManager().get(), camSnapshot._eye, params._singleNodeRenderGUID, params._singleNodeIncludeSky, _visibleNodesCache );
+            Attorney::ProjectManagerRenderPass::FindNode( _parent.parent().projectManager().get(), //mgr
+                                                          camSnapshot._eye,                        //cameraEye
+                                                          params._singleNodeRenderGUID,            //nodeGUID
+                                                          params._singleNodeRoot,                  //detachedRoot
+                                                          params._singleNodeIncludeSky,            //includeSky
+                                                          _visibleNodesCache );                    //nodesOut
         }
 
         const bool drawTranslucents = (params._drawMask & to_U8( 1 << to_base( RenderPassParams::Flags::DRAW_TRANSLUCENT_NODES))) && _stage != RenderStage::SHADOW;
@@ -2061,7 +2349,28 @@ namespace Divide
         {
             _displayLoDView = RenderingComponent::NextDisplayLoDView();
         }
-        const PreparedNodeData prepared = prepareNodeData( playerIdx, params, camSnapshot, hasInvalidNodes, doPrePass, doOITPass, bufferInOut, memCmdInOut );
+        const PreparedNodeData prepared = prepareNodeData( playerIdx,        //index
+                                                           params,           //params
+                                                           camSnapshot,      //cameraSnapshot
+                                                           hasInvalidNodes,  //hasInvalidNodes
+                                                           doPrePass,        //doPrePass
+                                                           doOITPass,        //doOITPass
+                                                           drawTranslucents, //drawTranslucents
+                                                           bufferInOut,      //bufferInOut
+                                                           memCmdInOut );    //memCmdInOut
+        if ( params._dynamicNodesOut != nullptr )
+        {
+            // Only the nodes that draw are left in the list.
+            for ( size_t i = 0u; i < _visibleNodesCache.size(); ++i )
+            {
+                const SceneGraphNode* node = _visibleNodesCache.node( i )._node;
+                if ( node != nullptr && node->usageContext() != NodeUsageContext::NODE_STATIC )
+                {
+                    *params._dynamicNodesOut = true;
+                    break;
+                }
+            }
+        }
 
         // The bins now hold every prepared node, so empty bins mean their passes would draw nothing.
         const RenderQueue& preparedQueue = *_renderQueue;
@@ -2092,7 +2401,15 @@ namespace Divide
 #   pragma endregion
 
 #   pragma region LIGHT_PASS
-        _context.getRenderer().prepareLighting( _stage, { 0, 0, target->getWidth(), target->getHeight() }, camSnapshot, _lightDataBinding, bufferInOut, independentView );
+        if ( FeaturesForStage( _stage )._sceneLighting )
+        {
+            _context.getRenderer().prepareLighting( _stage,                      //stage
+                                                    PassArea( params, *target ), //viewport
+                                                    camSnapshot,                 //cameraSnapshot
+                                                    _lightDataBinding,           //lightData
+                                                    bufferInOut,                 //bufferInOut
+                                                    independentView );           //independentView
+        }
 #   pragma endregion
 
 #   pragma region MAIN_PASS
@@ -2111,11 +2428,22 @@ namespace Divide
                 _context.storePreviousDepthHistory( playerIdx, params._target, bufferInOut );
             }
         }
+        if ( hasAlphaTestedNodes && doPrePass && HasAlphaTestedDepthPass( _stage ) )
+        {
+            RenderPassParams depthParams = params;
+            depthParams._stagePass._passType = RenderPassType::PRE_PASS;
+            alphaTestedDepthPass( depthParams, camSnapshot, bufferInOut, memCmdInOut );
+        }
+        if ( _stage == RenderStage::DISPLAY && doPrePass )
+        {
+            _context.getRenderer().postFX().lightingPass( playerIdx, camSnapshot, bufferInOut );
+        }
         if ( doMainPass ) [[likely]]
         {
             // Shadow main passes already draw every bin, alpha-tested casters included.
             if ( hasAlphaTestedNodes && _stage != RenderStage::SHADOW && params._target != INVALID_RENDER_TARGET_ID )
             {
+                DIVIDE_ASSERT( doPrePass || !HasAlphaTestedDepthPass( _stage ) );
                 // Drawn first so its depth stops the opaque main pass's EQUAL test from shading what it covers.
                 alphaTestedPass( params, camSnapshot, *target, doPrePass, doOcclusionPass, bufferInOut, memCmdInOut );
                 for ( U8 i = 0u; i < to_base( RTColourAttachmentSlot::COUNT ); ++i )
@@ -2146,6 +2474,13 @@ namespace Divide
                 params._stagePass._passType = RenderPassType::TRANSPARENCY_PASS;
                 transparencyPass( params, camSnapshot, bufferInOut, memCmdInOut );
             }
+        }
+#   pragma endregion
+
+#   pragma region HIGHLIGHT_PASS
+        if ( DrawsHighlights( _stage, doPrePass ) )
+        {
+            highlightPass( params, camSnapshot, *target, bufferInOut, memCmdInOut );
         }
 #   pragma endregion
 

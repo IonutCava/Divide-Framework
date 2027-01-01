@@ -1,7 +1,11 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "UnitTests/unitTestCommon.h"
+
+#include "Core/Headers/StringHelper.h"
+#include "Platform/File/Headers/ResourcePath.h"
 #include "Scenes/Headers/SceneInput.h"
+#include "Utility/Headers/XMLNode.h"
 
 namespace Divide
 {
@@ -154,5 +158,48 @@ namespace Divide
         cache.endDispatch();
         CHECK( cache.retiredCount() == 0u );
         CHECK( cache.findJoystick( Input::Joystick::JOYSTICK_1, key ) == nullptr );
+    }
+
+    TEST_CASE( "A mouse button released with a modifier also runs its plain release actions", "[input][xml]" )
+    {
+        XML::Document bindings;
+        string error;
+        const ResourcePath path = ResourcePath{ "Config" } / "KeyBindings.xml";
+        const bool isLoaded = bindings.load( path, XML::Whitespace::TRIM, &error );
+        INFO( error.c_str() );
+        REQUIRE( isLoaded );
+
+        const auto releaseActions = []( const XML::Node button )
+        {
+            const std::string actions{ button.attribute( "actionUp" ).value_or( "" ) };
+            return Util::Split<vector<std::string>, std::string>( actions.c_str(), ',' );
+        };
+
+        const XML::Node mouseButtons = bindings.root().child( "mouseButtons" );
+        size_t comparedBindings = 0u;
+        for ( const XML::Node plain : mouseButtons.children() )
+        {
+            if ( plain.attribute( "modifier" ).has_value() )
+            {
+                continue;
+            }
+
+            for ( const XML::Node modified : mouseButtons.children() )
+            {
+                if ( !modified.attribute( "modifier" ).has_value() || modified.text() != plain.text() )
+                {
+                    continue;
+                }
+
+                ++comparedBindings;
+                const auto modifiedActions = releaseActions( modified );
+                for ( const std::string& action : releaseActions( plain ) )
+                {
+                    CAPTURE( std::string{ plain.text() }, action );
+                    CHECK( std::ranges::find( modifiedActions, action ) != modifiedActions.end() );
+                }
+            }
+        }
+        CHECK( comparedBindings > 0u );
     }
 }
