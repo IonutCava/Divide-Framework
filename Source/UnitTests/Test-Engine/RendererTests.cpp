@@ -1176,6 +1176,50 @@ namespace Divide
         CHECK( VolumetricScattering::ScatterResolution( { 640u, 480u }, 1u ) == vec2<U16>( 640u, 480u ) );
     }
 
+    TEST_CASE( "Volumetric scattering keeps the history of every view", "[renderer][volumetric]" )
+    {
+        std::array<VolumetricScattering::ViewHistory, 2> views{};
+
+        U64 frame = 10u;
+        for ( VolumetricScattering::ViewHistory& view : views )
+        {
+            CHECK_FALSE( view.begin( frame ) );
+            view.markResolved();
+        }
+
+        for ( ++frame; frame < 13u; ++frame )
+        {
+            for ( VolumetricScattering::ViewHistory& view : views )
+            {
+                CHECK( view.begin( frame ) );
+                view.markResolved();
+            }
+        }
+
+        SECTION( "A camera cut resets only its own view" )
+        {
+            views[1].reset();
+            CHECK( views[0].begin( frame ) );
+            CHECK_FALSE( views[1].begin( frame ) );
+            views[1].markResolved();
+            CHECK( views[1].begin( frame + 1u ) );
+        }
+
+        SECTION( "A missed frame resets only its own view" )
+        {
+            CHECK( views[0].begin( frame ) );
+            CHECK( views[0].begin( frame + 1u ) );
+            CHECK_FALSE( views[1].begin( frame + 1u ) );
+        }
+
+        SECTION( "A march that resolved nothing leaves no history" )
+        {
+            views[1].reset();
+            CHECK_FALSE( views[1].begin( frame ) );
+            CHECK_FALSE( views[1].begin( frame + 1u ) );
+        }
+    }
+
     TEST_CASE( "Drawn LoD level follows the levels a mesh has", "[renderer][lod]" )
     {
         using LoDOffsets = std::array<std::pair<size_t, size_t>, RenderingComponent::MAX_LOD_LEVEL>;

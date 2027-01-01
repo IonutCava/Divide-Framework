@@ -75,13 +75,38 @@ namespace Divide::VolumetricScattering
         return sceneFog.x > 0.f && sceneFog.y > 0.f;
     }
 
+    /// Whether the scattering a view resolved in the previous frame can be blended into the current one.
+    struct ViewHistory
+    {
+        /// Call once per march. A frame that the view missed leaves its history stale.
+        [[nodiscard]] bool begin( const U64 frame ) noexcept
+        {
+            _isValid   = _isValid && frame == _lastFrame + 1u;
+            _lastFrame = frame;
+            return _isValid;
+        }
+
+        void markResolved() noexcept
+        {
+            _isValid = true;
+        }
+
+        void reset() noexcept
+        {
+            _isValid = false;
+        }
+
+        U64  _lastFrame = 0u;
+        bool _isValid   = false;
+    };
+
     /// Atomic measurements shared by shadow recording, PostFX and smoke runs.
     struct Counters
     {
         std::atomic<U64> marchedFrames{ 0u };
         /// Frames the operator ran but had nothing to march (no shadows, no scattering light or no scene fog)
         std::atomic<U64> skippedFrames{ 0u };
-        /// Temporal history discarded: first frame, resize, player switch, missed frames or settings change
+        /// Marches of any view without usable history: first frame, resize, camera cut, missed frames or settings change
         std::atomic<U64> historyResets{ 0u };
         std::atomic<U32> marchWidth{ 0u };
         std::atomic<U32> marchHeight{ 0u };
