@@ -91,17 +91,18 @@ namespace Util {
                             const char* format = "%.2f");
 
     template<typename T, size_t N, bool isSlider>
-    DrawReturnValue DrawVec(ImGuiDataType data_type, 
-                            const char* label, 
-                            const char* const compLabels[],
-                            T* values,
-                            ImGuiInputTextFlags flags,
-                            T resetValue = 0,
-                            T minValue = 0,
-                            T maxValue = 0,
-                            T step = 0,
-                            T stepFast = 0,
-                            const char* format = "%.2f");
+    DrawReturnValue DrawVec( ImGuiDataType data_type,
+                             const char* label,
+                             const char* const compLabels[],
+                             T* values,
+                             ImGuiInputTextFlags flags,
+                             T resetValue = 0,
+                             T minValue = 0,
+                             T maxValue = 0,
+                             T step = 0,
+                             T stepFast = 0,
+                             const char* format = "%.2f",
+                             U64 labelKey = 0u );
 
     template<typename T, bool isSlider>
     DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
@@ -138,7 +139,7 @@ namespace Util {
     void AddUnderLine();
 
     /// otherItemsWidth is what the row needs next to its fields. The fields share the rest of the column if they don't fit otherwise
-    void BeginPropertyTable( I32 numComponents, const char* label, F32 otherItemsWidth = 0.f );
+    void BeginPropertyTable( I32 numComponents, const char* label, F32 otherItemsWidth = 0.f, U64 labelKey = 0u );
     /// The colour field gets the room its channels need, up to the whole column
     void BeginColourPropertyTable( I32 numChannels, const char* label );
     void EndPropertyTable();

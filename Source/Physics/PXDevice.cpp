@@ -221,7 +221,11 @@ namespace Divide
         }
     }
 
-    PhysicsQueryStatus PXDevice::intersect( const Ray& intersectionRay, const float2 range, vector<SGNRayResult>& intersectionsOut, PhysicsRayQueryScratch& scratch ) const
+    PhysicsQueryStatus PXDevice::intersect( const Ray& intersectionRay,
+                                            const float2 range,
+                                            vector<SGNRayResult>& intersectionsOut,
+                                            PhysicsRayQueryScratch& scratch,
+                                            const PhysicsQueryScope scope ) const
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Physics );
         if (_api == nullptr)
@@ -229,6 +233,6 @@ namespace Divide
             intersectionsOut.clear();
             return PhysicsQueryStatus::UNAVAILABLE;
         }
-        return _api->intersect( intersectionRay, range, intersectionsOut, scratch );
+        return _api->intersect( intersectionRay, range, intersectionsOut, scratch, scope );
     }
 } //namespace Divide
