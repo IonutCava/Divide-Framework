@@ -5,6 +5,7 @@
 #include "Headers/glShader.h"
 
 #include "Core/Headers/PlatformContext.h"
+#include "Core/Resources/Headers/ResourceCache.h"
 #include "Platform/Headers/PlatformRuntime.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/GLWrapper.h"
@@ -17,8 +18,88 @@ namespace
     constexpr size_t g_validationBufferMaxSize = 64 * 1024;
     NO_DESTROY moodycamel::BlockingConcurrentQueue<ValidationEntry> g_sValidationQueue;
 
+    NO_DESTROY moodycamel::ConcurrentQueue<Handle<ShaderProgram>> g_prelinks;
+    NO_DESTROY fixed_vector<Handle<ShaderProgram>, Config::Shaders::MAX_ACTIVE_GL_PRELINKS> g_activePrelinks;
+
     SharedMutex      g_deletionSetLock;
     NO_DESTROY eastl::set<gl46core::GLuint> g_deletionSet;
+}
+
+ShaderResult glShaderProgram::requestPrelink( const Handle<ShaderProgram> handle )
+{
+    ShaderResult expected = ShaderResult::COUNT;
+    if ( _prelink.compare_exchange_strong( expected, ShaderResult::PENDING ) )
+    {
+        if ( !g_prelinks.enqueue( handle ) )
+        {
+            _prelink.store( ShaderResult::Failed );
+            return ShaderResult::Failed;
+        }
+        return ShaderResult::PENDING;
+    }
+    return expected;
+}
+
+void glShaderProgram::ClearPrelinks()
+{
+    g_activePrelinks.clear();
+    Handle<ShaderProgram> handle{};
+    while ( g_prelinks.try_dequeue( handle ) )
+    {
+    }
+}
+
+void glShaderProgram::AdvancePrelinks( const Configuration& config )
+{
+    Handle<ShaderProgram> next{};
+    while ( g_activePrelinks.size() < Config::Shaders::MAX_ACTIVE_GL_PRELINKS && g_prelinks.try_dequeue( next ) )
+    {
+        g_activePrelinks.push_back( next );
+    }
+    bool submitted = false; // At most one source compile per frame: it blocks this thread
+    const auto isFinished = [&config, &submitted]( const Handle<ShaderProgram> handle )
+    {
+        if ( ResourceCache::Inspect( handle )._state != ResourceState::RES_LOADED )
+        {
+            auto* const dropped = static_cast<glShaderProgram*>( Get( handle ) );
+            if ( dropped != nullptr )
+            {
+                ShaderResult expected = ShaderResult::PENDING;
+                dropped->_prelink.compare_exchange_strong( expected, ShaderResult::COUNT );
+            }
+            return true;
+        }
+        auto* const program = static_cast<glShaderProgram*>( Get( handle ) );
+        if ( program == nullptr || program->_prelink.load() != ShaderResult::PENDING )
+        {
+            return true;
+        }
+        for ( const glShaderEntry& stage : program->_shaderStage )
+        {
+            const bool needsUpload = stage._shader->needsUpload();
+            if ( needsUpload && submitted )
+            {
+                return false;
+            }
+            bool               compiled = false;
+            const ShaderResult result   = stage._shader->advancePrelink( config, compiled );
+
+            submitted = submitted || compiled;
+            if ( result == ShaderResult::PENDING )
+            {
+                return false;
+            }
+            if ( result == ShaderResult::Failed )
+            {
+                program->_prelink.store( result );
+                return true;
+            }
+        }
+        program->_prelink.store( ShaderResult::OK );
+        return true;
+    };
+    const auto end = eastl::remove_if( g_activePrelinks.begin(), g_activePrelinks.end(), isFinished );
+    g_activePrelinks.erase( end, g_activePrelinks.end() );
 }
 
 void glShaderProgram::Idle( [[maybe_unused]] PlatformContext& platformContext )
@@ -174,22 +255,27 @@ ShaderResult glShaderProgram::validatePreBind(const Configuration& config, const
             {
                 DIVIDE_ASSERT(_glHandle != GL_NULL_HANDLE);
 
-                for ( glShaderEntry& shader : _shaderStage)
+                _complete = true;
+                for ( const glShaderEntry& shader : _shaderStage )
                 {
-                    ret = shader._shader->uploadToGPU(config);
-                    if (ret != ShaderResult::OK) {
-                        _stagesBound = true;
-                        break;
+                    ret = shader._shader->uploadToGPU( config );
+                    if ( ret != ShaderResult::OK )
+                    {
+                        // A transient failure must retry attachment on the next bind.
+                        return ret;
                     }
-
-                    gl46core::glUseProgramStages(_glHandle, shader._shader->stageMask(), shader._shader->handle());
+                    const glShader::StageCoverage& coverage = shader._shader->_coverage;
+                    if ( !coverage.complete() )
+                    {
+                        // A reload must detach any previous executable for the missing stages.
+                        gl46core::glUseProgramStages( _glHandle, coverage._missing, 0u );
+                        _complete = false;
+                    }
+                    gl46core::glUseProgramStages( _glHandle, coverage._linked, shader._shader->handle() );
                 }
 
-                if (ret == ShaderResult::OK)
-                {
-                    _validationQueued = true;
-                    _stagesBound = true;
-                }
+                _validationQueued = true;
+                _stagesBound      = true;
             }
         }
     }
@@ -203,27 +289,32 @@ bool glShaderProgram::loadInternal(hashMap<U64, PerFileShaderData>& fileData, co
 
     if (ShaderProgram::loadInternal(fileData, overwrite))
     {
+        _prelink.store( ShaderResult::COUNT );
         _stagesBound = false;
+        _complete    = false;
 
         for (auto& [fileHash, loadDataPerFile] : fileData)
         {
             DIVIDE_ASSERT(!loadDataPerFile._modules.empty());
 
             bool found = false;
-            U32 targetGeneration = 0u;
             for ( glShaderEntry& stage : _shaderStage )
             {
                 if ( stage._fileHash == _ID ( loadDataPerFile._programName.c_str()) )
                 {
-                    targetGeneration = overwrite ? stage._generation + 1u : stage._generation;
-                    stage = glShader::LoadShader( _context, this, loadDataPerFile._programName.c_str(), targetGeneration, loadDataPerFile._loadData );
+                    glShader* const previousShader = stage._shader;
+                    stage = glShader::LoadShader( _context, this, loadDataPerFile._programName.c_str(), overwrite, loadDataPerFile._loadData );
+                    if ( stage._shader != previousShader )
+                    {
+                        previousShader->deregisterParent( this );
+                    }
                     found = true;
                     break;
                 }
             }
             if (!found )
             {
-                _shaderStage.push_back( glShader::LoadShader(_context, this, loadDataPerFile._programName.c_str(), targetGeneration, loadDataPerFile._loadData) );
+                _shaderStage.push_back( glShader::LoadShader(_context, this, loadDataPerFile._programName.c_str(), overwrite, loadDataPerFile._loadData) );
             }
         }
 

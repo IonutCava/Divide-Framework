@@ -1,0 +1,10 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#ifndef _BOKEH_LENS_CMN_
+#define _BOKEH_LENS_CMN_
+
+//Thin lens. Nothing focuses at or inside the focal length, so the nearest focus is a millimetre in front of it.
+#define BOKEH_LENS_RADIUS(BLUR, FOCAL_LENGTH, DEPTH, FOCUS) \
+    ((BLUR) / max((FOCUS) - (FOCAL_LENGTH), 0.001f) * abs((DEPTH) - (FOCUS)) / max((DEPTH), 0.01f))
+
+#endif //_BOKEH_LENS_CMN_

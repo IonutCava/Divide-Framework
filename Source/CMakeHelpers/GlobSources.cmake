@@ -54,6 +54,8 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Headers/Application.inl
                          Core/Headers/DisplayManager.h
                          Core/Headers/DisplayManager.inl
+                         Core/Headers/BlockArray.h
+                         Core/Headers/BlockArray.inl
                          Core/Headers/ByteBuffer.inl
                          Core/Headers/ByteBuffer.h
                          Core/Headers/Configuration.h
@@ -66,6 +68,9 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Headers/Hashable.h
                          Core/Headers/ImGUICustomConfig.h
                          Core/Headers/InputConsumerLock.h
+                         Core/Headers/InputRecording.h
+                         Core/Headers/InputScript.h
+                         Core/Headers/KeyRouting.h
                          Core/Headers/Kernel.h
                          Core/Headers/KernelComponent.h
                          Core/Headers/LoopTimingData.h
@@ -90,6 +95,7 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Headers/StringHelper.inl
                          Core/Headers/TaskPool.h
                          Core/Headers/TaskPool.inl
+                         Core/Headers/TextInputRequests.h
                          Core/Headers/ThreadPoolSizing.h
                          Core/Headers/VulkanRecoveryPolicy.h
                          Core/Headers/WindowManager.h
@@ -115,6 +121,7 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Math/Headers/MathUtil.h
                          Core/Math/Headers/MathVectors.h
                          Core/Math/Headers/MathVectors.inl
+                         Core/Math/Headers/SeededRandom.h
                          Core/Math/Headers/Plane.h
                          Core/Math/Headers/Quaternion.h
                          Core/Math/Headers/Quaternion.inl
@@ -125,6 +132,7 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Math/Headers/TransformInterface.inl
                          Core/Resources/Headers/Resource.h
                          Core/Resources/Headers/ResourceCache.h
+                         Core/Resources/Headers/ResourcePreload.h
                          Core/Resources/Headers/ResourceCache.inl
                          Core/TemplateLibraries/Headers/CircularBuffer.h
                          Core/TemplateLibraries/Headers/EnumToString.h
@@ -138,6 +146,7 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Time/Headers/ApplicationTimer.inl
                          Core/Time/Headers/FrameRateHandler.h
                          Core/Time/Headers/FrameRateHandler.inl
+                         Core/Time/Headers/MainThreadTimings.h
                          Core/Time/Headers/ProfileTimer.h
                          Core/Time/Headers/ProfileTimer.inl
 )
@@ -152,6 +161,8 @@ set( CORE_SOURCE Core/Application.cpp
                  Core/FrameListener.cpp
                  Core/GUIDWrapper.cpp
                  Core/Hashable.cpp
+                 Core/InputRecording.cpp
+                 Core/InputScript.cpp
                  Core/Kernel.cpp
                  Core/LoopTimingData.cpp
                  Core/Memory/AllocationTracker.cpp
@@ -178,6 +189,7 @@ set( CORE_SOURCE Core/Application.cpp
                  Core/Resources/ResourceCache.cpp
                  Core/Time/ApplicationTimer.cpp
                  Core/Time/FrameRateHandler.cpp
+                 Core/Time/MainThreadTimings.cpp
                  Core/Time/ProfileTimer.cpp
 )
 
@@ -243,6 +255,7 @@ set( ECS_SOURCE_HEADERS ECS/Components/Headers/AnimationComponent.h
                         ECS/Components/Headers/EditorComponent.h
                         ECS/Components/Headers/EditorComponent.inl
                         ECS/Components/Headers/EnvironmentProbeComponent.h
+                        ECS/Components/Headers/HeatHazeComponent.h
                         ECS/Components/Headers/IKComponent.h
                         ECS/Components/Headers/NavigationComponent.h
                         ECS/Components/Headers/NetworkingComponent.h
@@ -256,6 +269,7 @@ set( ECS_SOURCE_HEADERS ECS/Components/Headers/AnimationComponent.h
                         ECS/Components/Headers/SGNComponentFactory.h
                         ECS/Components/Headers/SpotLightComponent.h
                         ECS/Components/Headers/TransformComponent.h
+                        ECS/Components/Headers/TransformEdit.h
                         ECS/Components/Headers/UnitComponent.h
                         ECS/Systems/Headers/AnimationSystem.h
                         ECS/Systems/Headers/BoundsSystem.h
@@ -266,6 +280,7 @@ set( ECS_SOURCE_HEADERS ECS/Components/Headers/AnimationComponent.h
                         ECS/Systems/Headers/ECSSystem.h
                         ECS/Systems/Headers/ECSSystem.inl
                         ECS/Systems/Headers/EnvironmentProbeSystem.h
+                        ECS/Systems/Headers/HeatHazeSystem.h
                         ECS/Systems/Headers/NavigationSystem.h
                         ECS/Systems/Headers/PointLightSystem.h
                         ECS/Systems/Headers/RenderingSystem.h
@@ -283,6 +298,7 @@ set( ECS_SOURCE ECS/Components/AnimationComponent.cpp
                 ECS/Components/DirectionalLightComponent.cpp
                 ECS/Components/EditorComponent.cpp
                 ECS/Components/EnvironmentProbeComponent.cpp
+                ECS/Components/HeatHazeComponent.cpp
                 ECS/Components/IKComponent.cpp
                 ECS/Components/NavigationComponent.cpp
                 ECS/Components/NetworkingComponent.cpp
@@ -296,6 +312,7 @@ set( ECS_SOURCE ECS/Components/AnimationComponent.cpp
                 ECS/Components/SGNComponent.cpp
                 ECS/Components/SpotLightComponent.cpp
                 ECS/Components/TransformComponent.cpp
+                ECS/Components/TransformEdit.cpp
                 ECS/Components/UnitComponent.cpp
                 ECS/Systems/AnimationSystem.cpp
                 ECS/Systems/BoundsSystem.cpp
@@ -304,6 +321,7 @@ set( ECS_SOURCE ECS/Components/AnimationComponent.cpp
                 ECS/Systems/DirectionalLightSystem.cpp
                 ECS/Systems/ECSManager.cpp
                 ECS/Systems/EnvironmentProbeSystem.cpp
+                ECS/Systems/HeatHazeSystem.cpp
                 ECS/Systems/PointLightSystem.cpp
                 ECS/Systems/RenderingSystem.cpp
                 ECS/Systems/RigidBodySystem.cpp
@@ -313,41 +331,68 @@ set( ECS_SOURCE ECS/Components/AnimationComponent.cpp
 )
 
 set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
+                           Editor/Headers/EditorAppearance.h
                            Editor/Headers/Editor.inl
                            Editor/Headers/DecalDefinitionPicker.h
+                           Editor/Headers/EditorCameraControl.h
+                           Editor/Headers/FieldEditStarts.h
                            Editor/Headers/GizmoSelectionRefresh.h
+                           Editor/Headers/NodeCatalogue.h
+                           Editor/Headers/NodeCreator.h
+                           Editor/Headers/NodeRequestQueue.h
+                           Editor/Headers/TerrainEditor.h
                            Editor/Headers/OutputLogQueue.h
+                           Editor/Headers/PreviewView.h
                            Editor/Headers/PropertyEditState.h
                            Editor/Headers/Sample.h
                            Editor/Headers/UndoManager.h
                            Editor/Headers/Utils.h
                            Editor/Headers/Utils.inl
                            Editor/Widgets/DockedWindows/Headers/ContentExplorerWindow.h
+                           Editor/Widgets/DockedWindows/Headers/MaterialWindow.h
                            Editor/Widgets/DockedWindows/Headers/NodePreviewWindow.h
                            Editor/Widgets/DockedWindows/Headers/OutputWindow.h
                            Editor/Widgets/DockedWindows/Headers/PostFXWindow.h
                            Editor/Widgets/DockedWindows/Headers/PropertyWindow.h
                            Editor/Widgets/DockedWindows/Headers/SceneViewWindow.h
                            Editor/Widgets/DockedWindows/Headers/SolutionExplorerWindow.h
+                           Editor/Widgets/Headers/AddNodeMenu.h
+                           Editor/Widgets/Headers/GroundMaterialWidget.h
+                           Editor/Widgets/Headers/ImageField.h
+                           Editor/Widgets/Headers/TerrainWidget.h
                            Editor/Widgets/Headers/DockedWindow.h
                            Editor/Widgets/Headers/EditorOptionsWindow.h
                            Editor/Widgets/Headers/Gizmo.h
                            Editor/Widgets/Headers/ImGuiExtensions.h
+                           Editor/Widgets/Headers/MaterialImagePicker.h
+                           Editor/Widgets/Headers/MaterialPreview.h
                            Editor/Widgets/Headers/MenuBar.h
                            Editor/Widgets/Headers/StatusBar.h
 )
 
 set( EDITOR_SOURCE Editor/Editor.cpp
                    Editor/DecalDefinitionPicker.cpp
+                   Editor/EditorAppearance.cpp
+                   Editor/EditorCameraControl.cpp
+                   Editor/NodeCatalogue.cpp
+                   Editor/NodeCreator.cpp
+                   Editor/TerrainEditor.cpp
                    Editor/UndoManager.cpp
                    Editor/Utils.cpp
+                   Editor/Widgets/AddNodeMenu.cpp
+                   Editor/Widgets/GroundMaterialWidget.cpp
+                   Editor/Widgets/ImageField.cpp
+                   Editor/Widgets/TerrainWidget.cpp
                    Editor/Widgets/DockedWindow.cpp
                    Editor/Widgets/EditorOptionsWindow.cpp
                    Editor/Widgets/Gizmo.cpp
                    Editor/Widgets/ImGuiExtensions.cpp
+                   Editor/Widgets/MaterialImagePicker.cpp
+                   Editor/Widgets/MaterialPreview.cpp
                    Editor/Widgets/MenuBar.cpp
                    Editor/Widgets/StatusBar.cpp
                    Editor/Widgets/DockedWindows/ContentExplorerWindow.cpp
+                   Editor/Widgets/DockedWindows/MaterialWindow.cpp
                    Editor/Widgets/DockedWindows/NodePreviewWindow.cpp
                    Editor/Widgets/DockedWindows/OutputWindow.cpp
                    Editor/Widgets/DockedWindows/PostFXWindow.cpp
@@ -356,13 +401,17 @@ set( EDITOR_SOURCE Editor/Editor.cpp
                    Editor/Widgets/DockedWindows/SolutionExplorerWindow.cpp
 )
 
-set( ENVIRONMENT_SOURCE_HEADERS Environment/Sky/Headers/Sky.h
+set( ENVIRONMENT_SOURCE_HEADERS Environment/Sky/Headers/CloudDrift.h
+                                Environment/Sky/Headers/CloudShadowMap.h
+                                Environment/Sky/Headers/Sky.h
                                 Environment/Sky/Headers/Sun.h
+                                Environment/Terrain/Headers/GroundMaterial.h
                                 Environment/Terrain/Headers/InfinitePlane.h
                                 Environment/Terrain/Headers/Terrain.h
                                 Environment/Terrain/Headers/TerrainChunk.h
                                 Environment/Terrain/Headers/TerrainDescriptor.h
                                 Environment/Terrain/Headers/TerrainDescriptor.inl
+                                Environment/Terrain/Headers/TerrainFolder.h
                                 Environment/Terrain/Headers/TileRing.h
                                 Environment/Terrain/Quadtree/Headers/Quadtree.h
                                 Environment/Terrain/Quadtree/Headers/QuadtreeNode.h
@@ -372,12 +421,16 @@ set( ENVIRONMENT_SOURCE_HEADERS Environment/Sky/Headers/Sky.h
                                 Environment/Water/Headers/Water.h
 )
 
-set( ENVIRONMENT_SOURCE Environment/Sky/Sky.cpp
+set( ENVIRONMENT_SOURCE Environment/Sky/CloudDrift.cpp
+                        Environment/Sky/CloudShadowMap.cpp
+                        Environment/Sky/Sky.cpp
                         Environment/Sky/Sun.cpp
+                        Environment/Terrain/GroundMaterial.cpp
                         Environment/Terrain/InfinitePlane.cpp
                         Environment/Terrain/Terrain.cpp
                         Environment/Terrain/TerrainChunk.cpp
                         Environment/Terrain/TerrainDescriptor.cpp
+                        Environment/Terrain/TerrainFolder.cpp
                         Environment/Terrain/TileRing.cpp
                         Environment/Terrain/Quadtree/Quadtree.cpp
                         Environment/Terrain/Quadtree/QuadtreeNode.cpp
@@ -402,6 +455,7 @@ set( GEOMETRY_SOURCE_HEADERS Geometry/Animations/Headers/AnimationClip.h
                              Geometry/Material/Headers/Material.h
                              Geometry/Material/Headers/Material.inl
                              Geometry/Material/Headers/LegacyMaterialConversion.h
+                             Geometry/Material/Headers/MaterialAppearance.h
                              Geometry/Material/Headers/MaterialEnums.h
                              Geometry/Material/Headers/MaterialExtensions.h
                              Geometry/Material/Headers/ShaderComputeQueue.h
@@ -413,6 +467,7 @@ set( GEOMETRY_SOURCE_HEADERS Geometry/Animations/Headers/AnimationClip.h
                              Geometry/Shapes/Predefined/Headers/Box3D.h
                              Geometry/Shapes/Predefined/Headers/Box3DGeometry.h
                              Geometry/Shapes/Predefined/Headers/Quad3D.h
+                             Geometry/Shapes/Predefined/Headers/Quad3DGeometry.h
                              Geometry/Shapes/Predefined/Headers/Sphere3D.h
 )
 
@@ -428,6 +483,7 @@ set( GEOMETRY_SOURCE Geometry/Animations/Bone.cpp
                      Geometry/Importer/DVDConverter.cpp
                      Geometry/Importer/MeshImporter.cpp
                      Geometry/Material/Material.cpp
+                     Geometry/Material/MaterialAppearance.cpp
                      Geometry/Material/MaterialExtensions.cpp
                      Geometry/Material/MaterialProperties.cpp
                      Geometry/Material/ShaderComputeQueue.cpp
@@ -438,6 +494,7 @@ set( GEOMETRY_SOURCE Geometry/Animations/Bone.cpp
                      Geometry/Shapes/SubMesh.cpp
                      Geometry/Shapes/Predefined/Box3D.cpp
                      Geometry/Shapes/Predefined/Quad3D.cpp
+                     Geometry/Shapes/Predefined/Quad3DGeometry.cpp
                      Geometry/Shapes/Predefined/Sphere3D.cpp
 )
 
@@ -451,6 +508,7 @@ set( GRAPHS_SOURCE_HEADERS Graphs/Headers/IntersectionRecord.h
                            Graphs/Headers/SceneNodeRemovalQueue.h
                            Graphs/Headers/SceneNodeFwd.h
                            Graphs/Headers/SceneNodeRenderState.h
+                           Graphs/Headers/SceneStateCache.h
                            Graphs/Headers/SGNRelationshipCache.h
 )
 
@@ -459,6 +517,7 @@ set( GRAPHS_SOURCE Graphs/IntersectionRecord.cpp
                    Graphs/SceneGraphNode.cpp
                    Graphs/SceneNode.cpp
                    Graphs/SceneNodeRenderState.cpp
+                   Graphs/SceneStateCache.cpp
                    Graphs/SGNRelationshipCache.cpp
 )
 
@@ -472,6 +531,7 @@ set( GUI_SOURCE_HEADERS GUI/CEGUIAddons/Headers/CEGUIFormattedListBox.h
                         GUI/CEGUIAddons/Renderer/Headers/DVDTexture.inl
                         GUI/CEGUIAddons/Renderer/Headers/DVDTextureTarget.h
                         GUI/CEGUIAddons/Renderer/Headers/DVDTextureTarget.inl
+                        GUI/CEGUIAddons/Renderer/Headers/GeometryUploadState.h
                         GUI/Headers/FontVertexFormat.h
                         GUI/Headers/GUI.h
                         GUI/Headers/GUIButton.h
@@ -515,24 +575,40 @@ set( MANAGERS_SOURCE Managers/FrameListenerManager.cpp
                      Managers/ProjectManager.cpp
 )
 
-set( NETWORKING_SOURCE_HEADERS Networking/Headers/Client.h
+set( NETWORKING_SOURCE_HEADERS Networking/Headers/BitPacket.h
+                               Networking/Headers/Client.h
                                Networking/Headers/Common.h
                                Networking/Headers/Connection.h
+                               Networking/Headers/FileTransfer.h
+                               Networking/Headers/NetChannel.h
+                               Networking/Headers/NetLink.h
                                Networking/Headers/NetworkPacket.h
                                Networking/Headers/Server.h
+                               Networking/Headers/UdpLink.h
+                               Networking/Headers/WireDelta.h
+                               Networking/Headers/WireTypes.h
+                               Networking/Headers/WireTypes.inl
 )
 
-set( NETWORKING_SOURCE Networking/Client.cpp
+set( NETWORKING_SOURCE Networking/BitPacket.cpp
+                       Networking/Client.cpp
                        Networking/Connection.cpp
+                       Networking/FileTransfer.cpp
+                       Networking/NetChannel.cpp
+                       Networking/NetLink.cpp
                        Networking/NetworkPacket.cpp
                        Networking/Server.cpp
+                       Networking/UdpLink.cpp
+                       Networking/WireDelta.cpp
 )
 
-set( PHYSICS_SOURCE_HEADERS Physics/Headers/PhysicsAPIWrapper.h
+set( PHYSICS_SOURCE_HEADERS Physics/Headers/CollisionGeometry.h
+                            Physics/Headers/ManualCollider.h
+                            Physics/Headers/PhysicsAPIWrapper.h
                             Physics/Headers/PhysicsAsset.h
                             Physics/Headers/PhysicsCharacter.h
                             Physics/Headers/PhysicsCharacterSettings.h
-                            Physics/Headers/PhysicsSceneInterface.h
+                            Physics/Headers/PhysicsCharacterState.h
                             Physics/Headers/PhysicsSceneSettings.h
                             Physics/Headers/PhysicsFluidSettings.h
                             Physics/Headers/PXDevice.h
@@ -555,11 +631,11 @@ set ( PHYSICS_NONE_SOURCE_HEADERS Physics/None/Headers/None.h
 )
 
 set ( JOLT_SOURCE Physics/Jolt/Jolt.cpp
-                  Physics/Jolt/JoltWaterVolumes.cpp
+                  Physics/Jolt/JoltFluidVolumes.cpp
 )
 
 set ( JOLT_SOURCE_HEADERS Physics/Jolt/Headers/Jolt.h
-                          Physics/Jolt/Headers/JoltWaterVolumes.h
+                          Physics/Jolt/Headers/JoltFluidVolumes.h
 )
 
 set( PHYSICS_SOURCE ${PHYSICS_SOURCE}
@@ -575,6 +651,7 @@ set( PHYSICS_SOURCE_HEADERS ${PHYSICS_SOURCE_HEADERS}
 set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Audio/Headers/AudioAPIWrapper.h
                              Platform/Audio/Headers/AudioDescriptor.h
+                             Platform/Audio/Headers/OfflineAudio.h
                              Platform/Audio/Headers/SFXDevice.h
                              Platform/Audio/openAl/Headers/ALWrapper.h
                              Platform/Audio/sdl_mixer/Headers/SDLWrapper.h
@@ -585,9 +662,11 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/File/Headers/ResourcePath.h
                              Platform/Headers/ConditionalWait.h
                              Platform/Headers/DisplayWindow.h
+                             Platform/Headers/WindowChrome.h
                              Platform/Headers/DisplayWindow.inl
                              Platform/Headers/EnumFlags.inl
                              Platform/Headers/PlatformDataTypes.h
+                             Platform/Headers/NativeFileDialog.h
                              Platform/Headers/PlatformDefines.h
                              Platform/Headers/PlatformDefinesOS.h
                              Platform/Headers/PlatformDefinesUnix.h
@@ -597,6 +676,7 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Headers/SDLEventListener.h
                              Platform/Headers/SDLEventManager.h
                              Platform/Input/Headers/AutoKeyRepeat.h
+                             Platform/Input/Headers/GamepadSlots.h
                              Platform/Input/Headers/Input.h
                              Platform/Input/Headers/InputAggregatorInterface.h
                              Platform/Input/Headers/InputHandler.h
@@ -625,6 +705,7 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Video/Headers/BlendingProperties.h
                              Platform/Video/Headers/ClipPlanes.h
                              Platform/Video/Headers/CommandTypes.h
+                             Platform/Video/Headers/CubeFaces.h
                              Platform/Video/Headers/CommandBuffer.h
                              Platform/Video/Headers/CommandBuffer.inl
                              Platform/Video/Headers/CommandBufferPool.h
@@ -652,14 +733,18 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Video/Headers/ResourceBindingMetrics.h
                              Platform/Video/Headers/DrawBatchingMetrics.h
                              Platform/Video/Headers/ResolvedBindingCache.h
+                             Platform/Video/Headers/GPUClock.h
                              Platform/Video/Headers/GPUCompletionGuard.h
                              Platform/Video/Headers/LockManager.h
                              Platform/Video/Headers/Pipeline.h
+                             Platform/Video/Headers/PlanarTargets.h
                              Platform/Video/Headers/PushConstants.h
                              Platform/Video/Headers/PushConstants.inl
                              Platform/Video/Headers/RenderAPIEnums.h
                              Platform/Video/Headers/RenderAPIWrapper.h
                              Platform/Video/Headers/RenderPackage.h
+                             Platform/Video/Headers/NodeDrawCommands.h
+                             Platform/Video/Headers/NodeDrawCommands.inl
                              Platform/Video/Headers/RenderPackageTable.h
                              Platform/Video/Headers/RenderStagePass.h
                              Platform/Video/Headers/RenderStateBlock.h
@@ -669,9 +754,11 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Video/RenderBackend/NRI/Headers/NRIPlaceholderObjects.h
                              Platform/Video/RenderBackend/NRI/Headers/NRIWrapper.h
                              Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glBufferImpl.h
+                             Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glChunkPool.h
                              Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glFramebuffer.h
                              Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glGenericVertexData.h
                              Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glMemoryManager.h
+                             Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glRetiredBlocks.h
                              Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glShaderBuffer.h
                              Platform/Video/RenderBackend/OpenGL/Headers/glDescriptorUpdate.h
                              Platform/Video/RenderBackend/OpenGL/Headers/glHardwareQuery.h
@@ -725,6 +812,8 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
 
 set( PLATFORM_SOURCE Platform/ConditionalWait.cpp
                      Platform/DisplayWindow.cpp
+                     Platform/NativeFileDialog.cpp
+                     Platform/WindowChrome.cpp
                      Platform/PlatformDataTypes.cpp
                      Platform/PlatformDefines.cpp
                      Platform/PlatformDefinesUnix.cpp
@@ -760,7 +849,9 @@ set( PLATFORM_SOURCE Platform/ConditionalWait.cpp
                      Platform/Video/GraphicsResource.cpp
                      Platform/Video/IMPrimitive.cpp
                      Platform/Video/LockManager.cpp
+                     Platform/Video/NodeDrawCommands.cpp
                      Platform/Video/Pipeline.cpp
+                     Platform/Video/PlanarTargets.cpp
                      Platform/Video/PushConstants.cpp
                      Platform/Video/RenderPackage.cpp
                      Platform/Video/RenderPackageTable.cpp
@@ -827,16 +918,19 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/Camera/Headers/Frustum.h
                               Rendering/Headers/ClipRegion.h
                               Rendering/Headers/Renderer.h
+                              Rendering/Lighting/Headers/CascadeGridAnchor.h
                               Rendering/Lighting/Headers/ClusteredLighting.h
                               Rendering/Decals/Headers/DecalDefinitionAsset.h
                               Rendering/Decals/Headers/DecalPool.h
                               Rendering/Decals/Headers/DecalStore.h
                               Rendering/Decals/Headers/DecalTypes.h
+                              Rendering/HeatHaze/Headers/HeatHaze.h
                               Rendering/Lighting/Headers/Light.h
                               Rendering/Lighting/Headers/Light.inl
                               Rendering/Lighting/Headers/LightingFrame.h
                               Rendering/Lighting/Headers/LightPool.h
                               Rendering/Lighting/Headers/LightUploadState.h
+                              Rendering/Lighting/Headers/MovedShadowCasters.h
                               Rendering/Lighting/Headers/ShadowCasterBounds.h
                               Rendering/Lighting/Headers/ShadowPassState.h
                               Rendering/Lighting/Headers/SpotLightGeometry.h
@@ -847,10 +941,13 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/Lighting/ShadowMapping/Headers/SingleShadowMapGenerator.h
                               Rendering/Lighting/ShadowMapping/Headers/WorldAOGenerator.h
                               Rendering/PostFX/CustomOperators/Headers/BloomPreRenderOperator.h
+                              Rendering/PostFX/CustomOperators/Headers/BokehBlur.h
                               Rendering/PostFX/CustomOperators/Headers/DoFPreRenderOperator.h
                               Rendering/PostFX/CustomOperators/Headers/GodRaysPreRenderOperator.h
+                              Rendering/PostFX/CustomOperators/Headers/HeatHazePreRenderOperator.h
                               Rendering/PostFX/CustomOperators/Headers/MotionBlurPreRenderOperator.h
                               Rendering/PostFX/CustomOperators/Headers/PostAAPreRenderOperator.h
+                              Rendering/PostFX/CustomOperators/Headers/ScreenSpaceShadowPreRenderOperator.h
                               Rendering/PostFX/CustomOperators/Headers/SSAOPreRenderOperator.h
                               Rendering/PostFX/CustomOperators/Headers/SSRPreRenderOperator.h
                               Rendering/PostFX/CustomOperators/Headers/VolumetricScatterPreRenderOperator.h
@@ -858,11 +955,18 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/PostFX/Headers/PreRenderBatch.h
                               Rendering/PostFX/Headers/PreRenderBatch.inl
                               Rendering/PostFX/Headers/PreRenderOperator.h
+                              Rendering/PostFX/Headers/ScreenSpaceShadowSettings.h
                               Rendering/PostFX/Headers/ToneMapSettings.h
+                              Rendering/PostFX/Headers/DepthOfFieldBlur.h
+                              Rendering/PostFX/Headers/ViewEffects.h
                               Rendering/RenderPass/Headers/NodeBufferedData.h
+                              Rendering/RenderPass/Headers/PlanarReflectionFilter.h
+                              Rendering/RenderPass/Headers/PlanarReflector.h
                               Rendering/RenderPass/Headers/RenderBin.h
+                              Rendering/RenderPass/Headers/PassFeatures.h
                               Rendering/RenderPass/Headers/RenderPass.h
                               Rendering/RenderPass/Headers/RenderPassCuller.h
+                              Rendering/RenderPass/Headers/ViewAttachment.h
                               Rendering/RenderPass/Headers/RenderPassExecutor.h
                               Rendering/RenderPass/Headers/RenderQueue.h
 )
@@ -875,6 +979,7 @@ set( RENDERING_SOURCE Rendering/Renderer.cpp
                       Rendering/Decals/DecalDefinitionAsset.cpp
                       Rendering/Decals/DecalPool.cpp
                       Rendering/Decals/DecalStore.cpp
+                      Rendering/HeatHaze/HeatHaze.cpp
                       Rendering/Lighting/Light.cpp
                       Rendering/Lighting/LightPool.cpp
                       Rendering/Lighting/ShadowMapping/CascadedShadowMapsGenerator.cpp
@@ -885,16 +990,24 @@ set( RENDERING_SOURCE Rendering/Renderer.cpp
                       Rendering/PostFX/PostFX.cpp
                       Rendering/PostFX/PreRenderBatch.cpp
                       Rendering/PostFX/PreRenderOperator.cpp
+                      Rendering/PostFX/ScreenSpaceShadowSettings.cpp
                       Rendering/PostFX/ToneMapSettings.cpp
+                      Rendering/PostFX/DepthOfFieldBlur.cpp
+                      Rendering/PostFX/ViewEffects.cpp
                       Rendering/PostFX/CustomOperators/BloomPreRenderOperator.cpp
+                      Rendering/PostFX/CustomOperators/BokehBlur.cpp
                       Rendering/PostFX/CustomOperators/DoFPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/GodRaysPreRenderOperator.cpp
+                      Rendering/PostFX/CustomOperators/HeatHazePreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/MotionBlurPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/PostAAPreRenderOperator.cpp
+                      Rendering/PostFX/CustomOperators/ScreenSpaceShadowPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/SSAOPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/SSRPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/VolumetricScatterPreRenderOperator.cpp
                       Rendering/RenderPass/NodeBufferedData.cpp
+                      Rendering/RenderPass/PlanarReflectionFilter.cpp
+                      Rendering/RenderPass/PlanarReflector.cpp
                       Rendering/RenderPass/RenderBin.cpp
                       Rendering/RenderPass/RenderPass.cpp
                       Rendering/RenderPass/RenderPassCuller.cpp
@@ -919,6 +1032,7 @@ Scenes/TestNavigation/Headers/TestNavigationRoute.h
                            Scenes/Headers/SceneState.h
                            Scenes/Headers/SelectionPicking.h
                            Scenes/Headers/SelectionPickingCore.h
+                           Scenes/Headers/SimulationBaseline.h
                            Scenes/WarScene/AESOPActions/Headers/WarSceneActions.h
                            Scenes/WarScene/Headers/WarScene.h
                            Scenes/WarScene/Headers/WarSceneAIProcessor.h
@@ -933,6 +1047,7 @@ set( SCENES_SOURCE Scenes/Scene.cpp
                    Scenes/SceneShaderData.cpp
                    Scenes/SceneState.cpp
                    Scenes/SelectionPicking.cpp
+                   Scenes/SimulationBaseline.cpp
                    Scenes/DefaultScene/DefaultScene.cpp
                    Scenes/LightEngine/LightEngine.cpp
                    Scenes/TestDecals/TestDecals.cpp
@@ -988,18 +1103,30 @@ set( ALLOCATION_OBSERVER_SOURCE Core/Memory/GlobalAllocationObserver.cpp )
 set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/unitTestCommon.cpp
                         UnitTests/Test-Engine/AllocationTrackerTestAccess.h
+                        UnitTests/Test-Engine/CountAllocations.h
                         UnitTests/Test-Engine/ConsoleScope.h
+                        UnitTests/Test-Engine/AnimationTestAccess.h
+                        UnitTests/Test-Engine/BitPacketTests.cpp
+                        UnitTests/Test-Engine/BoxTestNode.h
                         UnitTests/Test-Engine/KernelTestAccess.h
+                        UnitTests/Test-Engine/LightPoolTestAccess.h
                         UnitTests/Test-Engine/AIMessageInboxTests.cpp
                         UnitTests/Test-Engine/AITeamTests.cpp
                         UnitTests/Test-Engine/AllocationTrackerTests.cpp
                         UnitTests/Test-Engine/AnimationTests.cpp
                         UnitTests/Test-Engine/SkeletalAnimationTests.cpp
                         UnitTests/Test-Engine/AudioTests.cpp
+                        UnitTests/Test-Engine/BlockArrayTests.cpp
                         UnitTests/Test-Engine/BoundsTests.cpp
                         UnitTests/Test-Engine/ByteBufferTests.cpp
+                        UnitTests/Test-Engine/CameraLimitTests.cpp
                         UnitTests/Test-Engine/CameraLookLockTests.cpp
                         UnitTests/Test-Engine/SceneSelectionTests.cpp
+                        UnitTests/Test-Engine/SavedStateSettingTests.cpp
+                        UnitTests/Test-Engine/SceneFogTests.cpp
+                        UnitTests/Test-Engine/SceneReflectionTests.cpp
+                        UnitTests/Test-Engine/CameraFoVTests.cpp
+                        UnitTests/Test-Engine/CameraTargetTests.cpp
                         UnitTests/Test-Engine/CameraTrackTests.cpp
                         UnitTests/Test-Engine/CameraTrailTests.cpp
                         UnitTests/Test-Engine/CameraUpdateListenerTests.cpp
@@ -1009,21 +1136,35 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/DecalMathTests.cpp
                         UnitTests/Test-Engine/DecalTests.cpp
                         UnitTests/Test-Engine/DepthConventionTests.cpp
+                        UnitTests/Test-Engine/ViewAttachmentTests.cpp
                         UnitTests/Test-Engine/DDSConversionSchedulingTests.cpp
                         UnitTests/Test-Engine/ECSComponentTests.cpp
+                        UnitTests/Test-Engine/EditorCameraControlTests.cpp
                         UnitTests/Test-Engine/EditorTests.cpp
                         UnitTests/Test-Engine/EasingTests.cpp
                         UnitTests/Test-Engine/FrameArenaTests.cpp
                         UnitTests/Test-Engine/FrameListenerTests.cpp
                         UnitTests/Test-Engine/FullscreenToggleTests.cpp
                         UnitTests/Test-Engine/GOAPPlannerTests.cpp
+                        UnitTests/Test-Engine/GamepadSlotsTests.cpp
                         UnitTests/Test-Engine/GeometryShapeTests.cpp
+                        UnitTests/Test-Engine/GeometryUploadStateTests.cpp
+                        UnitTests/Test-Engine/GizmoTests.cpp
                         UnitTests/Test-Engine/GUIButtonTests.cpp
+                        UnitTests/Test-Engine/HeatHazeTests.cpp
                         UnitTests/Test-Engine/ImageToolsTests.cpp
                         UnitTests/Test-Engine/InputBindingCacheTests.cpp
                         UnitTests/Test-Engine/InputConsumerLockTests.cpp
+                        UnitTests/Test-Engine/KernelShutdownTests.cpp
+                        UnitTests/Test-Engine/KernelTests.cpp
                         UnitTests/Test-Engine/LightingTests.cpp
+                        UnitTests/Test-Engine/LocalizationTests.cpp
+                        UnitTests/Test-Engine/LoopTimingTests.cpp
+                        UnitTests/Test-Engine/MainThreadTimingsTests.cpp
+                        UnitTests/Test-Engine/MaterialAppearanceTests.cpp
                         UnitTests/Test-Engine/MaterialReadinessTests.cpp
+                        UnitTests/Test-Engine/NavMeshQueryTests.cpp
+                        UnitTests/Test-Engine/NavMeshTestHelpers.h
                         UnitTests/Test-Engine/NavMeshTests.cpp
                         UnitTests/Test-Engine/GLTFSampleAssetTests.cpp
                         UnitTests/Test-Engine/MathMatrixTests.cpp
@@ -1031,37 +1172,56 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/MeshImportTests.cpp
                         UnitTests/Test-Engine/NavMeshTileCacheTests.cpp
                         UnitTests/Test-Engine/NavigationSetupTests.cpp
+                        UnitTests/Test-Engine/NetChannelTests.cpp
+                        UnitTests/Test-Engine/NetLinkTests.cpp
+                        UnitTests/Test-Engine/UdpLinkTests.cpp
+                        UnitTests/Test-Engine/NoneRendererTests.cpp
+                        UnitTests/Test-Engine/NodeCatalogueTests.cpp
                         UnitTests/Test-Engine/NodeEditorTests.cpp
                         UnitTests/Test-Engine/ObjectPoolTests.cpp
                         UnitTests/Test-Engine/ParallaxMathTests.cpp
                         UnitTests/Test-Engine/ParticleTests.cpp
                         UnitTests/Test-Engine/ParticleAuthoringTests.cpp
                         UnitTests/Test-Engine/PhysicsTests.cpp
+                        UnitTests/Test-Engine/PlanarTargetsTests.cpp
                         UnitTests/Test-Engine/SelectionPickingTests.cpp
                         UnitTests/Test-Engine/RenderSmokeTests.cpp
                         UnitTests/Test-Engine/GPUSelectionTests.cpp
                         UnitTests/Test-Engine/RendererTests.cpp
+                        UnitTests/Test-Engine/NodeDrawCommandsTests.cpp
                         UnitTests/Test-Engine/RenderPackageTableTests.cpp
                         UnitTests/Test-Engine/ResourceDescriptorHashTests.cpp
                         UnitTests/Test-Engine/ResourcePoolTests.cpp
                         UnitTests/Test-Engine/SceneLoadStateTests.cpp
+                        UnitTests/Test-Engine/SimulationBaselineTests.cpp
                         UnitTests/Test-Engine/SceneNodeEventTests.cpp
+                        UnitTests/Test-Engine/SceneStateCacheTests.cpp
+                        UnitTests/Test-Engine/SeededRandomTests.cpp
                         UnitTests/Test-Engine/SmokeCameraScriptTests.cpp
+                        UnitTests/Test-Engine/InputScriptTests.cpp
                         UnitTests/Test-Engine/ShaderCompilerTests.cpp
                         UnitTests/Test-Engine/ScriptingTests.cpp
+                        UnitTests/Test-Engine/OpenGLChunkPoolTests.cpp
                         UnitTests/Test-Engine/OpenGLSyncTests.cpp
                         UnitTests/Test-Engine/StartupLaunchTests.cpp
                         UnitTests/Test-Engine/TaskPoolTests.cpp
+                        UnitTests/Test-Engine/GroundMaterialTests.cpp
+                        UnitTests/Test-Engine/TerrainFolderTests.cpp
                         UnitTests/Test-Engine/TerrainTests.cpp
+                        UnitTests/Test-Engine/TextInputRequestsTests.cpp
                         UnitTests/Test-Engine/TransformComponentTests.cpp
+                        UnitTests/Test-Engine/TransformEditTests.cpp
+                        UnitTests/Test-Engine/TransformTestHelpers.h
                         UnitTests/Test-Engine/UndoManagerTests.cpp
                         UnitTests/Test-Engine/UniformUploadPageCursorTests.cpp
+                        UnitTests/Test-Engine/ViewEffectsTests.cpp
                         UnitTests/Test-Engine/VulkanDeletionQueueTests.cpp
                         UnitTests/Test-Engine/VulkanImmediateSubmitTests.cpp
                         UnitTests/Test-Engine/VulkanTextureStagingTests.cpp
                         UnitTests/Test-Engine/WarmupCountersTests.cpp
                         UnitTests/Test-Engine/WarmupRevealGateTests.cpp
                         UnitTests/Test-Engine/SunTests.cpp
+                        UnitTests/Test-Engine/SkinMathTests.cpp
                         UnitTests/Test-Engine/SkyTests.cpp
                         UnitTests/Test-Engine/WaterTests.cpp
                         UnitTests/Test-Engine/XMLParserTests.cpp
@@ -1075,13 +1235,17 @@ set( TEST_PLATFORM_SOURCE UnitTests/unitTestCommon.h
                           UnitTests/Test-Platform/AssertTests.cpp
                           UnitTests/Test-Platform/FileManagement.cpp
                           UnitTests/Test-Platform/FactoryTests.cpp
+                          UnitTests/Test-Platform/FileTransferTests.cpp
+                          UnitTests/Test-Platform/FileWatcherTests.cpp
                           UnitTests/Test-Platform/NetworkingTests.cpp
                           UnitTests/Test-Platform/ProfilerTests.cpp
                           UnitTests/Test-Platform/ConversionTests.cpp
                           UnitTests/Test-Platform/DataTypeTests.cpp
                           UnitTests/Test-Platform/EnumFlagsTests.cpp
                           UnitTests/Test-Platform/HashTests.cpp
+                          UnitTests/Test-Platform/OfflineAudioTests.cpp
                           UnitTests/Test-Platform/StringTests.cpp
+                          UnitTests/Test-Platform/TemporaryDirectory.h
                           UnitTests/Test-Platform/ThreadingTests.cpp
 )
 

@@ -36,12 +36,15 @@
 #include "CameraLookLock.h"
 #include "SceneState.h"
 #include "SelectionPickingCore.h"
+#include "SimulationBaseline.h"
 
 #include "Core/Resources/Headers/Resource.h"
 #include "Core/Headers/PlatformContextComponent.h"
 #include "Core/TemplateLibraries/Headers/SharedPtrFactory.h"
+#include "Environment/Sky/Headers/CloudDrift.h"
 #include "Environment/Sky/Headers/Sun.h"
 #include "Graphs/Headers/SceneNodeFwd.h"
+#include "Rendering/HeatHaze/Headers/HeatHaze.h"
 #include "Utility/Headers/XMLParser.h"
 
 #include <ctime>
@@ -105,6 +108,7 @@ namespace GFX
 }
 
 namespace Attorney {
+    class SceneTestAccess;
     class SceneProjectManager;
     class SceneGraph;
     class SceneRenderPass;
@@ -120,6 +124,12 @@ struct Selections
 
     std::array<I64, MAX_SELECTIONS> _selections = create_array<MAX_SELECTIONS, I64>(-1);
     U8 _selectionCount = 0u;
+
+    [[nodiscard]] bool contains(const I64 guid) const noexcept
+    {
+        const auto end = _selections.cbegin() + _selectionCount;
+        return std::find(_selections.cbegin(), end, guid) != end;
+    }
 
     /// Removes every entry for guid; the last entry fills each gap, so order is not kept
     void remove(const I64 guid) noexcept
@@ -160,6 +170,7 @@ class Scene : public Resource, public PlatformContextComponent {
     friend class Attorney::SceneGraph;
     friend class Attorney::SceneRenderPass;
     friend class Attorney::SceneLoadSave;
+    friend class Attorney::SceneTestAccess;
     friend class Attorney::SceneGUI;
     friend class Attorney::SceneInput;
     friend class Attorney::SceneEnvironmentProbeComponent;
@@ -172,14 +183,17 @@ class Scene : public Resource, public PlatformContextComponent {
         struct DayNightData
         {
             // Largest members first to minimise padding.
-            std::tm _timeOfDay{};
+            SunClock _sunClock{};
+            float3 _skyLightSunDirection = VECTOR3_ZERO; ///< Towards the sun, at the last sky light refresh
             Sky* _skyInstance = nullptr;
             DirectionalLightComponent* _sunLight = nullptr;
+            std::optional<D64> _exactSecondsOfDay{}; ///< For the next update only
+            std::optional<D64> _cloudSeconds{}; ///< Unset while the clouds follow the scene's own time
+            CloudDrift _cloudDrift{};
             SimpleLocation _location = { 51.4545f, -2.5879f };
             F32 _speedFactor = 1.0f;
-            F32 _timeAccumulatorSec = 0.0f;
             F32 _timeAccumulatorHour = 0.0f;
-            SimpleTime _time = { 14u, 30u };
+            SimpleTime _time = { 13u, 30u };
             SimpleDate _date = { Config::DayNight::DEFAULT_SUN_DAY, Config::DayNight::DEFAULT_SUN_MONTH };
             bool _resetTime = true;
             bool _increaseWeatherScale = true;
@@ -191,6 +205,8 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] static ResourcePath GetSceneDataPath( const Scene& scene, const ResourcePath& root );
         /// Return the full path to the location of Scenes folder in the project (e.g. ./Projects/Foo/Scenes/ for project "Foo")
         [[nodiscard]] static ResourcePath GetSceneRootFolder( const Project& project );
+        /// Made from the project and scene names, so that two machines can tell whether they run the same scene
+        [[nodiscard]] static U64 GetNetworkID( const Scene& scene );
 
     protected:
         static bool OnStartup(PlatformContext& context);
@@ -209,6 +225,8 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] inline const Project& parent() const noexcept { return _parent; }
 
         [[nodiscard]] bool setScreenFade( bool toBlack, D64 durationMS );
+        /// The post effects of one player's view, or nullptr if this scene has no such player
+        [[nodiscard]] ViewEffects* playerViewEffects( PlayerIndex idx ) noexcept;
 
 #pragma region Logic Loop
         virtual void processInput(PlayerIndex idx, U64 gameDeltaTimeUS, U64 appDeltaTimeUS );
@@ -217,6 +235,10 @@ class Scene : public Resource, public PlatformContextComponent {
         /// The application has lost or gained focus
         virtual void onChangeFocus(bool hasFocus);
         virtual void updateSceneStateInternal(U64 deltaTimeUS);
+        /// Once per player per present, paused or not, after look input and before that player's view is built. A camera
+        /// that follows simulated state goes here, interpolated by GFXDevice::FrameInterpolationFactor(). The player pass
+        /// is already idx. Use playerCamera(idx, true): playerCamera(idx) returns the scene's override camera while one is set.
+        virtual void updatePlayerCamera(PlayerIndex idx);
         /// Update animations, network data, sounds, triggers etc.
         void updateSceneState( U64 deltaTimeUS, U32 gameTimeMS );
         virtual void collectRuntimeDecalDefinitions( vector<Str<64>>& ) const
@@ -240,8 +262,10 @@ class Scene : public Resource, public PlatformContextComponent {
         bool setSelected(PlayerIndex idx, const vector<SceneGraphNode*>& SGNs, bool recursive, vector<SceneGraphNode*>* committedOut = nullptr);
 
         void beginDragSelection(PlayerIndex idx, int2 mousePos);
-        /// True while the player's physics play tool takes mouse presses, and the cursor is not over an editor window
+        [[nodiscard]] bool physicsToolsAvailable() const;
+        /// True while the player's physics play tool takes the mouse: with the cursor off the editor windows, or anywhere during a grab
         [[nodiscard]] bool physicsToolsOwnMouse(PlayerIndex idx) const;
+        [[nodiscard]] bool physicsGrabActive(PlayerIndex idx) const;
         [[nodiscard]] bool physicsToolsCanSpawn() const;
         /// Returns true if the gesture left the player with a selection it made or confirmed.
         bool endDragSelection(PlayerIndex idx, bool applySelection);
@@ -255,7 +279,7 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] SceneGraphNode* addSky(SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName = "");
         [[nodiscard]] SceneGraphNode* addInfPlane(SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName = "");
         [[nodiscard]] SceneGraphNode* addWater(SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName = "");
-                      void            addTerrain(SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName = "");
+        [[nodiscard]] SceneGraphNode* addTerrain(SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName = "");
         [[nodiscard]] SceneGraphNode* addParticleEmitter(std::string_view name,
                                                          std::shared_ptr<ParticleData> data,
                                                          SceneGraphNode* parentNode,
@@ -267,10 +291,17 @@ class Scene : public Resource, public PlatformContextComponent {
                                                          SceneGraphNode* parentNode,
                                                          const SceneGraphNodeDescriptor* nodeDescriptor = nullptr,
                                                          U64 xmlLoadPath = 0u);
+        /// For the end of a frame or loading, never a scene update. xmlLoadPath must be unique in the scene: it names the node's resources
+        [[nodiscard]] SceneGraphNode* addNodeFromXML(const XML::SceneNode& sceneNode, SceneGraphNode* parent, const XML::Node& nodeTree, U64 xmlLoadPath);
 #pragma endregion
 
 #pragma region Time Of Day
         void initDayNightCycle(Sky& skyInstance, DirectionalLightComponent& sunLight) noexcept;
+        void linkSkyAndSun();
+        void unlinkSkyAndSun() noexcept;
+        [[nodiscard]] DirectionalLightComponent* findSun() const; ///< Also finds a sun without a sky
+        void setSun(DirectionalLightComponent* sun);
+        void onSunRemoved(const SceneGraphNode& node) noexcept; ///< Does nothing for other nodes
 
                       /// Negative values should work
                       void setDayNightCycleTimeFactor(F32 factor) noexcept;
@@ -278,6 +309,13 @@ class Scene : public Resource, public PlatformContextComponent {
 
                       void              setTimeOfDay(const SimpleTime& time) noexcept;
         [[nodiscard]] const SimpleTime& getTimeOfDay() const noexcept;
+                      /// For a scene that drives the time itself, on every tick: replaces the next step of the day/night cycle
+                      /// without a reset. Takes seconds after midnight of the sun date. They can have fractions and run past the
+                      /// end of the day, which leaves that date alone. The sun's place depends on these two only.
+                      void              setSecondsOfDay(D64 seconds) noexcept;
+                      /// Puts the clouds where a steady wind and the scene's drift have taken them after this many seconds.
+                      /// They stay there until the next call. Without a value they move on with the scene's own time.
+                      void              setCloudClock(std::optional<D64> seconds) noexcept;
 
                       void              setSunDate(const SimpleDate& date) noexcept;
         [[nodiscard]] const SimpleDate& getSunDate() const noexcept;
@@ -288,6 +326,8 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] float3  getSunPosition() const;
         [[nodiscard]] float3  getSunDirection() const;
         [[nodiscard]] SunInfo    getCurrentSunDetails() const noexcept;
+        /// See Sun::HazeDarkness. Always 0 without a sky.
+        [[nodiscard]] F32        getHazeDarkness() const noexcept;
         [[nodiscard]] Atmosphere getCurrentAtmosphere() const noexcept;
                       void       setCurrentAtmosphere(const Atmosphere& atmosphere) const noexcept;
 #pragma endregion
@@ -295,6 +335,8 @@ class Scene : public Resource, public PlatformContextComponent {
 #pragma region Player Camera
         [[nodiscard]] Camera* playerCamera(const bool skipOverride = false) const;
         [[nodiscard]] Camera* playerCamera(U8 index, const bool skipOverride = false) const;
+        [[nodiscard]] Camera* displayCamera() const noexcept;
+        [[nodiscard]] Camera* displayCamera( PlayerIndex index ) const noexcept;
         enum class CameraUnlockCursor : U8
         {
             RESTORE_LOOK_START,
@@ -308,6 +350,34 @@ class Scene : public Resource, public PlatformContextComponent {
 
         void markWaterBodiesDirty() noexcept { _waterBodiesDirty = true; }
 
+#pragma region Simulation Reset
+        void beginSimulation();
+        void requestSimulationReset() noexcept;
+        /// Applied at frame start. A later beginSimulation() queues a restart
+        void requestSimulationStop() noexcept;
+        [[nodiscard]] bool                      simulationResetPending() const noexcept;
+        [[nodiscard]] SimulationBaseline&       simulationBaseline() noexcept;
+        [[nodiscard]] const SimulationBaseline& simulationBaseline() const noexcept;
+        [[nodiscard]] U32                       simulationRun() const noexcept
+        {
+            return _simulationRun;
+        }
+        void rebaseSimulationDefault( const SceneGraphNode& node, U32 transformPartsMask );
+        void rebaseSimulationDefault( const SceneGraphNode&  node,
+                                      U32                    transformPartsMask,
+                                      const TransformValues& values );
+        /// Local values that keep the node's authored places under another parent, whatever the simulation did to either parent.
+        /// False if there are none, for example because that parent has a scale of zero
+        [[nodiscard]] bool tryReparentAuthoredTransform( const SceneGraphNode& node,
+                                                         const SceneGraphNode& newParent,
+                                                         AuthoredTransform&    authoredOut ) const;
+        void onNodeReparented( SceneGraphNode& node, const AuthoredTransform& authored );
+        /// The node's default local values, or its pending local values when no baseline holds them
+        [[nodiscard]] TransformValues simulationDefaultTransform( const SceneGraphNode& node ) const;
+        [[nodiscard]] AuthoredTransform authoredTransform( const SceneGraphNode& node ) const;
+        void rebaseSimulationSceneDefault( SceneDefaultsField field );
+#pragma endregion
+
         /// Contains all game related info for the scene (wind speed, visibility ranges, etc)
         PROPERTY_R(SceneState_uptr, state);
         PROPERTY_RW(bool, dayNightCycleEnabled, true);
@@ -318,6 +388,7 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] LightingFrame lightingFrame() const noexcept;
         PROPERTY_R(LightPool_uptr, lightPool);
         PROPERTY_R(DecalPool_uptr, decalPool);
+        PROPERTY_R(vector<HeatHaze::Volume>, heatHazeVolumes);
         PROPERTY_R(SceneInput_uptr, input);
         PROPERTY_R(SceneEnvironmentProbePool_uptr, envProbePool);
         /// Play-mode grab, drag, poke and spawn tool (editor builds)
@@ -342,12 +413,17 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] virtual bool frameStarted();
         [[nodiscard]] virtual bool frameEnded();
 
+        virtual void onSimulationBegin();
+        /// Runs before the engine's own reset steps, which win. False when the scene could not restore its state
+        [[nodiscard]] virtual bool onSimulationReset();
+
         /// Returns the first available action ID
         [[nodiscard]] virtual U16 registerInputActions();
 
         void       onNodeAdd(SceneGraphNode* node, bool reparented);
         void       onNodeMoved(const SceneGraphNode& node);
         void       onNodeSpatialChange(const SceneGraphNode& node);
+        void       onNodeRemoved( SceneGraphNode* node );
         void       onNodeDestroy(SceneGraphNode* node);
         /// Runs on the thread destroying the node, before its components and children are destroyed
         virtual void onNodeDestroyInternal(SceneGraphNode& node);
@@ -363,13 +439,14 @@ class Scene : public Resource, public PlatformContextComponent {
 #pragma region Save Load
         [[nodiscard]] virtual bool save(ByteBuffer& outputBuffer) const;
         [[nodiscard]] virtual bool load(ByteBuffer& inputBuffer);
+        [[nodiscard]] bool dropSavedTransformEdits(ByteBuffer& bufferInOut) const;
 
         /// Builds every scene XML file in memory. Reads live scene state, so call it on the main thread outside the
         /// scene update; XML::writeSnapshot() can then write the files on any thread.
-        [[nodiscard]] virtual bool saveXML(XML::SaveSnapshot& snapshotOut) const;
+        [[nodiscard]] virtual bool saveXML(const Str<256>& sceneName, XML::SaveSnapshot& snapshotOut) const;
 
         [[nodiscard]]         bool saveNodeToXML(const SceneGraphNode* node) const;
-        [[nodiscard]]         bool loadNodeFromXML(SceneGraphNode* node) const;
+        [[nodiscard]] NodeLoadResult loadNodeFromXML( SceneGraphNode* node, bool rebaseDefault );
         [[nodiscard]] virtual bool loadXML();
 
         [[nodiscard]] virtual bool load();
@@ -386,7 +463,6 @@ class Scene : public Resource, public PlatformContextComponent {
         /// Editor rules in the editor's edit mode, gameplay rules otherwise
         [[nodiscard]] PickQuery selectionQuery() const;
         void clearHoverTarget(PlayerIndex idx);
-        void toggleFlashlight(PlayerIndex idx);
 
         void addPlayerInternal(bool queue);
         void removePlayerInternal(PlayerIndex idx);
@@ -395,7 +471,7 @@ class Scene : public Resource, public PlatformContextComponent {
         void currentPlayerPass( PlayerIndex idx);
 
         [[nodiscard]] U8          getSceneIndexForPlayer(PlayerIndex idx) const;
-        [[nodiscard]] Player*     getPlayerForIndex(PlayerIndex idx) const;
+        [[nodiscard]] Player*     getPlayerForIndex(PlayerIndex idx) const; ///< nullptr if that player left
         [[nodiscard]] PlayerIndex getPlayerIndexForDevice(Input::InputDeviceType deviceType, U32 deviceIndex) const;
 #pragma endregion
 
@@ -414,17 +490,25 @@ class Scene : public Resource, public PlatformContextComponent {
 
     private:
         void processInternalTimers( U64 appDeltaUS, U64 gameDeltaUS, vector<TimerStruct>& timers );
-        [[nodiscard]] Camera* cameraForInput(PlayerIndex idx) const;
         /// Returns true if the camera was moved/rotated/etc
         bool updateCameraControls(PlayerIndex idx) const;
         void updateSelectionData(PlayerIndex idx, DragSelectData& data);
-        void queueDirtyNodeEvent(const SceneGraphNode& node, U8 eventMask, bool destroyed);
+        void queueDirtyNodeEvent(const SceneGraphNode& node, U8 eventMask);
         void flushDirtySceneData();
         void resetWaterBodySlots();
+        void rebuildWaterBodySlots();
         void removeWaterBodySlot(I64 guid);
         void upsertWaterBodySlot(const SceneGraphNode& node);
-        [[nodiscard]] bool checkCameraUnderwater(PlayerIndex idx) const;
+        [[nodiscard]] bool waterBodiesSettled(); ///< True once, when changed water has come to rest
+        void flushVegetation();
         [[nodiscard]] bool checkCameraUnderwater(const Camera& camera) const noexcept;
+        void               applySimulationReset();
+        [[nodiscard]] ResourceDescriptor<Sky> makeSkyDescriptor( const SceneGraphNode& parentNode, const Str<64>& nodeName ) const;
+        size_t             restoreSimulationTransforms();
+        void               updateDayNight( U64 gameDeltaTimeUS );
+        [[nodiscard]] bool authoredWorldTransform( const SceneGraphNode*                node,
+                                                   TransformValues AuthoredTransform::* source,
+                                                   TransformValues&                     worldOut ) const;
 
     protected:
         Project&         _parent;
@@ -442,14 +526,18 @@ class Scene : public Resource, public PlatformContextComponent {
         std::array<Selections,      Config::MAX_LOCAL_PLAYER_COUNT> _tempSelection;
         std::array<I64,             Config::MAX_LOCAL_PLAYER_COUNT> _currentHoverTarget;
         std::array<DragSelectData,  Config::MAX_LOCAL_PLAYER_COUNT> _dragSelectData;
-        std::array<SceneGraphNode*, Config::MAX_LOCAL_PLAYER_COUNT> _flashLight;
-        std::array<U32,             Config::MAX_LOCAL_PLAYER_COUNT> _cameraUpdateListeners;
+        /// One bit per player slot that a queued add has claimed but the project manager has not filled yet
+        U8 _reservedPlayerSlots = 0u;
+        static_assert( Config::MAX_LOCAL_PLAYER_COUNT <= 8u, "_reservedPlayerSlots holds one bit per local player" );
 
     private:
+        std::string _icon;
+
         SharedMutex          _tasksMutex;
         vector<Task*>        _tasks;
         vector<PickHit> _rectPickHits;
         vector<SceneGraphNode*> _rectPickNodes;
+        SimulationBaseline      _simulationBaseline;
 
         vector<TimerStruct> _taskTimers;
         vector<TimerStruct> _guiTimers;
@@ -459,7 +547,6 @@ class Scene : public Resource, public PlatformContextComponent {
             I64 _guid = -1;
             U8 _eventMask = 0u;
             U8 _dirtyMask = 0u;
-            bool _destroyed = false;
         };
 
         Mutex _dirtyNodeEventLock;
@@ -473,8 +560,13 @@ class Scene : public Resource, public PlatformContextComponent {
         int2 _cameraLookCursorRestorePos{};
         U32 _cameraLookWindowID = 0u;
         CameraLookLock _cameraLookLock;
+        std::array<WaterBodyData, GLOBAL_WATER_BODIES_COUNT> _lastWaterBodies{};
+        U32 _waterSettleTicks = 0u; ///< Ticks until changed water counts as resting
         bool _waterBodiesDirty = true;
         bool _vegetationFinalizeDirty = true;
+        bool                                                              _simulationResetPending  = false;
+        bool                                                              _simulationBeginPending  = false;
+        U32                                                               _simulationRun           = 0u;
 };
 
 namespace Attorney {
@@ -601,16 +693,20 @@ class SceneLoadSave {
         return scene->load(inputBuffer);
     }
 
+    static bool dropSavedTransformEdits(const Scene& scene, ByteBuffer& bufferInOut) {
+        return scene.dropSavedTransformEdits(bufferInOut);
+    }
+
     static bool saveNodeToXML(Scene* scene, const SceneGraphNode* node) {
         return scene->saveNodeToXML(node);
     }
 
-    static bool loadNodeFromXML(Scene* scene, SceneGraphNode* node) {
-        return scene->loadNodeFromXML(node);
+    static NodeLoadResult loadNodeFromXML(Scene* scene, SceneGraphNode* node, const bool rebaseDefault) {
+        return scene->loadNodeFromXML(node, rebaseDefault);
     }  
     
-    static bool saveXML(const Scene* scene, XML::SaveSnapshot& snapshotOut) {
-        return scene->saveXML(snapshotOut);
+    static bool saveXML(const Scene* scene, const Str<256>& sceneName, XML::SaveSnapshot& snapshotOut) {
+        return scene->saveXML(sceneName, snapshotOut);
     }
 
     friend class Divide::LoadSave;
@@ -621,6 +717,11 @@ class SceneGraph
     static void onNodeAdd(Scene* scene, SceneGraphNode* node, const bool reparented)
     {
         scene->onNodeAdd(node, reparented);
+    }
+
+    static void OnNodeRemoved( Scene* scene, SceneGraphNode* node )
+    {
+        scene->onNodeRemoved( node );
     }
 
     static void onNodeDestroy(Scene* scene, SceneGraphNode* node)

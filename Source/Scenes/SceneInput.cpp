@@ -5,14 +5,10 @@
 #include "Headers/PhysicsPlayTools.h"
 
 #include "Core/Headers/PlatformContext.h"
+#include "Platform/Input/Headers/InputHandler.h"
 
 namespace Divide
 {
-
-    namespace
-    {
-        constexpr bool g_recordInput = true;
-    }
 
     void PressReleaseActionCbks::from( const PressReleaseActions& actions, const InputActionList& actionList )
     {
@@ -116,6 +112,43 @@ namespace Divide
         return _retired.size();
     }
 
+    bool PressReleaseActionCbks::Entry::modifiersHeld( const U16 modifierMask ) const noexcept
+    {
+        for ( const Input::KeyCode modifier : _modifiers )
+        {
+            if ( ( modifierMask & Input::KeyModifierForKey( modifier ) ) == 0u )
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool PressReleaseActionCbks::run( const InputParams& params, const U16 modifierMask, const bool onPress ) const
+    {
+        for ( const Entry& entry : _entries )
+        {
+            if ( !entry.modifiersHeld( modifierMask ) )
+            {
+                continue;
+            }
+
+            const auto& actions = entry._actions[to_base( onPress ? PressReleaseActions::Action::PRESS
+                                                                  : PressReleaseActions::Action::RELEASE )];
+            if ( !actions.empty() )
+            {
+                for ( const auto& action : actions )
+                {
+                    action( params );
+                }
+
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     SceneInput::SceneInput( Scene& parentScene )
         : _parentScene( parentScene )
     {
@@ -128,24 +161,23 @@ namespace Divide
 
     void SceneInput::onSetActive()
     {
+        // Removals that happen while a scene is inactive never reach it
+        PlayerIdMap& idMap = _playerDeviceMap[to_base( Input::InputDeviceType::GAMEPAD )];
+        const U32 released = ReleaseClosedGamepads( idMap, _parentScene.context().input().gamepads() );
+        for ( U8 player = 0u; player < Config::MAX_LOCAL_PLAYER_COUNT; ++player )
+        {
+            if ( (released & toBit( player )) != 0u )
+            {
+                _parentScene.state()->playerState( player ).resetMoveDirections();
+            }
+        }
+
         processInput(true);
     }
 
     void SceneInput::onRemoveActive()
     {
         processInput(false);
-    }
-
-    void SceneInput::onPlayerAdd( const U8 index )
-    {
-        _keyLog[index]._entries.clear();
-        _mouseBtnLog[index]._entries.clear();
-    }
-
-    void SceneInput::onPlayerRemove( const U8 index )
-    {
-        _keyLog[index]._entries.clear();
-        _mouseBtnLog[index]._entries.clear();
     }
 
     PlayerIndex SceneInput::getPlayerIndexForDevice( const Input::InputDeviceType deviceType, const U32 deviceIndex ) const
@@ -169,6 +201,7 @@ namespace Divide
 
     bool SceneInput::handleCallbacks( const PressReleaseActionCbks* cbks,
                                       const InputParams& params,
+                                      const U16 modifierMask,
                                       const bool onPress )
     {
         if ( cbks == nullptr )
@@ -182,58 +215,19 @@ namespace Divide
             _bindingCache.endDispatch();
         };
 
-        for ( const PressReleaseActionCbks::Entry& entry : cbks->_entries )
-        {
-            //Check modifiers
-            for ( const Input::KeyCode modifier : entry._modifiers )
-            {
-                if ( GetKeyState( params._deviceIndex, modifier ) != Input::InputState::PRESSED )
-                {
-                    goto next;
-                }
-            }
-
-            {
-                const auto& actions = entry._actions[to_base( onPress ? PressReleaseActions::Action::PRESS
-                                                                      : PressReleaseActions::Action::RELEASE )];
-                if ( !actions.empty() )
-                {
-                    for ( const auto& action : actions )
-                    {
-                        action( params );
-                    }
-
-                    return true;
-                }
-            }
-
-        next:
-            NOP();
-        }
-
-        return false;
+        return cbks->run( params, modifierMask, onPress );
     }
 
     bool SceneInput::onKeyInternal( Input::KeyEvent& argInOut)
     {
         onInputEvent(argInOut);
 
-        if ( g_recordInput )
-        {
-            _keyLog[getPlayerIndexForDevice( argInOut._deviceType, argInOut._deviceIndex )]._entries.push_back(
-                KeyLogState{
-                    argInOut._key,
-                    argInOut._state
-                }
-            );
-        }
-
         InputParams params(argInOut._deviceType,
                            argInOut._deviceIndex,
                            to_base(argInOut._key));
         params._modMask = argInOut._modMask;
 
-        return handleCallbacks( getKeyMapping( argInOut._key ), params, argInOut._state == Input::InputState::PRESSED );
+        return handleCallbacks( getKeyMapping( argInOut._key ), params, argInOut._modMask, argInOut._state == Input::InputState::PRESSED );
     }
 
     bool SceneInput::onMouseMovedInternal( Input::MouseMoveEvent& argInOut)
@@ -294,17 +288,6 @@ namespace Divide
     {
         onInputEvent(argInOut);
 
-        if ( g_recordInput )
-        {
-            _mouseBtnLog[getPlayerIndexForDevice( argInOut._deviceType, argInOut._deviceIndex )]._entries.push_back(
-                MouseLogState{
-                    ._position = {argInOut.state().X.abs, argInOut.state().Y.abs},
-                    ._button = argInOut.button(),
-                    ._state = argInOut.pressedState()
-                }
-            );
-        }
-
         InputParams params(argInOut._deviceType,
                            argInOut._deviceIndex,
                            to_base(argInOut.button()));
@@ -315,17 +298,18 @@ namespace Divide
             argInOut.state().Y.abs
         };
 
-        return handleCallbacks( getMouseMapping( argInOut.button() ), params, argInOut.pressedState() == Input::InputState::PRESSED );
+        return handleCallbacks( getMouseMapping( argInOut.button() ), params, argInOut.modMask(), argInOut.pressedState() == Input::InputState::PRESSED );
     }
 
     bool SceneInput::onJoystickButtonInternal(Input::JoystickEvent& argInOut)
     {
         onInputEvent(argInOut);
 
-        const Input::Joystick joy = static_cast<Input::Joystick>(argInOut._deviceIndex);
+        const Input::Joystick joy = argInOut._joystick;
 
         return handleCallbacks( getJoystickMapping( joy, argInOut._type, argInOut._elementIndex ),
                                 InputParams( argInOut._deviceType, argInOut._deviceIndex, argInOut._elementIndex ),
+                                Input::CurrentKeyModifierMask(),
                                 argInOut._state == Input::InputState::PRESSED );
     }
 
@@ -333,7 +317,7 @@ namespace Divide
     {
         onInputEvent(argInOut);
 
-        const Input::Joystick joy = static_cast<Input::Joystick>(argInOut._deviceIndex);
+        const Input::Joystick joy = argInOut._joystick;
 
         InputParams params(argInOut._deviceType,
                            argInOut._deviceIndex,
@@ -342,28 +326,28 @@ namespace Divide
         params._signedData[0] = argInOut._axisMovement[0]; // value
         params._signedData[1] = argInOut._axisMovement[1]; // deadzone
 
-        return handleCallbacks( getJoystickMapping( joy, argInOut._type, argInOut._elementIndex ), params, true );
+        return handleCallbacks( getJoystickMapping( joy, argInOut._type, argInOut._elementIndex ), params, Input::CurrentKeyModifierMask(), true );
     }
 
     bool SceneInput::onJoystickPovMovedInternal(Input::JoystickEvent& argInOut)
     {
         onInputEvent(argInOut);
 
-        const Input::Joystick joy = static_cast<Input::Joystick>(argInOut._deviceIndex);
+        const Input::Joystick joy = argInOut._joystick;
 
         InputParams params(argInOut._deviceType,
                            argInOut._deviceIndex,
                            argInOut._elementIndex);
         params._povMask = argInOut._povMask;
 
-        return handleCallbacks( getJoystickMapping( joy, argInOut._type, argInOut._elementIndex ), params, true );
+        return handleCallbacks( getJoystickMapping( joy, argInOut._type, argInOut._elementIndex ), params, Input::CurrentKeyModifierMask(), true );
     }
 
     bool SceneInput::onJoystickBallMovedInternal( Input::JoystickEvent& argInOut )
     {
         onInputEvent(argInOut);
 
-        const Input::Joystick joy = static_cast<Input::Joystick>(argInOut._deviceIndex);
+        const Input::Joystick joy = argInOut._joystick;
 
         InputParams params(argInOut._deviceType,
                            argInOut._deviceIndex,
@@ -371,7 +355,7 @@ namespace Divide
         params._signedData[0] = argInOut._ballRelMovement[0]; //xRel
         params._signedData[1] = argInOut._ballRelMovement[1]; //yRel
 
-        return handleCallbacks( getJoystickMapping( joy, argInOut._type, argInOut._elementIndex ), params, true );
+        return handleCallbacks( getJoystickMapping( joy, argInOut._type, argInOut._elementIndex ), params, Input::CurrentKeyModifierMask(), true );
     }
 
     bool SceneInput::onJoystickRemapInternal( Input::JoystickEvent& argInOut )
@@ -383,25 +367,47 @@ namespace Divide
     bool SceneInput::onTextInputInternal( Input::TextInputEvent& argInOut )
     {
         onInputEvent(argInOut);
-
-        if ( g_recordInput )
-        {
-           NOP();
-        }
-
         return false;
     }
 
     bool SceneInput::onTextEditInternal( Input::TextEditEvent& argInOut )
     {
         onInputEvent(argInOut);
+        return false;
+    }
 
-        if (g_recordInput)
+    bool SceneInput::AssignDeviceToPlayer( PlayerIdMap& idMap, const U32 deviceIndex ) noexcept
+    {
+        // Every input event asks for an entry, so a device that already has one must not take another player's
+        if ( std::ranges::find( idMap, deviceIndex ) != std::end( idMap ) )
         {
-            NOP();
+            return false;
         }
 
-        return false;
+        const auto freeEntry = std::ranges::find( idMap, Input::InputEvent::INVALID_DEVICE_INDEX );
+        if ( freeEntry == std::end( idMap ) )
+        {
+            return false;
+        }
+
+        *freeEntry = deviceIndex;
+        return true;
+    }
+
+    U32 SceneInput::ReleaseClosedGamepads( PlayerIdMap& idMap, const Input::GamepadSlots& gamepads ) noexcept
+    {
+        U32 released = 0u;
+        for ( U8 player = 0u; player < Config::MAX_LOCAL_PLAYER_COUNT; ++player )
+        {
+            U32& device = idMap[player];
+            if ( device != Input::InputEvent::INVALID_DEVICE_INDEX && gamepads.find( device ) == Input::Joystick::COUNT )
+            {
+                device = Input::InputEvent::INVALID_DEVICE_INDEX;
+                released |= toBit( player );
+            }
+        }
+
+        return released;
     }
 
     bool SceneInput::onDeviceAddOrRemoveInternal(Input::InputEvent& argInOut)
@@ -415,14 +421,7 @@ namespace Divide
 
         if ( force || argInOut._eventType == Input::InputEventType::DEVICE_ADDED)
         {
-            for (U8 playerIdx = 0u; playerIdx < Config::MAX_LOCAL_PLAYER_COUNT; ++playerIdx)
-            {
-                if (idMap[playerIdx] == Input::InputEvent::INVALID_DEVICE_INDEX)
-                {
-                    idMap[playerIdx] = argInOut._deviceIndex;
-                    return true;
-                }
-            }
+            return AssignDeviceToPlayer( idMap, argInOut._deviceIndex );
         }
         else if (argInOut._eventType == Input::InputEventType::DEVICE_REMOVED)
         {
@@ -431,6 +430,8 @@ namespace Divide
                 if (idMap[playerIdx] == argInOut._deviceIndex )
                 {
                     idMap[playerIdx] = Input::InputEvent::INVALID_DEVICE_INDEX;
+                    // Its sticks can no longer report that they were let go
+                    _parentScene.state()->playerState( playerIdx ).resetMoveDirections();
                     return true;
                 }
             }

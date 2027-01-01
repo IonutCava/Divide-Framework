@@ -185,17 +185,30 @@ void PlatformContext::onThreadCreated(const TaskPoolType poolType, const size_t 
     }
 }
 
-ErrorCode PlatformContext::Network::init(const std::string_view serverIPAddress)
+ErrorCode PlatformContext::Network::init(const std::string_view serverIPAddress, const bool allowRemoteConnections)
 {
     _client = std::make_unique<Networking::Client>();
 
     if (Networking::IsLocalHostAddress(serverIPAddress) || !client().connect(serverIPAddress, Networking::NetworkingPort))
     {
-        _server = std::make_unique<Networking::Server>(Networking::NetworkingPort);
+        _server = std::make_unique<Networking::Server>(Networking::NetworkingPort,
+                                                       allowRemoteConnections ? Networking::ListenScope::ALL_INTERFACES
+                                                                              : Networking::ListenScope::LOOPBACK);
         if (!_server->start())
         {
-            _client.reset();
-            return ErrorCode::NETWORK_SERVER_START_ERROR;
+            const string reason = _server->startError();
+            _server.reset();
+
+            if (allowRemoteConnections)
+            {
+                Console::errorfn(LOCALE_STR("SERVER_CANNOT_HOST"), Networking::NetworkingPort, reason);
+                _client.reset();
+                return ErrorCode::NETWORK_SERVER_START_ERROR;
+            }
+
+            // Nobody else was going to join. The client stays unconnected, because whatever has the port is not this game
+            Console::warnfn(LOCALE_STR("SERVER_NOT_STARTED"), Networking::NetworkingPort, reason);
+            return ErrorCode::NO_ERR;
         }
 
         if (!client().connect(Networking::LocalHostAddress, Networking::NetworkingPort))
@@ -207,6 +220,18 @@ ErrorCode PlatformContext::Network::init(const std::string_view serverIPAddress)
     }
 
     return ErrorCode::NO_ERR;
+}
+
+void PlatformContext::Network::onChangeScene(const ResourcePath& sceneFolder, const U64 sceneID)
+{
+    if (_client != nullptr)
+    {
+        _client->sceneFolder(sceneFolder, sceneID);
+    }
+    if (_server != nullptr)
+    {
+        _server->sceneFolder(sceneFolder, sceneID);
+    }
 }
 
 void PlatformContext::Network::close()
@@ -224,7 +249,7 @@ void PlatformContext::Network::update()
 
     if ( _server != nullptr ) 
     {
-        _server->update(SIZE_MAX, false);
+        _server->update();
     }
 }
 

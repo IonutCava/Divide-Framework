@@ -39,14 +39,17 @@ struct ImGuiWindow;
 
 namespace Divide {
 
+    enum class SimulationState : U8;
+
     class SceneViewWindow final : public NodePreviewWindow {
     public:
-        static constexpr const char* WINDOW_NAME = "Scene View ###AnimatedTitlePlayState";
-
         SceneViewWindow(Editor& parent, const Descriptor& descriptor);
 
         [[nodiscard]] static RenderTargetID GameViewRenderTarget() noexcept;
         void drawInternal() override;
+
+        /// 0 moves, 1 rotates and 2 scales nodes. A negative tool only selects them
+        void selectTool( I32 tool );
 
     private:
         enum class Section : U8
@@ -56,12 +59,16 @@ namespace Divide {
             COUNT
         };
 
-        void drawSimulationToolbar( bool play );
+        void drawSimulationToolbar( SimulationState simulationState );
         void drawTransformToolbar( bool play );
-        void drawViewportStateBorder( bool play ) const;
+        void drawViewportStateBorder( SimulationState simulationState ) const;
+        void drawResetDialog();
+        void drawCameraSpeed() const;
 
         std::array<F32, to_base( Section::COUNT )> _sectionWidths{};
+        I64  _resetSceneGUID{ -1 }; ///< A scene change cancels a pending Reset
         F32 _transformToolbarHeight{ 0.f };
+        bool _resetConfirmRequested{ false };
     };
 } //namespace Divide
 

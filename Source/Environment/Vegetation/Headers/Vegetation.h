@@ -37,6 +37,7 @@
 #include "Utility/Headers/ImageTools.h"
 #include "Graphs/Headers/SceneNode.h"
 #include "Environment/Terrain/Headers/Terrain.h"
+#include "Physics/Headers/ManualCollider.h"
 #include "Platform/Video/Headers/RenderStagePass.h"
 #include "Rendering/Camera/Headers/CameraTrail.h"
 
@@ -86,6 +87,16 @@ struct VegetationData
     float4 _data = { 1.0f, 1.0f, 1.0f, 0.0f };
 };
 
+struct WaterBodyData;
+class RigidBodyComponent;
+
+[[nodiscard]] std::optional<ManualCollider> BuildTrunkCollider( const VegetationData& placement, float2 dimensions ) noexcept;
+/// Index of the collider whose surface is closest to the point, empty without colliders
+[[nodiscard]] std::optional<size_t> NearestTrunk( std::span<const ManualCollider> trunks, const float3& point ) noexcept;
+/// Gives the body every trunk that does not stand in water. The body only changes when that set of trunks does.
+void UpdateTrunkColliders( RigidBodyComponent& body, std::span<const ManualCollider> trunks,
+                           std::span<const WaterBodyData> waterBodies );
+
 [[nodiscard]] inline BufferRange<> VegetationBufferRange( const U32 chunkIndex, const U32 chunkCapacity, const U32 instanceCount ) noexcept
 {
     DIVIDE_ASSERT( instanceCount <= chunkCapacity );
@@ -114,6 +125,16 @@ struct VegetationData
         height = std::max( height, (modelRotation * corner).y );
     }
     return height;
+}
+
+/// Smallest tree height the shaders are given, as a fraction of the cull radius.
+constexpr F32 MIN_VEGETATION_TREE_HEIGHT_RATIO = 1e-3f;
+
+/// Height tree.glsl is given for a tree mesh. The shader divides by it, so a mesh with nothing above its root, which is
+/// broken content, gets a sliver of its cull radius instead and still draws.
+[[nodiscard]] inline F32 VegetationTreeShaderHeight( const F32 height, const F32 cullRadius ) noexcept
+{
+    return std::max( height, cullRadius * MIN_VEGETATION_TREE_HEIGHT_RATIO );
 }
 
 /// Orientation of a placed tree: the mesh's authored rotation, then a spin about world up. Trees stand upright whatever
@@ -180,14 +201,22 @@ inline void VegetationGrassCameraPushWeights( const CameraTrail& trail,
     return float4{ (minEye + maxEye) * 0.5f, (maxEye - minEye).length() * 0.5f + std::max( pushRadius, 0.f ) };
 }
 
-/// Reach of a grass instance from its origin: the blades with their wind sway, camera push and view displacement
+/// How far the wind and the view lean move a grass vertex, as a fraction of its distance from the root:
+/// GRASS_BEND_REACH( GRASS_SWAY_MAX_TURN( wind length ) ) in common/vegetationWind.cmn. Keep in sync with that file.
+[[nodiscard]] inline F32 VegetationGrassSwayFactor( const F32 windX, const F32 windZ ) noexcept
+{
+    const F32 turn = 2.f * 0.075f * (0.6f + 0.5f + 0.6f + 0.15f) * std::hypot( windX, windZ ) + 1.f;
+    return 2.f * std::numbers::sqrt2_v<F32> * std::sin( 0.5f * std::min( turn, std::numbers::pi_v<F32> ) );
+}
+
+/// Reach of a grass instance from its origin: the blades bent by the wind, the view lean and the camera push
 /// (grass.glsl), and the sphere the cull shader tests half a blade above the origin.
 [[nodiscard]] inline F32 VegetationGrassReach( const float4& grassExtents, const F32 scale, const F32 windX, const F32 windZ, const F32 cameraPushFactor = 0.f ) noexcept
 {
     const F32 absScale = std::abs( scale );
     const F32 blade = grassExtents.w * absScale + 0.25f * std::max( 1.f, std::abs( absScale - 1.f ) );
-    const F32 sway = 0.075f * (3.f * std::abs( windX ) + 1.5f * std::abs( windZ ) + 0.128f);
-    return (blade * (1.f + sway) + 0.5f * grassExtents.y * absScale + 0.5f) * (1.f + std::max( cameraPushFactor, 0.f ));
+    // The bends' reach is concave in their turn, so padding for the sway and the push one after the other covers both together
+    return ((blade + 0.5f * grassExtents.y * absScale) * (1.f + VegetationGrassSwayFactor( windX, windZ )) + 0.5f) * (1.f + std::max( cameraPushFactor, 0.f ));
 }
 
 /// Reach of a tree instance from its origin, as the cull shader tests it: the mesh plus TREE_WIND_PADDING.
@@ -372,6 +401,8 @@ struct VegetationWindState
 
 class VegetationInstance;
 
+[[nodiscard]] U8 VegetationDecalLayerMask( bool isTransparent, std::optional<U8> authoredMask ) noexcept;
+
 /// Generates grass and trees on the terrain.
 DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
 {
@@ -389,6 +420,8 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     void flushSceneData( SceneGraphNode* sgn, SceneState& sceneState ) override;
 
     void finalizeInstance(SceneGraphNode* sgn, const SceneState& sceneState);
+    /// Mesh name of the tree whose trunk is closest to a world point, empty for a chunk without trunks
+    [[nodiscard]] std::string_view treeMeshAt( U32 chunkID, const float3& point );
 
     void saveSettingsToXML( const XML::Node& pt ) const;
     void loadSettingsFromXML( const XML::Node& pt );
@@ -442,8 +475,11 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     GrassCameraPushSettings _cameraPush{};
     /// State currently applied to the vegetation materials. Written on the main thread by applyWindAnimation.
     std::atomic_bool _appliedWindAnimation{ true };
+    /// One bit per tree species whose mesh has already been reported as having no height above its root.
+    std::atomic<U8> _flatTreeMeshesReported{ 0u };
     F32 _windBoundsPadding = 0.f;
     float4 _grassExtents = VECTOR4_UNIT;
+    GrassLayerBends _grassLayerBend{};
     Mutex _sceneUpdateLock;
     Mutex _geometryLock;
     Mutex _treeMaterialLock;
@@ -492,6 +528,8 @@ public:
 
     void computeTransforms();
 
+    [[nodiscard]] bool hasTrunkColliders() const noexcept { return !_trunkColliders.empty(); }
+
 private:
     vector<VegetationData> computeTransforms( bool treeData );
 
@@ -501,6 +539,8 @@ protected:
     std::array<VegetationTreeRange, MAX_VEGETATION_TREE_MESHES> _treeRanges{};
     vector<VegetationData> _grassCandidates;
     vector<VegetationData> _treeCandidates;
+    vector<ManualCollider> _trunkColliders; ///< Every trunk, also those under water
+    vector<U8> _trunkMeshes; ///< Tree mesh of each trunk collider
     VegetationInstanceBounds _grassBounds{};
     VegetationChunkDrawState _drawState;
     /// Largest absolute wind components the chunk's node bounds are padded for. Negative until they are first set.

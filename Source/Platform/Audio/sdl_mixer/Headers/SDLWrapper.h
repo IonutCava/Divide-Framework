@@ -49,6 +49,7 @@ public:
 
     void playSound(const Handle<AudioDescriptor> sound) override;
     void preloadSound(const Handle<AudioDescriptor> sound) override;
+    void advanceOfflineMix(U64 durationUS) override;
     void playMusic(const Handle<AudioDescriptor> music) override;
 
     void stopMusic() noexcept override;
@@ -108,6 +109,7 @@ private:
     [[nodiscard]] SoundEntry* acquireSoundEntry(Handle<AudioDescriptor> sound);
     [[nodiscard]] MIX_Audio* loadMusic( Handle<AudioDescriptor> music, AudioDescriptor& descriptor );
     void startMusic( Handle<AudioDescriptor> music, const AudioDescriptor& descriptor, MIX_Audio* audio );
+    void writeOfflineMix();
 
     using MusicMap = hashMap<U32, MusicEntry>;
     using SoundMap = hashMap<U32, SoundEntry>;
@@ -117,10 +119,13 @@ private:
     F32 _soundGain = 1.f;
     MusicMap _musicMap;
     SoundMap _soundMap;
+    vector<F32> _offlineSamples; // Interleaved
+    vector<U32> _offlineTickPresents; // The present that shows each tick
     MIX_Mixer* _musicMixer = nullptr;
     MIX_Mixer* _soundMixer = nullptr;
     MIX_Track* _activeSong = nullptr; 
     std::array<SoundEntry*, MAX_SOUND_BUFFERS> _activeSoundChannels{};
+    SDL_AudioSpec _offlineSpec{}; // Zero unless this run mixes offline
     SDL_PropertiesID _activeSongProperties{0};
     TrackDetails _activeSongDetails{};
 };

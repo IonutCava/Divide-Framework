@@ -4,33 +4,35 @@
 [![macOS arm64](https://img.shields.io/github/actions/workflow/status/IonutCava/Divide-Framework/Master-MacOS-arm64.yml?branch=master&label=macOS%20arm64&logo=github)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-MacOS-arm64.yml)
 [![macOS x64](https://img.shields.io/github/actions/workflow/status/IonutCava/Divide-Framework/Master-MacOS-x86_64.yml?branch=master&label=macOS%20x64&logo=github)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-MacOS-x86_64.yml)
 
-# Divide-Framework [![MIT Licensed](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+# Divide-Framework [![MIT Licensed](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Sponsor](https://img.shields.io/github/sponsors/IonutCava?label=Sponsor&logo=githubsponsors)](https://github.com/sponsors/IonutCava)
 
 Website: [divide-studio.com](https://www.divide-studio.com) · [Media Gallery](https://divide-studio.co.uk/index.php/media-gallery) · [Doxygen](https://www.divide-studio.co.uk/DoxyGen/index.html)
 
-YouTube: [@DivideStudio](https://www.youtube.com/@DivideStudio) · Twitter: [x.com/ionutcava](https://x.com/ionutcava)
+YouTube: [@DivideStudio](https://www.youtube.com/@DivideStudio) · ~~X~~Twitter: [x.com/ionutcava](https://x.com/ionutcava)
 
-ToDo List: [Trello.com/divide-todo](https://trello.com/b/mujYqtxR/divide-todo)
+## Disclaimer
+I now use AI-powered tools to assist with development. Every change goes through a full harness with cross-provider reviews, smoke/functional/unit tests, golden captures, performance and memory-usage gates, etc., before stopping at the human review stage.
+I've been working on this engine for ~15 years or so and was about to abandon it otherwise. I still review all the code going in and work on individual pieces of functionality instead of sloping games and demos, but I know some people dislike that, so please be aware.
 
 ## The How and the Why
-Yup, YAGE. Yet Another Game Engine. A toy engine, mind you, never intended for general release or something people will ever require support with.
-It is something I use to experiment on, learn new things, practice, prototype and eventually, try and ship a game or two with.
+Yup, YAGE. Yet Another Game Engine. A toy engine, mind you, never intended for general release or for anything people will ever need support with.
+It is something I use to experiment, learn new things, practice, prototype, and eventually try to ship a game or two using it.
 
 This code started during my first days in university. The first iteration looked like this: [YouTube link](https://www.youtube.com/watch?v=VWNjdmhz-lM).
 
-Next to no programming experience and it shows in the parts of code that survived since then (all the SceneNode and Resource stuff). Started with a lot of OOP and "Clean Code" with C++98 and currently developed using as much DoD as possible (basic structs and enums, inheritance mostly for interfaces or restrictions {NonCopyable, NonMovable, etc}) but with C++23 for ease of use (constexpr and concepts over templates, threading and filesystem built-in, lambdas over function pointers etc).
+Next to no programming experience, and it shows in the parts of code that have survived since then (all the SceneNode and Resource stuff). Started with a lot of OOP and "Clean Code" with C++98 and currently developed using as much DoD as possible (basic structs and enums, inheritance mostly for interfaces or restrictions {NonCopyable, NonMovable, etc}) but with C++23 for ease of use (constexpr and concepts over templates, threading and filesystem built-in, lambdas over function pointers, etc.).
 
-It got me through learning old-school OpenGL (1.x, 2.x), core GL (3.x, 4.x) and some AZDO techniques (indirect rendering, bindless textures, persistently mapped buffers, etc).
+It got me through learning old-school OpenGL (1.x, 2.x), core GL (3.x, 4.x) and some AZDO techniques (indirect rendering, bindless textures, persistently mapped buffers, etc.).
 Currently using it to learn and experiment with modern rendering APIs (Vulkan 1.4 is the minimum supported Vulkan version; why would I learn about framebuffers, subpasses and renderpasses now? Maybe for mobile, but I don't see myself doing that now, and if I did, I'd learn that as required).
 
 The reasons it's published on GitHub are:
-* so I can store the code somewhere central and keep track of changes.
-* if people do as I do and search for various things (functions, enums, etc) on GitHub, maybe my code can help.
-* if anyone is struggling with solving a problem that I already banged my head against, feel free to get inspired by it.
+* So I can store the code somewhere central and keep track of changes.
+* If people do as I do and search for various things (functions, enums, etc.) on GitHub, maybe my code can help.
+* If anyone is struggling with solving a problem that I already banged my head against, feel free to get inspired by it.
 
 If you plan to use any parts of this code in a commercial product, a couple of things:
 * Are you sure?
-* Please let me know as I'm curious to see where and why and also, I'd highly appreciate it.
+* Please let me know, as I'm curious to see where and why, and I'd highly appreciate it.
 
 ## Showcase
 
@@ -38,7 +40,7 @@ If you plan to use any parts of this code in a commercial product, a couple of t
 
 | Neon Alley · Real-time lighting *(showcase)* | Canopy · Forest flyover |
 | :---: | :---: |
-| ![Neon Alley power failure](https://divide-studio.co.uk/images/divide_framework/showcase-neon-circuit.gif) | ![Canopy flyover](https://divide-studio.co.uk/images/divide_framework/showcase-canopy-flight.gif) |
+| ![Neon Alley power failure](https://divide-studio.co.uk/images/divide_framework/showcase-neon-circuit-v2b.gif) | ![Canopy flyover](https://divide-studio.co.uk/images/divide_framework/showcase-canopy-flight.gif) |
 | **Jolt rigid bodies & per-object motion blur** | **Clustered normal-mapped decals** |
 | ![Rigid bodies with per-object motion blur](https://divide-studio.co.uk/images/divide_framework/loop-physics-blur.gif) | ![Normal-mapped decals](https://divide-studio.co.uk/images/divide_framework/loop-decals-normals.gif) |
 | **Emissive materials, bloom & SSR** | **Editor · Node preview** |
@@ -48,17 +50,19 @@ If you plan to use any parts of this code in a commercial product, a couple of t
 
 | Neon Alley · Real-time lighting *(showcase)* | Canopy · Terrain & instanced vegetation |
 | :---: | :---: |
-| ![Neon Alley](https://divide-studio.co.uk/images/divide_framework/showcase-neon-alley.webp) | ![Canopy vegetation](https://divide-studio.co.uk/images/divide_framework/showcase-canopy.webp) |
+| ![Neon Alley](https://divide-studio.co.uk/images/divide_framework/showcase-neon-alley-v2b.webp) | ![Canopy vegetation](https://divide-studio.co.uk/images/divide_framework/showcase-canopy.webp) |
 | **Rectangular area light & contact-hardening shadows** | **Global illumination · Sealed room** *(experimental)* |
-| ![Rectangular area light](https://divide-studio.co.uk/images/divide_framework/showcase-light-rectangle.webp) | ![Global illumination sealed room](https://divide-studio.co.uk/images/divide_framework/showcase-gi-sealed-room.webp) |
+| ![Rectangular area light](https://divide-studio.co.uk/images/divide_framework/showcase-light-rectangle.webp) | ![Global illumination sealed room](https://divide-studio.co.uk/images/divide_framework/showcase-gi-sealed-room-v2.webp) |
 | **glTF 2.0 PBR ("A Beautiful Game")** | **TestPBR · Metallic & roughness chart** |
 | ![glTF PBR camera orbit](https://divide-studio.co.uk/images/divide_framework/showcase-camera-orbit.webp) | ![TestPBR materials](https://divide-studio.co.uk/images/divide_framework/showcase-testpbr.webp) |
 | **God rays · Sponza** | **Volumetric lighting · Sponza** |
 | ![God rays Sponza](https://divide-studio.co.uk/images/divide_framework/showcase-god-rays.webp) | ![Volumetric lighting Sponza](https://divide-studio.co.uk/images/divide_framework/showcase-volumetrics.webp) |
+| **Bokeh depth of field · Neon Alley** | **Mirrors, reflection probe & polished floor** |
+| ![Bokeh depth of field](https://divide-studio.co.uk/images/divide_framework/showcase-bokeh.webp) | ![Mirrors, reflection probe and polished floor](https://divide-studio.co.uk/images/divide_framework/showcase-reflections.webp) |
 | **Night sky & detailed moonlight** | **GPU-tessellated terrain wireframe** |
 | ![Moonlight](https://divide-studio.co.uk/images/divide_framework/showcase-moonlight.webp) | ![Terrain tessellated triangles](https://divide-studio.co.uk/images/divide_framework/showcase-triangles.webp) |
 | **Recast/Detour navigation mesh & pathfinding** | **Parallax occlusion mapping** |
-| ![Navigation mesh and route](https://divide-studio.co.uk/images/divide_framework/showcase-navigation.webp) | ![Parallax occlusion mapping](https://divide-studio.co.uk/images/divide_framework/005_parallax_occlusion_mapping.png) |
+| ![Navigation mesh and route](https://divide-studio.co.uk/images/divide_framework/showcase-navigation.webp) | ![Parallax occlusion mapping](https://divide-studio.co.uk/images/divide_framework/showcase-parallax.webp) |
 | **Editor · Divide Dark theme & docking** | **Editor · Divide Light theme** |
 | ![Editor dark theme](https://divide-studio.co.uk/images/divide_framework/showcase-editor-dark.webp) | ![Editor light theme](https://divide-studio.co.uk/images/divide_framework/showcase-editor-light.webp) |
 
@@ -81,7 +85,7 @@ See the [component map](Docs/Architecture/index.md) for source locations, the [g
 * **Particles & animation:** particle emitters/generators and flat-skeleton skeletal animation with sampled clips and joint bounds
 
 ### Simulation, Physics, Scripting, AI & Audio
-* **Physics (Jolt):** rigid bodies, broadphase collision queries, character controller component, and play-mode physics tools (grab, drag, poke, spawn, grenades)
+* **Physics (Jolt):** rigid bodies, broadphase collision queries, character controller component, and play-mode physics tools for scenes that opt in (grab, drag, poke, spawn, grenades)
 * **Scripting (Luau):** project-authorised fixed-step scene scripts, keyframed camera tracks/animators, and PostFX fade bindings
 * **AI & navigation:** Recast/Detour navigation meshes, tiled navmesh caching, crowd simulation, and a GOAP planner
 * **Audio & networking:** spatialized audio via SDL3_mixer (FLAC, Vorbis, FluidSynth) and OpenAL Soft backends; client/server networking over Boost.Asio
@@ -137,14 +141,10 @@ Run `node Tools/Validation/CheckAssetPaths.mjs` after staging changes to check t
   cmake --build --preset windows-msvc-debug-editor --target Divide-Project-Manager
   .\Output\Build\windows-msvc-editor\bin\Debug\Divide-Project-Manager.exe
   ```
-* **Project Manager & `RUN.bat`:**
-  * Building `Divide-Project-Manager` also builds `Divide-Framework` in the same configuration and places it beside the launcher.
-  * `RUN.bat` launches the Release manager from `Output\Build\windows-msvc-editor\bin\Release`, falling back to an existing Debug build. Use `RUN.bat -D` (or `Debug`) for Debug, or `RUN.bat -R` (or `Release`) for Release.
-  * If no suitable executable exists, `RUN.bat` configures `windows-msvc-editor` and builds `Divide-Project-Manager` with the matching build preset (requires a developer command prompt with CMake and Ninja on `PATH`).
-  * The manager includes a button to open the framework workspace in VS Code when detected.
+* From PowerShell, use [`.\BUILD.bat` or `.\RUN.bat`](#project-manager-shortcuts). The build script locates the Visual Studio x64 C++ tools automatically.
 
 ### Linux
-Install the [native packages used by Linux CI](.github/actions/build-tools/linux/action.yml). From the repository root, build and start the Project Manager with GCC (or replace `gcc` with `clang` for Clang presets):
+Install the [native packages used by Linux CI](.github/actions/build-tools/linux/action.yml). Run `./RUN.sh` from the repository root or build and start the Project Manager manually with GCC (or replace `gcc` with `clang` for Clang presets):
 
 ```sh
 cmake --preset linux-gcc-editor
@@ -153,13 +153,33 @@ cmake --build --preset linux-gcc-debug-editor --target Divide-Project-Manager
 ```
 
 ### macOS
-Install the Xcode Command Line Tools and the Homebrew prerequisites used by macOS CI (`nasm`, `autoconf`, `autoconf-archive`, `automake`, `libtool`, `bison` with `brew link --force bison`; see [build setup](.github/actions/build-setup/macos/action.yml) and [CMake build](.github/actions/cmake-build/macos/action.yml)). Run these commands from the repository root on Apple Silicon; on Intel Macs, replace `arm64` with `x86_64` in all three commands:
+Install the Xcode Command Line Tools and the Homebrew prerequisites used by macOS CI (`nasm`, `autoconf`, `autoconf-archive`, `automake`, `libtool`, `bison` with `brew link --force bison`; see [build setup](.github/actions/build-setup/macos/action.yml) and [CMake build](.github/actions/cmake-build/macos/action.yml)). Run `./RUN.sh` from the repository root on either architecture. For a manual build on Apple Silicon, use the commands below. On Intel Macs, replace `arm64` with `x86_64` in all three commands:
 
 ```sh
 cmake --preset macos-clang-arm64-editor
 cmake --build --preset macos-clang-arm64-debug-editor --target Divide-Project-Manager
 ./Output/Build/macos-clang-arm64-editor/bin/Debug/Divide-Project-Manager
 ```
+
+### Project Manager shortcuts
+
+| Action | Windows (PowerShell) | Linux and macOS |
+|---|---|---|
+| Build or update the Release editor and Project Manager | [`.\BUILD.bat`](BUILD.bat) | [`./BUILD.sh`](BUILD.sh) |
+| Launch the Project Manager | [`.\RUN.bat`](RUN.bat) | [`./RUN.sh`](RUN.sh) |
+
+Install the prerequisites above first. BUILD uses MSVC on Windows, GCC on Linux
+and the current architecture's Clang preset on macOS. It configures the build
+directory when needed, builds the requested configuration and prints the output
+directory without launching anything. Run BUILD again after source changes.
+Building `Divide-Project-Manager` also builds `Divide-Framework` in the same
+configuration and places it beside the launcher.
+
+RUN reuses a matching Project Manager and engine. With no option, `-R` or
+`Release`, it prefers Release and falls back to an existing Debug pair. Linux
+checks GCC then Clang for each configuration. If no suitable pair exists, RUN
+calls BUILD first. Both commands accept `-D` or `Debug` to require Debug, and
+`--help` for usage.
 
 ### Running unit tests
 Internal Catch2 unit tests (`BUILD_TESTING_INTERNAL`) are enabled by default. Building `--target Divide-Project-Manager` alone does not build the test executables, so build `Divide-Test-Platform` and `Divide-Test-Engine` (or build the default target without `--target`) before running the matching test preset from the repository root:
@@ -184,9 +204,28 @@ CMake generates a Doxyfile in the build directory from [Tools/Doxygen/Doxyfile.i
 
 ## Selecting a project and scene
 
-In the Project Manager, select a project in the left column, choose a scene tile on the right, select **Editor** or **Game**, then click **Launch**. The project list scrolls independently; **Duplicate** and **Delete** below it require a selection, and the default project cannot be deleted. **Open VS Code** opens the framework workspace without launching a scene; when VS Code is not detected, the disabled button explains why in its tooltip.
+The Project Manager starts with the editor's saved theme and UI scale. Use the sun,
+moon or monitor in the title bar to select Light, Dark or System. The choice is
+saved for both programs. System follows changes to the OS appearance.
+
+Select a project, choose a scene tile, select **Editor** or **Game**, then click **Launch**. In a narrow window, switch between **Projects** and **Scenes** with the button below the toolbar.
+
+The project list scrolls independently. **Duplicate** and **Delete** below it
+require a selection, and the default project cannot be deleted.
+
+The workspace button opens the checkout in VS Code when available. Otherwise it
+uses the first detected editor or the system file manager. Use the arrow beside it to
+rescan supported editors and choose one, or select **Open Folder**. If a supported editor
+is missing, add its executable to your `PATH` and restart the Project Manager.
 
 Bundled projects under `Projects/` include `Default`, `Feature Tests`, `Games` (e.g. `WarScene`), and `Rendering Experiments` (e.g. `TestPBR`, `TestGLTF`, `TestDecals`, `TestOIT`, `LocalEmitters`).
+
+To change a launcher image, set `<Icon>icon.png</Icon>` inside `<config>` in the
+[project configuration](Projects/Games/config.xml). The path is relative to the project folder.
+For a scene, put `<Icon>preview.jpg</Icon>` alongside `<assets>` in its
+[scene XML](Projects/Games/Scenes/WarScene.xml). The path is relative to the matching
+[scene folder](Projects/Games/Scenes/WarScene/). Use a transparent PNG for a project
+and a small landscape screenshot for a scene. Reopen the launcher to see changes.
 
 To bypass the launcher, run the built engine from the repository root with explicit startup flags. For example, with the Windows Debug editor preset:
 
@@ -247,6 +286,7 @@ Vendored library revisions, licenses, overlay port patches, and legacy asset pro
 * **Jolt Physics:** https://github.com/jrouwe/JoltPhysics
 * **Luau:** https://luau.org
 * **Recast & Detour (RecastNavigation):** https://github.com/recastnavigation/recastnavigation
+* **LZ4** (navigation tile cache compression): https://github.com/lz4/lz4
 * **cppGOAP** (Prylis Inc.): https://github.com/cpowell/cppGOAP
 * **CurlNoise:** https://github.com/rajabala/CurlNoise
 * **Tileable Volume Noise:** https://github.com/sebh/TileableVolumeNoise
@@ -256,7 +296,6 @@ Vendored library revisions, licenses, overlay port patches, and legacy asset pro
 * **ImGuizmo:** https://github.com/CedricGuillemet/ImGuizmo
 * **imgui_club** (`imgui_memory_editor`): https://github.com/ocornut/imgui_club
 * **imgui-node-editor:** https://github.com/thedmd/imgui-node-editor
-* **imguifilesystem** (including **minizip** by Gilles Vollant): https://github.com/Flix01/imgui/tree/imgui_with_addons/addons/imguifilesystem
 * **imguistyleserializer:** https://github.com/Flix01/imgui/tree/imgui_with_addons/addons/imguistyleserializer
 * **IconFontCppHeaders:** https://github.com/juliettef/IconFontCppHeaders
 * **CEGUI:** http://cegui.org.uk

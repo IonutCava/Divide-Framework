@@ -17,6 +17,7 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Time/Headers/ApplicationTimer.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "Editor/Headers/Editor.h"
 
 #include "Platform/Audio/Headers/AudioDescriptor.h"
 #include "Platform/Audio/Headers/SFXDevice.h"
@@ -24,6 +25,7 @@
 
 #include "Dynamics/Entities/Units/Headers/NPC.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Rendering/Camera/Headers/CameraTrack.h"
 #include "Dynamics/Entities/Units/Headers/Player.h"
 #include "Managers/Headers/ProjectManager.h"
 #include "Managers/Headers/RenderPassManager.h"
@@ -38,10 +40,12 @@
 #include "ECS/Components/Headers/BoundsComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
+#include "ECS/Components/Headers/SpotLightComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "ECS/Components/Headers/UnitComponent.h"
 
 #include "Environment/Terrain/Headers/Terrain.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide {
 
@@ -86,7 +90,7 @@ void WarScene::debugDraw(GFX::CommandBuffer& bufferInOut,
         {
             _targetLines = _context.gfx().newIMP("WarScene Target Lines");
             PipelineDescriptor pipelineDescriptor = {};
-            pipelineDescriptor._shaderProgramHandle = _context.gfx().imShaders()->imWorldShaderNoTexture();
+            pipelineDescriptor._shaderProgramHandle = _context.gfx().imShaders()->imOverlayShaderNoTexture();
 
             pipelineDescriptor._stateBlock = _context.gfx().getNoDepthTestBlock();
             _targetLines->setPipelineDescriptor(pipelineDescriptor);
@@ -108,9 +112,17 @@ void WarScene::debugDraw(GFX::CommandBuffer& bufferInOut,
 
 namespace {
     constexpr bool g_enableOldGameLogic = false;
+    constexpr F32 PLAYER_EYE_HEIGHT = 1.82f;
     F32 phi = 0.0f;
     float3 initPos;
     bool initPosSet = false;
+
+    void AimFlashlight( const SceneGraphNode& light, const Camera& camera )
+    {
+        TransformComponent* tComp = light.get<TransformComponent>();
+        tComp->setPosition( camera.snapshot()._eye );
+        tComp->setRotation( camera.snapshot()._orientation.inverse() ); // The camera holds world to view
+    }
 }
 
 namespace{
@@ -168,9 +180,8 @@ void WarScene::updateSceneStateInternal(const U64 deltaTimeUS) {
             if (g_terrain->get<BoundsComponent>()->getBoundingBox().containsPoint(camPos)) {
                 const Terrain& ter = g_terrain->getNode<Terrain>();
 
-                F32 headHeight = state()->playerState(state()->playerPass())._headHeight;
                 camPos -= g_terrain->get<TransformComponent>()->getWorldPosition();
-                playerCamera()->setEye(ter.getVertFromGlobal(camPos.x, camPos.z, true)._position + float3(0.0f, headHeight, 0.0f));
+                playerCamera()->setEye( ter.getVertFromGlobal( camPos.x, camPos.z, true )._position + float3( 0.0f, PLAYER_EYE_HEIGHT, 0.0f ) );
             }
         }
     }
@@ -342,9 +353,82 @@ U16 WarScene::registerInputActions() {
         }
         actionEntry.releaseIDs().insert(actionID);
         _input->addKeyMapping(Input::KeyCode::KC_L, actionEntry);
+        actionID++;
+    }
+    {
+        PressReleaseActions::Entry actionEntry = {};
+        DIVIDE_EXPECTED_CALL( _input->actionList().registerInputAction( actionID, [this]( const InputParams& param )
+        {
+            if constexpr ( Config::Build::ENABLE_EDITOR )
+            {
+                if ( _context.editor().inEditMode() )
+                {
+                    return;
+                }
+            }
+            toggleFlashlight( getPlayerIndexForDevice( param._deviceType, param._deviceIndex ) );
+        } ) );
+
+        actionEntry.releaseIDs().insert( actionID );
+        _input->addKeyMapping( Input::KeyCode::KC_F, actionEntry );
+        _input->addJoystickMapping( Input::Joystick::JOYSTICK_1, Input::JoystickElementType::BUTTON_PRESS, 1u, actionEntry );
+        actionID++;
     }
 
-    return actionID++;
+    return actionID;
+}
+
+void WarScene::toggleFlashlight( const PlayerIndex idx )
+{
+    Player* player = getPlayerForIndex( idx );
+    if ( player == nullptr )
+    {
+        return;
+    }
+
+    Flashlight& flashlight = _flashlights[idx];
+    SceneGraphNode* node = _sceneGraph->findNodeByGUID( flashlight._nodeGUID );
+    if ( node == nullptr )
+    {
+        ResourceDescriptor<TransformNode> descriptor( Util::StringFormat( "Flashlight_{}", idx ) );
+
+        SceneGraphNodeDescriptor lightNodeDescriptor;
+        lightNodeDescriptor._serialize = false;
+        lightNodeDescriptor._nodeHandle = FromHandle( CreateResource( descriptor ) );
+        lightNodeDescriptor._name = descriptor.resourceName().c_str();
+        lightNodeDescriptor._usageContext = NodeUsageContext::NODE_DYNAMIC;
+        lightNodeDescriptor._componentMask = to_base( ComponentType::TRANSFORM ) |
+                                             to_base( ComponentType::BOUNDS ) |
+                                             to_base( ComponentType::NETWORKING ) |
+                                             to_base( ComponentType::SPOT_LIGHT );
+
+        // The player's node takes the light with it when the player leaves or the scene unloads
+        node = player->getBoundNode()->addChildNode( lightNodeDescriptor );
+        node->get<BoundsComponent>()->collisionsEnabled( false );
+        SpotLightComponent* spotLight = node->get<SpotLightComponent>();
+        spotLight->castsShadows( true );
+        spotLight->Light::enabled( false ); // Toggled below
+        spotLight->setDiffuseColour( DefaultColours::WHITE.rgb );
+        flashlight._nodeGUID = node->getGUID();
+
+        Camera* camera = player->camera();
+        AimFlashlight( *node, *camera );
+        // A player that is added again before the old one is gone gets the same camera
+        if ( flashlight._cameraGUID != camera->getGUID() )
+        {
+            flashlight._cameraGUID = camera->getGUID();
+            const U32 listenerID = camera->addUpdateListener( [this, idx]( const Camera& cam )
+            {
+                if ( const SceneGraphNode* light = _sceneGraph->findNodeByGUID( _flashlights[idx]._nodeGUID ) )
+                {
+                    AimFlashlight( *light, cam );
+                }
+            } );
+            DIVIDE_UNUSED( listenerID );
+        }
+    }
+
+    node->get<SpotLightComponent>()->toggleEnabled();
 }
 
 void WarScene::toggleCamera(const InputParams& param) {
@@ -380,20 +464,21 @@ void WarScene::toggleCamera(const InputParams& param) {
 void WarScene::postLoadMainThread() {
     // The DEFAULT camera is shared with the main thread, so it is positioned here rather than in load()
     Camera::GetUtilityCamera(Camera::UtilityCamera::DEFAULT)->setEye(float3(43.13f, 147.09f, -4.41f));
-    Camera::GetUtilityCamera(Camera::UtilityCamera::DEFAULT)->setRotation(-90.0f /*yaw*/, 59.21f /*pitch*/);
+    const quatf orientation = CameraOrientation(-90.0f /*yaw*/, 59.21f /*pitch*/, 0.0f /*roll*/);
+    Camera::GetUtilityCamera(Camera::UtilityCamera::DEFAULT)->setOrientation(orientation);
     Camera::GetUtilityCamera(Camera::UtilityCamera::DEFAULT)->setHorizontalFoV(110);
 
     const vec2<U16> screenResolution = _context.gfx().renderTargetPool().getRenderTarget(RenderTargetNames::SCREEN)->getResolution();
     const Rect<U16> targetRenderViewport = { 0u, 0u, screenResolution.width, screenResolution.height };
 
     GUIButton* btn = _GUI->addButton("Simulate",
-                                     "Simulate",
+                                     LOCALE_TEXT("WAR_BTN_SIMULATE"),
                                      pixelPosition(targetRenderViewport.sizeX - 220, 60),
                                      pixelScale(100, 25));
     btn->setEventCallback(GUIButton::Event::MouseClick, [this](const I64 btnGUID) { startSimulation(btnGUID); });
 
     btn = _GUI->addButton("TerrainMode",
-                          "Terrain Mode Toggle",
+                          LOCALE_TEXT("WAR_BTN_TERRAIN_MODE"),
                           pixelPosition(targetRenderViewport.sizeX - 240, 90),
                           pixelScale(120, 25));
     btn->setEventCallback(GUIButton::Event::MouseClick,
@@ -409,12 +494,12 @@ void WarScene::postLoadMainThread() {
                   pixelPosition(60, 83),
                   Font::DIVIDE_DEFAULT,
                   UColour4(255, 180, 180, 255),
-                  Util::StringFormat("Number of items in Render Bin: {}", 0)));
+                  Util::StringFormat(LOCALE_TEXT("WAR_HUD_RENDER_BIN_COUNT"), 0)));
 
     backDiagnostic(_GUI->addText("camPosition", pixelPosition(60, 103),
                   Font::DIVIDE_DEFAULT,
                   UColour4(180, 255, 180, 255),
-                  Util::StringFormat("Position [ X: {:5.0f} | Y: {:5.0f} | Z: {:5.0f} ] [Pitch: {:5.2f} | Yaw: {:5.2f}]",
+                  Util::StringFormat(LOCALE_TEXT("WAR_HUD_CAMERA_POSITION"),
                   0.0f, 0.0f, 0.0f, 0.0f, 0.0f)));
 
 
@@ -425,7 +510,7 @@ void WarScene::postLoadMainThread() {
                   pixelPosition(60, 123),  // Position
                   Font::DIVIDE_DEFAULT,  // Font
                   UColour4(180, 255, 180, 255),// Colour
-                  Util::StringFormat("Score: A -  {} B - {} [Limit: {}]\nElapsed game time [ {}:{}:{} / {}:{}:{}]",
+                  Util::StringFormat(LOCALE_TEXT("WAR_HUD_SCORE_DISPLAY"),
                                      0, 0, _scoreLimit, 0, 0, 0, _timeLimitMinutes, 0, 0),
                   true));
 
@@ -433,7 +518,7 @@ void WarScene::postLoadMainThread() {
                   pixelPosition(60, 163),  // Position
                   Font::DIVIDE_DEFAULT,  // Font
                   UColour4(255, 180, 180, 255),// Colour
-                  Util::StringFormat("Position [ X: {:5.2f} | Y: {:5.2f} | Z: {:5.2f} ]\nNormal [ X: {:5.2f} | Y: {:5.2f} | Z: {:5.2f} ]\nTangent [ X: {:5.2f} | Y: {:5.2f} | Z: {:5.2f} ]",
+                  Util::StringFormat(LOCALE_TEXT("WAR_HUD_TERRAIN_INFO"),
                                      0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f),
                   true));
 
@@ -444,7 +529,7 @@ void WarScene::postLoadMainThread() {
                   "",
                   true));
 
-    _infoBox = _GUI->addMsgBox("infoBox", "Info", "Blabla");
+    _infoBox = _GUI->addMsgBox("infoBox", LOCALE_TEXT("WAR_INFOBOX_DEFAULT_TITLE"), LOCALE_TEXT("WAR_INFOBOX_DEFAULT_BODY"));
 
     // Add a first person camera
     {
@@ -465,16 +550,21 @@ void WarScene::postLoadMainThread() {
                  Time::SecondsToMicroseconds( 0.25),
                  [this]( [[maybe_unused]] const U64 elapsedTimeUS )
                  {
-                     const Camera& cam = *_scenePlayers.front()->camera();
-                     float3 eyePos = cam.snapshot()._eye;
-                     const float3& euler = cam.euler();
+                     const Camera* cam = playerCamera( _parent.parent().playerSlot( 0u ), true );
+                     if ( cam == nullptr )
+                     {
+                         return;
+                     }
+
+                     float3 eyePos = cam->snapshot()._eye;
+                     const float3 euler = CameraEuler( cam->snapshot()._orientation );
                      static Str<512> line;
      
-                     Util::StringFormatTo(line, "Number of items in Render Bin: {}.",
+                     Util::StringFormatTo(line, LOCALE_TEXT("WAR_HUD_RENDER_BIN_COUNT_UPDATED"),
                                          _context.kernel().renderPassManager()->getLastTotalBinSize(RenderStage::DISPLAY));
                      _GUI->modifyText("RenderBinCount", line.c_str(), false);
      
-                     Util::StringFormatTo(line, "Position [ X: {:5.2f} | Y: {:5.2f} | Z: {:5.2f} ] [Pitch: {:5.2f} | Yaw: {:5.2f}]",
+                     Util::StringFormatTo(line, LOCALE_TEXT("WAR_HUD_CAMERA_POSITION_PRECISE"),
                                                          eyePos.x, eyePos.y, eyePos.z, euler.pitch, euler.yaw);
                      _GUI->modifyText("camPosition", line.c_str(), false); 
          
@@ -502,7 +592,7 @@ void WarScene::postLoadMainThread() {
                          const float3 terPos = mat * terVert._position;
                          const float3& terNorm = terVert._normal;
                          const float3& terTan = terVert._tangent;
-                         Util::StringFormatTo(line, "Position [ X: {:5.2f} | Y: {:5.2f} | Z: {:5.2f} ]\nNormal [ X: {:5.2f} | Y: {:5.2f} | Z: {:5.2f} ]\nTangent [ X: {:5.2f} | Y: {:5.2f} | Z: {:5.2f} ]",
+                         Util::StringFormatTo(line, LOCALE_TEXT("WAR_HUD_TERRAIN_INFO"),
                                                  terPos.x, terPos.y, terPos.z, 
                                                  terNorm.x, terNorm.y, terNorm.z,
                                                  terTan.x, terTan.y, terTan.z);
@@ -545,7 +635,7 @@ void WarScene::postLoadMainThread() {
                     U32 limitTimeMilliseconds = 0;
 
                     static Str<256> line;
-                    Util::StringFormatTo(line, "Score: A -  {} B - {} [Limit: {}]\nElapsed game time [ {}:{}:{} / {}:{}:{}]",
+                    Util::StringFormatTo(line, LOCALE_TEXT("WAR_HUD_SCORE_DISPLAY"),
                                             AI::WarSceneAIProcessor::getScore(0),
                                             AI::WarSceneAIProcessor::getScore(1),
                                             _scoreLimit,
@@ -570,7 +660,7 @@ void WarScene::onSetActive() {
 }
 
 void WarScene::weaponCollision(const RigidBodyComponent& collider) {
-    Console::d_printfn("Weapon touched [ {} ]", collider.parentSGN()->name().c_str());
+    Console::d_printfn(LOCALE_STR("WAR_LOG_WEAPON_TOUCHED"), collider.parentSGN()->name().c_str());
 }
 
 }
