@@ -1009,7 +1009,9 @@ namespace SSE
     FORCE_INLINE __m128 normalizeSIMD(__m128 reg)
     {
         // Not _mm_rsqrt_ps: its error is large enough to make resting objects pulse while they are blended between ticks
-        return _mm_div_ps(reg, _mm_sqrt_ps(_mm_dp_ps(reg, reg, 0xFF)));
+        const __m128 length = _mm_sqrt_ps( _mm_dp_ps( reg, reg, 0xFF ) );
+        const __m128 hasLength = _mm_cmpgt_ps( length, _mm_setzero_ps() );
+        return _mm_div_ps( reg, _mm_blendv_ps( _mm_set1_ps( 1.f ), length, hasLength ) );
     }
 
     template <>

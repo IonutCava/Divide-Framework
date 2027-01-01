@@ -2244,7 +2244,10 @@ namespace Divide
                 {
                     cullFlags |= to_base( CullOptions::CULL_REFLECTION_TREES );
                 }
-                if ( !reflection.includeDynamicObjects )
+                const auto  activeScene     = _parent.parent().projectManager()->activeProject()->getActiveScene();
+                const auto& sceneReflection = activeScene->state()->renderState().reflectionSettings();
+                const auto  reflector       = static_cast<ReflectorType>( params._stagePass._variant );
+                if ( !sceneReflection.includeDynamicObjects( reflection.includeDynamicObjects, reflector ) )
                 {
                     cullFlags |= to_base( CullOptions::CULL_REFLECTION_DYNAMIC_OBJECTS );
                 }

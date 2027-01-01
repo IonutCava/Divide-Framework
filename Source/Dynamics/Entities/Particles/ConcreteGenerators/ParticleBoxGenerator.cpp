@@ -22,7 +22,8 @@ void ParticleBoxGenerator::generate(const ParticleSpawnSampler& sampler,
                 // Tolerance keeps the outermost point when the extent is a multiple of the spacing
                 const F32 lastPoint = std::floor(_halfExtent[axis] / _spacing[axis] + 1e-3f);
                 const F32 point = std::round((position[axis] - _pos[axis]) / _spacing[axis]);
-                position[axis] = _pos[axis] + std::clamp(point, -lastPoint, lastPoint) * _spacing[axis];
+                const F32 snapped = _pos[axis] + std::clamp(point, -lastPoint, lastPoint) * _spacing[axis];
+                position[axis] = std::clamp(snapped, _posMin[axis], _posMax[axis]);
             }
         }
         data._position[i].xyz = position;

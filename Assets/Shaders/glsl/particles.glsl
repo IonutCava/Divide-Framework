@@ -150,7 +150,12 @@ DESCRIPTOR_SET_RESOURCE(PER_PASS, DEPTH) uniform sampler2D texDepth;
 
 float nearFade(in float eyeDistance)
 {
-    return dvd_NearFade.y > 0.f ? smoothstep(dvd_NearFade.x, max(dvd_NearFade.y, dvd_NearFade.x + 1e-4f), eyeDistance) : 1.f;
+    if (dvd_NearFade.y <= 0.f)
+    {
+        return 1.f;
+    }
+    const float fade = Saturate((eyeDistance - dvd_NearFade.x) / max(dvd_NearFade.y - dvd_NearFade.x, 1e-4f));
+    return fade * fade * (3.f - 2.f * fade);
 }
 
 void main()

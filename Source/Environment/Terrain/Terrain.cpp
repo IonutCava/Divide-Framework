@@ -62,7 +62,7 @@ std::string TerrainHeightCacheName( const std::string_view descriptorPath,
     {
         for ( const char character : path )
         {
-            sourceHash = (sourceHash ^ to_U64( to_U8( character ) )) * prime_64_const;
+            sourceHash = (sourceHash ^ static_cast<U8>( character )) * prime_64_const;
         }
         sourceHash = (sourceHash ^ 0u) * prime_64_const;
     };

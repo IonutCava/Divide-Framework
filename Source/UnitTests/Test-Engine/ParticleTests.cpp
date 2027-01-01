@@ -333,20 +333,21 @@ namespace Divide
         source.setBurst(256u, 0u);
         auto box = std::make_shared<ParticleBoxGenerator>();
         box->pos(float3{10.f, 1.f, -2.f});
-        box->halfExtent(float3{1.2f, 0.f, 1.f});
+        box->halfExtent(float3{1.2f, 0.4999f, 1.f});
         box->spacing(float3{0.4f, 0.5f, 0.6f});
         source.addGenerator(box);
         source.emit(FIXED_UPDATE_RATE_US, data);
         REQUIRE(data.aliveCount() == 256u);
 
         // 1.2 m holds three steps of 0.4 m to each side. 1 m holds one of 0.6 m: the second would land outside.
+        // 0.4999 m nearly holds a step of 0.5 m, so that point moves onto the side of the box.
         F32 maxX = 0.f, maxZ = 0.f;
         for (U32 i = 0u; i < data.aliveCount(); ++i)
         {
             const float3 offset = data._position[i].xyz - float3{10.f, 1.f, -2.f};
             CHECK(std::abs(offset.x / 0.4f - std::round(offset.x / 0.4f)) < 1e-3f);
             CHECK(std::abs(offset.z / 0.6f - std::round(offset.z / 0.6f)) < 1e-3f);
-            CHECK(offset.y == 0.f);
+            CHECK(std::abs(offset.y) < 0.49995f);
             maxX = std::max(maxX, std::abs(offset.x));
             maxZ = std::max(maxZ, std::abs(offset.z));
         }
