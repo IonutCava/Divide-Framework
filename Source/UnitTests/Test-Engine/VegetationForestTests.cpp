@@ -295,7 +295,8 @@ namespace Divide
                 { ._position = float2{ -400.f, 64.f }, ._radius = 10.f },
                 { ._position = float2{ 64.f, 9000.f }, ._radius = 10.f }
             } };
-            for ( const F32 texel : BuildCanopyField( SIZE, SIZE, TEXEL_SIZE, crowns ).texels() )
+            const ScalarField canopy = BuildCanopyField( SIZE, SIZE, TEXEL_SIZE, crowns );
+            for ( const F32 texel : canopy.texels() )
             {
                 CHECK( texel == 0.f );
             }
@@ -318,7 +319,8 @@ namespace Divide
     TEST_CASE( "A response to a field the terrain does not have answers one", "[vegetation][placement][forest]" )
     {
         const PlacementResponse shade{ ._fullTo = 0.f, ._zeroAbove = 1.f, ._field = PlacementField::CANOPY };
-        for ( const F32 texel : BuildSuitabilityMap( { &shade, 1u }, PlacementFieldGrids{}, 4u, 4u ).texels() )
+        const ScalarField suitability = BuildSuitabilityMap( { &shade, 1u }, PlacementFieldGrids{}, 4u, 4u );
+        for ( const F32 texel : suitability.texels() )
         {
             CHECK( texel == 1.f );
         }
