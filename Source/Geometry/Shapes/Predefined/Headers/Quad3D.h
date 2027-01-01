@@ -34,6 +34,7 @@
 #define DVD_QUAD_3D_H_
 
 #include "Geometry/Shapes/Headers/Object3D.h"
+#include "Geometry/Shapes/Predefined/Headers/Quad3DGeometry.h"
 
 namespace Divide {
 
@@ -48,9 +49,16 @@ DEFINE_3D_OBJECT_TYPE(Quad3D, SceneNodeType::TYPE_QUAD_3D)
         CORNER_ALL
     };
 
+    /// Local +Z margin that keeps the bounds of a flat quad from collapsing. It grows with the node's scale.
+    static constexpr F32 BOUNDS_DEPTH_MARGIN = 0.0025f;
+
     explicit Quad3D( const ResourceDescriptor<Quad3D>& descriptor );
 
     bool load( PlatformContext& context ) override;
+
+    /// The bounds without their +Z margin, which would lift the top of a large quad well above its rendered surface
+    [[nodiscard]] static BoundingBox ColliderBounds( BoundingBox localBounds ) noexcept;
+    [[nodiscard]] CollisionGeometry collisionGeometry() const override;
 
     float3 getCorner(CornerLocation corner);
 
@@ -62,8 +70,15 @@ DEFINE_3D_OBJECT_TYPE(Quad3D, SceneNodeType::TYPE_QUAD_3D)
     // Remember to invert for 2D mode
     void setDimensions(const float4& rect);
 
+    [[nodiscard]] std::optional<Quad3DGeometry::Edges> edges() const; ///< Only when all corners lie in the quad's own XY plane
+    void edges( const Quad3DGeometry::Edges& edges );
+
+    void saveToXML( const XML::Node& pt ) const override;
+    void loadFromXML( const XML::Node& pt ) override;
+
    protected:
      void recomputeBounds();
+     void registerEditorFields( PlatformContext& context );
 
      const ResourceDescriptor<Quad3D> _descriptor;
 };

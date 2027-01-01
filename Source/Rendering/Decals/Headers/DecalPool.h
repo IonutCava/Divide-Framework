@@ -124,13 +124,12 @@ private:
     /// Only that load touches it until the load finishes.
     struct DefinitionLoad
     {
-        Decals::LayerFiles _files{};
-        /// Every definition the arrays will hold: the loaded ones, then the new ones from _firstNew on
-        vector<Decals::DefinitionAsset> _assets;
-        TextureArrays                  _textureArrays{};
-        size_t                         _firstNew{ 0u };
-        U32                            _droppedLayers{ 0u };
-        bool                           _arraysBuilt{ false };
+        Decals::LayerFiles              _files{};
+        vector<Decals::DefinitionAsset> _assets; ///< The loaded ones, then the new ones from _firstNew on
+        TextureArrays                   _textureArrays{};
+        size_t                          _firstNew{ 0u };
+        U32                             _droppedLayers{ 0u };
+        bool                            _arraysBuilt{ false };
     };
 
     /// Reads the new descriptors, assigns layers to every texture and builds the arrays, named for generation
@@ -147,14 +146,10 @@ private:
     /// Index-aligned with the store's definitions table
     vector<Decals::DefinitionAsset> _definitionAssets;
     TextureArrays _textureArrays{};
-    /// Layers in each of _textureArrays
     std::array<U16, to_base( Decals::TextureArray::COUNT )> _textureArrayLayers{};
-    /// The editor's queued definition names, not yet handed to a load
-    vector<Str<64>> _requestedDefinitions;
-    /// Names the running load adds, so a repeated request is not queued twice
+    vector<Str<64>> _requestedDefinitions; ///< Not yet handed to a load
     vector<Str<64>> _loadingDefinitions;
-    /// Reused by the editor's on-demand load; ~DecalPool waits on the task before destroying it
-    DefinitionLoad _definitionLoad{};
+    DefinitionLoad _definitionLoad{}; ///< ~DecalPool waits for the task that uses it
     /// The task slot can be recycled before the main thread consumes the result.
     std::atomic_bool _definitionLoadFinished{ false };
     SamplerDescriptor _textureSampler{};

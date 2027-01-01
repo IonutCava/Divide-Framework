@@ -10,18 +10,21 @@
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "Physics/Headers/CollisionGeometry.h"
 
 #include "Managers/Headers/ProjectManager.h"
 #include "Managers/Headers/RenderPassManager.h"
 #include "Scenes/Headers/Scene.h"
 
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Rendering/RenderPass/Headers/PlanarReflector.h"
 
 #include "Geometry/Material/Headers/Material.h"
 #include "ECS/Components/Headers/BoundsComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
 #include "ECS/Components/Headers/NavigationComponent.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -30,6 +33,7 @@ namespace Divide
     {
         // how far to offset the clipping planes for reflections in order to avoid artefacts at water/geometry intersections with high wave noise factors
         constexpr F32 g_reflectionPlaneCorrectionHeight = -1.0f;
+        constexpr F32 MAX_SIDE_LENGTH = 100000.f; // In metres
     }
 
     WaterPlane::WaterPlane( const ResourceDescriptor<WaterPlane>& descriptor )
@@ -41,16 +45,14 @@ namespace Divide
         _noiseTile = { 15.0f, 15.0f };
         _noiseFactor = { 0.1f, 0.1f };
         _refractionTint = { 0.f, 0.567f, 0.845f };
-        _waterDistanceFogColour = { 0.9f, 0.9f, 1.f };
+        // The default sky at its horizon, so water that fades out in the distance leaves no line against it
+        _waterDistanceFogColour = { 0.35f, 0.43f, 0.47f };
         _dimensions = { 500u, 500u, 500u };
         // The water doesn't cast shadows, doesn't need ambient occlusion and doesn't have real "depth"
         renderState().addToDrawExclusionMask( RenderStage::SHADOW );
     }
 
-    WaterPlane::~WaterPlane()
-    {
-        Camera::DestroyCamera( _reflectionCam );
-    }
+    WaterPlane::~WaterPlane() = default;
 
     void WaterPlane::onEditorChange( std::string_view ) noexcept
     {
@@ -69,7 +71,7 @@ namespace Divide
 
         setState( ResourceState::RES_LOADING );
 
-        _reflectionCam = Camera::CreateCamera( resourceName() + "_reflectionCam", Camera::Mode::STATIC );
+        _reflector = std::make_unique<PlanarReflector>( resourceName() + "_reflectionCam" );
 
         const auto name = resourceName();
 
@@ -97,6 +99,15 @@ namespace Divide
         texDescriptor._textureOptions._alphaChannelTransparency = false;
 
         Handle<Texture> waterNM = CreateResource( waterTexture, loadTasks );
+
+        ResourceDescriptor<Texture> waveHeightTexture( "waterHeightTexture_" + name );
+        waveHeightTexture.assetName( "terrain_water_HM_old.png" );
+        waveHeightTexture.assetLocation( Paths::g_imagesLocation );
+        waveHeightTexture.waitForReady( false );
+        waveHeightTexture._propertyDescriptor = texDescriptor;
+        waveHeightTexture._propertyDescriptor._textureOptions._isNormalMap = false;
+
+        Handle<Texture> waterHM = CreateResource( waveHeightTexture, loadTasks );
 
         ResourceDescriptor<Material> waterMaterial( "waterMaterial_" + name );
         Handle<Material> waterMatHandle = CreateResource( waterMaterial );
@@ -153,7 +164,7 @@ namespace Divide
         }
         else
         {
-            Console::errorfn( "Water [ {} ]: the foam edge shader failed to load, so this water has no foam", resourceName().c_str() );
+            Console::errorfn( LOCALE_STR( "ERROR_WATER_FOAM_EDGE_SHADER_FAILED_LOAD" ), resourceName().c_str() );
             if ( foamEdgeProgram != nullptr )
             {
                 DestroyResource( _foamEdgeProgram );
@@ -162,6 +173,7 @@ namespace Divide
         }
 
         waterMat->setTexture( TextureSlot::NORMALMAP, waterNM, defaultSampler, TextureOperation::REPLACE );
+        waterMat->setTexture( TextureSlot::HEIGHTMAP, waterHM, defaultSampler, TextureOperation::REPLACE );
         waterMat->computeShaderCBK( []( [[maybe_unused]] Material* material, const RenderStagePass stagePass )
         {
             ShaderModuleDescriptor vertModule = {};
@@ -195,14 +207,15 @@ namespace Divide
                 shaderDescriptor._modules.push_back( fragModule );
             }
 
-            shaderDescriptor._globalDefines.emplace_back( "_refractionTint PushData0[0].xyz" );
+            shaderDescriptor._globalDefines.emplace_back( "_refractionTint PushData0[0].rgb" );
             shaderDescriptor._globalDefines.emplace_back( "_specularShininess PushData0[0].w" );
-            shaderDescriptor._globalDefines.emplace_back( "_waterDistanceFogColour PushData0[1].xyz" );
+            shaderDescriptor._globalDefines.emplace_back( "_waterDistanceFogColour PushData0[1].rgb" );
             shaderDescriptor._globalDefines.emplace_back( "_foamWidth PushData0[1].w" );
             shaderDescriptor._globalDefines.emplace_back( "_noiseTile PushData0[2].xy" );
             shaderDescriptor._globalDefines.emplace_back( "_noiseFactor PushData0[2].zw" );
             shaderDescriptor._globalDefines.emplace_back( "_fogStartEndDistances PushData0[3].xy" );
             shaderDescriptor._globalDefines.emplace_back( "_foamIntensity PushData0[3].z" );
+            shaderDescriptor._globalDefines.emplace_back( "_waveHeightScale PushData0[3].w" );
 
             return shaderDescriptor;
         } );
@@ -227,6 +240,29 @@ namespace Divide
     {
         registerEditorComponent( pContext );
         DIVIDE_ASSERT( _editorComponent != nullptr );
+
+        EditorComponentField dimensionsField = {};
+        dimensionsField._name       = "Dimensions";
+        dimensionsField._tooltip    = "Width, length and depth in metres";
+        dimensionsField._type       = EditorComponentFieldType::PUSH_TYPE;
+        dimensionsField._basicType  = PushConstantType::UVEC3;
+        dimensionsField._range      = { 1.f, MAX_SIDE_LENGTH };
+        dimensionsField._serialise  = false; // Saved by saveToXML
+        dimensionsField._dataGetter = [this]( void* dataOut, [[maybe_unused]] void* userData ) noexcept
+        {
+            *static_cast<vec3<U32>*>( dataOut ) = _dimensions;
+        };
+        dimensionsField._dataSetter = [this]( const void* data, [[maybe_unused]] void* userData )
+        {
+            const vec3<U32>& size = *static_cast<const vec3<U32>*>( data );
+            constexpr U32    MAX_SIDE_METRES = to_U32( MAX_SIDE_LENGTH );
+            _dimensions.set( CLAMPED( size.width, 1u, MAX_SIDE_METRES ),
+                             CLAMPED( size.height, 1u, MAX_SIDE_METRES ),
+                             CLAMPED( size.depth, 1u, MAX_SIDE_METRES ) );
+            updateGeometry();
+        };
+
+        _editorComponent->registerField( MOV( dimensionsField ) );
 
         EditorComponentField blurReflectionField = {};
         blurReflectionField._name = "Blur reflections";
@@ -316,6 +352,17 @@ namespace Divide
         noiseFactorField._basicType = PushConstantType::VEC2;
 
         _editorComponent->registerField( MOV( noiseFactorField ) );
+
+        EditorComponentField waveHeightField = {};
+        waveHeightField._name = "Wave height";
+        waveHeightField._tooltip = "Raises the waves by parallax. 1 matches how they are lit, 0 keeps the surface flat";
+        waveHeightField._data = &_waveHeightScale;
+        waveHeightField._range = { 0.f, Config::Water::MAX_WAVE_HEIGHT_SCALE };
+        waveHeightField._type = EditorComponentFieldType::PUSH_TYPE;
+        waveHeightField._readOnly = false;
+        waveHeightField._basicType = PushConstantType::FLOAT;
+
+        _editorComponent->registerField( MOV( waveHeightField ) );
 
         EditorComponentField refractionTintField = {};
         refractionTintField._name = "Refraction tint";
@@ -413,7 +460,7 @@ namespace Divide
         _editorComponent->onChangedCbk( [this, ctx]( const std::string_view field ) noexcept
         {
             onEditorChange( field );
-            if ( field == "Shoreline width" )
+            if ( field == "Shoreline width" || field == "Dimensions" )
             {
                 auto& sMgr = ctx->kernel().projectManager();
                 if ( sMgr != nullptr && sMgr->activeProject() != nullptr )
@@ -492,13 +539,19 @@ namespace Divide
         fastData.data[0]._vec[1].set( waterDistanceFogColour(), foamWidth() );
         fastData.data[0]._vec[2].set( noiseTile(), noiseFactor() );
         const F32 effectiveFoamIntensity = _foamEdgePipeline != nullptr ? foamIntensity() : 0.f;
-        fastData.data[0]._vec[3].set( fogStartEnd(), float2( effectiveFoamIntensity, 0.f ) );
+        fastData.data[0]._vec[3].set( fogStartEnd(), float2( effectiveFoamIntensity, waveHeightScale() ) );
 
         VertexBuffer* waterBuffer = Get(_plane)->geometryBuffer();
         waterBuffer->commitData(postDrawMemCmd);
         rComp.setIndexBufferElementOffset(waterBuffer->firstIndexOffsetCount());
 
         SceneNode::prepareRender( sgn, rComp, pkg, postDrawMemCmd, renderStagePass, cameraSnapshot, refreshData );
+    }
+
+    CollisionGeometry WaterPlane::collisionGeometry() const
+    {
+        const bool loaded = getState() == ResourceState::RES_LOADED;
+        return { ._fluid = loaded ? &_fluidSettings : nullptr, ._shape = CollisionShape::FLUID_VOLUME };
     }
 
     bool WaterPlane::PointUnderwater( const SceneGraphNode* sgn, const float3& point ) noexcept
@@ -570,11 +623,8 @@ namespace Divide
             renderParams._context.blurTarget(refractionTargetHandle,
                                              refractionBlurBuffer,
                                              refractionTargetHandle,
-                                             RTAttachmentType::COLOUR,
-                                             RTColourAttachmentSlot::SLOT_0,
                                              _blurKernelSize,
                                              true,
-                                             1,
                                              bufferInOut);
         }
 
@@ -582,14 +632,6 @@ namespace Divide
         {
             writeFoamEdge( renderParams, underwater, bufferInOut );
         }
-
-        const PlatformContext& context = passManager->parent().platformContext();
-        const RenderTarget* rt = context.gfx().renderTargetPool().getRenderTarget( params._target );
-
-        GFX::ComputeMipMapsCommand computeMipMapsCommand = {};
-        computeMipMapsCommand._texture = rt->getAttachment( RTAttachmentType::COLOUR )->texture();
-        computeMipMapsCommand._usage = ImageUsage::SHADER_READ;
-        GFX::EnqueueCommand( bufferInOut, computeMipMapsCommand );
 
         return true;
     }
@@ -665,79 +707,25 @@ namespace Divide
             return false;
         }
 
-        Plane<F32> reflectionPlane;
-        updatePlaneEquation( renderParams._sgn, reflectionPlane, !underwater, reflPlaneOffset() );
+        // The pose drawn this frame
+        const F32 blend = to_F32( GFXDevice::FrameInterpolationFactor() );
+        const TransformValues pose = renderParams._sgn->get<TransformComponent>()->getInterpolatedWorldValues( blend );
 
-        renderParams._camera->updateLookAt();
-        _reflectionCam->fromCamera( *renderParams._camera );
-        if ( !underwater )
+        Plane<F32> reflectionPlane = SurfacePlane( pose._translation, pose._orientation, true, reflPlaneOffset() );
+        reflectionPlane._distance += g_reflectionPlaneCorrectionHeight;
+
+        const PlanarReflector::Settings settings
         {
-            reflectionPlane._distance += g_reflectionPlaneCorrectionHeight;
-            _reflectionCam->setReflection( reflectionPlane );
-        }
-
-        RenderPassParams params = {};
-        SetDefaultDrawDescriptor( params );
-
-        params._sourceNode = renderParams._sgn;
-        params._targetHIZ = renderParams._hizTarget;
-        params._targetOIT = renderParams._oitTarget;
-        params._minExtents.set( 1.5f );
-        params._stagePass = 
-        {
-            ._stage = RenderStage::REFLECTION,
-            ._passType = RenderPassType::COUNT,
-            ._index = renderParams._passIndex,
-            ._variant = static_cast<RenderStagePass::VariantType>(renderParams._reflectType)
+            ._clearColour    = DefaultColours::BLUE,
+            ._minExtents     = float3( 1.5f ),
+            ._sampleMargin   = std::max( _noiseFactor.x, _noiseFactor.y ), // WATER_WAVE_OFFSET, normals up to one apart
+            ._blurKernelSize = _blurReflections ? _blurKernelSize : U16_ZERO
         };
-        params._target = renderParams._renderTarget;
-        params._clippingPlanes.set( 0, reflectionPlane );
-        params._passName = "Reflection";
-        params._clearDescriptorMainPass[to_base( RTColourAttachmentSlot::SLOT_0 )] = { DefaultColours::BLUE, true };
-
-        auto& passManager = renderParams._context.context().kernel().renderPassManager();
-        passManager->doCustomPass( _reflectionCam, params, bufferInOut, memCmdInOut );
-
-        if ( _blurReflections )
-        {
-            RenderTarget* reflectTarget = renderParams._context.renderTargetPool().getRenderTarget( renderParams._renderTarget );
-            RenderTargetHandle reflectionTargetHandle{
-                reflectTarget,
-                renderParams._renderTarget
-            };
-
-            RenderTarget* reflectBlurTarget = renderParams._context.renderTargetPool().getRenderTarget( RenderTargetNames::REFLECT::UTILS.BLUR );
-            RenderTargetHandle reflectionBlurBuffer{
-                reflectBlurTarget,
-                RenderTargetNames::REFLECT::UTILS.BLUR
-            };
-
-            renderParams._context.blurTarget( reflectionTargetHandle,
-                                              reflectionBlurBuffer,
-                                              reflectionTargetHandle,
-                                              RTAttachmentType::COLOUR,
-                                              RTColourAttachmentSlot::SLOT_0,
-                                              _blurKernelSize,
-                                              true,
-                                              1,
-                                              bufferInOut );
-        }
-
-        const PlatformContext& context = passManager->parent().platformContext();
-        const RenderTarget* rt = context.gfx().renderTargetPool().getRenderTarget( params._target );
-
-        GFX::ComputeMipMapsCommand computeMipMapsCommand = {};
-        computeMipMapsCommand._texture = rt->getAttachment( RTAttachmentType::COLOUR )->texture();
-        computeMipMapsCommand._usage = ImageUsage::SHADER_READ;
-        GFX::EnqueueCommand( bufferInOut, computeMipMapsCommand );
-
-        return true;
-    }
-
-    void WaterPlane::updatePlaneEquation( const SceneGraphNode* sgn, Plane<F32>& plane, const bool reflection, const F32 offset ) const
-    {
-        const TransformComponent* transform = sgn->get<TransformComponent>();
-        plane = SurfacePlane( transform->getWorldPosition(), transform->getWorldOrientation(), reflection, offset );
+        const std::array<float3, 4> surfaceCorners = PlanarReflector::FaceCorners( pose._translation,
+                                                                                   pose._orientation,
+                                                                                   pose._scale,
+                                                                                   getBounds() );
+        return _reflector->render( renderParams, reflectionPlane, surfaceCorners, settings, bufferInOut, memCmdInOut );
     }
 
     Plane<F32> WaterPlane::SurfacePlane( const float3& surfacePositionW, const quatf& orientationW, const bool facingUp, const F32 offset ) noexcept
@@ -822,6 +810,10 @@ namespace Divide
     void WaterPlane::onEditorFieldsLoaded()
     {
         onEditorChange( "Fog start/end distances" );
+        if ( _plane != INVALID_HANDLE<Quad3D> )
+        {
+            updateGeometry();
+        }
     }
 
 } //namespace Divide
