@@ -8,6 +8,7 @@
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "ECS/Components/Headers/AnimationComponent.h"
 #include "ECS/Components/Headers/BoundsComponent.h"
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "ECS/Components/Headers/HeatHazeComponent.h"
@@ -18,8 +19,11 @@
 #include "Dynamics/Entities/Units/Headers/Player.h"
 #include "Editor/Headers/Editor.h"
 #include "Editor/Headers/NodeCreator.h"
+#include "Editor/Headers/UndoManager.h"
 #include "Environment/Sky/Headers/Sky.h"
+#include "Geometry/Animations/Headers/GreyboxCharacter.h"
 #include "Geometry/Material/Headers/Material.h"
+#include "Geometry/Shapes/Headers/Mesh.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Geometry/Shapes/Predefined/Headers/Box3D.h"
 #include "Geometry/Shapes/Predefined/Headers/Quad3D.h"
@@ -35,7 +39,9 @@
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Scenes/Headers/Scene.h"
 #include "Scripting/Headers/Script.h"
+#include "Scripting/Headers/SceneScript.h"
 #include "Scripting/Headers/SceneScriptBindings.h"
+#include "UnitTests/Test-Engine/AnimationTestAccess.h"
 #include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
 #include "UnitTests/Test-Engine/LightPoolTestAccess.h"
@@ -49,6 +55,11 @@ namespace Divide
         class EditorTestAccess
         {
           public:
+            static void SetSimulationState( Editor& editorInOut, const SimulationState state )
+            {
+                editorInOut._simulationState = state;
+            }
+
             [[nodiscard]] static bool SaveScene( Editor& editorInOut, const DELEGATE<void, std::string_view>& onMessage, const DELEGATE<void, bool>& onFinished )
             {
                 return editorInOut.saveSceneChanges( onMessage, onFinished );
@@ -342,6 +353,95 @@ namespace Divide
                 Attorney::ProjectManagerTestAccess::SetProject( manager, nullptr );
             };
             body( context, *manager.activeProject() );
+        }
+
+        class PlaybackScene final : public Scene
+        {
+          public:
+            using Scene::Scene;
+
+            void stop()
+            {
+                requestSimulationStop();
+                REQUIRE( simulationResetPending() );
+                REQUIRE( frameStarted() );
+                REQUIRE_FALSE( simulationBaseline().active() );
+            }
+
+            bool restartScript()
+            {
+                _script.emplace( GetSceneFullPath( *this ), sceneGraph().get() );
+                return _script->evaluated();
+            }
+
+            std::optional<SceneScript> _script;
+
+          private:
+            bool onSimulationReset() override
+            {
+                return !_script || restartScript();
+            }
+        };
+
+        AnimationComponent* AddAnimatedPart( SceneGraphNode& nodeInOut, SceneAnimator* const animator, const char* const name )
+        {
+            SceneGraphNodeDescriptor child{};
+            child._name           = name;
+            child._nodeHandle     = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
+            child._componentMask  = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::ANIMATION );
+            child._persistOnReset = true;
+            SceneGraphNode* const added = nodeInOut.addChildNode( child );
+            REQUIRE( added != nullptr );
+            AnimationComponent* const part = added->get<AnimationComponent>();
+            REQUIRE( part != nullptr );
+            part->setAnimator( animator );
+            return part;
+        }
+
+        template<typename Body>
+        void WithAnimatedCharacter( const Body& body )
+        {
+            WithProject( [&body]( PlatformContext& context, Project& project )
+            {
+                Animation::GreyboxCharacter character = Animation::BuildGreyboxCharacter( {} );
+                SceneAnimator               animator{ false };
+                Attorney::SceneAnimatorTestAccess::RegisterAnimations( animator, MOV( character._clips ) );
+                REQUIRE( animator.init( context, MOV( character._root ) ) );
+
+                Mesh model{ ResourceDescriptor<Mesh>{ "Actor" } };
+                model.setState( ResourceState::RES_LOADED );
+                PlaybackScene scene{ context, project, SceneEntry{ ._name = "AnimationScriptTest" } };
+                SceneGraph& graph = *scene.sceneGraph();
+                graph.load();
+                SCOPE_EXIT
+                {
+                    graph.unload();
+                };
+
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = "Actor";
+                descriptor._nodeHandle    = { ._handle  = { ._generation = 0u, ._index = 0u },
+                                              ._nodePtr = &model,
+                                              ._type    = SceneNodeType::TYPE_MESH,
+                                              ._deleter = [](){} };
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::ANIMATION ) | to_base( ComponentType::BOUNDS );
+                SceneGraphNode* const node = graph.getRoot()->addChildNode( descriptor );
+                REQUIRE( node != nullptr );
+                AnimationComponent* const root = node->get<AnimationComponent>();
+                REQUIRE( root != nullptr );
+                root->animationSpeed( 1.5f );
+                root->timeOffset( 0.25f );
+
+                AnimationComponent* const part = AddAnimatedPart( *node, &animator, "Body" );
+                AnimationComponent* const other = AddAnimatedPart( *node, &animator, "Arm" );
+                AnimationComponent saved{ nullptr, context };
+                saved.playAnimations( false );
+                saved.playInReverse( true );
+                XML::Document document{};
+                saved.saveToXML( document.root() );
+                part->loadFromXML( document.root() );
+                body( scene, root, part, other );
+            } );
         }
 
         class PlayerScene final : public Scene
@@ -2576,6 +2676,387 @@ namespace Divide
             files.open( lastScene );
             CHECK_FALSE( editor.unsavedSceneChanges() );
             CHECK( lastScene.state( lamp ) == 6 );
+        } );
+    }
+
+    TEST_CASE( "Character controls commit together after a scene script loads", "[scripting][animation][simulation_reset]" )
+    {
+        WithAnimatedCharacter( []( PlaybackScene& scene, AnimationComponent* root, AnimationComponent* part, AnimationComponent* other )
+        {
+            SceneGraph& graph = *scene.sceneGraph();
+            ECSManager& ecs = graph.GetECSManager();
+            scene.beginSimulation();
+            SceneScriptBindings bindings( &graph );
+            Script script( R"(
+                local actor = findNode("Actor")
+                assert(playAnimation(actor, "greybox_clip_1"))
+                assert(not playAnimation(actor, "greybox_clip_1"))
+                assert(not playAnimation(actor, "missing"))
+                setAnimationPlaying(actor, false)
+                setAnimationSpeed(actor, 2)
+                setAnimationReverse(actor, true)
+                setAnimationTimeOffset(actor, 0.5)
+                finish()
+            )" );
+            REQUIRE( bindings.registerWith( script ) );
+            const auto checkOriginal = [root, part, other]()
+            {
+                for ( const AnimationComponent* component : { root, part, other } )
+                {
+                    CHECK( component->playAnimations() == ( component != part ) );
+                    CHECK( component->playInReverse() == ( component == part ) );
+                    CHECK( component->animationSpeed() == ( component == part ? 1.f : 1.5f ) );
+                    CHECK( component->timeOffset() == ( component == part ? 0.f : 0.25f ) );
+                }
+                CHECK( part->animationIndex() == 0u );
+                CHECK( other->animationIndex() == 0u );
+            };
+
+            SECTION( "The first tick respects the saved overrides of each part" )
+            {
+                AnimationSystem* const animation = ecs.ecsEngine().GetSystemManager()->GetSystem<AnimationSystem>();
+                REQUIRE( animation != nullptr );
+                animation->PreUpdate( 16.f );
+                animation->Update( 16.f );
+                checkOriginal();
+                for ( AnimationComponent* component : { part, other } )
+                {
+                    const auto change = Attorney::AnimationSystemTestAccess::TakeChange( *component );
+                    REQUIRE( change.has_value() );
+                    CHECK( change->_dataPair._first == 0u );
+                }
+            }
+
+            SECTION( "A restarted script can set playback after the scene restores the defaults" )
+            {
+                SceneFiles files{ scene.context(), scene.parent() };
+                const ResourcePath scripts = Scene::GetSceneFullPath( scene ) / "scripts";
+                REQUIRE( createDirectory( scripts ) == FileError::NONE );
+                constexpr std::string_view SOURCE = R"(
+                    local actor = findNode("Actor")
+                    setAnimationSpeed(actor, 3)
+                    function updateScene(dt)
+                        setAnimationSpeed(actor, 7)
+                        setAnimationTimeOffset(actor, 10)
+                    end
+                )";
+                REQUIRE( writeFile( scripts, "scene.luau", SOURCE.data(), SOURCE.size(), FileType::TEXT ) == FileError::NONE );
+                REQUIRE( scene.restartScript() );
+                REQUIRE( scene._script->update( 16000u ) );
+                REQUIRE( part->animationSpeed() == 7.f );
+                REQUIRE( part->timeOffset() == 10.f );
+                scene.stop();
+                CHECK( root->animationSpeed() == 3.f );
+                CHECK( part->animationSpeed() == 3.f );
+                CHECK( part->timeOffset() == 0.f );
+                CHECK( other->timeOffset() == 0.25f );
+                scene._script.reset();
+            }
+
+            SECTION( "A persistent part that joins the running scene keeps its settings" )
+            {
+                AnimationComponent* const late = AddAnimatedPart( *root->parentSGN(), part->animator(), "Hand" );
+                SceneGraphNode* const added = late->parentSGN();
+                AnimationComponent saved{ nullptr, scene.context() };
+                saved.animationSpeed( 2.5f );
+                saved.timeOffset( 0.75f );
+                saved.playAnimations( false );
+                saved.playInReverse( true );
+                XML::Document document{};
+                saved.saveToXML( document.root() );
+                late->loadFromXML( document.root() );
+                SECTION( "Stop before the first tick" )
+                {
+                    CHECK( late->animationSpeed() == 2.5f );
+                }
+                SECTION( "The script writes before the first tick" )
+                {
+                    REQUIRE( script.registerFunction( "finish", checkOriginal ) );
+                    REQUIRE( bindings.evaluateBody( script ) );
+                    REQUIRE( late->animationSpeed() == 2.f );
+                }
+                scene.stop();
+                REQUIRE( graph.findNode( "Hand" ) == added );
+                CHECK( late->animationSpeed() == 2.5f );
+                CHECK( late->timeOffset() == 0.75f );
+                CHECK_FALSE( late->playAnimations() );
+                CHECK( late->playInReverse() );
+                scene.beginSimulation();
+                AnimationSystem* const animation = ecs.ecsEngine().GetSystemManager()->GetSystem<AnimationSystem>();
+                REQUIRE( animation != nullptr );
+                animation->PreUpdate( 16.f );
+                CHECK( late->animationSpeed() == 2.5f );
+                CHECK( late->timeOffset() == 0.75f );
+            }
+
+            SECTION( "A rejected body leaves the actor alone" )
+            {
+                REQUIRE_FALSE( bindings.evaluateBody( script ) );
+                checkOriginal();
+            }
+
+            SECTION( "Stop discards playback changes made by the script" )
+            {
+                REQUIRE( script.registerFunction( "finish", checkOriginal ) );
+                REQUIRE( bindings.evaluateBody( script ) );
+                REQUIRE( part->animationIndex() == 1u );
+                for ( const AnimationComponent* component : { root, part, other } )
+                {
+                    CHECK_FALSE( component->playAnimations() );
+                    CHECK( component->animationSpeed() == 2.f );
+                    CHECK( component->playInReverse() );
+                    CHECK( component->timeOffset() == 0.5f );
+                }
+
+                scene.stop();
+                checkOriginal();
+                CHECK_FALSE( Attorney::AnimationSystemTestAccess::TakeChange( *part ) );
+
+                AnimationSystem* const animation = ecs.ecsEngine().GetSystemManager()->GetSystem<AnimationSystem>();
+                REQUIRE( animation != nullptr );
+                animation->PreUpdate( 16.f );
+                animation->Update( 16.f );
+                checkOriginal();
+                CHECK( part->parentTimeStamp() == 0.0 );
+                CHECK( other->parentTimeStamp() == 24.0 );
+            }
+        } );
+    }
+
+    TEST_CASE( "A part that receives its animator after Play keeps its inherited settings on Stop", "[animation][simulation_reset]" )
+    {
+        WithAnimatedCharacter( []( PlaybackScene& scene, AnimationComponent* root, AnimationComponent* part, AnimationComponent* )
+        {
+            AnimationComponent* const late = AddAnimatedPart( *root->parentSGN(), nullptr, "Hand" );
+            AnimationComponent* const standalone = AddAnimatedPart( *scene.sceneGraph()->getRoot(), nullptr, "Standalone" );
+            standalone->animationSpeed( 2.f );
+            scene.beginSimulation();
+            AnimationComponent::SetCharacterSpeed( standalone->parentSGN(), 6.f );
+            standalone->setAnimator( part->animator() );
+            late->setAnimator( part->animator() );
+            AnimationSystem* const animation = scene.sceneGraph()->GetECSEngine().GetSystemManager()->GetSystem<AnimationSystem>();
+            REQUIRE( animation != nullptr );
+            animation->PreUpdate( 16.f );
+            REQUIRE( late->animationSpeed() == 1.5f );
+            REQUIRE( late->timeOffset() == 0.25f );
+            AnimationComponent::SetCharacterSpeed( root->parentSGN(), 8.f );
+            scene.stop();
+            CHECK( late->animationSpeed() == 1.5f );
+            CHECK( late->timeOffset() == 0.25f );
+            CHECK( standalone->animationSpeed() == 2.f );
+        } );
+    }
+
+    TEST_CASE( "Only paused playback edits change the defaults restored by Stop", "[animation][editor][undo][simulation_reset]" )
+    {
+        if constexpr ( !Config::Build::ENABLE_EDITOR )
+        {
+            SKIP( "Requires an editor build" );
+        }
+        WithAnimatedCharacter( []( PlaybackScene& scene, AnimationComponent* root, AnimationComponent* part, AnimationComponent* other )
+        {
+            Editor& editor = scene.context().editor();
+            scene.beginSimulation();
+            EditorTestAccess::SetSimulationState( editor, SimulationState::PLAYING );
+            AnimationComponent::SetCharacterSpeed( root->parentSGN(), 8.f );
+            AnimationComponent::SetCharacterTimeOffset( root->parentSGN(), 10.f );
+
+            auto& fields = root->editorComponent().fields();
+            const auto speed = std::ranges::find_if( fields, []( const EditorComponentField& field )
+            {
+                return field._name == "Animation Speed";
+            } );
+            REQUIRE( speed != fields.end() );
+            const F32 before = root->animationSpeed();
+            const F32 after = 3.f;
+            const auto checkStopped = [&]( const F32 expectedRoot, const F32 expectedPart )
+            {
+                scene.stop();
+                const auto check = [&]()
+                {
+                    CHECK( root->animationSpeed() == expectedRoot );
+                    CHECK( other->animationSpeed() == expectedRoot );
+                    CHECK( part->animationSpeed() == expectedPart );
+                    CHECK( root->timeOffset() == 0.25f );
+                    CHECK( part->timeOffset() == 0.f );
+                };
+                check();
+                scene.beginSimulation();
+                check();
+            };
+
+            SECTION( "A change while playing is transient" )
+            {
+                speed->set( after );
+                checkStopped( 1.5f, 1.f );
+            }
+            SECTION( "A part added while paused inherits authored settings after a script changed the root" )
+            {
+                EditorTestAccess::SetSimulationState( editor, SimulationState::PAUSED );
+                AnimationComponent* const late = AddAnimatedPart( *root->parentSGN(), part->animator(), "Hand" );
+                ECS::ECSEngine& engine = scene.sceneGraph()->GetECSEngine();
+                engine.OnFrameStart();
+                AnimationSystem* const animation = engine.GetSystemManager()->GetSystem<AnimationSystem>();
+                REQUIRE( animation != nullptr );
+                animation->PreUpdate( 16.f );
+                CHECK( late->animationSpeed() == 1.5f );
+                CHECK( late->timeOffset() == 0.25f );
+                speed->set( after );
+                checkStopped( after, after );
+                CHECK( late->animationSpeed() == after );
+                CHECK( late->timeOffset() == 0.25f );
+            }
+            SECTION( "Undo while paused remembers distinct part speeds from an edit before Play" )
+            {
+                scene.stop();
+                EditorTestAccess::SetSimulationState( editor, SimulationState::STOPPED );
+                const F32 original = root->animationSpeed();
+                const auto edit = speed->_undoDataSetterFactory( &original, &after );
+                edit( &after );
+                scene.beginSimulation();
+                EditorTestAccess::SetSimulationState( editor, SimulationState::PAUSED );
+                edit( &original );
+                checkStopped( 1.5f, 1.f );
+            }
+            SECTION( "Choosing a clip while paused" )
+            {
+                auto& partFields = part->editorComponent().fields();
+                const auto clip = std::ranges::find_if( partFields, []( const EditorComponentField& field )
+                {
+                    return field._name == "Animation";
+                } );
+                REQUIRE( clip != partFields.end() );
+                SECTION( "A different clip survives Stop without rebasing the scripted speed" )
+                {
+                    EditorTestAccess::SetSimulationState( editor, SimulationState::PAUSED );
+                    clip->set( 1u );
+                    checkStopped( 1.5f, 1.f );
+                    CHECK( part->animationIndex() == 1u );
+                    CHECK( other->animationIndex() == 1u );
+                }
+                SECTION( "Reselecting the scripted clip leaves mixed siblings and the saved clips alone" )
+                {
+                    SceneScriptBindings bindings( scene.sceneGraph().get() );
+                    Script script( R"(assert(playAnimation(findNode("Actor"), "greybox_clip_1")))" );
+                    REQUIRE( bindings.registerWith( script ) );
+                    REQUIRE( bindings.evaluateBody( script ) );
+                    REQUIRE( other->playAnimation( 0u ) );
+                    REQUIRE( part->applyAnimationChangeToAllMeshes() );
+                    REQUIRE( clip->get<U32>() == 1u );
+                    EditorTestAccess::SetSimulationState( editor, SimulationState::PAUSED );
+                    clip->set( 1u );
+                    CHECK( other->animationIndex() == 0u );
+                    checkStopped( 1.5f, 1.f );
+                    CHECK( part->animationIndex() == 0u );
+                    CHECK( other->animationIndex() == 0u );
+                }
+                CHECK( part->playInReverse() );
+                CHECK_FALSE( other->playInReverse() );
+            }
+            SECTION( "The edit, undo and redo each survive Stop and the next Play" )
+            {
+                EditorTestAccess::SetSimulationState( editor, SimulationState::PAUSED );
+                const auto edit = speed->_undoDataSetterFactory( &before, &after );
+                edit( &after );
+                checkStopped( after, after );
+                edit( &before );
+                checkStopped( 1.5f, 1.f );
+                edit( &after );
+                checkStopped( after, after );
+            }
+            SECTION( "Undo within a run restores the live speed and its separate default" )
+            {
+                EditorTestAccess::SetSimulationState( editor, SimulationState::PAUSED );
+                const auto edit = speed->_undoDataSetterFactory( &before, &after );
+                edit( &after );
+                edit( &before );
+                CHECK( part->animationSpeed() == 8.f );
+                checkStopped( 1.5f, 1.f );
+            }
+        } );
+    }
+
+    TEST_CASE( "Undo restores each part's playback settings", "[animation][editor][undo]" )
+    {
+        WithAnimatedCharacter( []( PlaybackScene& scene, AnimationComponent* root, AnimationComponent* part, AnimationComponent* other )
+        {
+            scene.beginSimulation();
+            part->animationSpeed( 0.f );
+
+            const auto checkEdit = [root, part, other]<typename T>( const char* const name, const T value, const T originalPart, const auto& read )
+            {
+                auto& fields = root->editorComponent().fields();
+                const auto field = std::ranges::find_if( fields, [name]( const EditorComponentField& candidate )
+                {
+                    return candidate._name == name;
+                } );
+                REQUIRE( field != fields.end() );
+                REQUIRE( field->_undoDataSetterFactory );
+                const T original = read( *root );
+                const auto edit = field->_undoDataSetterFactory( &original, &value );
+                if constexpr ( std::is_same_v<T, bool> )
+                {
+                    field->set( value );
+                }
+                else
+                {
+                    REQUIRE( field->_captureBeforeEdit );
+                    const F32 preview = value * 0.5f;
+                    edit( &preview );
+                    edit( &value );
+                }
+                field->_onUndoRedo( name );
+
+                CHECK( read( *root ) == value );
+                CHECK( read( *part ) == value );
+                CHECK( read( *other ) == value );
+
+                UndoManager history{ 3u };
+                UndoEntry<T> entry{};
+                entry._ownerGUID    = field->_undoOwnerGUID;
+                entry._name         = name;
+                entry._oldVal       = original;
+                entry._newVal       = value;
+                entry._onChangedCbk = field->_onUndoRedo;
+                entry._dataSetter   = [edit]( const T& input ) { edit( &input ); };
+                history.registerUndoEntry( entry );
+
+                SceneGraphNode* const replaced = other->parentSGN();
+                replaced->RemoveComponents( to_base( ComponentType::ANIMATION ) );
+                replaced->AddComponents( to_base( ComponentType::ANIMATION ), false );
+                AnimationComponent* const replacement = replaced->get<AnimationComponent>();
+                REQUIRE( replacement != nullptr );
+                replacement->animationSpeed( 7.f );
+                const T untouched = read( *replacement );
+
+                REQUIRE( history.Undo() );
+                CHECK( read( *root ) == original );
+                CHECK( read( *part ) == originalPart );
+                CHECK( read( *replacement ) == untouched );
+                REQUIRE( history.Redo() );
+                CHECK( read( *root ) == value );
+                CHECK( read( *part ) == value );
+                CHECK( read( *replacement ) == untouched );
+                history.removeEntriesForOwner( entry._ownerGUID );
+                CHECK_FALSE( history.Undo() );
+            };
+
+            SECTION( "Playing" )
+            {
+                checkEdit( "Play Animations", false, false, []( const AnimationComponent& component ) { return component.playAnimations(); } );
+            }
+            SECTION( "Direction" )
+            {
+                checkEdit( "Play Animations In Reverse", true, true, []( const AnimationComponent& component ) { return component.playInReverse(); } );
+            }
+            SECTION( "Speed" )
+            {
+                checkEdit( "Animation Speed", 3.f, 0.f, []( const AnimationComponent& component ) { return component.animationSpeed(); } );
+            }
+            SECTION( "Offset" )
+            {
+                checkEdit( "Time Offset", 4.f, 0.f, []( const AnimationComponent& component ) { return component.timeOffset(); } );
+            }
         } );
     }
 
