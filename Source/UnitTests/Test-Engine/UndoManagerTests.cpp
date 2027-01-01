@@ -573,7 +573,7 @@ namespace Divide
     TEST_CASE( "A camera field shows what its edit did and can be undone", "[editor][undo][camera]" )
     {
         constexpr const char* CAMERA_NAME = "property-window-camera-field";
-        constexpr F32         NEW_RADIUS  = 2.f;
+        static constexpr F32  NEW_RADIUS  = 2.f;
 
         Camera* camera = Camera::CreateCamera( CAMERA_NAME, Camera::Mode::FREE_FLY );
         SCOPE_EXIT { Camera::DestroyCamera( camera ); };
