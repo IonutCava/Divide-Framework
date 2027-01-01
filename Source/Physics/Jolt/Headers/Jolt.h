@@ -57,6 +57,7 @@ class PhysicsJolt final : public PhysicsAPIWrapper
 {
 #if defined(ENABLE_UNIT_TESTING)
     friend class PhysicsJoltRayTestAccess;
+    friend class JoltTestBodies;
 #endif
     friend class PhysicsCharacterJolt;
 
@@ -76,7 +77,11 @@ public:
     void applySceneSettings(const PhysicsSceneSettings& settings) override;
     void               resetSimulationState() override;
 
-    [[nodiscard]] PhysicsQueryStatus intersect(const Ray& intersectionRay, float2 range, vector<SGNRayResult>& intersectionsOut, PhysicsRayQueryScratch& scratch) const override;
+    [[nodiscard]] PhysicsQueryStatus intersect( const Ray& intersectionRay,
+                                                float2 range,
+                                                vector<SGNRayResult>& intersectionsOut,
+                                                PhysicsRayQueryScratch& scratch,
+                                                PhysicsQueryScope scope = PhysicsQueryScope::DEFAULT ) const override;
 
     [[nodiscard]] PhysicsAsset* createRigidActor(SceneGraphNode* node, RigidBodyComponent& parentComp) override;
     [[nodiscard]] bool supportsRigidActor(const SceneGraphNode* node) const override;

@@ -634,10 +634,13 @@ set ( PHYSICS_NONE_SOURCE_HEADERS Physics/None/Headers/None.h
 
 set ( JOLT_SOURCE Physics/Jolt/Jolt.cpp
                   Physics/Jolt/JoltFluidVolumes.cpp
+                  Physics/Jolt/JoltTestBodies.cpp
 )
 
 set ( JOLT_SOURCE_HEADERS Physics/Jolt/Headers/Jolt.h
                           Physics/Jolt/Headers/JoltFluidVolumes.h
+                          Physics/Jolt/Headers/JoltLayers.h
+                          Physics/Jolt/Headers/JoltTestBodies.h
 )
 
 set( PHYSICS_SOURCE ${PHYSICS_SOURCE}
@@ -678,6 +681,7 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Headers/SDLEventListener.h
                              Platform/Headers/SDLEventManager.h
                              Platform/Input/Headers/AutoKeyRepeat.h
+                             Platform/Input/Headers/DeviceBindings.h
                              Platform/Input/Headers/GamepadSlots.h
                              Platform/Input/Headers/Input.h
                              Platform/Input/Headers/InputAggregatorInterface.h
@@ -1111,6 +1115,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/AnimationTestAccess.h
                         UnitTests/Test-Engine/BitPacketTests.cpp
                         UnitTests/Test-Engine/BoxTestNode.h
+                        UnitTests/Test-Engine/JoltTestWorld.h
                         UnitTests/Test-Engine/KernelTestAccess.h
                         UnitTests/Test-Engine/LightPoolTestAccess.h
                         UnitTests/Test-Engine/AIMessageInboxTests.cpp
@@ -1144,6 +1149,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ECSComponentTests.cpp
                         UnitTests/Test-Engine/EditorCameraControlTests.cpp
                         UnitTests/Test-Engine/EditorTests.cpp
+                        UnitTests/Test-Engine/DeviceBindingsTests.cpp
                         UnitTests/Test-Engine/EasingTests.cpp
                         UnitTests/Test-Engine/FrameArenaTests.cpp
                         UnitTests/Test-Engine/FrameListenerTests.cpp
@@ -1185,6 +1191,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ParallaxMathTests.cpp
                         UnitTests/Test-Engine/ParticleTests.cpp
                         UnitTests/Test-Engine/ParticleAuthoringTests.cpp
+                        UnitTests/Test-Engine/PhysicsNonBlockingTests.cpp
                         UnitTests/Test-Engine/PhysicsTests.cpp
                         UnitTests/Test-Engine/PlanarTargetsTests.cpp
                         UnitTests/Test-Engine/SelectionPickingTests.cpp

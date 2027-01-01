@@ -185,6 +185,7 @@ class Scene : public Resource, public PlatformContextComponent {
             // Largest members first to minimise padding.
             SunClock _sunClock{};
             float3 _skyLightSunDirection = VECTOR3_ZERO; ///< Towards the sun, at the last sky light refresh
+            FColour3 _skyLightSunColour = VECTOR3_ZERO; ///< Colour set on the sun light, at the last check
             Sky* _skyInstance = nullptr;
             DirectionalLightComponent* _sunLight = nullptr;
             std::optional<D64> _exactSecondsOfDay{}; ///< For the next update only
@@ -193,6 +194,7 @@ class Scene : public Resource, public PlatformContextComponent {
             SimpleLocation _location = { 51.4545f, -2.5879f };
             F32 _speedFactor = 1.0f;
             F32 _timeAccumulatorHour = 0.0f;
+            F32 _skyLightSunIntensity = 0.f; ///< Intensity set on the sun light, 0 when off, at the last check
             SimpleTime _time = { 13u, 30u };
             SimpleDate _date = { Config::DayNight::DEFAULT_SUN_DAY, Config::DayNight::DEFAULT_SUN_MONTH };
             bool _resetTime = true;
@@ -266,6 +268,8 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] bool physicsToolsCanSpawn() const;
         /// Returns true if the gesture left the player with a selection it made or confirmed.
         bool endDragSelection(PlayerIndex idx, bool applySelection);
+        /// For a player that no longer has the mouse: its button releases won't arrive anymore
+        void endMouseGestures(PlayerIndex idx);
         void pickDragRectangle(PlayerIndex idx, DragSelectData& data);
         /// Called only when a drag-select input gesture ends with a selection it made.
         virtual void onSelectionGestureComplete(PlayerIndex idx, bool simulationPaused);
@@ -325,6 +329,8 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] SunInfo    getCurrentSunDetails() const noexcept;
         /// See Sun::HazeDarkness. Always 0 without a sky.
         [[nodiscard]] F32        getHazeDarkness() const noexcept;
+        /// The sun light's intensity as the light pool resolves it: 0 without a sun, with the light off or after sunset
+        [[nodiscard]] F32        sunIntensity() const noexcept;
         [[nodiscard]] Atmosphere getCurrentAtmosphere() const noexcept;
                       void       setCurrentAtmosphere(const Atmosphere& atmosphere) const noexcept;
 #pragma endregion
@@ -765,6 +771,10 @@ class SceneGUI {
 class SceneInput {
     static bool mouseMoved(Scene* scene, const Input::MouseMoveEvent& arg) {
         return scene->mouseMoved(arg);
+    }
+
+    static void endMouseGestures(Scene* scene, const PlayerIndex idx) {
+        scene->endMouseGestures(idx);
     }
 
     friend class Divide::SceneInput;
