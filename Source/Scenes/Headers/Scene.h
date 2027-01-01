@@ -188,6 +188,8 @@ class Scene : public Resource, public PlatformContextComponent {
             FColour3 _skyLightSunColour = VECTOR3_ZERO; ///< Colour set on the sun light, at the last check
             Sky* _skyInstance = nullptr;
             DirectionalLightComponent* _sunLight = nullptr;
+            std::optional<D64> _exactSecondsOfDay{}; ///< For the next update only
+            std::optional<D64> _cloudSeconds{}; ///< Unset while the clouds follow the scene's own time
             CloudDrift _cloudDrift{};
             SimpleLocation _location = { 51.4545f, -2.5879f };
             F32 _speedFactor = 1.0f;
@@ -306,6 +308,13 @@ class Scene : public Resource, public PlatformContextComponent {
 
                       void              setTimeOfDay(const SimpleTime& time) noexcept;
         [[nodiscard]] const SimpleTime& getTimeOfDay() const noexcept;
+                      /// For a scene that drives the time itself, on every tick: replaces the next step of the day/night cycle
+                      /// without a reset. Takes seconds after midnight of the sun date. They can have fractions and run past the
+                      /// end of the day, which leaves that date alone. The sun's place depends on these two only.
+                      void              setSecondsOfDay(D64 seconds) noexcept;
+                      /// Puts the clouds where a steady wind and the scene's drift have taken them after this many seconds.
+                      /// They stay there until the next call. Without a value they move on with the scene's own time.
+                      void              setCloudClock(std::optional<D64> seconds) noexcept;
 
                       void              setSunDate(const SimpleDate& date) noexcept;
         [[nodiscard]] const SimpleDate& getSunDate() const noexcept;
@@ -363,7 +372,7 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] bool tryReparentAuthoredTransform( const SceneGraphNode& node,
                                                          const SceneGraphNode& newParent,
                                                          AuthoredTransform&    authoredOut ) const;
-        void onNodeReparented( const SceneGraphNode& node, const AuthoredTransform& authored );
+        void onNodeReparented( SceneGraphNode& node, const AuthoredTransform& authored );
         /// The node's default local values, or its pending local values when no baseline holds them
         [[nodiscard]] TransformValues simulationDefaultTransform( const SceneGraphNode& node ) const;
         [[nodiscard]] AuthoredTransform authoredTransform( const SceneGraphNode& node ) const;

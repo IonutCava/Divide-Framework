@@ -1062,7 +1062,10 @@ namespace Divide
 
         sceneData->sunDetails( activeScene->getSunDirection(), sunColour, altitudeShare, sunAzimuth);
         sceneData->sunIntensity( activeScene->sunIntensity() );
-        sceneData->appData( _elapsedGameTimeMS, _elapsedAppTimeMS, gfx.materialDebugFlag() );
+        sceneData->appData( _elapsedGameTimeMS,
+                            _elapsedAppTimeMS,
+                            gfx.materialDebugFlag(),
+                            parent().platformContext().config().rendering.parallax.quality );
 
         const SceneRenderState& renderState = activeScene->state()->renderState();
         FogDetails fog = renderState.fogDetails();
