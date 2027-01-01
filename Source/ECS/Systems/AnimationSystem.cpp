@@ -4,6 +4,7 @@
 
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
+#include "Geometry/Shapes/Headers/SubMesh.h"
 
 namespace Divide {
     AnimationSystem::AnimationSystem(ECS::ECSEngine& parentEngine, PlatformContext& context)
@@ -20,12 +21,21 @@ namespace Divide {
 
         for (AnimationComponent* comp : _componentCache)
         {
+            if ( _simulating && !comp->_simulationStart )
+            {
+                comp->capturePlayback();
+            }
+            else if ( !comp->_characterSettingsApplied )
+            {
+                comp->applyCharacterRootSettings();
+            }
+
             if (comp->animationIndex() == U32_MAX)
             {
                 comp->playAnimation(0);
             }
 
-            comp->_parentTimeStamp += comp->playAnimations() ? dt * comp->animationSpeed() : 0.0;
+            comp->_parentTimeStamp += comp->playAnimations() ? static_cast<D64>( dt ) * comp->animationSpeed() : 0.0;
         }
     }
 
@@ -45,15 +55,18 @@ namespace Divide {
                 continue;
             }
 
-            const bool playing = comp->playAnimations();
-            if (!COMPARE(comp->_parentTimeStamp, comp->_currentTimeStamp))
+            if ( comp->_sampledReverse != comp->playInReverse() ||
+                 !COMPARE( comp->_parentTimeStamp, comp->_currentTimeStamp ) )
             {
                 comp->_currentTimeStamp = comp->_parentTimeStamp;
-                const D64 timeStampSec = Time::MillisecondsToSeconds<D64>(comp->_currentTimeStamp);
+                const D64 timeStampSec = Time::MillisecondsToSeconds<D64>( comp->_currentTimeStamp ) + comp->timeOffset();
 
-                if (playing && comp->animationIndex() != U32_MAX)
+                if ( comp->animationIndex() != U32_MAX )
                 {
-                    comp->_frameIndex = animator->frameIndexForTimeStamp(comp->animationIndex(), timeStampSec, !comp->playInReverse());
+                    comp->_sampledReverse = comp->playInReverse();
+                    comp->_frameIndex     = animator->frameIndexForTimeStamp( comp->animationIndex(),
+                                                                              timeStampSec,
+                                                                              !comp->_sampledReverse );
                 }
             }
 
@@ -79,36 +92,10 @@ namespace Divide {
                 );
             }
 
-            if ( comp->_animationStateChanged )
+            comp->emitAnimationEvents( [comp]( ECS::CustomEvent&& event )
             {
-                comp->parentSGN()->SendEvent(
-                    ECS::CustomEvent
-                    {
-                        ._type = ECS::CustomEvent::Type::AnimationChanged,
-                        ._sourceCmp = comp,
-                        ._flag = comp->_animationIndex,
-                        ._dataPair = 
-                        {
-                            ._first  = to_U16(comp->_applyAnimationChangeToAllMeshes ? 1u : 0u),
-                            ._second = to_U16(comp->_playInReverse ? 1u : 0u)
-                        }
-                    }
-                );
-                comp->_animationStateChanged = false;
-            }
-            else if ( comp->_resyncAllSiblings )
-            {
-                comp->parentSGN()->SendEvent(
-                    ECS::CustomEvent
-                    {
-                        ._type = ECS::CustomEvent::Type::AnimationReSync,
-                        ._sourceCmp = comp,
-                        ._flag = comp->_animationIndex,
-                        ._data = comp->_playInReverse ? 1u : 0u
-                    }
-                );
-                comp->_resyncAllSiblings = false;
-            }
+                comp->parentSGN()->SendEvent( MOV( event ) );
+            } );
         }
     }
 
@@ -141,6 +128,64 @@ namespace Divide {
         }
 
         return false;
+    }
+
+    void AnimationSystem::onSimulationBegin() noexcept
+    {
+        _simulating = true;
+        refreshComponentCache();
+        for ( AnimationComponent* comp : _componentCache )
+        {
+            comp->capturePlayback();
+        }
+    }
+
+    void AnimationSystem::onSimulationReset()
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+        _simulating = false;
+        refreshComponentCache();
+        for ( AnimationComponent* comp : _componentCache )
+        {
+            if ( comp->parentSGN()->isDetached() )
+            {
+                continue;
+            }
+
+            if ( comp->_simulationStart )
+            {
+                const auto& start = *comp->_simulationStart;
+                comp->playAnimations( start._playing );
+                comp->setPlaybackDirection( start._reverse );
+                comp->animationSpeed( start._speed );
+                comp->timeOffset( start._offset );
+                const U32 startIndex = start._clip == U32_MAX ? 0u : start._clip;
+                if ( comp->animationIndex() != U32_MAX && comp->animationIndex() != startIndex )
+                {
+                    comp->playAnimation( startIndex );
+                }
+                comp->_simulationStart.reset();
+            }
+
+            // Every sibling is switched back by this loop, so a pending change must not fan out again
+            comp->_resyncAllSiblings = false;
+            comp->resetTimers( 0.0 );
+
+            // Bounds follow the restored clip now; the queued AnimationChanged would otherwise wait for a later tick
+            if ( comp->takeAnimationChange() )
+            {
+                SceneGraphNode* node = comp->parentSGN();
+                if ( comp->_animationIndex != U32_MAX && node != nullptr && node->getNode().type() == SceneNodeType::TYPE_SUBMESH )
+                {
+                    Attorney::SubMeshMeshSceneGraphNode::onAnimationChange( node->getNode<SubMesh>(),
+                                                                            node,
+                                                                            comp->_animationIndex,
+                                                                            false,
+                                                                            comp->_playInReverse );
+                }
+            }
+        }
     }
 
     void AnimationSystem::toggleAnimationState(const bool state) noexcept

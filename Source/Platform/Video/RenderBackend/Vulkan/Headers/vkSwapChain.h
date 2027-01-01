@@ -34,6 +34,7 @@
 #define DVD_VK_SWAP_CHAIN_H_
 
 #include "vkResources.h"
+#include "Platform/Video/Headers/GPUClock.h"
 
 namespace Divide {
     class DisplayWindow;
@@ -56,6 +57,7 @@ namespace Divide {
         VkQueryPool _timestampPool{ VK_NULL_HANDLE };
         U32 _passTimestampCount{ 0u };
         U64 _passTimestampFrame{ 0u };
+        U64 _recordingStartNS{ 0u };
         // A failed reset or submission can leave the fence unsignaled indefinitely.
         VkResult _frameError{ VK_SUCCESS };
         bool _submissionPending{ false };
@@ -71,7 +73,10 @@ namespace Divide {
         void destroy();
 
         [[nodiscard]] VkResult waitForFrameSlot( U64 frameNumber ) noexcept;
-        [[nodiscard]] bool frameSlotBusy( U64 frameNumber ) const noexcept;
+        /// Waits until the frame may start: its slot is free and no more than framesInFlight - 1 earlier frames are unfinished.
+        [[nodiscard]] VkResult waitForFrameStart( U64 frameNumber, U8 framesInFlight ) noexcept;
+        /// Non-blocking: true if waitForFrameStart() would wait.
+        [[nodiscard]] bool frameStartBusy( U64 frameNumber, U8 framesInFlight ) const noexcept;
         [[nodiscard]] VkResult beginFrame();
         [[nodiscard]] VkResult endFrame( const VKSubmitSempahore::Container& semaphores );
         [[nodiscard]] VkFence activeFrameFence() const noexcept;
@@ -85,6 +90,13 @@ namespace Divide {
         [[nodiscard]] static constexpr size_t FrameSlotIndex( const U64 frameNumber ) noexcept
         {
             return to_size( frameNumber % FrameSlotCount() );
+        }
+
+        /// Slots that must be free before a frame starts: its own, then those of the next frames when the limit is below the slot count.
+        /// The frames in those slots are the oldest ones, in order.
+        [[nodiscard]] static constexpr size_t FrameStartSlotCount( const U8 framesInFlight ) noexcept
+        {
+            return FrameSlotCount() - std::clamp( to_size( framesInFlight ), size_t{ 1u }, FrameSlotCount() ) + 1u;
         }
 
         template<typename WaitForFence>
@@ -133,6 +145,20 @@ namespace Divide {
             return result;
         }
 
+        template<typename WaitForFence>
+        [[nodiscard]] static VkResult WaitForFrameStart( const std::span<FrameData> frames, const U64 frameNumber, const U8 framesInFlight,
+                                                         const VkDevice device, WaitForFence&& waitForFence ) noexcept
+        {
+            for ( size_t i = 0u; i < FrameStartSlotCount( framesInFlight ); ++i )
+            {
+                if ( const VkResult result = WaitForFrameSlot( frames, frameNumber + i, device, waitForFence ); result != VK_SUCCESS )
+                {
+                    return result;
+                }
+            }
+            return VK_SUCCESS;
+        }
+
         /// Non-blocking counterpart of WaitForFrameSlot: true only if the slot's last submission is still executing.
         /// Invalid or failed slots report false so that WaitForFrameSlot can surface the error.
         template<typename GetFenceStatus>
@@ -160,6 +186,20 @@ namespace Divide {
             }
 
             return getFenceStatus( device, frame._renderFence._handle ) == VK_NOT_READY;
+        }
+
+        template<typename GetFenceStatus>
+        [[nodiscard]] static bool FrameStartBusy( const std::span<const FrameData> frames, const U64 frameNumber, const U8 framesInFlight,
+                                                  const VkDevice device, GetFenceStatus&& getFenceStatus ) noexcept
+        {
+            for ( size_t i = 0u; i < FrameStartSlotCount( framesInFlight ); ++i )
+            {
+                if ( FrameSlotBusy( frames, frameNumber + i, device, getFenceStatus ) )
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         struct PresentModeReport
@@ -228,6 +268,8 @@ namespace Divide {
         void writePassTimestamp( U32 index ) noexcept;
         /// Pass timestamps resolved when the current slot was last waited on (ms relative to the first pass timestamp).
         [[nodiscard]] U32 readPassTimestamps( std::span<F32> outMS, U64& frameNumberOut ) const noexcept;
+        /// CPU time at which the GPU finished the frame resolved when the current slot was last waited on. Zero if unknown.
+        [[nodiscard]] U64 readFrameFinishedNS( U64& frameNumberOut ) noexcept;
 
         [[nodiscard]] static constexpr F32 TimestampDeltaMS( const U64 begin, const U64 end, const U32 validBits, const F32 periodNS ) noexcept
         {
@@ -264,11 +306,16 @@ namespace Divide {
         bool _currentImageRenderedThisFrame{ false };
         vector<VkSemaphore> _renderSemaphores;
         U32 _swapchainImageIndex{ 0u };
+        static_assert( Config::Profile::INPUT_AGE_TRACKED_FRAMES > Config::MAX_FRAMES_IN_FLIGHT );
+        GPUClock _gpuClock{};
+        U64 _lastFrameEndTicks{ 0u };    ///< End timestamp of _lastPassTimestampFrame. Valid while _lastFrameEndResolved is set.
+        U64 _lastRecordingStartNS{ 0u }; ///< CPU time at which that frame's recording started
         U32 _timestampValidBits{ 0u };
         F32 _timestampPeriodNS{ 0.f };
         PresentModeReport _lastPresentModeReport{};
         U32 _lastPassTimestampCount{ 0u };
         U64 _lastPassTimestampFrame{ 0u };
+        bool _lastFrameEndResolved{ false };
         std::array<F32, GPU_PASS_TIMESTAMP_CAPACITY> _lastPassTimestampsMS{};
     };
 

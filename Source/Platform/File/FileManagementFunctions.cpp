@@ -1,6 +1,12 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "Headers/FileManagement.h"
 
+#include <SDL3/SDL_stdinc.h>
+
+#include <cstdio>
+#if defined(IS_WINDOWS_BUILD)
+#include <io.h>
+#endif //IS_WINDOWS_BUILD
 
 namespace Divide {
 
@@ -41,6 +47,46 @@ namespace
         const std::string_view extensionText{ reinterpret_cast<const char*>(extension.data()), extension.size() };
         return Util::CompareIgnoreCase(extensionText.empty() ? extensionText : extensionText.substr(1), std::string_view{ extensionNoDot });
     }
+
+    /// Opens a file for writing only when nothing at all exists at the path, checked and created in one step. std::ios::noreplace
+    /// is not enough on Windows: it writes through a link whose target is missing.
+    [[nodiscard]] std::FILE* OpenNewFile(const std::filesystem::path& path)
+    {
+#if defined(IS_WINDOWS_BUILD)
+        // FILE_FLAG_OPEN_REPARSE_POINT makes a link count as the existing entry it is, instead of following it
+        const HANDLE handle = CreateFileW(path.c_str(),                                         //lpFileName
+                                          GENERIC_WRITE,                                        //dwDesiredAccess
+                                          FILE_SHARE_READ,                                      //dwShareMode
+                                          nullptr,                                              //lpSecurityAttributes
+                                          CREATE_NEW,                                           //dwCreationDisposition
+                                          FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, //dwFlagsAndAttributes
+                                          nullptr);                                             //hTemplateFile
+        if (handle == INVALID_HANDLE_VALUE)
+        {
+            return nullptr;
+        }
+
+        // Each step takes over the one before it. A failed one must not leave the empty file behind.
+        const int descriptor = _open_osfhandle(reinterpret_cast<intptr_t>(handle), 0);
+        std::FILE* file = descriptor != -1 ? _fdopen(descriptor, "wb") : nullptr;
+        if (file == nullptr)
+        {
+            if (descriptor != -1)
+            {
+                _close(descriptor);
+            }
+            else
+            {
+                CloseHandle(handle);
+            }
+            DeleteFileW(path.c_str());
+        }
+        return file;
+#else //IS_WINDOWS_BUILD
+        // "x" refuses links as well
+        return std::fopen(path.c_str(), "wbx");
+#endif //IS_WINDOWS_BUILD
+    }
 }
 
 ResourcePath getWorkingDirectory()
@@ -50,22 +96,27 @@ ResourcePath getWorkingDirectory()
     return ec ? ResourcePath{} : ResourcePath{ path.lexically_normal() };
 }
 
-FileError readFile(const ResourcePath& filePath, std::string_view fileName, FileType fileType, std::ifstream& sreamOut)
+namespace
 {
-    if (filePath.empty() || fileName.empty() || !fileExists(filePath, fileName))
+    [[nodiscard]] FileError OpenInputFile( const ResourcePath& path, const FileType fileType, std::ifstream& streamOut )
+    {
+        if ( !fileExists( path ) )
+        {
+            return FileError::FILE_NOT_FOUND;
+        }
+        const auto mode = fileType == FileType::BINARY ? std::ios::in | std::ios::binary : std::ios::in;
+        streamOut = std::ifstream( path.fileSystemPath(), mode );
+        return streamOut.fail() ? FileError::FILE_READ_ERROR : FileError::NONE;
+    }
+}
+
+FileError readFile( const ResourcePath& filePath, const std::string_view fileName, const FileType fileType, std::ifstream& streamOut )
+{
+    if ( filePath.empty() || fileName.empty() )
     {
         return FileError::FILE_NOT_FOUND;
     }
-
-    sreamOut = std::ifstream((filePath / fileName).fileSystemPath(),
-                              fileType == FileType::BINARY
-                                        ? std::ios::in | std::ios::binary
-                                        : std::ios::in);
-
-
-    return (sreamOut.eof() || sreamOut.fail()) 
-                            ? FileError::FILE_READ_ERROR
-                            : FileError::NONE;
+    return OpenInputFile( filePath / fileName, fileType, streamOut );
 }
 
 FileError readFile(const ResourcePath& filePath, std::string_view fileName, FileType fileType, string& contentOut)
@@ -84,19 +135,41 @@ FileError readFile(const ResourcePath& filePath, std::string_view fileName, File
     return contentOut.empty() ? FileError::FILE_EMPTY : FileError::NONE;
 }
 
-FileError readFile(const ResourcePath& filePath, std::string_view fileName, FileType fileType, std::string& contentOut)
+FileError readFile( const ResourcePath& filePath, const std::string_view fileName, const FileType fileType, std::string& contentOut )
+{
+    if ( filePath.empty() || fileName.empty() )
+    {
+        return FileError::FILE_NOT_FOUND;
+    }
+    return readFile( filePath / fileName, fileType, contentOut );
+}
+
+FileError readFile( const ResourcePath& path, const FileType fileType, std::string& contentOut )
 {
     std::ifstream streamIn;
-    const FileError ret = readFile(filePath, fileName, fileType, streamIn);
-    if ( ret != FileError::NONE)
+    const FileError ret = OpenInputFile( path, fileType, streamIn );
+    if ( ret != FileError::NONE )
     {
-       return ret;
+        return ret;
     }
 
-    std::stringstream buffer;
-    buffer << streamIn.rdbuf();
-    contentOut = buffer.str();
+    streamIn.seekg( 0, std::ios::end );
+    const std::streamoff length = streamIn.tellg();
+    streamIn.seekg( 0 );
+    if ( !streamIn || length < 0 || to_size( length ) > contentOut.max_size() )
+    {
+        return FileError::FILE_READ_ERROR;
+    }
 
+    contentOut.resize( to_size( length ) );
+    streamIn.read( contentOut.data(), length );
+    // Text mode can translate CRLF into a single byte. Binary reads must return the full file.
+    if ( streamIn.bad() || ( streamIn.fail() && ( fileType == FileType::BINARY || !streamIn.eof() ) ) )
+    {
+        contentOut.clear();
+        return FileError::FILE_READ_ERROR;
+    }
+    contentOut.resize( to_size( streamIn.gcount() ) );
     return contentOut.empty() ? FileError::FILE_EMPTY : FileError::NONE;
 }
 
@@ -204,6 +277,49 @@ FileError writeFileReplacing(const ResourcePath& filePath, const std::string_vie
     return moveError;
 }
 
+FileError writeNewFile(const ResourcePath& filePath, const std::string_view fileName, const std::span<const Byte> content)
+{
+    if (filePath.empty() || fileName.empty() || content.empty() || !pathExists(filePath))
+    {
+        return FileError::FILE_NOT_FOUND;
+    }
+
+    std::FILE* outputFile = OpenNewFile((filePath / fileName).fileSystemPath());
+    if (outputFile == nullptr)
+    {
+        return FileError::FILE_CREATE_ERROR;
+    }
+
+    const bool written = std::fwrite(content.data(), sizeof(Byte), content.size(), outputFile) == content.size();
+    const bool closed = std::fclose(outputFile) == 0;
+    if (!written || !closed)
+    {
+        const FileError removeError = deleteFile(filePath, fileName);
+        DIVIDE_UNUSED(removeError);
+        return FileError::FILE_WRITE_ERROR;
+    }
+
+    return FileError::NONE;
+}
+
+bool isPlainFileName( const std::string_view name ) noexcept
+{
+    return !name.empty() && name != "." && name != ".." && name.find_first_of( std::string_view{ "/\\:\0", 4u } ) == std::string_view::npos;
+}
+
+bool isPlainRelativePath( std::string_view path ) noexcept
+{
+    for ( size_t separator = path.find_first_of( "/\\" ); separator != std::string_view::npos; separator = path.find_first_of( "/\\" ) )
+    {
+        if ( !isPlainFileName( path.substr( 0u, separator ) ) )
+        {
+            return false;
+        }
+        path.remove_prefix( separator + 1u );
+    }
+    return isPlainFileName( path );
+}
+
 string stripQuotes( const std::string_view input)
 {
 
@@ -271,6 +387,12 @@ FileError createDirectory(const ResourcePath& path)
     return ret;
 }
 
+bool createNewDirectory(const ResourcePath& path)
+{
+    std::error_code ec;
+    return std::filesystem::create_directory(path.fileSystemPath(), ec);
+}
+
 FileError removeDirectoryInternal( const ResourcePath& path )
 {
     if ( pathExists(path) )
@@ -300,6 +422,32 @@ FileError removeDirectory(const ResourcePath& path)
     } while (ret == FileError::FILE_DELETE_ERROR && ++retryCount < s_maxIORetries);
 
     return ret;
+}
+
+FileError createSymlink(const ResourcePath& target, const ResourcePath& link)
+{
+    if (!entryExists(target))
+    {
+        return FileError::FILE_NOT_FOUND;
+    }
+
+    // A link resolves a relative target from its own folder, not from the working directory the check above used
+    std::error_code ec;
+    const std::filesystem::path absoluteTarget = std::filesystem::absolute(target.fileSystemPath(), ec);
+    if (ec)
+    {
+        return FileError::FILE_CREATE_ERROR;
+    }
+
+    if (pathExists(target))
+    {
+        std::filesystem::create_directory_symlink(absoluteTarget, link.fileSystemPath(), ec);
+    }
+    else
+    {
+        std::filesystem::create_symlink(absoluteTarget, link.fileSystemPath(), ec);
+    }
+    return ec ? FileError::FILE_CREATE_ERROR : FileError::NONE;
 }
 
 bool fileExists(const ResourcePath& filePathAndName)
@@ -404,6 +552,26 @@ bool pathsAreEquivalent(const ResourcePath& lhs, const ResourcePath& rhs)
     std::error_code ec;
     const bool ret = std::filesystem::equivalent(lhs.fileSystemPath(), rhs.fileSystemPath(), ec);
     return !ec && ret;
+}
+
+U64 filePathKey( const std::string_view filePath ) noexcept
+{
+#if defined(IS_WINDOWS_BUILD) || defined(IS_MACOS_BUILD)
+    U64 key = _ID( std::string_view{} );
+    for ( const char character : filePath )
+    {
+        const char folded = character >= 'A' && character <= 'Z' ? static_cast<char>( character - 'A' + 'a' ) : character;
+        key = _ID( std::string_view{ &folded, 1u }, key );
+    }
+    return key;
+#else //IS_WINDOWS_BUILD || IS_MACOS_BUILD
+    return _ID( filePath );
+#endif //IS_WINDOWS_BUILD || IS_MACOS_BUILD
+}
+
+bool FileNameLess::operator()( const string& lhs, const string& rhs ) const noexcept
+{
+    return SDL_strcasecmp( lhs.c_str(), rhs.c_str() ) < 0;
 }
 
 FileError fileLastWriteTime(const ResourcePath& filePathAndName, I64& timeOutSec)
@@ -603,9 +771,8 @@ bool createNewFile(const ResourcePath& filePathAndName)
     }
 
     // Exclusive create: fails when another process already claimed this path
-    std::ofstream file( filePathAndName.fileSystemPath(), std::ios::out | std::ios::binary | std::ios::noreplace );
-    file.close();
-    return file.good();
+    std::FILE* file = OpenNewFile( filePathAndName.fileSystemPath() );
+    return file != nullptr && std::fclose( file ) == 0;
 }
 
 FileError openFile(const std::string_view cmd, const ResourcePath& filePath, const std::string_view fileName)
@@ -615,19 +782,9 @@ FileError openFile(const std::string_view cmd, const ResourcePath& filePath, con
         return FileError::FILE_NOT_FOUND;
     }
 
-    const ResourcePath file = const_sysInfo()._workingDirectory / filePath / fileName;
-
-    bool ret = false;
-    if (cmd.empty())
-    {
-        ret = CallSystemCmd(file.string(), "");
-    }
-    else
-    {
-        ret = CallSystemCmd( cmd, file.string() );
-    }
-
-    return ret ? FileError::NONE : FileError::FILE_OPEN_ERROR;
+    const auto file = (const_sysInfo()._workingDirectory / filePath / fileName).string();
+    const bool opened = cmd.empty() ? OpenFileInDefaultTextEditor( file ) : OpenFileInProgram( cmd, file );
+    return opened ? FileError::NONE : FileError::FILE_OPEN_ERROR;
 }
 
 FileError deleteFileInternal(const ResourcePath& filePathAndName)
@@ -778,6 +935,55 @@ FileError copyFile(const ResourcePath& sourcePath, const std::string_view source
     } while (ret == FileError::FILE_COPY_ERROR && ++retryCount < s_maxIORetries);
 
     return ret;
+}
+
+FileError copyFileIntoFolder( const ResourcePath& source, const ResourcePath& folder, string& nameInOut, bool& isNewOut )
+{
+    isNewOut = false;
+    std::string content;
+    if ( const FileError error = readFile( source, FileType::BINARY, content ); error != FileError::NONE )
+    {
+        return error;
+    }
+    if ( const FileError error = createDirectory( folder ); error != FileError::NONE )
+    {
+        return error;
+    }
+
+    const std::filesystem::path wanted{ nameInOut.c_str() };
+    const string stem = wanted.stem().string().c_str();
+    const string extension = wanted.extension().string().c_str();
+    const std::span<const Byte> bytes{ reinterpret_cast<const Byte*>( content.data() ), content.size() };
+    // Another copy of the same file that is only half written would look like a different file
+    NO_DESTROY static Mutex s_CopyLock;
+    LockGuard<Mutex> w_lock( s_CopyLock );
+    for ( U32 number = 1u;; ++number )
+    {
+        const FileError error = writeNewFile( folder, nameInOut, bytes );
+        std::error_code ec;
+        const std::filesystem::file_type type = std::filesystem::symlink_status( ( folder / nameInOut ).fileSystemPath(), ec ).type();
+        const bool isTaken = type != std::filesystem::file_type::not_found && type != std::filesystem::file_type::none;
+        if ( error != FileError::FILE_CREATE_ERROR || !isTaken )
+        {
+            isNewOut = error == FileError::NONE;
+            return error;
+        }
+
+        std::string existing;
+        if ( type == std::filesystem::file_type::regular &&
+             readFile( folder, nameInOut, FileType::BINARY, existing ) == FileError::NONE &&
+             existing == content )
+        {
+            // A file system that ignores case finds the file under any spelling
+            const string onDisk = std::filesystem::canonical( ( folder / nameInOut ).fileSystemPath(), ec ).filename().string().c_str();
+            if ( Util::CompareIgnoreCase( onDisk, nameInOut ) )
+            {
+                nameInOut = onDisk;
+            }
+            return FileError::NONE;
+        }
+        nameInOut = Util::StringFormat( "{}_{}{}", stem, number, extension );
+    }
 }
 
 FileError copyDirectoryInternal( const ResourcePath& sourcePath, const ResourcePath& targetPath, bool recursively, bool overwrite )

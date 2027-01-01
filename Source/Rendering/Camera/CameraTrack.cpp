@@ -15,7 +15,7 @@ namespace Divide
         constexpr F32 g_minClipRange = 0.01f;
         /// Finite far-plane cap so nextafter / large keys cannot produce an infinite projection range
         constexpr F32 g_maxFarPlane = 1.0e9f;
-        constexpr F32 g_gimbalThreshold = 0.99999f;
+        constexpr F32 g_gimbalThreshold = 1e-5f;
 
         [[nodiscard]] F32 SanitizeTime( const F32 time ) noexcept
         {
@@ -309,24 +309,21 @@ namespace Divide
             return euler;
         }
 
-        // Rotation matrix terms of roll * pitch * yaw: m21 = sin(pitch), -m20 / m22 = tan(yaw), -m01 / m11 = tan(roll).
-        // They are written in homogeneous form, so the input doesn't need to be unit length.
-        const F32 sinPitch = CLAMPED( 2.f * (y * z + w * x) / lengthSquared, -1.f, 1.f );
+        // Rotation matrix terms of roll * pitch * yaw, all scaled by the squared length
+        const F32 rollY    = 2.f * (w * z - x * y);
+        const F32 rollX    = ww - xx + yy - zz;
+        const F32 cosPitch = std::hypot( rollX, rollY );
 
-        F32 yaw = 0.f;
-        F32 pitch = 0.f;
-        F32 roll = 0.f;
-        if ( std::abs( sinPitch ) > g_gimbalThreshold )
-        {
-            pitch = std::copysign( M_PI_f * 0.5f, sinPitch );
-            yaw = std::atan2( 2.f * (x * z + w * y), ww + xx - yy - zz );
-        }
-        else
-        {
-            pitch = std::asin( sinPitch );
-            yaw = std::atan2( 2.f * (w * y - x * z), ww - xx - yy + zz );
-            roll = std::atan2( 2.f * (w * z - x * y), ww - xx + yy - zz );
-        }
+        // Straight up or down, yaw and roll turn around the same axis, so yaw takes all of it
+        const bool gimbalLock = cosPitch < g_gimbalThreshold * lengthSquared;
+        const F32 roll  = gimbalLock ? 0.f : std::atan2( rollY, rollX );
+        const F32 pitch = std::atan2( 2.f * (y * z + w * x), cosPitch );
+
+        // Measured after undoing the roll, so an imprecise roll near a quarter turn cannot change the rotation
+        const F32 sinRoll = std::sin( roll );
+        const F32 cosRoll = std::cos( roll );
+        const F32 yaw = std::atan2( 2.f * (cosRoll * (x * z + w * y) + sinRoll * (y * z - w * x)),
+                                    cosRoll * (ww + xx - yy - zz) + 2.f * sinRoll * (x * y + w * z) );
 
         euler.yaw = Angle::to_DEGREES( Angle::RADIANS_F( yaw ) );
         euler.pitch = Angle::to_DEGREES( Angle::RADIANS_F( pitch ) );

@@ -8,6 +8,8 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "GUI/Headers/GUIConsoleCommandParser.h"
+#include "Core/Headers/LoopTimingData.h"
+#include "Scripting/Headers/SceneSounds.h"
 #include "Platform/Audio/Headers/AudioDescriptor.h"
 #include "Platform/Audio/Headers/SFXDevice.h"
 #include "Platform/Audio/sdl_mixer/Headers/SDLWrapper.h"
@@ -58,12 +60,59 @@ namespace Divide
                 static_cast<SDL_API&>( *sfx._api ).stopMusic();
             }
         };
+
+        class SoundListenerTestAccess
+        {
+        public:
+            static const SDL_API::SoundEntry* Entry( const SFXDevice& sfx, const Handle<AudioDescriptor> sound )
+            {
+                const auto& backend = static_cast<const SDL_API&>( *sfx._api );
+                const auto entry = backend._soundMap.find( to_U32( sound ) );
+                return entry != backend._soundMap.end() ? &entry->second : nullptr;
+            }
+
+            static bool Playing( const SFXDevice& sfx, const Handle<AudioDescriptor> sound )
+            {
+                const auto* entry = Entry( sfx, sound );
+                return entry != nullptr && MIX_TrackPlaying( entry->_track );
+            }
+
+            static const SDL_API::SoundEntry& OnlyVoice( const SFXDevice& sfx )
+            {
+                const auto& voices = static_cast<const SDL_API&>( *sfx._api )._soundMap;
+                REQUIRE( voices.size() == 1u );
+                return voices.begin()->second;
+            }
+
+            static size_t VoiceCount( const SFXDevice& sfx )
+            {
+                return static_cast<const SDL_API&>( *sfx._api )._soundMap.size();
+            }
+
+            static size_t PlayingCount( const SFXDevice& sfx )
+            {
+                size_t count = 0u;
+                for ( const auto& [key, entry] : static_cast<const SDL_API&>( *sfx._api )._soundMap )
+                {
+                    count += MIX_TrackPlaying( entry._track ) ? 1u : 0u;
+                }
+                return count;
+            }
+
+            static float3 HeardFrom( const SFXDevice& sfx, const Handle<AudioDescriptor> sound )
+            {
+                MIX_Point3D position{};
+                REQUIRE( MIX_GetTrack3DPosition( Entry( sfx, sound )->_track, &position ) );
+                return { position.x, position.y, position.z };
+            }
+        };
     }
 
     namespace
     {
         struct AudioDriverScope
         {
+            /// Without a name, SDL picks the driver
             explicit AudioDriverScope( const char* driver )
             {
                 const char* previous = SDL_GetHint( SDL_HINT_AUDIO_DRIVER );
@@ -72,7 +121,14 @@ namespace Divide
                 {
                     _previous = previous;
                 }
-                SDL_SetHint( SDL_HINT_AUDIO_DRIVER, driver );
+                if ( driver != nullptr )
+                {
+                    SDL_SetHint( SDL_HINT_AUDIO_DRIVER, driver );
+                }
+                else
+                {
+                    SDL_ResetHint( SDL_HINT_AUDIO_DRIVER );
+                }
             }
 
             ~AudioDriverScope()
@@ -426,6 +482,52 @@ namespace Divide
         RunTeardown( "dummy", "divide-audio-simulation-paused.wav", true, TeardownMode::SimulationPaused );
     }
 
+    TEST_CASE( "Audio starts and plays with or without a sound device", "[audio]" )
+    {
+        // Machines without a sound device, such as most build agents and hosts, play in silence
+        RunTeardown( nullptr, "divide-audio-any-device.wav", true, TeardownMode::Playing );
+    }
+
+    TEST_CASE( "Audio plays in silence if the sound driver has no working device", "[audio]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const AudioDriverScope previousDriver( nullptr );
+
+        // SDL reads the driver hint only when nobody holds its audio subsystem. An earlier test that kept it would spoil this one
+        REQUIRE( SDL_WasInit( SDL_INIT_AUDIO ) == 0u );
+
+        // Keep the failing driver until the fallback asks for another one, which is when a real driver would stop
+        bool fellBack = false;
+        const auto onDriverHint = []( void* userData, const char*, const char*, const char* newValue )
+        {
+            bool& fellBackInOut = *static_cast<bool*>( userData );
+            if ( !fellBackInOut && newValue != nullptr && std::string_view{ newValue } == "dummy" )
+            {
+                fellBackInOut = true;
+                SDL_QuitSubSystem( SDL_INIT_AUDIO );
+            }
+        };
+        SCOPE_EXIT
+        {
+            SDL_RemoveHintCallback( SDL_HINT_AUDIO_DRIVER, onDriverHint, &fellBack );
+            SDL_ResetHint( SDL_HINT_AUDIO_DISK_OUTPUT_FILE );
+            if ( !fellBack )
+            {
+                SDL_QuitSubSystem( SDL_INIT_AUDIO );
+            }
+        };
+
+        // The disk driver starts, but its only device cannot open a file in a folder that does not exist
+        SDL_SetHint( SDL_HINT_AUDIO_DISK_OUTPUT_FILE, "divide-no-such-folder/sound.raw" );
+        SDL_SetHint( SDL_HINT_AUDIO_DRIVER, "disk" );
+        REQUIRE( SDL_InitSubSystem( SDL_INIT_AUDIO ) );
+        SDL_ResetHint( SDL_HINT_AUDIO_DRIVER );
+        REQUIRE( SDL_AddHintCallback( SDL_HINT_AUDIO_DRIVER, onDriverHint, &fellBack ) );
+
+        RunTeardown( nullptr, "divide-audio-silent.wav", true, TeardownMode::Playing );
+        CHECK( fellBack );
+    }
+
     TEST_CASE( "Destroying a device whose audio initialisation failed is safe", "[audio]" )
     {
         RunTeardown( "divide-no-such-audio-driver", "divide-audio-teardown-failed.wav", false, TeardownMode::Playing );
@@ -469,6 +571,207 @@ namespace Divide
         CHECK( sfx.musicTrackCount( 0u ) == 1u );
         sfx.removeMusic( second );
         CHECK( sfx.musicTrackCount( 0u ) == 0u );
+    }
+
+    // An SDL mixer on the dummy driver, with a directory of silent sounds
+    struct SoundFixture
+    {
+        explicit SoundFixture( std::initializer_list<const char*> sounds )
+        {
+            const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+            _directory = getTemporaryDirectory().fileSystemPath() / ("divide-sound-fixture-" + std::to_string( suffix ));
+            REQUIRE( createDirectory( ResourcePath{ _directory } ) == FileError::NONE );
+            for ( const char* name : sounds )
+            {
+                WriteSilentWav( _directory / name );
+            }
+            Paths::g_soundsLocation = ResourcePath{ _directory };
+
+            TaskPool& loader = _kernel.platformContext().taskPool( TaskPoolType::ASSET_LOADER );
+            REQUIRE( loader.init( 1u ) );
+            InitConditionalWait( _kernel.platformContext() );
+            ResourceCache::Init( RenderAPI::None, _kernel.platformContext() );
+            sfx().apiID( SFXDevice::AudioAPI::SDL );
+            REQUIRE( sfx().initAudioAPI() == ErrorCode::NO_ERR );
+        }
+
+        ~SoundFixture()
+        {
+            ResourceCache::OnFrameStart();
+            ResourceCache::Stop();
+            _kernel.platformContext().taskPool( TaskPoolType::ASSET_LOADER ).shutdown();
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( _kernel );
+            _kernel.platformContext().terminate();
+            Paths::g_soundsLocation = _previousSounds;
+            const FileError removeError = removeDirectory( ResourcePath{ _directory } );
+            DIVIDE_UNUSED( removeError );
+        }
+
+        [[nodiscard]] SFXDevice& sfx() { return _kernel.platformContext().sfx(); }
+
+        platformInitRunListener::LocalizationScope _localization{};
+        AudioDriverScope _audioDriver{ "dummy" };
+        ResourcePath _previousSounds{ Paths::g_soundsLocation };
+        std::filesystem::path _directory;
+        Application _app;
+        Kernel _kernel{ EngineCommandLine{}, _app };
+    };
+
+    TEST_CASE( "Positional sounds follow the listener until they are released", "[audio]" )
+    {
+        platformInitRunListener::PlatformInit();
+        SoundFixture fixture{ "hum.wav" };
+        SFXDevice& sfx = fixture.sfx();
+        using Access = Attorney::SoundListenerTestAccess;
+
+        ResourceDescriptor<AudioDescriptor> descriptor{ "audio-listener-sound" };
+        descriptor.waitForReady( true );
+        Handle<AudioDescriptor> sound = CreateResource( descriptor );
+        REQUIRE( sound != INVALID_HANDLE<AudioDescriptor> );
+        SCOPE_EXIT { DestroyResource( sound ); };
+        ResourcePtr<AudioDescriptor> soundPtr = Get( sound );
+        soundPtr->setAudioFile( ResourcePath{ (fixture._directory / "hum.wav").string() } );
+        soundPtr->isLooping( true );
+        soundPtr->is3D( true );
+        soundPtr->position( { 0.f, 0.f, -20.f } );
+
+        constexpr F32 reference = Config::Audio::REFERENCE_DISTANCE_M;
+        REQUIRE( sfx.playSound( sound ) );
+        REQUIRE( Access::Playing( sfx, sound ) );
+        CHECK( Access::HeardFrom( sfx, sound ).compare( float3{ 0.f, 0.f, -20.f } / reference ) );
+
+        // Ten metres further back, looking the same way
+        mat4<F32> view{};
+        view.setTranslation( 0.f, 0.f, -10.f );
+        sfx.setListener( view );
+        CHECK( Access::HeardFrom( sfx, sound ).compare( float3{ 0.f, 0.f, -30.f } / reference ) );
+
+        soundPtr->position( { 5.f, 0.f, 0.f } );
+        sfx.updateSound( sound );
+        CHECK( Access::HeardFrom( sfx, sound ).compare( float3{ 5.f, 0.f, -10.f } / reference ) );
+
+        soundPtr->position( { std::numeric_limits<F32>::quiet_NaN(), 0.f, 0.f } );
+        sfx.updateSound( sound );
+        CHECK( Access::HeardFrom( sfx, sound ).compare( VECTOR3_ZERO ) );
+
+        sfx.releaseSound( sound );
+        CHECK( Access::Entry( sfx, sound ) == nullptr );
+        // Nothing left to move, and a second release is harmless
+        sfx.setListener( mat4<F32>{} );
+        sfx.releaseSound( sound );
+    }
+
+    TEST_CASE( "Script sounds start loops on a tick, retry them and stop with their scene", "[audio][scripting]" )
+    {
+        platformInitRunListener::PlatformInit();
+        SoundFixture fixture{ "hum.wav", "click.wav" };
+        SFXDevice& sfx = fixture.sfx();
+        using Access = Attorney::SoundListenerTestAccess;
+        const float3 position{ 1.f, 2.f, 3.f };
+        const float3 badPosition{ 0.f, std::numeric_limits<F32>::quiet_NaN(), 0.f };
+
+        auto sounds = std::make_unique<SceneSounds>( sfx );
+
+        SECTION( "A loop waits for a tick, updates in place and stops" )
+        {
+            sounds->loop( "hum.wav", &position, 0.5f );
+            CHECK( Access::PlayingCount( sfx ) == 0u );
+            sounds->onTick();
+            CHECK( Access::PlayingCount( sfx ) == 1u );
+            CHECK( Access::OnlyVoice( sfx )._positional );
+            CHECK( MIX_GetTrackGain( Access::OnlyVoice( sfx )._track ) == 0.5f );
+            // The same kind of loop changes at once
+            sounds->loop( "hum.wav", &position, 0.25f );
+            CHECK( MIX_GetTrackGain( Access::OnlyVoice( sfx )._track ) == 0.25f );
+            // Leaving the world restarts it on the next tick
+            sounds->loop( "hum.wav", nullptr, 1.f );
+            CHECK( Access::OnlyVoice( sfx )._positional );
+            sounds->onTick();
+            CHECK( Access::PlayingCount( sfx ) == 1u );
+            CHECK_FALSE( Access::OnlyVoice( sfx )._positional );
+            CHECK( MIX_GetTrackGain( Access::OnlyVoice( sfx )._track ) == 1.f );
+            sounds->stopLoop( "hum.wav" );
+            CHECK( Access::PlayingCount( sfx ) == 0u );
+            CHECK( Access::VoiceCount( sfx ) == 0u );
+            sounds->stopLoop( "hum.wav" );
+        }
+        SECTION( "A loop refused while sound is paused starts after it resumes" )
+        {
+            sfx.setSimulationPaused( true );
+            sounds->loop( "hum.wav", nullptr, 1.f );
+            sounds->onTick();
+            CHECK_FALSE( sounds->play( "click.wav", nullptr, 1.f ) );
+            CHECK( Access::PlayingCount( sfx ) == 0u );
+            sfx.setSimulationPaused( false );
+            for ( U32 i = 0u; i <= TICKS_PER_SECOND; ++i )
+            {
+                sounds->onTick();
+            }
+            CHECK( Access::PlayingCount( sfx ) == 1u );
+        }
+        SECTION( "One file can play once and loop at the same time" )
+        {
+            sounds->preload( "hum.wav" );
+            CHECK( Access::VoiceCount( sfx ) == 1u );
+            CHECK( sounds->play( "hum.wav", &position, 1.f ) );
+            CHECK( Access::VoiceCount( sfx ) == 1u );
+            sounds->loop( "hum.wav", nullptr, 1.f );
+            sounds->onTick();
+            CHECK( Access::PlayingCount( sfx ) == 2u );
+        }
+        SECTION( "A file that does not decode keeps no voice, even once it is replaced" )
+        {
+            constexpr std::string_view text = "not a sound";
+            REQUIRE( writeFile( ResourcePath{ fixture._directory }, "broken.wav", text.data(), text.size(), FileType::BINARY ) == FileError::NONE );
+            CHECK_FALSE( sounds->play( "broken.wav", nullptr, 1.f ) );
+            CHECK( Access::VoiceCount( sfx ) == 0u );
+            WriteSilentWav( fixture._directory / "broken.wav" );
+            CHECK_FALSE( sounds->play( "broken.wav", nullptr, 1.f ) );
+        }
+        SECTION( "Missing files and non-finite input play nothing" )
+        {
+            CHECK_FALSE( sounds->play( "missing.wav", nullptr, 1.f ) );
+            CHECK_FALSE( sounds->play( "", nullptr, 1.f ) );
+            CHECK_FALSE( sounds->play( "click.wav", &badPosition, 1.f ) );
+            CHECK_FALSE( sounds->play( "click.wav", nullptr, std::numeric_limits<F32>::infinity() ) );
+            sounds->loop( "missing.wav", nullptr, 1.f );
+            sounds->loop( "hum.wav", &badPosition, 1.f );
+            sounds->onTick();
+            CHECK( Access::VoiceCount( sfx ) == 0u );
+        }
+        SECTION( "A name cannot leave the sounds folder" )
+        {
+            const ResourcePath inner{ fixture._directory / "inner" };
+            REQUIRE( createDirectory( inner ) == FileError::NONE );
+            WriteSilentWav( fixture._directory / "inner" / "drip.wav" );
+            Paths::g_soundsLocation = inner;
+
+            const std::string absolute = (fixture._directory / "hum.wav").string();
+            for ( const std::string_view name : { std::string_view{ "../hum.wav" }, std::string_view{ absolute }, std::string_view{ "drip.wav\0", 9u } } )
+            {
+                INFO( name );
+                sounds->preload( name );
+                CHECK_FALSE( sounds->play( name, nullptr, 1.f ) );
+                sounds->loop( name, nullptr, 1.f );
+                sounds->onTick();
+                CHECK( Access::VoiceCount( sfx ) == 0u );
+            }
+            CHECK( sounds->play( "drip.wav", nullptr, 1.f ) );
+        }
+        SECTION( "Many missing names do not block a valid one" )
+        {
+            for ( size_t i = 0u; i < 4u * Config::Scripting::MAX_FAILED_SOUNDS; ++i )
+            {
+                CHECK_FALSE( sounds->play( "missing" + std::to_string( i ), nullptr, 1.f ) );
+            }
+            sounds->loop( "hum.wav", nullptr, 1.f );
+            sounds->onTick();
+            CHECK( sounds->play( "click.wav", nullptr, 1.f ) );
+            CHECK( Access::PlayingCount( sfx ) == 2u );
+        }
+
+        sounds.reset();
+        CHECK( Access::VoiceCount( sfx ) == 0u );
     }
 
     TEST_CASE( "Disabled music neither starts nor becomes the current playlist", "[audio]" )
