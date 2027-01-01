@@ -37,7 +37,8 @@ namespace Divide
             case ECS::CustomEvent::Type::TransformUpdated:
                 return MaskOf( NodeNotification::MOVED, NodeNotification::SPATIAL_CHANGED, NodeNotification::POSE_INTERPOLATES );
             case ECS::CustomEvent::Type::AnimationUpdated:
-                return to_base( NodeNotification::POSED );
+                return evt._flag == 1u ? MaskOf( NodeNotification::POSED, NodeNotification::POSE_INTERPOLATES )
+                                       : to_base( NodeNotification::POSED );
             case ECS::CustomEvent::Type::BoundsUpdated:
             case ECS::CustomEvent::Type::AnimationChanged:
             case ECS::CustomEvent::Type::AnimationReSync:

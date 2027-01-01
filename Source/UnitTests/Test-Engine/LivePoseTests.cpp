@@ -352,6 +352,44 @@ namespace Divide
         CHECK( fixture._body.frameTicked() );
     }
 
+    TEST_CASE( "A live pose reports in every tick whether it still moves until the next one", "[animation][live][shadows]" )
+    {
+        LiveFixture fixture{};
+        // The flags of the reports in one tick
+        const auto reports = [&fixture]()
+        {
+            fixture.step();
+            vector<U32> ret;
+            Access::EmitEvents( fixture._body, [&ret]( const ECS::CustomEvent& event )
+            {
+                if ( event._type == ECS::CustomEvent::Type::AnimationUpdated )
+                {
+                    ret.push_back( event._flag );
+                }
+            } );
+            return ret;
+        };
+        const vector<U32> moving{ 1u };
+        const vector<U32> resting{ 0u };
+
+        // Also in the first tick of all, which has no pose to compare with
+        fixture.show( fixture.turned( 5.f ) );
+        fixture.show( fixture.turned( 10.f ) );
+        CHECK( reports() == moving );
+        DIVIDE_UNUSED( fixture.draw( 0.5 ) );
+
+        // And in the second tick before a frame
+        fixture.show( fixture.turned( 20.f ) );
+        CHECK( reports() == moving );
+        fixture.show( fixture.turned( 30.f ) );
+        CHECK( reports() == moving );
+        DIVIDE_UNUSED( fixture.draw( 0.5 ) );
+
+        CHECK( reports() == resting );
+        DIVIDE_UNUSED( fixture.draw( 0.5 ) );
+        CHECK( reports().empty() );
+    }
+
     TEST_CASE( "A live pose needs one transform per joint", "[animation][live]" )
     {
         LiveFixture fixture{};

@@ -262,13 +262,15 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     template<typename Emit>
     void emitAnimationEvents( const Emit& emit )
     {
-        // Once per drawn frame, however many updates there were before it
-        if ( _frameTicked && !std::exchange( _poseReported, true ) )
+        // Once per drawn frame, however many updates there were before it. Shadows forget in every tick which poses still move.
+        const bool interpolates = _livePose != nullptr && _livePose->movesBetweenTicks();
+        if ( (_frameTicked && !std::exchange( _poseReported, true )) || interpolates )
         {
             emit( ECS::CustomEvent
             {
                 ._type      = ECS::CustomEvent::Type::AnimationUpdated,
-                ._sourceCmp = this
+                ._sourceCmp = this,
+                ._flag      = interpolates ? 1u : 0u
             } );
         }
         if ( std::optional<ECS::CustomEvent> change = takeAnimationChange() )

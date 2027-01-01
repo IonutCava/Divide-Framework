@@ -1231,7 +1231,7 @@ void SceneGraphNode::processEvents()
     else if ( notifications.has( NodeNotification::POSED ) )
     {
         // A spatial change already refreshes the shadows
-        Attorney::SceneGraphSGN::onNodePosed( graph, *this );
+        Attorney::SceneGraphSGN::onNodePosed( graph, *this, notifications.has( NodeNotification::POSE_INTERPOLATES ) );
     }
 }
 

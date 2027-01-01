@@ -35,6 +35,8 @@ namespace Divide::Animation
         /// Mesh-space bounds of every pose that between() can return
         [[nodiscard]] BoundingBox skinBounds( const SkinBounds& bounds ) const noexcept;
 
+        /// True if the drawn pose changes on every frame until the next tick
+        [[nodiscard]] bool movesBetweenTicks() const noexcept { return _moving; }
         /// Changes with every tick that moves the drawn pose, including the one in which it comes to rest
         [[nodiscard]] PoseKey key() const noexcept { return { ._source = _id, ._pose = to_U64( _revision ) << 32u }; }
         /// Of the pose that between() returns

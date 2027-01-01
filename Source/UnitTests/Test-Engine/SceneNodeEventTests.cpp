@@ -860,6 +860,16 @@ namespace Divide
         CHECK( notifications._spatialRequests == 0u );
     }
 
+    TEST_CASE( "A pose that moves between ticks keeps its shadows moving, with and without new bounds", "[scene_graph][notifications]" )
+    {
+        NodeNotifications notifications;
+        notifications.add( NotificationEvent( ECS::CustomEvent::Type::AnimationUpdated, 1u ) );
+        CHECK( notifications._mask == (Posed | Pose) );
+
+        notifications.add( NotificationEvent( ECS::CustomEvent::Type::BoundsUpdated ) );
+        CHECK( notifications._mask == (Posed | Pose | Spatial) );
+    }
+
     TEST_CASE( "Bounds and animation changes alone do not interpolate the pose", "[scene_graph][notifications]" )
     {
         NodeNotifications notifications;
