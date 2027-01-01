@@ -706,6 +706,7 @@ namespace Divide
             pt.ensureChild("wind").ensureChild("windSpeed").setValue(state()->windSpeed());
 
             pt.ensureChild("options").ensureChild("visibility").setValue(state()->renderState().generalVisibility());
+            SaveSceneWorldAOCeiling( pt, state()->renderState().worldAOCeiling() );
 
             const bool isDefaultScene = getGUID() == DEFAULT_SCENE_GUID; // its code turns saving off, which is not for its copies
             SaveSavedStateEnabled( pt, isDefaultScene || !state()->saveLoadDisabled() );
@@ -831,6 +832,7 @@ namespace Divide
             _icon.clear();
             state()->physicsSettings( PhysicsSceneSettings{} );
             state()->renderState().toneMapSettings( SceneToneMapSettings{} );
+            state()->renderState().worldAOCeiling( F32_MAX );
             state()->renderState().screenSpaceShadowSettings( SceneScreenSpaceShadowSettings{} );
             sceneGraph()->loadFromXML( ResourcePath{ "assets.xml" });
             loadMusicPlaylist( sceneLocation, "musicPlaylist.xml", this, config );
@@ -855,6 +857,7 @@ namespace Divide
         state()->physicsSettings( LoadPhysicsSceneSettings( pt ) );
         state()->physicsPlayToolsEnabled( pt.child("physicsPlayTools").attribute("enabled", false) );
         state()->renderState().toneMapSettings( LoadSceneToneMapSettings( pt ) );
+        state()->renderState().worldAOCeiling( LoadSceneWorldAOCeiling( pt ) );
         state()->renderState().screenSpaceShadowSettings( ScreenSpaceShadows::LoadSceneScreenSpaceShadowSettings( pt ) );
         state()->lightBleedBias( pt.child("shadowing").attribute("lightBleedBias", state()->lightBleedBias()) );
         state()->minShadowVariance( pt.child("shadowing").attribute("minShadowVariance", state()->minShadowVariance()) );
@@ -3342,6 +3345,7 @@ namespace Divide
         LightingFrame frame{};
         frame._sceneGUID = getGUID();
         frame._worldAORevision = _sceneGraph->worldAORevision();
+        frame._worldAOCeiling = renderState.worldAOCeiling();
         frame._visibilityDistances = { renderState.generalVisibility(), renderState.treeVisibility() };
         frame._renderGeometry = renderState.isEnabledOption( SceneRenderState::RenderOptions::RENDER_GEOMETRY );
         frame._renderWireframe = renderState.isEnabledOption( SceneRenderState::RenderOptions::RENDER_WIREFRAME );

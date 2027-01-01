@@ -95,6 +95,11 @@ namespace XML
 [[nodiscard]] FogDetails LoadSceneFog( const XML::Node& sceneTree, const FogDetails& defaults );
 void SaveSceneFog( const XML::Node& sceneTree, const FogDetails& fog );
 
+/// Reads `<options><worldAOCeiling>`. F32_MAX, meaning no ceiling, when the scene leaves it out or gets it wrong.
+[[nodiscard]] F32 LoadSceneWorldAOCeiling( const XML::Node& sceneTree );
+/// Writes the ceiling, or removes it when the scene has none.
+void SaveSceneWorldAOCeiling( const XML::Node& sceneTree, F32 ceiling );
+
 /// The fog's colour once the sky is dark. A scene without `<fogNightColour>` keeps one colour day and night.
 [[nodiscard]] std::optional<FColour3> LoadSceneNightFogColour( const XML::Node& sceneTree );
 void SaveSceneNightFogColour( const XML::Node& sceneTree, const std::optional<FColour3>& colour );
@@ -146,6 +151,9 @@ class SceneRenderState : public SceneComponent {
     PROPERTY_RW(F32, generalVisibility, 1000.0f);
     PROPERTY_RW(F32, grassVisibility, 1000.0f);
     PROPERTY_RW(F32, treeVisibility, 1000.0f);
+    /// World AO leaves out static geometry above this world height, so a roof over the whole scene does not cover the ground below it.
+    /// Surfaces above it count as open to the sky.
+    PROPERTY_RW(F32, worldAOCeiling, F32_MAX);
     PROPERTY_RW(U8, renderPass, 0u);
     PROPERTY_RW(FogDetails, fogDetails);
     PROPERTY_RW(std::optional<FColour3>, nightFogColour);
