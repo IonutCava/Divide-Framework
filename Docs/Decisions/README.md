@@ -46,6 +46,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0041 · Navigation tile cache compression](0041-navigation-tile-cache-compression.md)
 - [0046 · Fixed tick rate](0046-fixed-tick-rate.md)
 - [0047 · Per-cascade directional shadow refresh](0047-per-cascade-shadow-refresh.md)
+- [0048 · Input recording and playback](0048-input-recording-and-playback.md)
 - [0049 · Editor and launcher appearance](0049-editor-launcher-appearance.md)
 - [0050 · Tree leaves shade with the canopy's shared normal](0050-tree-leaf-canopy-normal.md)
 - [0051 · Tree leaves transmit sunlight](0051-tree-leaf-transmission.md)
@@ -64,6 +65,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0071 · Adding scene nodes from the editor](0071-adding-scene-nodes.md)
 - [0073 · Localised refraction](0073-localised-refraction.md)
 - [0078 · Materials are edited per object](0078-materials-per-object.md)
+- [0079 · Even frame pacing](0079-even-frame-pacing.md)
 - [0080 · Water in the navigation bake](0080-water-in-the-navigation-bake.md)
 
 ## Recording a decision

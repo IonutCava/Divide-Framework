@@ -80,7 +80,6 @@ AnimationComponent::AnimationComponent(SceneGraphNode* parentSGN, PlatformContex
 
     EditorComponentField resyncTimersField = {};
     resyncTimersField._name = "Resync All Siblings";
-    resyncTimersField._range = { to_F32(resyncTimersField._name.length()) * 10, 20.0f };//dimensions
     resyncTimersField._type = EditorComponentFieldType::BUTTON;
     resyncTimersField._readOnly = false;
     _editorComponent.registerField(MOV(resyncTimersField));

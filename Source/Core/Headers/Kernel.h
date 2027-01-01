@@ -39,6 +39,7 @@
 #include "Core/Time/Headers/MainThreadTimings.h"
 #include "Managers/Headers/FrameListenerManager.h"
 #include "InputConsumerLock.h"
+#include "InputRecording.h"
 #include "Platform/Input/Headers/InputAggregatorInterface.h"
 
 namespace Divide {
@@ -129,6 +130,18 @@ class Kernel final : public Input::InputAggregatorInterface,
         /// InputConsumerType::COUNT unlocks all input consumers
         void unlockInputFromConsumer(InputConsumerType type);
 
+        /// Index of the next fixed simulation tick. Input arriving now is first seen by this tick.
+        [[nodiscard]] U64 simulationTick() const noexcept { return _simulationTick; }
+        /// Records keyboard and mouse input. False while recording or playing back.
+        [[nodiscard]] bool startInputRecording( const ResourcePath& targetPath, std::string_view fileName, bool midSession );
+        /// Saves the recording. False if nothing was recording or the file could not be written.
+        bool stopInputRecording();
+        [[nodiscard]] bool isRecordingInput() const noexcept { return _inputRecorder.isRecording(); }
+        /// Device input is dropped until the playback ends
+        [[nodiscard]] Input::InputPlaybackError startInputPlayback( Input::InputScript script );
+        void stopInputPlayback();
+        [[nodiscard]] const Input::InputPlayer& inputPlayer() const noexcept { return _inputPlayer; }
+
         /// Pauses or resumes the simulation, through the editor while it is open
         void togglePause();
 
@@ -210,8 +223,27 @@ class Kernel final : public Input::InputAggregatorInterface,
         /// converts the event itself before passing it on.
         void convertMousePosition( Input::MouseEvent& eventInOut ) const noexcept;
 
+        [[nodiscard]] bool dropsDeviceInput() const noexcept;
+        [[nodiscard]] bool admitsJoystick( const Input::JoystickEvent& event ) noexcept;
+        [[nodiscard]] bool handleRecordingHotkey( const Input::KeyEvent& event );
+        [[nodiscard]] bool beginInputRecording( const ResourcePath& targetPath, std::string_view fileName, bool midSession, const Input::RecordingHotkey* hotkey );
+        bool finishInputRecording( const Input::RecordingHotkey* hotkey );
+        void startHotkeyRecording();
+        void stopFullInputRecording();
+        void updateInputPlayback();
+
         fixed_vector<InputInterfacePair, to_base(InputConsumerType::COUNT), true> _inputConsumers{};
         InputConsumerLock _inputConsumerLock{};
+
+        Input::InputRecorder _inputRecorder{};
+        Input::InputPlayer _inputPlayer{};
+        Input::DeviceInputGate _deviceInputGate{};
+        ResourcePath _inputRecordingPath{};
+        string _inputRecordingFile{};
+        U64 _simulationTick{ 0u };
+        Input::RecordingHotkey _recordingHotkey{};
+        bool _deliveringScriptedInput{ false }; ///< The input routed now does not come from a device
+        bool _recordingHotkeyHeld{ false };
 
         vector<Rect<I32>> _targetViewports{};
 
@@ -256,6 +288,7 @@ class Kernel final : public Input::InputAggregatorInterface,
             U32 _frames{ 0u };
         };
         SimulationPerfCounters _simulationPerf{};
+        SmoothFrameClock _frameClock{};
 
         Rect<I32> _prevViewport = { -1, -1, -1, -1 };
         U8 _prevPlayerCount = 0u;

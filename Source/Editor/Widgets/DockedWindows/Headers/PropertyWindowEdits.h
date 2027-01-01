@@ -9,6 +9,23 @@
 
 namespace Divide
 {
+    /// Capture undo before the setter replaces the current value. An open combo may have no selection.
+    template<typename RegisterUndo>
+    [[nodiscard]] bool ApplyDropdownSelection( EditorComponentField& fieldInOut,
+                                               const U32 current,
+                                               const std::optional<U32> selection,
+                                               RegisterUndo&& registerUndo )
+    {
+        if ( !selection || *selection == current || fieldInOut._readOnly )
+        {
+            return false;
+        }
+
+        registerUndo( current, *selection );
+        fieldInOut.set( *selection );
+        return true;
+    }
+
     struct CameraEditTarget
     {
         U64 _nameHash;

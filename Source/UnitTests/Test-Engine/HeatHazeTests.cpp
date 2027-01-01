@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "EditorComponentTestAccess.h"
 
 #include "Core/Headers/Application.h"
 #include "Core/Headers/PlatformContext.h"
@@ -8,23 +9,6 @@
 #include "Rendering/Camera/Headers/CameraSnapshot.h"
 #include "Rendering/HeatHaze/Headers/HeatHaze.h"
 #include "Utility/Headers/XMLNode.h"
-
-namespace Divide::Attorney
-{
-    class EditorComponentTestAccess
-    {
-    public:
-        static void Save(const EditorComponent& component, const XML::Node& tree)
-        {
-            component.saveToXML(tree);
-        }
-
-        static void Load(EditorComponent& component, const XML::Node& tree)
-        {
-            component.loadFromXML(tree);
-        }
-    };
-}
 
 namespace HeatHazeTests
 {
