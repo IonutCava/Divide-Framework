@@ -575,6 +575,9 @@ void main()
 #undef USE_EMISSIVE_TEXTURE
 #undef USE_UNIT1_TEXTURE
 #define NO_SSAO
+#if !defined(DISABLE_WORLD_AO)
+#define DISABLE_WORLD_AO // It never rains on the sky
+#endif //!DISABLE_WORLD_AO
 #include "prePass.frag"
 
 void main() {
