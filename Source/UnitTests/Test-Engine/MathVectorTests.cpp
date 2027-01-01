@@ -2,6 +2,9 @@
 
 #include "UnitTests/unitTestCommon.h"
 
+#include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
+#include "Core/Math/BoundingVolumes/Headers/OBB.h"
+#include "Core/Math/Headers/Ray.h"
 #include "Core/Math/Headers/TransformInterface.h"
 
 namespace Divide
@@ -67,6 +70,117 @@ TEST_CASE( "Vec Length Tests", "[math_vectors_test]" )
     input2.set(4.0f, 3.0f, 2.0f);
     input3.set(4.0f, 3.0f, 2.0f, 0.0f);
     CHECK_TRUE(COMPARE(std::sqrt(input2.lengthSquared()), input3.length()));
+}
+
+TEST_CASE( "Normalizing a vector without a length leaves it unchanged", "[math_vectors_test]" )
+{
+    float4 zero( 0.f, 0.f, 0.f, 0.f );
+    zero.normalize();
+    CHECK( zero.x == 0.f );
+    CHECK( zero.y == 0.f );
+    CHECK( zero.z == 0.f );
+    CHECK( zero.w == 0.f );
+
+    quatf empty( 0.f, 0.f, 0.f, 0.f );
+    empty.normalize();
+    CHECK_FALSE( std::isnan( empty._elements.x ) );
+    CHECK_FALSE( std::isnan( empty._elements.y ) );
+    CHECK_FALSE( std::isnan( empty._elements.z ) );
+    CHECK_FALSE( std::isnan( empty._elements.w ) );
+
+    float4 tiny( 6e-8f, 0.f, -8e-8f, 0.f );
+    tiny.normalize();
+    CHECK( tiny.x == Catch::Approx( 0.6f ) );
+    CHECK( tiny.y == 0.f );
+    CHECK( tiny.z == Catch::Approx( -0.8f ) );
+    CHECK( tiny.w == 0.f );
+}
+
+TEST_CASE( "A box flattened by a zero scale keeps finite corners", "[math_vectors_test]" )
+{
+    const float3 boxMin{ -1.f, -2.f, -3.f };
+    const float3 boxMax{ 3.f, 2.f, 1.f };
+    const quatf rotation( Angle::to_RADIANS( vec3<Angle::DEGREES_F>( 20.f, 40.f, -60.f ) ) );
+
+    for ( U8 flatAxis = 0u; flatAxis < 3u; ++flatAxis )
+    {
+        CAPTURE( to_U32( flatAxis ) );
+
+        float3 scale{ 2.f, 3.f, 4.f };
+        scale[flatAxis] = 0.f;
+        const mat4<F32> world( float3{ 5.f, 6.f, 7.f }, scale, rotation );
+
+        OBB box{};
+        box.fromBoundingBox( BoundingBox{ boxMin, boxMax }, world );
+
+        for ( U8 i = 0u; i < 8u; ++i )
+        {
+            CAPTURE( to_U32( i ) );
+            const float3 corner = box.cornerPoint( i );
+            CHECK( std::isfinite( corner.x ) );
+            CHECK( std::isfinite( corner.y ) );
+            CHECK( std::isfinite( corner.z ) );
+        }
+        CHECK( box.cornerPoint( 0u ).compare( world * boxMin, 1e-4f ) );
+        CHECK( box.cornerPoint( 7u ).compare( world * boxMax, 1e-4f ) );
+    }
+}
+
+TEST_CASE( "A box flattened by a zero scale has no extent along that direction", "[math_vectors_test]" )
+{
+    constexpr F32 RAY_LENGTH = 100.f;
+
+    const quatf rotation( Angle::to_RADIANS( vec3<Angle::DEGREES_F>( 20.f, 40.f, -60.f ) ) );
+    const mat4<F32> turn( VECTOR3_ZERO, VECTOR3_UNIT, rotation );
+    const std::array<float3, 3> axes
+    {
+        ( turn * float4( WORLD_X_AXIS, 0.f ) ).xyz,
+        ( turn * float4( WORLD_Y_AXIS, 0.f ) ).xyz,
+        ( turn * float4( WORLD_Z_AXIS, 0.f ) ).xyz
+    };
+
+    const U8 flatAxes = to_U8( GENERATE( range( 1, 8 ) ) );
+    CAPTURE( to_U32( flatAxes ) );
+
+    float3 scale = VECTOR3_UNIT;
+    for ( U8 i = 0u; i < 3u; ++i )
+    {
+        if ( ( flatAxes & ( 1u << i ) ) != 0u )
+        {
+            scale[i] = 0.f;
+        }
+    }
+
+    OBB box{};
+    const mat4<F32> world( float3{ 5.f, 6.f, 7.f }, scale, rotation );
+    box.fromBoundingBox( BoundingBox{ float3{ -2.f }, float3{ 2.f } }, world );
+
+    CHECK( box.containsPoint( box.position() ) );
+    for ( U8 i = 0u; i < 3u; ++i )
+    {
+        CAPTURE( to_U32( i ) );
+        if ( scale[i] != 0.f )
+        {
+            continue;
+        }
+
+        const float3 beside = box.position() + axes[i];
+        CHECK_FALSE( box.containsPoint( beside ) );
+
+        const float3& along = axes[( i + 1u ) % 3u];
+        const Ray missing{ beside - along * 10.f, along };
+        CHECK_FALSE( box.intersect( GetIntersectionRay( missing ), 0.f, RAY_LENGTH ).hit );
+    }
+
+    const bool isPlane = flatAxes == 1u || flatAxes == 2u || flatAxes == 4u;
+    if ( isPlane )
+    {
+        const U8 flatAxis = to_U8( flatAxes / 2u );
+        const float3& normal = axes[flatAxis];
+        const float3 inside = box.position() + axes[( flatAxis + 1u ) % 3u];
+        const Ray hitting{ inside + normal * 10.f, normal * -1.f };
+        CHECK( box.intersect( GetIntersectionRay( hitting ), 0.f, RAY_LENGTH ).hit );
+    }
 }
 
 TEST_CASE( "Vec-Scalar Multiply Tests", "[math_vectors_test]" )

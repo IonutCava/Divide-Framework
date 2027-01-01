@@ -56,6 +56,30 @@ namespace
 
         return PrimitiveTopology::COUNT;
     }
+
+    inline vector<U32>& GetIndexBuffer(NS_GLIM::glimBatchData& batchData, const U8 bufferType)
+    {
+        switch (static_cast<NS_GLIM::GLIM_BUFFER_TYPE>(bufferType))
+        {
+            case NS_GLIM::GLIM_BUFFER_TYPE::POINTS:    return batchData.m_IndexBuffer_Points;
+            case NS_GLIM::GLIM_BUFFER_TYPE::LINES:     return batchData.m_IndexBuffer_Lines;
+            case NS_GLIM::GLIM_BUFFER_TYPE::TRIANGLES: return batchData.m_IndexBuffer_Triangles;
+            case NS_GLIM::GLIM_BUFFER_TYPE::WIREFRAME: return batchData.m_IndexBuffer_Wireframe;
+
+            case NS_GLIM::GLIM_BUFFER_TYPE::COUNT:
+            default: break;
+        }
+
+        DIVIDE_UNEXPECTED_CALL();
+    }
+
+    inline void SetAttributeFormat(AttributeDescriptor& desc, const U8 componentCount, const GFXDataFormat dataType) noexcept
+    {
+        desc._normalized = false;
+        desc._strideInBytes = 0u;
+        desc._componentsPerElement = componentCount;
+        desc._dataType = dataType;
+    }
 };
 
 void IMPrimitive::InitStaticData()
@@ -91,10 +115,7 @@ void IMPrimitive::reset()
 
     AttributeDescriptor& desc = _basePipelineDescriptor._vertexFormat._attributes[0u];
     desc._vertexBindingIndex = 0u;
-    desc._componentsPerElement = 3u;
-    desc._dataType = GFXDataFormat::FLOAT_32;
-    desc._normalized = false;
-    desc._strideInBytes = 0;
+    SetAttributeFormat(desc, 3u, GFXDataFormat::FLOAT_32);
 }
 
 
@@ -126,62 +147,37 @@ void IMPrimitive::vertex(const F32 x, const  F32 y, const F32 z)
 void IMPrimitive::attribute1f(const U32 attribLocation, const F32 value)
 {
     _imInterface->Attribute1f(attribLocation, value);
-
-    AttributeDescriptor& desc = _basePipelineDescriptor._vertexFormat._attributes[attribLocation];
-    desc._normalized = false;
-    desc._strideInBytes = 0u;
-    desc._componentsPerElement = 1u;
-    desc._dataType = GFXDataFormat::FLOAT_32;
+    SetAttributeFormat(_basePipelineDescriptor._vertexFormat._attributes[attribLocation], 1u, GFXDataFormat::FLOAT_32);
 }
 
 void IMPrimitive::attribute2f(const U32 attribLocation, const float2 value)
 {
     _imInterface->Attribute2f(attribLocation, value.x, value.y);
-    AttributeDescriptor& desc = _basePipelineDescriptor._vertexFormat._attributes[attribLocation];
-    desc._normalized = false;
-    desc._strideInBytes = 0u;
-    desc._componentsPerElement = 2u;
-    desc._dataType = GFXDataFormat::FLOAT_32;
+    SetAttributeFormat(_basePipelineDescriptor._vertexFormat._attributes[attribLocation], 2u, GFXDataFormat::FLOAT_32);
 }
 
 void IMPrimitive::attribute3f(const U32 attribLocation, const float3 value)
 {
     _imInterface->Attribute3f(attribLocation, value.x, value.y, value.z);
-    Divide::AttributeDescriptor& desc = _basePipelineDescriptor._vertexFormat._attributes[attribLocation];
-    desc._normalized = false;
-    desc._strideInBytes = 0u;
-    desc._componentsPerElement = 3u;
-    desc._dataType = GFXDataFormat::FLOAT_32;
+    SetAttributeFormat(_basePipelineDescriptor._vertexFormat._attributes[attribLocation], 3u, GFXDataFormat::FLOAT_32);
 }
 
 void IMPrimitive::attribute4ub(const U32 attribLocation, const U8 x, const U8 y, const U8 z, const U8 w)
 {
     _imInterface->Attribute4ub(attribLocation, x, y, z, w);
-    AttributeDescriptor& desc = _basePipelineDescriptor._vertexFormat._attributes[attribLocation];
-    desc._normalized = false;
-    desc._strideInBytes = 0u;
-    desc._componentsPerElement = 4u;
-    desc._dataType = GFXDataFormat::UNSIGNED_BYTE;
+    SetAttributeFormat(_basePipelineDescriptor._vertexFormat._attributes[attribLocation], 4u, GFXDataFormat::UNSIGNED_BYTE);
 }
 
 void IMPrimitive::attribute4f(const U32 attribLocation, const F32 x, const F32 y, const F32 z, const F32 w)
 {
     _imInterface->Attribute4f(attribLocation, x, y, z, w);
-    AttributeDescriptor& desc = _basePipelineDescriptor._vertexFormat._attributes[attribLocation];
-    desc._normalized = false;
-    desc._strideInBytes = 0u;
-    desc._componentsPerElement = 4u;
-    desc._dataType = GFXDataFormat::FLOAT_32;
+    SetAttributeFormat(_basePipelineDescriptor._vertexFormat._attributes[attribLocation], 4u, GFXDataFormat::FLOAT_32);
 }
 
 void IMPrimitive::attribute1i(const U32 attribLocation, const I32 value)
 {
     _imInterface->Attribute1i(attribLocation, value);
-    AttributeDescriptor& desc = _basePipelineDescriptor._vertexFormat._attributes[attribLocation];
-    desc._normalized = false;
-    desc._strideInBytes = 0u;
-    desc._componentsPerElement = 1u;
-    desc._dataType = Divide::GFXDataFormat::SIGNED_INT;
+    SetAttributeFormat(_basePipelineDescriptor._vertexFormat._attributes[attribLocation], 1u, GFXDataFormat::SIGNED_INT);
 }
 
 void IMPrimitive::end()
@@ -193,10 +189,20 @@ void IMPrimitive::endBatch() noexcept
 {
     auto& batchData = _imInterface->EndBatch();
 
-    _drawFlags[to_base(NS_GLIM::GLIM_BUFFER_TYPE::TRIANGLES)] = !batchData.m_IndexBuffer_Triangles.empty();
-    _drawFlags[to_base(NS_GLIM::GLIM_BUFFER_TYPE::WIREFRAME)] = !batchData.m_IndexBuffer_Wireframe.empty();
-    _drawFlags[to_base(NS_GLIM::GLIM_BUFFER_TYPE::LINES)] = !batchData.m_IndexBuffer_Lines.empty();
-    _drawFlags[to_base(NS_GLIM::GLIM_BUFFER_TYPE::POINTS)] = !batchData.m_IndexBuffer_Points.empty();
+    // Gather all the required sizes and offsets to allocate needed memory upfront.
+    size_t requiredSize = 0u;
+    for (U8 i = 0u; i < to_base(NS_GLIM::GLIM_BUFFER_TYPE::COUNT); ++i)
+    {
+        const size_t indexCount = GetIndexBuffer(batchData, i).size();
+        _drawFlags[i] = indexCount > 0u;
+        if (_drawFlags[i])
+        {
+            _indexRange[i]._startOffset = to_U32(requiredSize);
+            _indexRange[i]._length = to_U32(indexCount);
+            requiredSize += indexCount;
+        }
+    }
+
     _memCmd._bufferLocks.resize(0);
 
     if ((batchData.m_Attributes.size() + 1u) > _vertexBuffers.size())
@@ -270,39 +276,6 @@ void IMPrimitive::endBatch() noexcept
         data.m_ArrayData.clear();
     }
 
-    // Gather all the required sizes and offsets to allocate needed memory upfront.
-    size_t requiredSize = 0u;
-    const auto updateRange = [&requiredSize](const vector<U32>& indices, ElementRange<U32>& rangeInOut)
-    {
-        const size_t count = indices.size();
-
-        rangeInOut._startOffset = to_U32(requiredSize);
-        rangeInOut._length = to_U32(count);
-        requiredSize += count;
-    };
-
-    for (U8 i = 0u; i < to_base(NS_GLIM::GLIM_BUFFER_TYPE::COUNT); ++i)
-    {
-        if (!_drawFlags[i])
-        {
-            continue;
-        }
-
-        const NS_GLIM::GLIM_BUFFER_TYPE glimType = static_cast<NS_GLIM::GLIM_BUFFER_TYPE>(i);
-
-        ElementRange<U32>& range = _indexRange[i];
-
-        switch (glimType)
-        { 
-            case NS_GLIM::GLIM_BUFFER_TYPE::LINES:     updateRange(batchData.m_IndexBuffer_Lines,     range); break;
-            case NS_GLIM::GLIM_BUFFER_TYPE::POINTS:    updateRange(batchData.m_IndexBuffer_Points,    range); break;
-            case NS_GLIM::GLIM_BUFFER_TYPE::TRIANGLES: updateRange(batchData.m_IndexBuffer_Triangles, range); break;
-            case NS_GLIM::GLIM_BUFFER_TYPE::WIREFRAME: updateRange(batchData.m_IndexBuffer_Wireframe, range); break;
-            case NS_GLIM::GLIM_BUFFER_TYPE::COUNT:
-            default:                                   DIVIDE_UNEXPECTED_CALL();
-        }
-    }
-
     _indices.resize(0);
     _indices.reserve(requiredSize);
 
@@ -313,26 +286,13 @@ void IMPrimitive::endBatch() noexcept
             continue;
         }
 
-        const NS_GLIM::GLIM_BUFFER_TYPE glimType = static_cast<NS_GLIM::GLIM_BUFFER_TYPE>(i);
-
-        _basePipelineDescriptor._primitiveTopology = GetTopology(glimType);
+        _basePipelineDescriptor._primitiveTopology = GetTopology(static_cast<NS_GLIM::GLIM_BUFFER_TYPE>(i));
         _pipelines[i] = _context.newPipeline(_basePipelineDescriptor);
 
-        switch (glimType)
-        {
-            case NS_GLIM::GLIM_BUFFER_TYPE::LINES:     insert(_indices, batchData.m_IndexBuffer_Lines);     break;
-            case NS_GLIM::GLIM_BUFFER_TYPE::POINTS:    insert(_indices, batchData.m_IndexBuffer_Points);    break;
-            case NS_GLIM::GLIM_BUFFER_TYPE::TRIANGLES: insert(_indices, batchData.m_IndexBuffer_Triangles); break;
-            case NS_GLIM::GLIM_BUFFER_TYPE::WIREFRAME: insert(_indices, batchData.m_IndexBuffer_Wireframe); break;
-            case NS_GLIM::GLIM_BUFFER_TYPE::COUNT:
-            default:                                   DIVIDE_UNEXPECTED_CALL();
-        }
+        vector<U32>& indexBuffer = GetIndexBuffer(batchData, i);
+        insert(_indices, indexBuffer);
+        indexBuffer.clear();
     }
-
-    batchData.m_IndexBuffer_Wireframe.clear();
-    batchData.m_IndexBuffer_Triangles.clear();
-    batchData.m_IndexBuffer_Lines.clear();
-    batchData.m_IndexBuffer_Points.clear();
 
     GPUBuffer::SetBufferParams ibParams = {};
     ibParams._updateFrequency = BufferUpdateFrequency::OCCASIONAL;
@@ -363,94 +323,40 @@ void IMPrimitive::fromFrustum(const IM::FrustumDescriptor& frustum)
 
 void IMPrimitive::fromFrustums(const IM::FrustumDescriptor* frustums, size_t count)
 {
-    Line temp = {};
-    std::array<Line, to_base(FrustumPlane::COUNT) * 2> lines = {};
+    using enum FrustumPoints;
+    constexpr U8 EDGE_COUNT = 12u;
+    constexpr std::array<std::pair<FrustumPoints, FrustumPoints>, EDGE_COUNT> EDGES
+    {{
+        // Near plane
+        { NEAR_LEFT_BOTTOM,  NEAR_RIGHT_BOTTOM }, { NEAR_RIGHT_BOTTOM, NEAR_RIGHT_TOP },
+        { NEAR_RIGHT_TOP,    NEAR_LEFT_TOP },     { NEAR_LEFT_TOP,     NEAR_LEFT_BOTTOM },
+        // Far plane
+        { FAR_LEFT_BOTTOM,   FAR_RIGHT_BOTTOM },  { FAR_RIGHT_BOTTOM,  FAR_RIGHT_TOP },
+        { FAR_RIGHT_TOP,     FAR_LEFT_TOP },      { FAR_LEFT_TOP,      FAR_LEFT_BOTTOM },
+        // Connect the planes
+        { FAR_RIGHT_BOTTOM,  NEAR_RIGHT_BOTTOM }, { FAR_RIGHT_TOP,     NEAR_RIGHT_TOP },
+        { FAR_LEFT_TOP,      NEAR_LEFT_TOP },     { FAR_LEFT_BOTTOM,   NEAR_LEFT_BOTTOM }
+    }};
+
+    std::array<Line, EDGE_COUNT> lines = {};
     std::array<float3, to_base(FrustumPoints::COUNT)> corners = {};
 
     beginBatch(true, to_U32(lines.size() * count) * 2u, 2);
         for (size_t i = 0u; i < count; ++i)
         {
-            U8 lineCount = 0;
-
             frustums[i].frustum.getCornersWorldSpace(corners);
-            const UColour4& endColour = frustums[i].colour;
-            const UColour4 startColour = Util::ToByteColour( Util::ToFloatColour( frustums[i].colour ) * 0.25f);
+            const UColour4& farColour = frustums[i].colour;
+            const UColour4 nearColour = Util::ToByteColour( Util::ToFloatColour( farColour ) * 0.25f);
 
-            // Draw Near Plane
-            temp._positionStart = corners[to_base(FrustumPoints::NEAR_LEFT_BOTTOM)];
-            temp._positionEnd = corners[to_base(FrustumPoints::NEAR_RIGHT_BOTTOM)];
-            temp._colourStart = startColour;
-            temp._colourEnd = startColour;
-            lines[lineCount++] = temp;
-
-            temp._positionStart = corners[to_base(FrustumPoints::NEAR_RIGHT_BOTTOM)];
-            temp._positionEnd = corners[to_base(FrustumPoints::NEAR_RIGHT_TOP)];
-            temp._colourStart = startColour;
-            temp._colourEnd = startColour;
-            lines[lineCount++] = temp;
-
-            temp._positionStart = corners[to_base(FrustumPoints::NEAR_RIGHT_TOP)];
-            temp._positionEnd = corners[to_base(FrustumPoints::NEAR_LEFT_TOP)];
-            temp._colourStart = startColour;
-            temp._colourEnd = startColour;
-            lines[lineCount++] = temp;
-
-            temp._positionStart = corners[to_base(FrustumPoints::NEAR_LEFT_TOP)];
-            temp._positionEnd = corners[to_base(FrustumPoints::NEAR_LEFT_BOTTOM)];
-            temp._colourStart = startColour;
-            temp._colourEnd = startColour;
-            lines[lineCount++] = temp;
-
-            // Draw Far Plane
-            temp._positionStart = corners[to_base(FrustumPoints::FAR_LEFT_BOTTOM)];
-            temp._positionEnd = corners[to_base(FrustumPoints::FAR_RIGHT_BOTTOM)];
-            temp._colourStart = endColour;
-            temp._colourEnd = endColour;
-            lines[lineCount++] = temp;
-
-            temp._positionStart = corners[to_base(FrustumPoints::FAR_RIGHT_BOTTOM)];
-            temp._positionEnd = corners[to_base(FrustumPoints::FAR_RIGHT_TOP)];
-            temp._colourStart = endColour;
-            temp._colourEnd = endColour;
-            lines[lineCount++] = temp;
-
-            temp._positionStart = corners[to_base(FrustumPoints::FAR_RIGHT_TOP)];
-            temp._positionEnd = corners[to_base(FrustumPoints::FAR_LEFT_TOP)];
-            temp._colourStart = endColour;
-            temp._colourEnd = endColour;
-            lines[lineCount++] = temp;
-
-            temp._positionStart = corners[to_base(FrustumPoints::FAR_LEFT_TOP)];
-            temp._positionEnd = corners[to_base(FrustumPoints::FAR_LEFT_BOTTOM)];
-            temp._colourStart = endColour;
-            temp._colourEnd = endColour;
-            lines[lineCount++] = temp;
-
-            // Connect Planes
-            temp._positionStart = corners[to_base(FrustumPoints::FAR_RIGHT_BOTTOM)];
-            temp._positionEnd = corners[to_base(FrustumPoints::NEAR_RIGHT_BOTTOM)];
-            temp._colourStart = endColour;
-            temp._colourEnd = startColour;
-            lines[lineCount++] = temp;
-
-            temp._positionStart = corners[to_base(FrustumPoints::FAR_RIGHT_TOP)];
-            temp._positionEnd = corners[to_base(FrustumPoints::NEAR_RIGHT_TOP)];
-            temp._colourStart = endColour;
-            temp._colourEnd = startColour;
-            lines[lineCount++] = temp;
-
-            temp._positionStart = corners[to_base(FrustumPoints::FAR_LEFT_TOP)];
-            temp._positionEnd = corners[to_base(FrustumPoints::NEAR_LEFT_TOP)];
-            temp._colourStart = endColour;
-            temp._colourEnd = startColour;
-            lines[lineCount++] = temp;
-
-            temp._positionStart = corners[to_base(FrustumPoints::FAR_LEFT_BOTTOM)];
-            temp._positionEnd = corners[to_base(FrustumPoints::NEAR_LEFT_BOTTOM)];
-            temp._colourStart = endColour;
-            temp._colourEnd = startColour;
-            lines[lineCount++] = temp;
-            fromLinesInternal(lines.data(), lineCount);
+            for (U8 j = 0u; j < EDGE_COUNT; ++j)
+            {
+                const auto& [start, end] = EDGES[j];
+                lines[j]._positionStart = corners[to_base(start)];
+                lines[j]._positionEnd = corners[to_base(end)];
+                lines[j]._colourStart = start < FAR_LEFT_TOP ? nearColour : farColour;
+                lines[j]._colourEnd = end < FAR_LEFT_TOP ? nearColour : farColour;
+            }
+            fromLinesInternal(lines.data(), lines.size());
         }
     endBatch();
 }
