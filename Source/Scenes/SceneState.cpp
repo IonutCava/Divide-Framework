@@ -102,6 +102,42 @@ namespace Divide
         sceneTree.ensureChild( "savedState" ).setAttribute( "enabled", enabled );
     }
 
+    SceneReflectionSettings LoadSceneReflectionSettings( const XML::Node& sceneTree )
+    {
+        SceneReflectionSettings settings{};
+        const XML::Node reflection = sceneTree.child( "reflection" );
+        if ( !reflection )
+        {
+            return settings;
+        }
+
+        const XML::Node dynamicObjects = reflection.child( "includeDynamicObjects" );
+        settings._includeDynamicObjects = dynamicObjects.tryValue<bool>();
+        if ( dynamicObjects && !settings._includeDynamicObjects )
+        {
+            Console::warnfn( LOCALE_STR( "WARN_SCENE_INVALID_REFLECTION_FIELDS_WILL_INHERIT" ) );
+        }
+        return settings;
+    }
+
+    void SaveSceneReflectionSettings( const XML::Node& sceneTree, const SceneReflectionSettings& settings )
+    {
+        if ( const XML::Node previous = sceneTree.child( "reflection" ) )
+        {
+            sceneTree.removeChild( previous );
+        }
+        if ( settings == SceneReflectionSettings{} )
+        {
+            return;
+        }
+
+        const XML::Node reflection = sceneTree.ensureChild( "reflection" );
+        if ( settings._includeDynamicObjects )
+        {
+            reflection.ensureChild( "includeDynamicObjects" ).setValue( *settings._includeDynamicObjects );
+        }
+    }
+
     void SceneStatePerPlayer::resetMoveDirections() noexcept
     {
         _moveFB.reset();
