@@ -70,8 +70,10 @@ class SceneShaderData
         float4 _cloudShadow = VECTOR4_ZERO;
         // Material preview: rgb - light of the sun, w - 1: lit by the scene, 0: by the studio
         float4 _previewLight = VECTOR4_ZERO;
+        // x - intensity of the sun's light, 0 once it has set, y,z,w - unused
+        float4 _sunDetails = VECTOR4_ZERO;
         // Must match dvd_SceneData in sceneData.cmn
-        float4 _padding[14];
+        float4 _padding[13];
     };
     static_assert(sizeof(SceneShaderBufferData) % Config::Shaders::MAX_UNIFORM_BUFFER_OFFSET_ALIGNMENT == 0u,
                   "SceneShaderBufferData must be padded to the largest uniform buffer offset alignment");
@@ -119,6 +121,15 @@ class SceneShaderData
         {
             _sceneBufferData._sunDirection.set( sunDirection, altitude );
             _sceneBufferData._sunColour.set(colour, azimuth);
+            _sceneDataDirty = true;
+        }
+    }
+
+    void sunIntensity(const F32 intensity) noexcept
+    {
+        if (!COMPARE(_sceneBufferData._sunDetails.x, intensity))
+        {
+            _sceneBufferData._sunDetails.x = intensity;
             _sceneDataDirty = true;
         }
     }
