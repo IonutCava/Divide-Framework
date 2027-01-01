@@ -156,8 +156,18 @@ namespace Divide
 
     Str<64> UniqueNodeName( const std::string_view base, const DELEGATE<bool, std::string_view>& isTaken )
     {
+        if ( base.size() < Str<64>::kMaxSize && !isTaken( base ) )
+        {
+            return Str<64>( base.data(), base.size() );
+        }
+
         constexpr size_t MAX_NUMBER_LENGTH = 11u;
-        const std::string_view trimmed = base.substr( 0u, Str<64>::kMaxSize - MAX_NUMBER_LENGTH );
+        size_t length = std::min<size_t>( base.size(), Str<64>::kMaxSize - MAX_NUMBER_LENGTH );
+        while ( length > 0u && length < base.size() && ( static_cast<U8>( base[length] ) & 0xC0u ) == 0x80u )
+        {
+            --length; // Don't cut a UTF-8 character
+        }
+        const std::string_view trimmed = base.substr( 0u, length );
 
         Str<64> name( trimmed.data(), trimmed.size() );
         for ( U32 index = 2u; isTaken( std::string_view{ name.c_str(), name.size() } ); ++index )

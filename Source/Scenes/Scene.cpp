@@ -413,7 +413,7 @@ namespace Divide
                ( !hasEdit || tryKeepPlace( &AuthoredTransform::_edit ) );
     }
 
-    void Scene::onNodeReparented( const SceneGraphNode& node, const AuthoredTransform& authored )
+    void Scene::onNodeReparented( SceneGraphNode& node, const AuthoredTransform& authored )
     {
         if ( _context.hasEditor() )
         {
@@ -562,6 +562,11 @@ namespace Divide
 
     bool Scene::frameEnded()
     {
+        if constexpr ( Config::Build::ENABLE_EDITOR )
+        {
+            _decalPool->frameEnded();
+        }
+
         if (RenderSmokeTest::PerfModeRequested()) [[unlikely]]
         {
             const U32 present = RenderSmokeTest::PresentCount();
@@ -701,6 +706,7 @@ namespace Divide
             pt.ensureChild("wind").ensureChild("windSpeed").setValue(state()->windSpeed());
 
             pt.ensureChild("options").ensureChild("visibility").setValue(state()->renderState().generalVisibility());
+            SaveSceneWorldAOCeiling( pt, state()->renderState().worldAOCeiling() );
 
             const bool isDefaultScene = getGUID() == DEFAULT_SCENE_GUID; // its code turns saving off, which is not for its copies
             SaveSavedStateEnabled( pt, isDefaultScene || !state()->saveLoadDisabled() );
@@ -708,6 +714,7 @@ namespace Divide
             pt.ensureChild("physicsPlayTools").setAttribute("enabled", state()->physicsPlayToolsEnabled());
             SaveSceneToneMapSettings( pt, state()->renderState().toneMapSettings() );
             ScreenSpaceShadows::SaveSceneScreenSpaceShadowSettings( pt, state()->renderState().screenSpaceShadowSettings() );
+            SaveSceneReflectionSettings( pt, state()->renderState().reflectionSettings() );
             for ( U8 i = 0u; i < Config::MAX_LOCAL_PLAYER_COUNT; ++i )
             {
                 if ( _scenePlayers[i] == nullptr )
@@ -826,7 +833,9 @@ namespace Divide
             _icon.clear();
             state()->physicsSettings( PhysicsSceneSettings{} );
             state()->renderState().toneMapSettings( SceneToneMapSettings{} );
+            state()->renderState().worldAOCeiling( F32_MAX );
             state()->renderState().screenSpaceShadowSettings( SceneScreenSpaceShadowSettings{} );
+            state()->renderState().reflectionSettings( SceneReflectionSettings{} );
             sceneGraph()->loadFromXML( ResourcePath{ "assets.xml" });
             loadMusicPlaylist( sceneLocation, "musicPlaylist.xml", this, config );
             return true;
@@ -850,7 +859,9 @@ namespace Divide
         state()->physicsSettings( LoadPhysicsSceneSettings( pt ) );
         state()->physicsPlayToolsEnabled( pt.child("physicsPlayTools").attribute("enabled", false) );
         state()->renderState().toneMapSettings( LoadSceneToneMapSettings( pt ) );
+        state()->renderState().worldAOCeiling( LoadSceneWorldAOCeiling( pt ) );
         state()->renderState().screenSpaceShadowSettings( ScreenSpaceShadows::LoadSceneScreenSpaceShadowSettings( pt ) );
+        state()->renderState().reflectionSettings( LoadSceneReflectionSettings( pt ) );
         state()->lightBleedBias( pt.child("shadowing").attribute("lightBleedBias", state()->lightBleedBias()) );
         state()->minShadowVariance( pt.child("shadowing").attribute("minShadowVariance", state()->minShadowVariance()) );
 
@@ -2003,6 +2014,10 @@ namespace Divide
             vector<Str<64>> definitionNames;
             decals->collectDefinitionNames( definitionNames );
             _decalPool->loadDefinitions( definitionNames );
+            if constexpr ( Config::Build::ENABLE_EDITOR )
+            {
+                decals->prepareDefinitionPicker();
+            }
         }
 
         return _context.pfx().initPhysicsScene( *this );
@@ -2221,7 +2236,6 @@ namespace Divide
     {
         DIVIDE_ASSERT( player != nullptr );
         state()->onPlayerAdd( player->index() );
-        input()->onPlayerAdd( player->index() );
         // Mask in 8 bits: the complement of a wider mask doesn't fit the checked conversion
         const U8 slotBit = to_U8( 1u << player->index() );
         _reservedPlayerSlots &= static_cast<U8>( ~slotBit );
@@ -2247,7 +2261,6 @@ namespace Divide
             _context.editor().onPlayerRemoved( idx, player->getBoundNode()->getGUID() );
         }
 
-        input()->onPlayerRemove( idx );
         state()->onPlayerRemove( idx );
         _sceneGraph->removeNode( player->getBoundNode()->getGUID(), true );
 
@@ -2540,6 +2553,13 @@ namespace Divide
         if ( DecalSystem* decals = _sceneGraph->GetECSEngine().GetSystemManager()->GetSystem<DecalSystem>() )
         {
             decals->syncToPool( *_decalPool );
+            if constexpr ( Config::Build::ENABLE_EDITOR )
+            {
+                if ( _context.editor().running() )
+                {
+                    decals->drawSelectedBoxes( _context.gfx(), _context.editor().inEditMode() );
+                }
+            }
         }
         if ( HeatHazeSystem* heatHaze = _sceneGraph->GetECSEngine().GetSystemManager()->GetSystem<HeatHazeSystem>() )
         {
@@ -3328,6 +3348,7 @@ namespace Divide
         LightingFrame frame{};
         frame._sceneGUID = getGUID();
         frame._worldAORevision = _sceneGraph->worldAORevision();
+        frame._worldAOCeiling = renderState.worldAOCeiling();
         frame._visibilityDistances = { renderState.generalVisibility(), renderState.treeVisibility() };
         frame._renderGeometry = renderState.isEnabledOption( SceneRenderState::RenderOptions::RENDER_GEOMETRY );
         frame._renderWireframe = renderState.isEnabledOption( SceneRenderState::RenderOptions::RENDER_WIREFRAME );
