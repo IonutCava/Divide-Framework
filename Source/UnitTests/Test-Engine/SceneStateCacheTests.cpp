@@ -2849,6 +2849,62 @@ namespace Divide
         } );
     }
 
+    TEST_CASE( "A supplied pose ends on Stop, and for a part that holds a frame", "[animation][live][simulation_reset]" )
+    {
+        WithAnimatedCharacter( []( PlaybackScene& scene, AnimationComponent* root, AnimationComponent* part, AnimationComponent* other )
+        {
+            using Access = Attorney::AnimationSystemTestAccess;
+            scene.beginSimulation();
+            const U64 clipSource = part->animator()->poseSourceID();
+            REQUIRE( AnimationComponent::SetCharacterPose( root->parentSGN(), part->animator()->skeleton().bindPose() ) );
+            const Animation::PoseKey live = Access::RenderedPose( *part );
+            REQUIRE( live._source != clipSource );
+            REQUIRE( Access::RenderedPose( *other ) == live );
+
+            const bool holdPart = GENERATE( false, true );
+            CAPTURE( holdPart );
+            if ( holdPart )
+            {
+                part->holdAnimationAt( 0.f );
+                CHECK( Access::RenderedPose( *part )._source == clipSource );
+                CHECK( Access::RenderedPose( *other ) == live );
+            }
+
+            scene.stop();
+            for ( const AnimationComponent* component : { part, other } )
+            {
+                CHECK( Access::RenderedPose( *component )._source == clipSource );
+            }
+        } );
+    }
+
+    TEST_CASE( "A part added during Play takes the character's supplied pose at its first tick", "[animation][live][simulation_reset]" )
+    {
+        WithAnimatedCharacter( []( PlaybackScene& scene, AnimationComponent* root, AnimationComponent* part, AnimationComponent* )
+        {
+            using Access = Attorney::AnimationSystemTestAccess;
+            scene.beginSimulation();
+            REQUIRE( AnimationComponent::SetCharacterPose( root->parentSGN(), part->animator()->skeleton().bindPose() ) );
+
+            AnimationComponent* const late = AddAnimatedPart( *root->parentSGN(), part->animator(), "Hand" );
+            // Captures the new part's playback while the character's parts are visited
+            AnimationComponent::SetCharacterSpeed( root->parentSGN(), 2.f );
+            CHECK( late->animationSpeed() == 2.f );
+            CHECK( Access::RenderedPose( *late ) != Access::RenderedPose( *part ) );
+
+            AnimationSystem* const animation = scene.sceneGraph()->GetECSEngine().GetSystemManager()->GetSystem<AnimationSystem>();
+            REQUIRE( animation != nullptr );
+            animation->OnFrameStart();
+            animation->PreUpdate( 16.f );
+            CHECK( Access::RenderedPose( *late ) == Access::RenderedPose( *part ) );
+
+            late->holdAnimationAt( 0.f );
+            animation->PreUpdate( 16.f );
+            CHECK( Access::RenderedPose( *late ) != Access::RenderedPose( *part ) );
+            scene.stop();
+        } );
+    }
+
     TEST_CASE( "Character controls commit together after a scene script loads", "[scripting][animation][simulation_reset]" )
     {
         WithAnimatedCharacter( []( PlaybackScene& scene, AnimationComponent* root, AnimationComponent* part, AnimationComponent* other )

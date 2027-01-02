@@ -65,6 +65,19 @@ namespace Divide::Animation
     /// Mesh-space bounds of the pose in a skin palette, padding included
     [[nodiscard]] BoundingBox PoseSkinBounds( const SkinBounds& bounds, std::span<const mat4<F32>> palette ) noexcept;
 
+    /// Parent-relative joint transforms and the skin palette that they give
+    struct SkinnedPose
+    {
+        std::span<const JointTransform> _local{};
+        std::span<const mat4<F32>> _palette{};
+    };
+
+    /// Mesh-space bounds of both poses and of every blend that BlendPoses makes between them, padding included
+    [[nodiscard]] BoundingBox TweenSkinBounds( const SkinBounds& bounds,
+                                               const Skeleton& skeleton,
+                                               const SkinnedPose& from,
+                                               const SkinnedPose& to ) noexcept;
+
     /// Mesh-space bounds from the reach of each joint throughout a clip, including between samples.
     [[nodiscard]] BoundingBox ClipSkinBounds( const SkinBounds& bounds, const Skeleton& skeleton, const AnimationClip& clip );
     /// Mesh-space bounds of every pose that crossfades and layers can make from these clips and the bind pose. A blended joint can
