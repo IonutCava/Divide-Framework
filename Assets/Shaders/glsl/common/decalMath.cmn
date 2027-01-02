@@ -26,6 +26,12 @@ struct DecalBounds
     vec3 _max;
 };
 
+// Inclusive boundaries keep both adjacent subtiles eligible when the rectangle touches their edge.
+uint decalCandidateBit( const float low, const float high, const float index, const uint bit )
+{
+    return low <= index + 1.f && high >= index ? bit : 0u;
+}
+
 struct DecalTangentFrame
 {
     vec3 _tangent;

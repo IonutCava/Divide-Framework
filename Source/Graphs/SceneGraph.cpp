@@ -376,7 +376,7 @@ namespace Divide
         }
     }
 
-    void SceneGraph::onNodePosed( const SceneGraphNode& node )
+    void SceneGraph::onNodePosed( const SceneGraphNode& node, const bool poseInterpolates )
     {
         if ( node.isDetached() ) [[unlikely]]
         {
@@ -389,9 +389,10 @@ namespace Divide
             // The event drain reports either a spatial change or a pose change for this node.
             _movedShadowCasters.add(
             {
-                ._volume   = bounds->getBoundingSphere(),
-                ._sizeCull = ShadowSizeCull( node ),
-                ._isStatic = node.usageContext() == NodeUsageContext::NODE_STATIC
+                ._volume           = bounds->getBoundingSphere(),
+                ._sizeCull         = ShadowSizeCull( node ),
+                ._isStatic         = node.usageContext() == NodeUsageContext::NODE_STATIC,
+                ._poseInterpolates = poseInterpolates
             } );
         }
     }

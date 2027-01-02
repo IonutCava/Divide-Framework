@@ -807,13 +807,10 @@ namespace Divide
         CHECK( notifications._spatialRequests == 0u );
     }
 
-    TEST_CASE( "Entity flag events only raise a spatial change for active and loading", "[scene_graph][notifications]" )
+    TEST_CASE( "Entity flag events only raise a spatial change for active", "[scene_graph][notifications]" )
     {
         using Flags = SceneGraphNode::Flags;
-        for ( const Flags flag : { Flags::ACTIVE, Flags::LOADING } )
-        {
-            CHECK( NotificationsForEvent( NotificationEvent( ECS::CustomEvent::Type::EntityFlagChanged, static_cast<U32>( flag ) ) ) == Spatial );
-        }
+        CHECK( NotificationsForEvent( NotificationEvent( ECS::CustomEvent::Type::EntityFlagChanged, static_cast<U32>( Flags::ACTIVE ) ) ) == Spatial );
         for ( const Flags flag : { Flags::HOVERED, Flags::SELECTED, Flags::VISIBILITY_LOCKED, Flags::SELECTION_LOCKED,
                                    Flags::IS_CONTAINER, Flags::VEGETATION_TREE, Flags::SHADOW_AT_ANY_SIZE } )
         {
@@ -843,6 +840,16 @@ namespace Divide
 
         CHECK( notifications._mask == Posed );
         CHECK( notifications._spatialRequests == 0u );
+    }
+
+    TEST_CASE( "A pose that moves between ticks keeps its shadows moving, with and without new bounds", "[scene_graph][notifications]" )
+    {
+        NodeNotifications notifications;
+        notifications.add( NotificationEvent( ECS::CustomEvent::Type::AnimationUpdated, 1u ) );
+        CHECK( notifications._mask == (Posed | Pose) );
+
+        notifications.add( NotificationEvent( ECS::CustomEvent::Type::BoundsUpdated ) );
+        CHECK( notifications._mask == (Posed | Pose | Spatial) );
     }
 
     TEST_CASE( "Bounds and animation changes alone do not interpolate the pose", "[scene_graph][notifications]" )

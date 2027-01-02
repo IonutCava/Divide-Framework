@@ -10,9 +10,9 @@ Website: [divide-studio.com](https://www.divide-studio.com) · [Media Gallery](h
 
 YouTube: [@DivideStudio](https://www.youtube.com/@DivideStudio) · ~~X~~Twitter: [x.com/ionutcava](https://x.com/ionutcava)
 
-## Disclaimer
-I now use AI-powered tools to assist with development. Every change goes through a full harness with cross-provider reviews, smoke/functional/unit tests, golden captures, performance and memory-usage gates, etc., before stopping at the human review stage.
-I've been working on this engine for ~15 years or so and was about to abandon it otherwise. I still review all the code going in and work on individual pieces of functionality instead of sloping games and demos, but I know some people dislike that, so please be aware.
+>[!IMPORTANT]
+>I now use AI-powered tools to assist with development. Every change goes through a full harness with cross-provider reviews, smoke/functional/unit tests, golden captures, performance and memory-usage gates, etc., before stopping at the human review stage.
+>I've been working on this engine for ~15 years or so and was about to abandon it otherwise. I still review all the code going in and work on individual pieces of functionality instead of sloping games and demos, but I know some people dislike that, so please be aware.
 
 ## The How and the Why
 Yup, YAGE. Yet Another Game Engine. A toy engine, mind you, never intended for general release or for anything people will ever need support with.
