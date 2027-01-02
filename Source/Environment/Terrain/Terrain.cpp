@@ -2175,4 +2175,9 @@ bool Terrain::matchesXML( const XML::Node& pt ) const
     return pt.child( "descriptor" ).valid();
 }
 
+bool Terrain::matchesSavedName( [[maybe_unused]] const std::string_view name ) const
+{
+    return true;
+}
+
 } //namespace Divide

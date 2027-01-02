@@ -268,6 +268,8 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
     void saveToXML(const XML::Node& pt) const override;
     void loadFromXML(const XML::Node& pt)  override;
     [[nodiscard]] bool matchesXML( const XML::Node& pt ) const override;
+    /// Always true: a terrain has the name of its node, which may have changed
+    [[nodiscard]] bool matchesSavedName( std::string_view name ) const override;
 
    protected:
      [[nodiscard]] Vert getVert(F32 x_clampf, F32 z_clampf) const;

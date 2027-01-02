@@ -253,8 +253,7 @@ bool Object3D::loadCache(ByteBuffer& inputBuffer)
         {
             string tempName = {};
             inputBuffer >> tempName;
-            // A terrain has the name of its node, which may have changed
-            if (type() != SceneNodeType::TYPE_TERRAIN && tempName != resourceName().c_str())
+            if (!matchesSavedName(tempName))
             {
                 // The node uses another model since the state was saved
                 return false;
@@ -292,6 +291,11 @@ bool Object3D::matchesXML( const XML::Node& pt ) const
 {
     const std::string_view model = IsPrimitive( type() ) ? Names::sceneNodeType[to_base( type() )] : resourceName().c_str();
     return pt.child( "model" ).text() == model;
+}
+
+bool Object3D::matchesSavedName( const std::string_view name ) const
+{
+    return name == resourceName().c_str();
 }
 
 };
