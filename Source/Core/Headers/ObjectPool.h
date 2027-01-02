@@ -74,7 +74,7 @@ public:
                         void unregisterExisting(PoolHandle handle);
 
     /// Returns nullptr if the handle is stale or invalid. Never blocks, also while another thread holds the lock.
-    [[nodiscard]] T* find(PoolHandle handle) const noexcept;
+    [[nodiscard]] T* find( PoolHandle handle ) const noexcept;
 
     /// The *Unlocked variants expect the caller to hold the lock (see ScopedLocker).
     /// Constructors and destructors of pooled objects run under that lock, so they must not call back into the pool.
@@ -97,11 +97,11 @@ protected:
     struct Slot
     {
         /// nullptr while the slot is free
-        std::atomic<T*> _object{ nullptr };
+        std::atomic<T*>  _object{ nullptr };
+        /// Full reuse count for in-flight lookups. Only the low eight bits travel in a PoolHandle.
+        std::atomic<U32> _generation{ 0u };
         /// The next slot in the free list. Only used while the slot is free.
-        U16             _nextFree{ NO_FREE_SLOT };
-        /// The generation of the slot's current handle, or of its next one while the slot is free
-        std::atomic<U8> _generation{ 0u };
+        U16              _nextFree{ NO_FREE_SLOT };
     };
 
     /// Links slots [first, last) onto the tail of the free list. The slots must be empty.
