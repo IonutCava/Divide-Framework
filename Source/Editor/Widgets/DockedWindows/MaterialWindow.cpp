@@ -229,6 +229,25 @@ namespace Divide
             return ImGui::Checkbox( "##value", &value );
         }
 
+        [[nodiscard]] bool BumpMethodCombo( BumpMethod& value )
+        {
+            if ( !Util::BeginCombo( "##value", BumpMethodName( value ) ) )
+            {
+                return false;
+            }
+
+            const BumpMethod previous = value;
+            for ( const BumpMethod method : { BumpMethod::NONE, BumpMethod::NORMAL, BumpMethod::PARALLAX_OCCLUSION } )
+            {
+                if ( ImGui::Selectable( BumpMethodName( method ), method == previous ) )
+                {
+                    value = method;
+                }
+            }
+            ImGui::EndCombo();
+            return value != previous;
+        }
+
         [[nodiscard]] bool UnitSlider( F32& value )
         {
             return Util::SliderFloat( "##value", &value, 0.f, 1.f, "%.3f", ImGuiSliderFlags_AlwaysClamp );
@@ -1531,13 +1550,20 @@ namespace Divide
                        Toggle );
         propertyField( { ._settings = MaterialSettingBit( BUMP_METHOD ), ._tooltip = LOCALE_TEXT( "EDITOR_MAT_TIP_BUMP_METHOD" ) },
                        []( auto& p, const auto... value ) { return p.bumpMethod( value... ); },
-                       []( BumpMethod& value ) { return EnumCombo( value, BumpMethodName ); } );
+                       BumpMethodCombo );
+        if ( const Material& material = *Get( _material );
+             material.properties().bumpMethod() == BumpMethod::PARALLAX_OCCLUSION && material.getTexture( TextureSlot::HEIGHTMAP ) == INVALID_HANDLE<Texture> )
+        {
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex( 1 );
+            ImGui::TextDisabled( "%s", LOCALE_TEXT( "EDITOR_MAT_NO_HEIGHT_TEXTURE" ) );
+        }
         propertyField( { ._settings = MaterialSettingBit( NORMAL_SCALE ), ._tooltip = LOCALE_TEXT( "EDITOR_MAT_TIP_NORMAL_SCALE" ) },
                        []( auto& p, const auto... value ) { return p.normalScale( value... ); },
                        []( F32& value ) { return DragField( value, 0.01f, -FLT_MAX, FLT_MAX ); } );
         propertyField( { ._settings = MaterialSettingBit( PARALLAX_FACTOR ) },
                        []( auto& p, const auto... value ) { return p.parallaxFactor( value... ); },
-                       UnitSlider );
+                       []( F32& value ) { return Util::SliderFloat( "##value", &value, 0.f, 0.2f, "%.3f", ImGuiSliderFlags_AlwaysClamp ); } );
         propertyField( { ._settings = MaterialSettingBit( PARALLAX_SELF_SHADOW ), ._tooltip = LOCALE_TEXT( "EDITOR_MAT_TIP_PARALLAX_SHADOWS" ) },
                        []( auto& p, const auto... value ) { return p.parallaxSelfShadow( value... ); },
                        Toggle );
