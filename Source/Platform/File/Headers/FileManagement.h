@@ -301,8 +301,10 @@ struct FileNameLess
 
 [[nodiscard]] FileError findFile(const ResourcePath& filePath, std::string_view fileName, string& foundPath);
 
-/// True for the name of an entry directly inside its folder: not empty, "." or "..", and without path separators or a drive colon.
+/// True for the name of an entry directly inside its folder: not empty, "." or "..", and without path separators, a drive colon or a null character.
 [[nodiscard]] bool isPlainFileName( std::string_view name ) noexcept;
+/// True for plain file names joined by / or \, so the path stays below any folder it is added to.
+[[nodiscard]] bool isPlainRelativePath( std::string_view path ) noexcept;
 
 [[nodiscard]] bool hasExtension(std::string_view fileName, std::string_view extensionNoDot);
 

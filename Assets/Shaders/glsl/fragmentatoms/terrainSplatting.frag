@@ -141,7 +141,11 @@ vec3 terrainEyeTS( vec3 normalWV )
     const vec3 vWV = cross( uWV, normalWV );
     const vec3 tWV = uWV * sign( dot( uWV, xWV ) * node._scale.x );
     const vec3 bWV = vWV * sign( node._scale.z );
-    return -VAR._vertexWV.xyz * mat3( tWV, bWV, normalWV );
+    const mat3 frameWV = mat3( tWV, bWV, normalWV );
+#if defined( SURFACE_RELIEF_SHADOW )
+    g_terrainFrameWV = frameWV;
+#endif
+    return -VAR._vertexWV.xyz * frameWV;
 }
 #endif
 

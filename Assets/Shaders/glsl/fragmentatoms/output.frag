@@ -68,6 +68,9 @@ void writeScreenColour(in vec4 colour, in vec3 transmissionCoefficient, in vec3 
 
 #include "utility.frag"
 
+// Largest weighted colour of one layer: 16 such layers still fit the half-float accumulation target
+#define MAX_ACCUMULATED_LAYER 4094.f
+
 layout(location = TARGET_ACCUMULATION) out vec4  _accum;
 layout(location = TARGET_NORMALS) out vec4 _normalsOut;
 layout(location = TARGET_MODULATE) out vec4  _modulate;
@@ -94,13 +97,14 @@ float writePixel(in vec4 colourIn, in vec3 transmissionCoefficient)
 
     // Weight by linear view depth so nearer layers dominate the average (McGuire and Bavoil 2013, eq. 8, http://jcgt.org/published/0002/02/09/).
     // Window-space depth is too non-linear for this: with a distant far plane it saturates the weight at every depth.
-    // The upper clamp keeps the summed HDR colour within half-float range.
     const float viewDepth = 1.f / gl_FragCoord.w;
     const float nearTerm = viewDepth * 0.1f;
     const float farTerm = viewDepth * 0.005f;
     const float farTerm3 = farTerm * farTerm * farTerm;
     const float depthWeight = 10.f / (1e-5f + nearTerm * nearTerm * nearTerm + farTerm3 * farTerm3);
-    const float weight = premultipliedReflect.a * clamp(depthWeight, 1e-2f, 3e2f);
+    const vec3 reflected = premultipliedReflect.rgb;
+    const float brightest = max(max(reflected.r, reflected.g), max(reflected.b, M_EPSILON));
+    const float weight = min(premultipliedReflect.a * clamp(depthWeight, 1e-2f, 3e2f), MAX_ACCUMULATED_LAYER / brightest);
 
     // store pixel color accumulation
     _accum = premultipliedReflect * weight;

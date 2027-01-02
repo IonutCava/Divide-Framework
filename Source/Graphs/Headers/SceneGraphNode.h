@@ -313,6 +313,7 @@ namespace Divide
         }
         FORCE_INLINE U32 dataFlag() const noexcept { return _descriptor._dataFlag; }
         FORCE_INLINE bool generated() const noexcept { return _descriptor._generated; }
+        FORCE_INLINE bool persistOnReset() const noexcept { return _descriptor._persistOnReset; }
 
         void SendEvent( ECS::CustomEvent&& event );
 
