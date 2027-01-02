@@ -76,8 +76,10 @@ class SceneShaderData
         float4 _sunDetails = VECTOR4_ZERO;
         // x - exact game time (ms, wraps), y,z,w - unused
         uint4 _gameClockMS{ 0u, 0u, 0u, 0u };
+        // x - rain intensity
+        float4 _weatherData = VECTOR4_ZERO;
         // Must match dvd_SceneData in sceneData.cmn
-        float4 _padding[10];
+        float4 _padding[9];
     };
     static_assert(sizeof(SceneShaderBufferData) % Config::Shaders::MAX_UNIFORM_BUFFER_OFFSET_ALIGNMENT == 0u,
                   "SceneShaderBufferData must be padded to the largest uniform buffer offset alignment");
@@ -150,6 +152,15 @@ class SceneShaderData
         if (_sceneBufferData._fogDetails != details)
         {
             _sceneBufferData._fogDetails = details;
+            _sceneDataDirty = true;
+        }
+    }
+
+    void rainIntensity(const F32 intensity) noexcept
+    {
+        if (!COMPARE(_sceneBufferData._weatherData.x, intensity))
+        {
+            _sceneBufferData._weatherData.x = intensity;
             _sceneDataDirty = true;
         }
     }
