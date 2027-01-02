@@ -89,6 +89,7 @@ namespace Divide
                             descriptor._revision,
                             descriptor._hasVegetation
                            );
+        HashVegetationWind( hash, descriptor._grassWind, descriptor._treeWind );
 
         for ( U8 i = 0; i < descriptor._ringCount; ++i )
         {
