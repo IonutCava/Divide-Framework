@@ -19,6 +19,7 @@
 #include "Core/Headers/StartupLaunch.h"
 #include "Core/Time/Headers/ApplicationTimer.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "Core/Resources/Headers/ResourcePreload.h"
 #include "Editor/Headers/Editor.h"
 
 #include "Managers/Headers/ProjectManager.h"
@@ -1137,14 +1138,16 @@ namespace Divide
                 {
                     if ( !modelName.empty() )
                     {
-                        const Handle<Mesh> handle = CreateResource( XMLModelDescriptor<Mesh>( modelName ), _loadingTasks );
-                        ResourcePtr<Mesh> meshPtr = Get(handle);
-                        if ( meshPtr == nullptr )
+                        Handle<Mesh> handle = CreateResource( XMLModelDescriptor<Mesh>( modelName ), _loadingTasks );
+                        // The editor may still be loading the same model in the background
+                        if ( !WaitForLoad( handle, _context.taskPool( TaskPoolType::ASSET_LOADER ) ) )
                         {
-                            // A failed load releases the handle and has already reported why. The scene loads without this node.
+                            // A failed load has already reported why. The scene loads without this node.
+                            DestroyResource( handle );
                             Console::errorfn( LOCALE_STR( "ERROR_SCENE_MODEL_NOT_LOADED" ), sceneNode.name, modelName );
                             break;
                         }
+                        ResourcePtr<Mesh> meshPtr = Get( handle );
                         nodeStatic = meshPtr->animationCount() == 0u;
                         meshPtr->loadFromXML( nodeTree );
 
