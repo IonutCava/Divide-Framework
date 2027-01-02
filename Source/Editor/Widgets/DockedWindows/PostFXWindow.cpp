@@ -189,17 +189,27 @@ namespace
         };
 
         using namespace Config::ColourGrading;
-        SceneColourGrading& grading = settings._grading;
-        const ColourGrading& inheritedGrading = inherited._grading;
-        overrideValue( LOCALE_TEXT( "EDITOR_POSTFX_TEMPERATURE" ), grading._temperature, inheritedGrading._temperature, -MAX_WHITE_BALANCE, MAX_WHITE_BALANCE );
-        overrideValue( LOCALE_TEXT( "EDITOR_POSTFX_TINT" ), grading._tint, inheritedGrading._tint, -MAX_WHITE_BALANCE, MAX_WHITE_BALANCE );
-        overrideValue( LOCALE_TEXT( "EDITOR_POSTFX_EXPOSURE_OFFSET" ), grading._exposureOffset, inheritedGrading._exposureOffset, -MAX_EXPOSURE_OFFSET, MAX_EXPOSURE_OFFSET );
-        overrideValue( LOCALE_TEXT( "EDITOR_POSTFX_CONTRAST" ), grading._contrast, inheritedGrading._contrast, MIN_CONTRAST, MAX_CONTRAST );
-        overrideValue( LOCALE_TEXT( "EDITOR_POSTFX_SATURATION" ), grading._saturation, inheritedGrading._saturation, 0.f, MAX_SATURATION );
-        overrideValue( LOCALE_TEXT( "EDITOR_POSTFX_VIBRANCE" ), grading._vibrance, inheritedGrading._vibrance, -MAX_VIBRANCE, MAX_VIBRANCE );
-        overrideColour( LOCALE_TEXT( "EDITOR_POSTFX_LIFT" ), grading._lift, inheritedGrading._lift, MIN_LIFT, MAX_LIFT );
-        overrideColour( LOCALE_TEXT( "EDITOR_POSTFX_GAMMA" ), grading._gamma, inheritedGrading._gamma, MIN_GAMMA, MAX_GAMMA );
-        overrideColour( LOCALE_TEXT( "EDITOR_POSTFX_GAIN" ), grading._gain, inheritedGrading._gain, MIN_GAIN, MAX_GAIN );
+        const auto overrideGrading = [&overrideValue, &overrideColour]( const char* id, SceneColourGrading& grading, const ColourGrading& fallback )
+        {
+            ImGui::PushID( id );
+            overrideValue( LOCALE_TEXT( "EDITOR_POSTFX_TEMPERATURE" ), grading._temperature, fallback._temperature, -MAX_WHITE_BALANCE, MAX_WHITE_BALANCE );
+            overrideValue( LOCALE_TEXT( "EDITOR_POSTFX_TINT" ), grading._tint, fallback._tint, -MAX_WHITE_BALANCE, MAX_WHITE_BALANCE );
+            overrideValue( LOCALE_TEXT( "EDITOR_POSTFX_EXPOSURE_OFFSET" ), grading._exposureOffset, fallback._exposureOffset, -MAX_EXPOSURE_OFFSET, MAX_EXPOSURE_OFFSET );
+            overrideValue( LOCALE_TEXT( "EDITOR_POSTFX_CONTRAST" ), grading._contrast, fallback._contrast, MIN_CONTRAST, MAX_CONTRAST );
+            overrideValue( LOCALE_TEXT( "EDITOR_POSTFX_SATURATION" ), grading._saturation, fallback._saturation, 0.f, MAX_SATURATION );
+            overrideValue( LOCALE_TEXT( "EDITOR_POSTFX_VIBRANCE" ), grading._vibrance, fallback._vibrance, -MAX_VIBRANCE, MAX_VIBRANCE );
+            overrideColour( LOCALE_TEXT( "EDITOR_POSTFX_LIFT" ), grading._lift, fallback._lift, MIN_LIFT, MAX_LIFT );
+            overrideColour( LOCALE_TEXT( "EDITOR_POSTFX_GAMMA" ), grading._gamma, fallback._gamma, MIN_GAMMA, MAX_GAMMA );
+            overrideColour( LOCALE_TEXT( "EDITOR_POSTFX_GAIN" ), grading._gain, fallback._gain, MIN_GAIN, MAX_GAIN );
+            ImGui::PopID();
+        };
+        overrideGrading( "day", settings._grading, inherited._grading );
+        if ( ImGui::TreeNode( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_NIGHT_GRADING" ), "Night" ).c_str() ) )
+        {
+            ImGui::TextWrapped( "%s", LOCALE_TEXT( "EDITOR_POSTFX_NIGHT_GRADING_HINT" ) );
+            overrideGrading( "night", settings._nightGrading, ResolveToneMap( config, settings )._grading );
+            ImGui::TreePop();
+        }
 
         ImGui::BeginDisabled( settings == SceneToneMapSettings{} );
         if ( ImGui::Button( LOCALE_TEXT( "EDITOR_POSTFX_CLEAR_SCENE_OVERRIDES" ) ) )

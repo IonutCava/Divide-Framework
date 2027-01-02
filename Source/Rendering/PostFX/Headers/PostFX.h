@@ -73,6 +73,7 @@ public:
     void apply(PlayerIndex idx,
                const CameraSnapshot& cameraSnapshot,
                const SceneToneMapSettings& sceneSettings,
+               F32 darkness,
                const CameraViewEffects& cameraEffects,
                const ViewEffects& viewEffects,
                GFX::CommandBuffer& bufferInOut);

@@ -113,16 +113,14 @@ vec3 waterFoamRadiance(in NodeMaterialData data, in vec3 normalWV, in vec3 viewW
     material._metallic      = 0.f;
     material._roughness     = 1.f;
 
-    const uint probeID = dvd_ProbeIndex(data);
-    vec3 irradiance;
+    const uint probeID      = dvd_ProbeIndex(data);
+    const float groundLight = probeID == SKY_LIGHT_LAYER_IDX ? getGroundLight( VAR._vertexW.xyz ) : 1.f;
+    vec3 irradiance         = getFlatAmbient( groundLight );
     if (probeID != SKY_LIGHT_LAYER_IDX || getWorldAO(positionDx, positionDy) >= 1.f)
     {
         const vec3 normalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
-        irradiance = textureLod(texEnvIrradiance, vec4(normalW, float(probeID)), 0.f).rgb;
-    }
-    else
-    {
-        irradiance = getFlatAmbient( VAR._vertexW.xyz );
+        const vec3 lostIrradiance = getGroundRadianceLostToClouds( groundLight ) * GROUND_SHARE_OF_IRRADIANCE( normalW.y );
+        irradiance = max( textureLod( texEnvIrradiance, vec4( normalW, float( probeID ) ), 0.f ).rgb - lostIrradiance, vec3( 0.f ) );
     }
 
     const vec3 indirect = irradiance * material._diffuseColour;
@@ -357,7 +355,7 @@ void main()
 #endif
 
     const float daylight = WATER_DAYLIGHT(nightWeight);
-    const float moonlight = WATER_MOONLIGHT(nightWeight);
+    const float moonlight = dvd_sunIntensity > 0.f ? WATER_MOONLIGHT(nightWeight) * (1.f - dvd_dusk) : 0.f;
 
     // Hides the edges of the planar targets in the distance. As the sun sinks it takes the colour of the fog on the land there.
     const float fogDensity = smoothstep(_fogStartEndDistances.x, _fogStartEndDistances.y, length(VAR._vertexWV));

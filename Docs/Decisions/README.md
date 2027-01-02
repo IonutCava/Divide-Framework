@@ -60,6 +60,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0059 · Render thread](0059-render-thread.md)
 - [0060 · Shadows of the procedural clouds](0060-cloud-shadow-map.md)
 - [0061 · Packed network datagrams](0061-packed-network-datagrams.md)
+- [0063 · One directional light for the sun and the moon](0063-sun-and-moon-share-a-light.md)
 - [0064 · Sessions without rendering](0064-sessions-without-rendering.md)
 - [0065 · Depth pass for alpha-tested geometry](0065-alpha-tested-depth-pass.md)
 - [0066 · Screen-space sun shadows](0066-screen-space-sun-shadows.md)

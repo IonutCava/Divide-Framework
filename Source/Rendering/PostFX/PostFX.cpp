@@ -212,6 +212,7 @@ namespace Divide
     void PostFX::apply( const PlayerIndex idx,
                         const CameraSnapshot& cameraSnapshot,
                         const SceneToneMapSettings& sceneSettings,
+                        const F32 darkness,
                         const CameraViewEffects& cameraEffects,
                         const ViewEffects& viewEffects,
                         GFX::CommandBuffer& bufferInOut )
@@ -241,7 +242,12 @@ namespace Divide
         }
         _isNoiseVisible = _isNoiseVisible || _recordedViewEffects._noise > 0.f;
 
-        _preRenderBatch.execute( idx, cameraSnapshot, sceneSettings, recordedFilterMask(), bufferInOut );
+        _preRenderBatch.execute( idx,                  //idx
+                                 cameraSnapshot,       //cameraSnapshot
+                                 sceneSettings,        //sceneSettings
+                                 darkness,             //darkness
+                                 recordedFilterMask(), //filterStack
+                                 bufferInOut );        //bufferInOut
 
         GFX::BeginRenderPassCommand beginRenderPassCmd{};
         beginRenderPassCmd._target = RenderTargetNames::SCREEN;

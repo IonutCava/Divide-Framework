@@ -1126,6 +1126,10 @@ namespace DayNight {
 
     /// Spread the horizon fade over several updates of the scene clock, even at the equator.
     constexpr F32 SUN_FADE_END_DEGREES = 2.f;
+    /// Moonlight reaches full strength this high. It is faint, so a slow rise hides the change of direction at the horizon.
+    constexpr F32 MOON_FADE_END_DEGREES = 10.f;
+    /// Full moonlight as a share of the sun light's intensity. Real moonlight is about 400000 times weaker, which no display can show.
+    constexpr F32 DEFAULT_MOONLIGHT_INTENSITY = 0.08f;
 
     /// The day/night cycle moves the sun in steps of this size, about a 25th of the sun's disc: too small to see, but large enough
     /// that a scene at real-time speed redraws its cached shadows only every 5 seconds

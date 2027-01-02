@@ -88,9 +88,7 @@ namespace Divide
             static void FlushDirtyData( Scene& scene ) { scene.flushDirtySceneData(); }
             static void SetSun( Scene& scene, Sky& sky, DirectionalLightComponent& light )
             {
-                scene._dayNightData._skyInstance = &sky;
-                scene._dayNightData._sunLight    = &light;
-                scene._dayNightData._resetTime   = false;
+                scene.initDayNightCycle( sky, light );
             }
             static void UpdateDayNight( Scene& scene ) { scene.updateDayNight( 0u ); }
             static void RebuildWaterBodies( Scene& scene ) { scene.rebuildWaterBodySlots(); }
@@ -1772,30 +1770,52 @@ namespace Divide
             SceneGraphNode* parent = addNode( *graph.getRoot(), "Parent", to_base( ComponentType::TRANSFORM ) );
             SceneGraphNode* sun    = addNode( *parent, "Sun", to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::DIRECTIONAL_LIGHT ) );
             parent->get<TransformComponent>()->setRotationY( Angle::DEGREES_F{ 90.f } );
-            sun->get<TransformComponent>()->setDirection( Normalized( float3{ 1.f, -1.f, 0.f } ) );
 
             DirectionalLightComponent& light = *sun->get<DirectionalLightComponent>();
             SceneAccess::SetSun( scene, sky, light );
+            scene.setDayNightCycleTimeFactor( 0.f );
             const auto update = [&graph, &scene]()
             {
                 graph.GetECSEngine().OnFrameStart();
                 graph.sceneUpdate( Time::MillisecondsToMicroseconds( 16u ), *scene.state() );
                 SceneAccess::UpdateDayNight( scene );
             };
-            update();
 
             constexpr F32 TOLERANCE = 1e-4f;
-            REQUIRE_FALSE( light.directionCache().compare( sun->get<TransformComponent>()->getLocalDirection(), TOLERANCE ) );
-            CHECK( scene.getSunDirection().compare( light.directionCache(), TOLERANCE ) );
+            for ( const U8 hour : { U8{ 13u }, U8{ 1u } } )
+            {
+                CAPTURE( hour );
+                scene.setTimeOfDay( SimpleTime{ hour, 0u } );
+                parent->get<TransformComponent>()->setRotationY( Angle::DEGREES_F{ 90.f } );
+                // One update sets the clock and aims the light, the next turns it with its parent
+                update();
+                update();
+                REQUIRE( sky.isDay() == ( hour == 13u ) );
 
-            // The clock stands still, only the parent turns
-            SceneEnvironmentProbePool::SkyLightNeedsRefresh( false );
+                // By night the light is the moon's, opposite the sun
+                const auto sunDirection = [&light, &sky]() { return sky.isDay() ? light.directionCache() : -light.directionCache(); };
+                REQUIRE_FALSE( light.directionCache().compare( sun->get<TransformComponent>()->getLocalDirection(), TOLERANCE ) );
+                CHECK( scene.getSunDirection().compare( sunDirection(), TOLERANCE ) );
+
+                // The clock stands still, only the parent turns
+                SceneEnvironmentProbePool::SkyLightNeedsRefresh( false );
+                update();
+                CHECK_FALSE( SceneEnvironmentProbePool::SkyLightNeedsRefresh() );
+                parent->get<TransformComponent>()->setRotationY( Angle::DEGREES_F{ 180.f } );
+                update();
+                CHECK( scene.getSunDirection().compare( sunDirection(), TOLERANCE ) );
+                CHECK( Normalized( scene.getSunPosition() ).compare( -sunDirection(), TOLERANCE ) );
+                CHECK( SceneEnvironmentProbePool::SkyLightNeedsRefresh() );
+            }
+
+            CHECK( scene.sunIntensity() > 0.f );
+            sky.moonScale( 0.f );
+            CHECK( scene.sunIntensity() == 0.f );
+
+            // By day again
+            scene.setTimeOfDay( SimpleTime{ 13u, 0u } );
             update();
-            CHECK_FALSE( SceneEnvironmentProbePool::SkyLightNeedsRefresh() );
-            parent->get<TransformComponent>()->setRotationY( Angle::DEGREES_F{ 180.f } );
             update();
-            CHECK( scene.getSunDirection().compare( light.directionCache(), TOLERANCE ) );
-            CHECK( SceneEnvironmentProbePool::SkyLightNeedsRefresh() );
 
             // The ground in the sky light shows the sun's light, so an edit of the light captures it again, once
             const auto refreshes = [&update]()

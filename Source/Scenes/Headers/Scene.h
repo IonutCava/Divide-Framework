@@ -184,8 +184,7 @@ class Scene : public Resource, public PlatformContextComponent {
         {
             // Largest members first to minimise padding.
             SunClock _sunClock{};
-            float3 _skyLightSunDirection = VECTOR3_ZERO; ///< Towards the sun, at the last sky light refresh
-            FColour3 _skyLightSunColour = VECTOR3_ZERO; ///< Colour set on the sun light, at the last check
+            SkyLightSource _skyLightSource{}; ///< At the last sky light refresh
             Sky* _skyInstance = nullptr;
             DirectionalLightComponent* _sunLight = nullptr;
             std::optional<D64> _exactSecondsOfDay{}; ///< For the next update only
@@ -194,7 +193,6 @@ class Scene : public Resource, public PlatformContextComponent {
             SimpleLocation _location = { 51.4545f, -2.5879f };
             F32 _speedFactor = 1.0f;
             F32 _timeAccumulatorHour = 0.0f;
-            F32 _skyLightSunIntensity = 0.f; ///< Intensity set on the sun light, 0 when off, at the last check
             SimpleTime _time = { 13u, 30u };
             SimpleDate _date = { Config::DayNight::DEFAULT_SUN_DAY, Config::DayNight::DEFAULT_SUN_MONTH };
             bool _resetTime = true;
@@ -322,13 +320,18 @@ class Scene : public Resource, public PlatformContextComponent {
                       void                  setGeographicLocation(const SimpleLocation& location) noexcept;
         [[nodiscard]] const SimpleLocation& getGeographicLocation() const noexcept;
 
+        /// Where the sky has its sun, by night too, when the scene's directional light is the moon's
         [[nodiscard]] float3  getSunPosition() const;
-        [[nodiscard]] float3  getSunDirection() const;
+        [[nodiscard]] float3  getSunDirection() const; ///< The way sunlight travels, turned with the parent of the scene's directional light
         [[nodiscard]] SunInfo    getCurrentSunDetails() const noexcept;
+        /// See Sun::Darkness. Always 0 without a sky.
+        [[nodiscard]] F32        getDarkness() const noexcept;
+        /// See Sun::Dusk. Always 0 without a sky.
+        [[nodiscard]] F32        getDusk() const noexcept;
         /// See Sun::HazeDarkness. Always 0 without a sky.
         [[nodiscard]] F32        getHazeDarkness() const noexcept;
-        /// The sun light's intensity as the light pool resolves it: 0 without a sun, with the light off or after sunset
-        [[nodiscard]] F32        sunIntensity() const noexcept;
+        /// The intensity of the sun's light, or at night the moon's, as the light pool resolves it: 0 without a sun or with the light off
+        [[nodiscard]] F32 sunIntensity() const noexcept;
         [[nodiscard]] Atmosphere getCurrentAtmosphere() const noexcept;
                       void       setCurrentAtmosphere(const Atmosphere& atmosphere) const noexcept;
 #pragma endregion
@@ -491,6 +494,11 @@ class Scene : public Resource, public PlatformContextComponent {
 
     private:
         void processInternalTimers( U64 appDeltaUS, U64 gameDeltaUS, vector<TimerStruct>& timers );
+        /// Points the scene's directional light away from the sun by day and from the moon by night
+        void aimSkyLight();
+        void tintSkyLight( bool sunMoved ) noexcept;
+        [[nodiscard]] F32 moonlightIntensity() const noexcept;
+        [[nodiscard]] SkyLightSource skyLightSource() const noexcept;
         /// Returns true if the camera was moved/rotated/etc
         bool updateCameraControls(PlayerIndex idx) const;
         void updateSelectionData(PlayerIndex idx, DragSelectData& data);

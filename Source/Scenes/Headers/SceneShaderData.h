@@ -72,10 +72,11 @@ class SceneShaderData
         float4 _cloudShadow = VECTOR4_ZERO;
         // Material preview: rgb - light of the sun, w - 1: lit by the scene, 0: by the studio
         float4 _previewLight = VECTOR4_ZERO;
-        // x - intensity of the sun's light, 0 once it has set, y - parallax quality in bits 0-1, self-shadow enable in bit 2, z,w - unused
+        // x - intensity of the light of the sun, or of the moon at night, y - parallax quality in bits 0-1, self-shadow enable in bit 2, z - dusk (see Sun::Dusk), w - unused
         float4 _sunDetails = VECTOR4_ZERO;
+        FColour4 _groundAlbedo = VECTOR4_ZERO; // Of the sky light's ground, w - unused
         // Must match dvd_SceneData in sceneData.cmn
-        float4 _padding[11];
+        float4 _padding[10];
     };
     static_assert(sizeof(SceneShaderBufferData) % Config::Shaders::MAX_UNIFORM_BUFFER_OFFSET_ALIGNMENT == 0u,
                   "SceneShaderBufferData must be padded to the largest uniform buffer offset alignment");
@@ -132,6 +133,15 @@ class SceneShaderData
         if (!COMPARE(_sceneBufferData._sunDetails.x, intensity))
         {
             _sceneBufferData._sunDetails.x = intensity;
+            _sceneDataDirty = true;
+        }
+    }
+
+    void dusk( const F32 dusk ) noexcept
+    {
+        if ( !COMPARE( _sceneBufferData._sunDetails.z, dusk ) )
+        {
+            _sceneBufferData._sunDetails.z = dusk;
             _sceneDataDirty = true;
         }
     }
@@ -201,6 +211,15 @@ class SceneShaderData
         if (_sceneBufferData._cloudShadow != details)
         {
             _sceneBufferData._cloudShadow = details;
+            _sceneDataDirty = true;
+        }
+    }
+
+    void groundAlbedo( const FColour4& albedo ) noexcept
+    {
+        if ( _sceneBufferData._groundAlbedo != albedo )
+        {
+            _sceneBufferData._groundAlbedo = albedo;
             _sceneDataDirty = true;
         }
     }

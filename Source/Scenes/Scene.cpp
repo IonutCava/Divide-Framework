@@ -2824,70 +2824,15 @@ namespace Divide
                     _dayNightData._date._month = to_U8( timeOfDay.tm_mon + 1 );
                 }
 
-                const SunInfo details = _dayNightData._skyInstance->setDateTimeAndLocation( &timeOfDay, _dayNightData._location, _dayNightData._sunClock.secondFraction() );
-
-                const Angle::DEGREES_F sunAltitude = Angle::to_DEGREES( details.altitude );
-                const Angle::DEGREES_F sunAzimuth  = Angle::to_DEGREES( details.azimuth );
-
-                const Angle::DEGREES_F twilightDegrees{ -18.f };
-                const Angle::DEGREES_F sunriseAzimuth{ 70.f };
-                const Angle::DEGREES_F sunsetAzimuth{ 280.f };
-
-                const bool isNight = sunAltitude < twilightDegrees;
-                const bool isTwilight = IS_IN_RANGE_INCLUSIVE( sunAltitude, twilightDegrees, Angle::DEGREES_F(0.f) );
-                const bool isDawn  = isTwilight && sunAzimuth < sunriseAzimuth;
-                const bool isDusk  = isTwilight && sunAzimuth > sunsetAzimuth;
-
-                //Update sky direction
-                const float3 sunPosition = _dayNightData._skyInstance->getSunPosition( _dayNightData._sunLight->range() );
-                float3 sunDirection = Normalized( VECTOR3_ZERO - sunPosition );
-
-                //Update sun/moon colour
-                const FColour3 sunsetOrange{ 99.2f / 100.f, 36.9f / 100.f, 32.5f / 100.f };
-                const FColour3 sunColour = DefaultColours::WHITE.rgb;
-                const FColour3 moonColour = Normalized( _dayNightData._skyInstance->moonColour().rgb );
-
-                // Dawn
-                if ( isDawn )
-                {
-                    _dayNightData._sunLight->setDiffuseColour( Lerp( sunsetOrange, sunColour, std::abs(sunAltitude / twilightDegrees ) ) );
-                }
-                // Dusk
-                else if ( isDusk )
-                {
-                    _dayNightData._sunLight->setDiffuseColour( Lerp( sunsetOrange, moonColour, std::abs( sunAltitude / twilightDegrees ) ) );
-                }
-                // Night
-                else if ( isNight )
-                {
-                    _dayNightData._sunLight->setDiffuseColour( moonColour );
-                }
-                // Day
-                else
-                {
-                    _dayNightData._sunLight->setDiffuseColour( sunColour );
-                }
-                _dayNightData._sunLight->sgn()->get<TransformComponent>()->setPosition( sunPosition );
-                _dayNightData._sunLight->sgn()->get<TransformComponent>()->setDirection( sunDirection );
+                _dayNightData._skyInstance->setDateTimeAndLocation( &timeOfDay, _dayNightData._location, _dayNightData._sunClock.secondFraction() );
+                aimSkyLight();
             }
+            tintSkyLight( updateSun );
 
-            // Edits of the light itself. The clock's own changes of its colour wait for the next step of the sun.
-            bool sunEdited = false;
-            if ( const Light* sun = _dayNightData._sunLight; sun != nullptr )
+            const SkyLightSource source = skyLightSource();
+            if ( updateProbes || SkyLightOutdated( _dayNightData._skyLightSource, source ) )
             {
-                const F32 intensity = _lightPool->isLit( *sun ) ? sun->intensity() : 0.f;
-                const FColour3 colour = sun->getDiffuseColour();
-                sunEdited = !COMPARE( intensity, _dayNightData._skyLightSunIntensity ) ||
-                            (!updateSun && colour != _dayNightData._skyLightSunColour);
-                _dayNightData._skyLightSunIntensity = intensity;
-                _dayNightData._skyLightSunColour    = colour;
-            }
-
-            // The direction the sky is drawn with, which a rotated parent changes too
-            const float3 toSun = -getSunDirection();
-            if ( updateProbes || sunEdited || SkyLightOutdated( _dayNightData._skyLightSunDirection, toSun ) )
-            {
-                _dayNightData._skyLightSunDirection = toSun;
+                _dayNightData._skyLightSource = source;
                 SceneEnvironmentProbePool::SkyLightNeedsRefresh( true );
             }
 
@@ -2896,6 +2841,53 @@ namespace Divide
                 SceneEnvironmentProbePool::OnTimeOfDayChange( *_envProbePool );
             }
         }
+    }
+
+    void Scene::aimSkyLight()
+    {
+        const Sky& sky = *_dayNightData._skyInstance;
+        DirectionalLightComponent& light = *_dayNightData._sunLight;
+
+        const float3 sunPosition = sky.getSunPosition( light.range() );
+        const float3 lightPosition = sky.isDay() ? sunPosition : -sunPosition;
+
+        TransformComponent* transform = light.sgn()->get<TransformComponent>();
+        transform->setPosition( lightPosition );
+        transform->setDirection( Normalized( -lightPosition ) );
+    }
+
+    void Scene::tintSkyLight( const bool sunMoved ) noexcept
+    {
+        const Sky& sky = *_dayNightData._skyInstance;
+        if ( sky.isDay() )
+        {
+            // An edited sun colour lasts until the sun next moves
+            if ( sunMoved )
+            {
+                _dayNightData._sunLight->setDiffuseColour( DefaultColours::WHITE.rgb );
+            }
+            return;
+        }
+
+        const FColour4& moon = sky.moonColour();
+        const FColour4& tint = sky.moonlightColour();
+        _dayNightData._sunLight->setDiffuseColour( FColour3{ CLAMPED_01( moon.r * tint.r ), CLAMPED_01( moon.g * tint.g ), CLAMPED_01( moon.b * tint.b ) } );
+    }
+
+    F32 Scene::moonlightIntensity() const noexcept
+    {
+        const Sky* sky = _dayNightData._skyInstance;
+        // A hidden or black moon casts no shadows either
+        const bool shines = sky != nullptr && sky->moonScale() > 0.f && _dayNightData._sunLight->getDiffuseColour() != DefaultColours::BLACK.rgb;
+        return shines ? sky->moonlightIntensity() : 0.f;
+    }
+
+    SkyLightSource Scene::skyLightSource() const noexcept
+    {
+        const Sky& sky = *_dayNightData._skyInstance;
+        const Light& light = *_dayNightData._sunLight;
+        const F32 intensity = _lightPool->isLit( light ) ? light.intensity() * ( sky.isDay() ? 1.f : moonlightIntensity() ) : 0.f;
+        return { ._toSun = -getSunDirection(), ._light = light.getDiffuseColour() * intensity };
     }
 
     void Scene::drawCustomUI( const Rect<I32>& targetViewport, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
@@ -3414,8 +3406,9 @@ namespace Divide
         {
             frame._modulatedLightGUID = sun->getGUID();
             const Angle::RADIANS_F altitude = getCurrentSunDetails().altitude;
-            frame._intensityScale = Sun::LightVisibility( altitude, sun->directionCache() );
-            frame._ambientScale   = Sun::AmbientShare( altitude, sun->directionCache() );
+            const F32 moonlight   = Sun::MoonlightVisibility( altitude, sun->directionCache() ) * moonlightIntensity();
+            frame._intensityScale = Sun::LightVisibility( altitude, sun->directionCache() ) + moonlight;
+            frame._ambientScale   = Sun::AmbientShare( altitude, sun->directionCache() ) + moonlight;
         }
         return frame;
     }
@@ -3510,8 +3503,7 @@ namespace Divide
         _dayNightData._timeAccumulatorHour = 0.f;
         sunLight.lockDirection( true );
 
-        const float3 sunPosition = _dayNightData._skyInstance->getSunPosition( sunLight.range() );
-        sunLight.sgn()->get<TransformComponent>()->setDirection( Normalized( VECTOR3_ZERO - sunPosition ) );
+        aimSkyLight();
     }
 
     void Scene::setDayNightCycleTimeFactor( const F32 factor ) noexcept
@@ -3578,16 +3570,19 @@ namespace Divide
     {
         if ( _dayNightData._sunLight != nullptr )
         {
-            return _dayNightData._sunLight->sgn()->get<TransformComponent>()->getWorldPosition();
+            return -getSunDirection() * _dayNightData._sunLight->range();
         }
         return float3(500, 500, 500);
     }
 
     [[nodiscard]] float3 Scene::getSunDirection() const
     {
-        if ( _dayNightData._sunLight != nullptr )
+        if ( _dayNightData._skyInstance != nullptr )
         {
-            return _dayNightData._sunLight->sgn()->get<TransformComponent>()->getWorldDirection();
+            const float3 direction              = -_dayNightData._skyInstance->getSunDirection();
+            const SceneGraphNode* parent        = _dayNightData._sunLight->sgn()->parent();
+            const TransformComponent* transform = parent != nullptr ? parent->get<TransformComponent>() : nullptr;
+            return transform != nullptr ? DirectionFromAxis( transform->getWorldOrientation(), direction ) : direction;
         }
 
         return float3(WORLD_Y_NEG_AXIS);
@@ -3601,6 +3596,16 @@ namespace Divide
         }
 
         return {};
+    }
+
+    F32 Scene::getDarkness() const noexcept
+    {
+        return _dayNightData._skyInstance != nullptr ? Sun::Darkness( getCurrentSunDetails().altitude ) : 0.f;
+    }
+
+    F32 Scene::getDusk() const noexcept
+    {
+        return _dayNightData._sunLight != nullptr ? Sun::Dusk( getCurrentSunDetails().altitude, _dayNightData._sunLight->directionCache() ) : 0.f;
     }
 
     F32 Scene::getHazeDarkness() const noexcept

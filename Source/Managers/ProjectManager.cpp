@@ -1047,6 +1047,7 @@ namespace Divide
 
         const Scene::DayNightData& dayNightData = activeScene->dayNightData();
 
+        // The moon's at night: the scene has one directional light for both
         const FColour3 sunColour = dayNightData._sunLight != nullptr
             ? dayNightData._sunLight->getDiffuseColour()
             : DefaultColours::WHITE.rgb;
@@ -1061,7 +1062,6 @@ namespace Divide
         const F32 altitudeShare = IS_ZERO( sunAltitudeMax.value ) ? 1.f : (sunAltitude / sunAltitudeMax).value;
 
         sceneData->sunDetails( activeScene->getSunDirection(), sunColour, altitudeShare, sunAzimuth);
-        sceneData->sunIntensity( activeScene->sunIntensity() );
         const auto& parallax = parent().platformContext().config().rendering.parallax;
         sceneData->appData( _elapsedGameTimeMS,
                             _elapsedAppTimeMS,
@@ -1092,7 +1092,10 @@ namespace Divide
         activeScene->updateSceneState( deltaGameTimeUS );
 
         // After the update, which moves the clouds and the light
+        sceneData->sunIntensity( activeScene->sunIntensity() );
+        sceneData->dusk( activeScene->getDusk() );
         sceneData->cloudShadow( dayNightData._skyInstance != nullptr ? dayNightData._skyInstance->cloudShadowDetails( dayNightData._sunLight ) : float4{ VECTOR4_ZERO } );
+        sceneData->groundAlbedo( dayNightData._skyInstance != nullptr ? FColour4{ dayNightData._skyInstance->groundAlbedo() } : FColour4{ VECTOR4_ZERO } );
 
         U8 index = 0u;
 

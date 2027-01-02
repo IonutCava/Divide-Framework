@@ -218,7 +218,6 @@ void WarScene::updateSceneStateInternal(const U64 deltaTimeUS) {
 
 bool WarScene::load() {
     const bool loadState = Scene::load();
-    setDayNightCycleTimeFactor(24);
 
     _sceneReady = true;
     if (loadState) {
