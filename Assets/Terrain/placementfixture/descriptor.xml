@@ -18,6 +18,9 @@ is constant over each 4 m block and every region's edge lies on a multiple of 4 
   Forest    x 4..124, z 8..124, with a painted clearing at x 12..48, z 80..116.
   Road      z 56..68 across the terrain: the pebble layer of terrain_blend.png (blue), excluded through that layer.
   Pad       x -96..-64, z 80..112: exclusion.png red. Nothing grows.
+  Outcrop   x -48..-32, z 80..112 in the meadow: rock.png red alone. Too much rock for grass.
+  Shelf     x -32..-8, z 80..112 beside it: rock.png red and green, each under the density rule's bounds, which add up
+            to a share of rock that halves the grass.
   Cutting   x 52..64 through the forest: exclusion.png green, trees only. Grass grows under the gap.
   Bare      x 84..116, z 80..112 in the forest: exclusion.png blue, grass only. The trees stay.
   Lake      centre x -64, z -64: the ground dips below the declared water level out to about 38 m, with a small wood
@@ -28,13 +31,14 @@ is constant over each 4 m block and every region's edge lies on a multiple of 4 
     <vegetationTextureLocation>Assets/MiscImages</vegetationTextureLocation>
     <grassMap channelMask="3">grass_map.png</grassMap>
     <groundBlend rootHeight="0.22" rootStrength="0.9" rootOcclusion="0.3" tintRed="0.13" tintGreen="0.21" tintBlue="0.04" tintStrength="0.8" tintStart="0.35" tintEnd="0.95"/>
-    <grassPlacement jitter="0.15" patchSize="9" patchVariation="0.15" clumpVariation="0.05" lean="8" density="2"/>
+    <grassPlacement jitter="0.15" patchSize="9" patchVariation="0.15" clumpVariation="0.05" lean="8" density="2" upright="0.9" tuft="0.8"/>
     <placement smoothing="3">
         <water level="0" reach="24" rise="3"/>
         <exclusion channelMask="4" threshold="0.5">terrain_blend.png</exclusion>
         <exclusion channelMask="1" threshold="0.5">exclusion.png</exclusion>
         <exclusion channelMask="2" threshold="0.5" grass="false">exclusion.png</exclusion>
         <exclusion channelMask="4" threshold="0.5" trees="false">exclusion.png</exclusion>
+        <rock channelMask="3">rock.png</rock>
         <forest channelMask="1" blur="6" wobble="0" wobbleSize="60" clearings="0" clearingSize="140" habitatPush="3">forest_mask.png</forest>
         <!-- The first mesh keeps off wet ground and the second to the forest's edge, so the heart of the forest and the
              shore each belong to one of them -->
@@ -52,6 +56,7 @@ is constant over each 4 m block and every region's edge lies on a multiple of 4 
             <density field="slope" fullTo="26" zeroAbove="44"/>
             <density field="height" zeroBelow="0.2" fullFrom="1"/>
             <density field="canopy" fullTo="0.1" zeroAbove="0.9" weight="0.7"/>
+            <density field="rock" fullTo="0.35" zeroAbove="0.9"/>
             <size field="slope" fullTo="16" zeroAbove="42"/>
             <size field="canopy" fullTo="0.15" zeroAbove="0.9" weight="0.5"/>
         </grass>

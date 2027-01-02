@@ -35,6 +35,10 @@ wander and opens clearings, and trees thin out across it. The forest edge is fix
 canopy after, so trees read the edge and grass reads both. Hollow, and the broad hollow that wetness reads, fade to
 level at the terrain's border, where the ground they would be measured against is unknown.
 
+Rock is a field too, read from paint and not from the heights: slope alone cannot tell a grassed bank from a bare
+cliff. The descriptor names the images and channels that paint it, so the engine knows no terrain material. They are
+shares of the ground and add up. Rock is no exclusion: rules decide how grass or trees thin out as it takes over.
+
 Fields are transient. They are built during load, only when a chunk has no placement cache to load, and freed when
 placement ends. Every chunk's trees are placed before any chunk's grass, so the canopy is whole when grass reads
 it. The [field size](../../Source/EngineConfig.h) is an engine constant; smoothing distances are descriptor data,
@@ -86,7 +90,13 @@ until the edge is found. With no tree mesh in the mix the edge stays where the p
 rule draws from a stream of its own for that point. No choice depends on chunk order, thread count or how many
 candidates were rejected before it, and tuning one rule never moves what another rule or another point drew.
 
-**Cost.** All of it runs at load on the task pool. Nothing is added to a frame.
+**Steep ground.** A clump is placed along the ground's normal, which keeps its cards' feet on a slope but points
+the blades out of it. A terrain can ask for blades that turn towards straight up as the ground steepens. Only the
+direction a card's height grows in turns; its foot stays on the slope. It can also ask for tufts: the cards of a
+clump draw together there, most at their feet, because a wide card bridges the bends of a slope and shows its square
+edges. Drawing does both, so neither is part of a placement's identity, and the culling pads for the longer reach.
+
+**Cost.** All placement runs at load on the task pool. Nothing of it is added to a frame.
 
 **Validation.** A terrain keeps a [census](../../Source/Environment/Vegetation/Headers/VegetationCensus.h) of what it
 placed: trees by mesh and grass clumps by billboard layer, counted over a coarse grid when placement ends. The placed
@@ -109,6 +119,8 @@ texel shades only its share of one. Exclusion is sampled per candidate at the ma
 A trunk keeps its clearance from every excluded texel, so a map one texel wide still parts the trees. A feature
 narrower than a field texel still excludes vegetation but does not form a forest edge. The rules' images are held
 only while vegetation is placed.
+
+Rock is as coarse as every other field, so grass thins towards a cliff and does not follow a crack in it.
 
 A terrain that lists a grass density response takes responsibility for slope: the fixed slope limit no longer
 applies to it. If none of its density responses reads the slope, its grass grows on cliffs.
@@ -142,6 +154,8 @@ Rejected alternatives:
   are warm.
 - A no-vegetation flag on terrain material layers: it duplicates the exclusion element and gives blend weights no
   threshold.
+- Placing clumps upright: their cards' feet would lift off one side of a slope and sink into the other.
+- An exclusion for rock: its hard edge would cut the grass off where the paint blends.
 - Density from suitability alone for a fuller meadow: rules can only thin, and the fixed slope shrink would still
   bare sloping ground.
 

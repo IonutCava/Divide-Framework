@@ -352,7 +352,7 @@ namespace Divide
         }
     }
 
-    TEST_CASE( "A cached placement notices which of the descriptor's exclusion maps could be read", "[vegetation][placement][exclusion]" )
+    TEST_CASE( "A cached placement notices which of the descriptor's exclusion and rock maps could be read", "[vegetation][placement][exclusion]" )
     {
         const auto imageOf = []( const std::array<Byte, 4u>& texels )
         {
@@ -387,6 +387,16 @@ namespace Divide
             return HashPlacementExclusionMaps( maps, before );
         };
         CHECK( pairHashOf( true ) != pairHashOf( false ) );
+
+        const auto rockHashOf = [&image]( const U8 source )
+        {
+            const std::array<PlacementRockImage, 1u> maps{ PlacementRockImage{ ._image = image, ._source = source } };
+            return HashPlacementRockMaps( maps, before );
+        };
+        CHECK( rockHashOf( 0u ) == rockHashOf( 0u ) );
+        CHECK( rockHashOf( 0u ) != rockHashOf( 1u ) );
+        CHECK( rockHashOf( 0u ) != hashOf( 0u ) );
+        CHECK( HashPlacementRockMaps( {}, before ) == before );
     }
 
 } //namespace Divide

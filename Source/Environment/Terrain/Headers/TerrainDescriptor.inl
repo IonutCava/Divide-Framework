@@ -51,6 +51,18 @@ namespace Divide
             Util::Hash_combine( hash, it.first, it.second );
         }
 
+        Util::Hash_combine( hash,
+                            descriptor._groundVariation._patchSize,
+                            descriptor._groundVariation._dryness,
+                            descriptor._groundVariation._brightness );
+        for ( const GroundVariationSettings::LayerShares* layers : { &descriptor._groundVariation._layerDryness, &descriptor._groundVariation._layerBrightness } )
+        {
+            for ( const float4& shares : *layers )
+            {
+                Util::Hash_combine( hash, shares.x, shares.y, shares.z, shares.w );
+            }
+        }
+
         for ( const GrassMapEntry& grassMap : descriptor._grassMaps )
         {
             Util::Hash_combine( hash, grassMap._file, grassMap._channelMask );

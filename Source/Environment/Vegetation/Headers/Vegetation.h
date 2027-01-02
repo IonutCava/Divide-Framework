@@ -232,11 +232,21 @@ inline void VegetationGrassCameraPushWeights( const CameraTrail& trail,
 /// Mixes the exclusion maps that were read into the key of a terrain's cached placements: their pixels and which of the
 /// descriptor's exclusions each one is. Without any map the hash stays as it is.
 [[nodiscard]] U64 HashPlacementExclusionMaps( std::span<const PlacementExclusionMap> maps, U64 hash );
+/// The same for the rock maps that were read
+[[nodiscard]] U64 HashPlacementRockMaps( std::span<const PlacementRockImage> maps, U64 hash );
 
 /// Whether grass placed by these rules may read and write its placement caches. Grass that answers to the canopy is
 /// what its cache says only when the trees it grew under were placed, so a run without them keeps what it places to
 /// itself.
 [[nodiscard]] bool VegetationGrassCachesUsable( const VegetationPlacementRules& rules, bool treesPlaced ) noexcept;
+
+/// How much further blades that stand upright on a slope can reach from their root than ones that follow its normal,
+/// whatever the slope: a card's foot and its height then meet at an angle of as little as zero instead of a right one.
+/// grassUprightReach (common/grassSlope.cmn) gives the reach on one slope.
+[[nodiscard]] inline constexpr F32 VegetationGrassUprightFactor( const F32 upright ) noexcept
+{
+    return upright > 0.f ? std::numbers::sqrt2_v<F32> : 1.f;
+}
 
 /// Reach of a grass instance from its origin: the blades bent by the wind, the view lean and the camera push
 /// (grass.glsl), and the sphere the cull shader tests half a blade above the origin.

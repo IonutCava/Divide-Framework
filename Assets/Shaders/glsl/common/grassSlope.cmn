@@ -1,0 +1,41 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#ifndef _GRASS_SLOPE_CMN_
+#define _GRASS_SLOPE_CMN_
+
+// How grass stands on steep ground. x: how far its blades turn from their clump's axis towards straight up. y: how far
+// its cards draw together into tufts. At 0 a clump stands as it does on level ground.
+uniform vec2 dvd_grassSlope;
+
+// 1 minus the height of a clump's axis from which each effect starts, and at which it holds in full: about 11 to 26
+// degrees for the turn, so clumps on level ground keep their own lean, and 18 to 32 degrees for the tufts, so gentle
+// slopes stay covered.
+#define GRASS_UPRIGHT_TILT vec2(0.02f, 0.1f)
+#define GRASS_TUFT_TILT vec2(0.05f, 0.15f)
+// A full tuft's width at its foot and at its tips, as shares of the card's
+#define GRASS_TUFT_FOOT 0.2f
+#define GRASS_TUFT_TIP 0.6f
+
+// The direction the blades of a clump grow in. axis is the clump's own: the ground's normal and its lean.
+vec3 grassGrowthDirection(in vec3 axis) {
+    const float turn = dvd_grassSlope.x * smoothstep(GRASS_UPRIGHT_TILT.x, GRASS_UPRIGHT_TILT.y, 1.f - axis.y);
+    if (turn <= 0.f) {
+        return axis;
+    }
+    const vec2 sideways = axis.xz * (1.f - turn);
+    return vec3(sideways.x, sqrt(max(1.f - dot(sideways, sideways), 0.f)), sideways.y);
+}
+
+// How much further a clump on this axis reaches from its root for its upright blades. Up a slope, a card's foot and its
+// height meet at a sharper angle, whose cosine is at most the sine of the slope.
+float grassUprightReach(in vec3 axis) {
+    return dvd_grassSlope.x > 0.f ? sqrt(1.f + sqrt(max(1.f - axis.y * axis.y, 0.f))) : 1.f;
+}
+
+// The width of a card at cardFraction of its height, as a share of its own
+float grassTuftWidth(in vec3 axis, in float cardFraction) {
+    const float gather = dvd_grassSlope.y * smoothstep(GRASS_TUFT_TILT.x, GRASS_TUFT_TILT.y, 1.f - axis.y);
+    return mix(1.f, mix(GRASS_TUFT_FOOT, GRASS_TUFT_TIP, cardFraction), gather);
+}
+
+#endif //_GRASS_SLOPE_CMN_

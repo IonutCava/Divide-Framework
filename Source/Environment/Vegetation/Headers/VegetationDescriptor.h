@@ -43,7 +43,11 @@ namespace Divide
 class Terrain;
 class Vegetation;
 
-constexpr size_t MAX_VEGETATION_TREE_MESHES = 4u;
+/// Tree meshes one terrain can grow
+constexpr size_t MAX_VEGETATION_TREE_MESHES = 8u;
+/// Vectors the tree culling shader reads the meshes' ranges from, four meshes to a vector
+constexpr size_t TREE_RANGE_VECTORS = ( MAX_VEGETATION_TREE_MESHES + 3u ) / 4u;
+static_assert( MAX_VEGETATION_TREE_MESHES <= MAX_PLACEMENT_TREE_RULES, "Every tree mesh can have a placement rule" );
 
 struct GrassMapLayer
 {
@@ -63,10 +67,20 @@ struct PlacementExclusionMap
     bool _grass = true;
 };
 
+/// A rock map of a terrain's placement rules with its image read
+struct PlacementRockImage
+{
+    std::shared_ptr<ImageTools::ImageData> _image;
+    U8 _channelMask = 7u;
+    U8 _source = 0u; ///< Which of the descriptor's rock maps it is. One whose image cannot be read leaves a gap.
+};
+
 /// The images a terrain's placement rules name, read for the vegetation to place by
 struct VegetationPlacementMaps
 {
     vector<PlacementExclusionMap> _exclusions;
+    /// Empty when no rule answers to rock
+    vector<PlacementRockImage> _rocks;
     /// The forest mask, or null for a terrain without a forest or whose mask could not be read
     std::shared_ptr<ImageTools::ImageData> _forestMask;
 };
@@ -330,6 +344,8 @@ struct GrassPlacementSettings
     F32 _clumpVariation = 0.f; ///< How much a clump differs from its patch, as a share of its scale
     F32 _leanDegrees = 0.f; ///< Furthest a clump leans off the ground's normal, in degrees, each in a direction of its own
     F32 _density = 1.f; ///< How many pattern points the grass gets for each one of the default pattern, over the same ground
+    F32 _upright = 0.f; ///< How far blades on steep ground turn from the ground's normal towards straight up, in [0, 1]. Only drawing reads it, so it names no placement cache.
+    F32 _tuft = 0.f; ///< How far clumps on steep ground draw together into narrow tufts that fan out from their feet, in [0, 1]. Only drawing reads it.
 };
 
 /// Reads the `<grassPlacement>` child of a terrain descriptor's `<vegetation>` node. Absent values keep their defaults
@@ -367,6 +383,9 @@ struct PropertyDescriptor<Vegetation>
     string billboardNormalArray = ""; ///< Per-layer tangent-space normal maps for the billboard cards, or empty
     string billboardORMArray = ""; ///< Per-layer occlusion (R), roughness (G) and metalness (B) maps, or empty
     std::array<float3, MAX_VEGETATION_TREE_MESHES> treeRotations;
+    std::array<float2, MAX_VEGETATION_TREE_MESHES> trunkDimensions{}; // radius and height at scale 1, zero for no collision
+    std::array<F32, MAX_VEGETATION_TREE_MESHES> treeScales = create_array<MAX_VEGETATION_TREE_MESHES>( 1.f );
+    std::array<F32, MAX_VEGETATION_TREE_MESHES> treeDensities = create_array<MAX_VEGETATION_TREE_MESHES>( 1.f );
     float4 grassScales = VECTOR4_UNIT; ///< Scale of the grass billboard each of the first billboard layers draws, by layer
     float4 grassLeans = VECTOR4_UNIT; ///< Share of the placement's lean each layer's grass billboard takes, in [0, 1], by layer
     float4 grassHeightScales = VECTOR4_UNIT; ///< Height of each layer's grass billboard cards as a multiple of what its scale gives them, by layer
@@ -377,16 +396,14 @@ struct PropertyDescriptor<Vegetation>
     GrassPlacementSettings grassPlacement{};
     GrassWindSettings grassWind{};
     TreeWindSettings treeWind{};
-    float4 treeScales = VECTOR4_UNIT;
-    float4 treeDensities = VECTOR4_UNIT;
-    std::array<float2, MAX_VEGETATION_TREE_MESHES> trunkDimensions{}; // radius and height at scale 1, zero for no collision
+    Terrain* parentTerrain = nullptr;
+    U32 chunkSize = 0u;
+    U32 placementSeed = 0u; ///< Picks the layout of grass and trees. The same seed lays a terrain out the same way on every run.
+
     [[nodiscard]] bool hasTrunkCollision() const noexcept
     {
         return std::ranges::any_of( trunkDimensions, []( const float2 dimensions ) { return dimensions.x > 0.f; } );
     }
-    Terrain* parentTerrain = nullptr;
-    U32 chunkSize = 0u;
-    U32 placementSeed = 0u; ///< Picks the layout of grass and trees. The same seed lays a terrain out the same way on every run.
 };
 
 using VegetationDescriptor = PropertyDescriptor<Vegetation>;
