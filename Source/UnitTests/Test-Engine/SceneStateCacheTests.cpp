@@ -2799,6 +2799,53 @@ namespace Divide
         } );
     }
 
+    TEST_CASE( "Animation layers and fades start in callbacks and end on Stop", "[scripting][animation][simulation_reset][blend]" )
+    {
+        WithAnimatedCharacter( []( PlaybackScene& scene, AnimationComponent*, AnimationComponent* part, AnimationComponent* other )
+        {
+            using Access = Attorney::AnimationSystemTestAccess;
+            scene.beginSimulation();
+            SceneScriptBindings bindings( scene.sceneGraph().get() );
+            Script script( R"(
+                local actor = findNode("Actor")
+                assert(not crossfadeAnimation(actor, "greybox_clip_1", 0.25))
+                assert(not playAnimationLayer(actor, 1, "greybox_clip_1", "head", 0.25, true))
+                function animate()
+                    assert(not pcall(crossfadeAnimation, actor, "greybox_clip_1", -1e-100))
+                    assert(not pcall(playAnimationLayer, actor, 0, "greybox_clip_1", "", 0, true))
+                    assert(not pcall(stopAnimationLayer, actor, 1, math.huge))
+                    assert(crossfadeAnimation(actor, "greybox_clip_1", 0.25))
+                    assert(playAnimationLayer(actor, 1, "greybox_clip_0", "head", 0, true))
+                end
+            )" );
+            REQUIRE( bindings.registerWith( script ) );
+            REQUIRE( bindings.evaluateBody( script ) );
+            CHECK( part->animationIndex() == 0u );
+            CHECK( Access::BlendRevision( *part ) == 0u );
+            REQUIRE( script.call( script.findFunction( "animate" ) ) );
+            REQUIRE( part->animationIndex() == 1u );
+            REQUIRE( Access::BlendRevision( *part ) != 0u );
+            REQUIRE( Access::BlendRevision( *other ) != 0u );
+
+            // A hold selects the clip for that part alone.
+            const bool holdPart = GENERATE( false, true );
+            CAPTURE( holdPart );
+            if ( holdPart )
+            {
+                part->holdAnimationAt( 0.f );
+                CHECK( Access::BlendRevision( *part ) == 0u );
+                CHECK( Access::BlendRevision( *other ) != 0u );
+            }
+
+            scene.stop();
+            for ( const AnimationComponent* component : { part, other } )
+            {
+                CHECK( component->animationIndex() == 0u );
+                CHECK( Access::BlendRevision( *component ) == 0u );
+            }
+        } );
+    }
+
     TEST_CASE( "Character controls commit together after a scene script loads", "[scripting][animation][simulation_reset]" )
     {
         WithAnimatedCharacter( []( PlaybackScene& scene, AnimationComponent* root, AnimationComponent* part, AnimationComponent* other )
