@@ -29,6 +29,7 @@ namespace Divide
         PARALLAX_SELF_SHADOW,
         PARALLAX_DEPTH_OFFSET,
         PARALLAX_CLIP_UV,
+        PARALLAX_CURVATURE,
         TRANSMISSION,
         TRANSPARENCY,
         ALPHA_DISCARD,

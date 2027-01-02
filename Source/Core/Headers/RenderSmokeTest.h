@@ -597,6 +597,8 @@ namespace Divide::RenderSmokeTest
     /// Writes "frames/frame-KKKKKK.png" (relative to the output directory) into buffer
     void FrameCaptureRelativePath( U32 present, std::span<char> buffer ) noexcept;
     void RecordFrameCapture( U32 present, U64 bytes ) noexcept;
+    /// Saves the scene image of a counted present under frames/ and records it. Ends the run if the image cannot be saved.
+    void SaveFrameCapture( U32 present, const ImageReadbackData& image );
     void RecordAppStop( bool normalStop ) noexcept;
     /// The first lines of result.txt. progress is in the backend's own unit
     [[nodiscard]] std::string FormatResultRecord( const Options& options, std::string_view status, U32 progress );

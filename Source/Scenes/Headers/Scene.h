@@ -242,7 +242,10 @@ class Scene : public Resource, public PlatformContextComponent {
         /// is already idx. Use playerCamera(idx, true): playerCamera(idx) returns the scene's override camera while one is set.
         virtual void updatePlayerCamera(PlayerIndex idx);
         /// Update animations, network data, sounds, triggers etc.
-        void updateSceneState(U64 deltaTimeUS);
+        void updateSceneState( U64 deltaTimeUS, U32 gameTimeMS );
+        virtual void collectRuntimeDecalDefinitions( vector<Str<64>>& ) const
+        {
+        }
 
 #pragma endregion
 
