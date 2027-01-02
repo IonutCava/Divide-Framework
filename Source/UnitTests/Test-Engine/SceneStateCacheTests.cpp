@@ -2120,6 +2120,54 @@ namespace Divide
         } );
     }
 
+    TEST_CASE( "A rename that had to wait respects a lock set since", "[scene_graph][editor][undo]" )
+    {
+        if constexpr ( !Config::Build::ENABLE_EDITOR )
+        {
+            SKIP( "Requires an editor build" );
+        }
+        WithEditedScene( []( NodeCreator& nodeCreator, const Editor& editor, EditedScene& scene )
+        {
+            SceneGraphNode& box = scene.addNode( "Box", true );
+            nodeCreator.rename( box.getGUID(), "Crate" );
+            const bool locked = GENERATE( false, true );
+            CAPTURE( locked );
+            if ( locked )
+            {
+                box.setFlag( SceneGraphNode::Flags::SELECTION_LOCKED );
+            }
+            nodeCreator.processRequests();
+            CHECK( box.name() == ( locked ? "Box" : "Crate" ) );
+            CHECK( EditorTestAccess::UndoStackSize( editor ) == ( locked ? 0u : 1u ) );
+        } );
+    }
+
+    TEST_CASE( "A renamed node comes back from the scene's files", "[scene_graph][scene_save][editor]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            context.networking()._client = std::make_unique<Networking::Client>();
+            const TestNode description{ "ROOT", 0, false, { { "Lamp", 1, false, { { "Child", 2 } } }, { "Torch", 3 } } };
+            SceneFiles files{ context, project };
+            TestScene scene{ context, project, description };
+            REQUIRE( files.save( scene ) );
+
+            const char* newName = GENERATE( "Light", R"(a/b\c: <"d" & 'e'> %s)", "\xC3\x89t\xC3\xA9" );
+            CAPTURE( newName );
+            SceneGraphNode& lamp = scene.node( { 0u } );
+            NodeCreator::Rename( *lamp.sceneGraph(), lamp, newName );
+            REQUIRE( lamp.name() == newName );
+            scene.edit( { 0u }, 4 );
+            REQUIRE( files.save( scene ) );
+
+            const LoadedScene loaded{ context, project };
+            CHECK( loaded.state( { newName } ) == 4 );
+            CHECK( loaded.state( { newName, "Child" } ) == 2 );
+            CHECK( loaded.state( { "Lamp" } ) == -1 );
+            CHECK( loaded.sceneGraph()->getTotalNodeCount() == 4u );
+        } );
+    }
+
     TEST_CASE( "A scene takes its state from the backup when the last save cannot be used", "[scene_graph][scene_save]" )
     {
         WithProject( []( PlatformContext& context, Project& project )

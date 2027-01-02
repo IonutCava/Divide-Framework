@@ -1351,7 +1351,7 @@ namespace Divide::AI::Navigation
     Str<256> NavigationMesh::GenerateMeshName( const SceneGraphNode* sgn )
     {
         return sgn->parent() != nullptr
-                              ? Str<256>(Util::StringFormat("_node_[_{}_]", sgn->name() ) )
+                              ? Str<256>(Util::StringFormat("_node_[_{}_]", Util::MakeFileNameSafe( sgn->name() ) ) )
                               : Str<256>( "_root_node" );
     }
 

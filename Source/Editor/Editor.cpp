@@ -2687,14 +2687,18 @@ namespace Divide
             return false;
         }
         _menuBar->queuedCommand( command );
-        // The dialog it opens needs the keyboard
+        focusPanels(); // The dialog it opens needs the keyboard
+        return true;
+    }
+
+    void Editor::focusPanels()
+    {
         if ( Focused( _windowFocusState ) )
         {
             _windowFocusState._focusedScenePreview = false;
             updateEditorFocus();
             _context.gui().releaseEditBoxFocus();
         }
-        return true;
     }
 
     bool Editor::onToolKey( const Input::KeyEvent& key )
@@ -2716,13 +2720,23 @@ namespace Divide
         const bool dragging = _gizmo->isUsing() ||
                               _cameraControl.drag() != EditorCameraControl::Drag::NONE ||
                               ( imgui.ActiveId != 0u && imgui.IO.MouseDown[ImGuiMouseButton_Left] );
-        if ( duplicate || key._key == Input::KeyCode::KC_DELETE )
+        const bool rename = key._key == Input::KeyCode::KC_F2;
+        if ( duplicate || rename || key._key == Input::KeyCode::KC_DELETE )
         {
             // In the other panels it isn't about the selected nodes
             const bool aboutNodes = Focused( _windowFocusState ) || solutionExplorer().treeFocused();
             if ( dragging || !aboutNodes )
             {
                 return false;
+            }
+            if ( rename )
+            {
+                const bool handled = solutionExplorer().renameSelectedNode();
+                if ( handled )
+                {
+                    focusPanels(); // The text field needs the keyboard
+                }
+                return handled;
             }
             return duplicate ? solutionExplorer().duplicateSelectedNodes() : solutionExplorer().removeSelectedNodes();
         }
@@ -2976,7 +2990,7 @@ namespace Divide
         }
 
         ImGuiIO& io = _imguiContexts[to_base(ImGuiContextType::Editor)]->IO;
-        bool ret = applyHistoryShortcut();
+        bool ret = !io.WantTextInput && applyHistoryShortcut(); // A text field has its own undo
         if ( !ret && isPressed && !argInOut._isRepeat && editing )
         {
             ret = onMenuKey( argInOut ) || ( !io.WantTextInput && onToolKey( argInOut ) );

@@ -379,6 +379,8 @@ TEST_CASE( "Node file names keep parentheses and leading digits that element nam
 
     // Callers append ".xml" after sanitising, because the sanitiser replaces '.'.
     CHECK( Util::MakeFileNameSafe( "ROOT_Emitter(1).xml" ) == "ROOT_Emitter(1)__xml" );
+    CHECK( Util::MakeFileNameSafe( R"(a/b\c<d>e:f"g|h?i*j'k)" ) == "a__b__c__d__e__f__g__h__i__j'k" );
+    CHECK( Util::MakeFileNameSafe( "O''Brien" ) == "O__Brien" );
 }
 
 } //namespace Divide

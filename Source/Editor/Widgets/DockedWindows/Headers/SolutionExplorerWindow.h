@@ -107,6 +107,8 @@ class SolutionExplorerWindow final : public DockedWindow, public PlatformContext
       bool removeSelectedNodes();
       /// False if nothing is selected
       bool duplicateSelectedNodes();
+      /// Opens a text field in place of the name. False if nothing is selected
+      bool renameSelectedNode();
   protected:
       void backgroundUpdateInternal() override;
       void drawHierarchy(ProjectManager* projectManager, Scene* activeScene, bool sceneValid);
@@ -116,7 +118,12 @@ class SolutionExplorerWindow final : public DockedWindow, public PlatformContext
       void sampleFrameTime();
       void releasePerformanceQueries();
       void drawRemoveNodeDialog();
+      void drawRenameField( const char* currentName );
+      /// Applies the name, also if the text field is no longer drawn because a parent was closed
+      void finishRenaming();
       [[nodiscard]] std::span<const I64> selectedNodes() const;
+      /// Runs the action, or shows why it's blocked. False if there are no nodes
+      bool applyToNodes( const NodeCreator::NodeSet& nodes, const DELEGATE<void>& action ) const;
       void drawReparentNodeDialog();
       void drawChangeParentWindow();
       void drawContextMenu(SceneGraphNode* sgn);
@@ -129,6 +136,15 @@ class SolutionExplorerWindow final : public DockedWindow, public PlatformContext
       void loadNode(SceneGraphNode* sgn) const;
       [[nodiscard]] bool nodeHasChildrenInView(const SceneGraphNode* sgn) const;
   private:
+      struct Renaming
+      {
+          std::string _newName;
+          I64         _nodeGUID = -1;
+          bool        _started  = false; ///< The text field was given the keyboard
+          bool        _focused  = false;
+          bool        _drawn    = false;
+      };
+
       static constexpr I32 FRAME_TIME_HISTORY_SIZE = 32;
 
       const Content _content;
@@ -145,6 +161,7 @@ class SolutionExplorerWindow final : public DockedWindow, public PlatformContext
       U32 _maxLocksInFlight = 0u;
 
       ImGuiTextFilter _filter;
+      Renaming _renaming;
       NodeCreator::NodeSet _removalToConfirm;
       Str<64> _lostNodeName; ///< The confirmation names it
       I64 _lastAddedGUID = -1;

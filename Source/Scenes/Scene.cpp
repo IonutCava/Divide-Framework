@@ -1120,7 +1120,7 @@ namespace Divide
                 } break;
                 case _ID( "WATER" ):
                 {
-                    addedNode = addWater( parent, nodeTree, sceneNode.name );
+                    addedNode = addWater( parent, nodeTree, sceneNode.name, xmlLoadPath );
                 } break;
                 case _ID( "PARTICLE_EMITTER" ):
                 {
@@ -1502,10 +1502,13 @@ namespace Divide
         return skyNode;
     }
 
-    SceneGraphNode* Scene::addWater( SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName )
+    SceneGraphNode* Scene::addWater( SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName, const U64 xmlLoadPath )
     {
-
-        ResourceDescriptor<WaterPlane> waterDescriptor( Util::StringFormat( "Water_{}_{}_{}", resourceName().c_str(), parentNode->getGUID(), nodeName.c_str() ) );
+        ResourceDescriptor<WaterPlane> waterDescriptor( Util::StringFormat( "Water_{}_{}_{}_{:016x}",
+                                                                            resourceName().c_str(),
+                                                                            parentNode->getGUID(),
+                                                                            nodeName.c_str(),
+                                                                            xmlLoadPath ) );
         Handle<WaterPlane> water = CreateResource( waterDescriptor, _loadingTasks );
         Get(water)->loadFromXML( pt );
 

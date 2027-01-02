@@ -24,7 +24,6 @@
 #include "Utility/Headers/Localization.h"
 #include "Utility/Headers/XMLParser.h"
 
-#include <optional>
 #include <set>
 
 namespace Divide
@@ -162,27 +161,14 @@ namespace Divide
             }
         }
 
-        template<typename Predicate>
-        [[nodiscard]] bool AnyNode( const SceneGraph& sceneGraph, Predicate&& predicate )
-        {
-            for ( U16 i = 0u; i < to_base( SceneNodeType::COUNT ); ++i )
-            {
-                if ( std::ranges::any_of( sceneGraph.getNodesByType( static_cast<SceneNodeType>( i ) ), predicate ) )
-                {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        /// File names ignore case on some systems, so node names do too
+        /// Case doesn't count, as in file names on some systems
         [[nodiscard]] bool IsSameName( const string& lhs, const string& rhs )
         {
             constexpr FileNameLess less{};
             return !less( lhs, rhs ) && !less( rhs, lhs );
         }
 
-        /// The file names of generated nodes are always unique
+        /// The files of generated nodes are always unique
         [[nodiscard]] bool IsSavedAs( const SceneGraphNode& node, const string& fileName )
         {
             return !node.generated() && IsSameName( node.saveFileName(), fileName );
@@ -214,36 +200,6 @@ namespace Divide
                 above = above->parent();
             }
             return above != nullptr;
-        }
-
-        [[nodiscard]] const char* RemovalBlockedReason( const SceneGraphNode& node, const bool simulationPlaying )
-        {
-            if ( node.parent() == nullptr )
-            {
-                return LOCALE_TEXT( "EDITOR_SE_TIP_REMOVE_ROOT" );
-            }
-            if ( IsModelPart( node ) )
-            {
-                return LOCALE_TEXT( "EDITOR_SE_TIP_REMOVE_GENERATED" );
-            }
-            return simulationPlaying ? LOCALE_TEXT( "EDITOR_SE_TIP_REMOVE_SIM_PLAYING" ) : nullptr;
-        }
-
-        [[nodiscard]] const char* DuplicationBlockedReason( const SceneGraphNode& node, const bool simulationPlaying )
-        {
-            if ( node.parent() == nullptr )
-            {
-                return LOCALE_TEXT( "EDITOR_SE_TIP_DUPLICATE_ROOT" );
-            }
-            if ( IsModelPart( node ) )
-            {
-                return LOCALE_TEXT( "EDITOR_SE_TIP_DUPLICATE_GENERATED" );
-            }
-            if ( !node.savedWithScene() )
-            {
-                return LOCALE_TEXT( "EDITOR_SE_TIP_DUPLICATE_UNSAVED" );
-            }
-            return simulationPlaying ? LOCALE_TEXT( "EDITOR_ADD_NODE_BLOCKED_PLAYING" ) : nullptr;
         }
 
         /// Null if the scene has room for a copy of everything in the nodes.
@@ -282,6 +238,7 @@ namespace Divide
     namespace
     {
         using SavedFiles = std::set<string, FileNameLess>;
+        using OtherNames = std::set<string, FileNameLess>;
 
         /// Includes nodes that gameplay removed and Stop brings back. The body can take the lock of the children
         template<typename Body>
@@ -304,6 +261,21 @@ namespace Divide
                 const U32 occurrence = child->generated() ? generatedOccurrences[child->nameHash()]++ : 0u;
                 body( *child, location.child( child->name().c_str(), child->generated(), occurrence ) );
             }
+        }
+
+        /// The node and everything below it, parents first
+        [[nodiscard]] vector<SceneGraphNode*> WithAllBelow( SceneGraphNode& node )
+        {
+            vector<SceneGraphNode*> nodes{ &node };
+            const auto addChild = [&nodes]( SceneGraphNode& child, const NodeSaveLocation& )
+            {
+                nodes.push_back( &child );
+            };
+            for ( size_t i = 0u; i < nodes.size(); ++i )
+            {
+                ForEachChild( *nodes[i], {}, addChild );
+            }
+            return nodes;
         }
 
         /// "Save Changes" also writes a node that gameplay added or whose parent isn't saved, so those count too
@@ -352,6 +324,33 @@ namespace Divide
             ForEachChild( parent, {}, renamePart );
         }
 
+        /// True for the model itself too
+        [[nodiscard]] bool IsPartOf( const SceneGraphNode& node, const SceneGraphNode& model )
+        {
+            const SceneGraphNode* owner = &node;
+            while ( owner != &model && IsModelPart( *owner ) )
+            {
+                owner = owner->parent();
+            }
+            return owner == &model;
+        }
+
+        /// Models repeat the names of the nodes that they generate, so those don't count
+        [[nodiscard]] bool HasTakenPartName( const SceneGraphNode& parent, const ModelNames& model, const OtherNames& others )
+        {
+            bool taken = false;
+            const auto checkPart = [&model, &others, &taken]( const SceneGraphNode& child, const NodeSaveLocation& )
+            {
+                if ( !taken && IsModelPart( child ) )
+                {
+                    taken = ( !child.generated() && others.contains( PartName( child, model ).c_str() ) ) ||
+                            HasTakenPartName( child, model, others );
+                }
+            };
+            ForEachChild( parent, {}, checkPart );
+            return taken;
+        }
+
         /// Whether another node has the file that would save the node, or a part of it if it is a model
         [[nodiscard]] bool HasTakenFile( const SceneGraphNode& node,
                                          const NodeSaveLocation& location,
@@ -394,6 +393,37 @@ namespace Divide
             ForEachChild( node, location, reservePart );
         }
 
+        void RenameNode( const SceneGraph& sceneGraph,
+                         SceneGraphNode& nodeInOut,
+                         const NodeSaveLocation& parentLocation,
+                         const std::string_view name,
+                         const SavedFiles& otherFiles )
+        {
+            const Str<64> oldName = nodeInOut.name();
+            const std::string_view oldView = oldName.c_str();
+            const SceneGraphNode& parent = *nodeInOut.parent();
+            OtherNames otherNames;
+            for ( const SceneGraphNode* other : sceneGraph.authoredNodes() )
+            {
+                if ( !IsPartOf( *other, nodeInOut ) )
+                {
+                    otherNames.insert( other->name().c_str() );
+                }
+            }
+            const auto isTaken = [&sceneGraph, &nodeInOut, &parent, &parentLocation, &otherFiles, &otherNames, oldView](
+                                     const std::string_view candidate )
+            {
+                const NodeSaveLocation location = parentLocation.child( candidate, false, 0u );
+                const ModelNames names{ ._old = oldView, ._new = candidate };
+                return NodeCreator::IsNameTaken( sceneGraph, parent, candidate, &nodeInOut ) ||
+                       HasTakenPartName( nodeInOut, names, otherNames ) ||
+                       HasTakenFile( nodeInOut, location, names, otherFiles );
+            };
+            const Str<64> newName = isTaken( name ) ? UniqueCopyName( name, isTaken ) : UniqueNodeName( name, isTaken );
+            nodeInOut.rename( newName );
+            RenameParts( nodeInOut, { ._old = oldView, ._new = newName.c_str() } );
+        }
+
         /// The files of a model part are reserved with its model
         void SeparateFiles( const SceneGraph& sceneGraph,
                             SceneGraphNode& nodeInOut,
@@ -406,17 +436,7 @@ namespace Divide
             if ( !IsModelPart( nodeInOut ) &&
                  HasTakenFile( nodeInOut, location, { ._old = oldView, ._new = oldView }, filesInOut ) )
             {
-                const SceneGraphNode& parent = *nodeInOut.parent();
-                const auto isTaken = [&sceneGraph, &nodeInOut, &parent, &parentLocation, &filesInOut, oldView](
-                                         const std::string_view name )
-                {
-                    const NodeSaveLocation renamed = parentLocation.child( name, false, 0u );
-                    return NodeCreator::IsNameTaken( sceneGraph, parent, name ) ||
-                           HasTakenFile( nodeInOut, renamed, { ._old = oldView, ._new = name }, filesInOut );
-                };
-                const Str<64> newName = UniqueNodeName( oldView, isTaken );
-                nodeInOut.rename( newName );
-                RenameParts( nodeInOut, { ._old = oldView, ._new = newName.c_str() } );
+                RenameNode( sceneGraph, nodeInOut, parentLocation, oldView, filesInOut );
                 location = parentLocation.child( nodeInOut.name().c_str(), false, 0u );
             }
 
@@ -457,6 +477,14 @@ namespace Divide
         vector<Entry> _entries;
         vector<I64>   _lostGUIDs; ///< What Undo can't bring back, as the user knows
         bool          _inHistory = false;
+    };
+
+    struct NodeCreator::Renaming
+    {
+        vector<NodeState> _states; ///< From before the change
+        Str<64>           _newName;
+        I64               _nodeGUID  = -1;
+        bool              _inHistory = false;
     };
 
     NodeCreator::NodeCreator( Editor& parent ) noexcept
@@ -586,6 +614,11 @@ namespace Divide
                           ._inOrder     = true } );
     }
 
+    void NodeCreator::queueRenaming( const std::shared_ptr<Renaming>& renaming, const bool isUndo )
+    {
+        _requests.push( { ._node = { ._renaming = renaming }, ._add = !isUndo, ._inOrder = true } );
+    }
+
     void NodeCreator::processRequests()
     {
         if ( _requests.empty() )
@@ -667,6 +700,11 @@ namespace Divide
         if ( !request._node._copiedGUIDs.empty() )
         {
             copyNodes( scene, request._node._copiedGUIDs );
+            return;
+        }
+        if ( request._node._renaming != nullptr )
+        {
+            renameNode( scene, request._node._renaming, !request._add );
             return;
         }
         if ( request._node._group != nullptr )
@@ -770,20 +808,17 @@ namespace Divide
 
     NodeCreator::NodeSet NodeCreator::checkRemoval( const std::span<const I64> nodeGUIDs ) const
     {
-        const bool simulationPlaying = _parent.simulationState() == SimulationState::PLAYING;
-        return collectNodes( nodeGUIDs, [simulationPlaying]( const SceneGraphNode& node )
-        {
-            return RemovalBlockedReason( node, simulationPlaying );
-        } );
+        return collectNodes( nodeGUIDs, { ._root      = LOCALE_TEXT( "EDITOR_SE_TIP_REMOVE_ROOT" ),
+                                          ._generated = LOCALE_TEXT( "EDITOR_SE_TIP_REMOVE_GENERATED" ),
+                                          ._playing   = LOCALE_TEXT( "EDITOR_SE_TIP_REMOVE_SIM_PLAYING" ) } );
     }
 
     NodeCreator::NodeSet NodeCreator::checkDuplication( const std::span<const I64> nodeGUIDs ) const
     {
-        const bool simulationPlaying = _parent.simulationState() == SimulationState::PLAYING;
-        NodeSet ret = collectNodes( nodeGUIDs, [simulationPlaying]( const SceneGraphNode& node )
-        {
-            return DuplicationBlockedReason( node, simulationPlaying );
-        } );
+        NodeSet ret = collectNodes( nodeGUIDs, { ._root      = LOCALE_TEXT( "EDITOR_SE_TIP_DUPLICATE_ROOT" ),
+                                                 ._generated = LOCALE_TEXT( "EDITOR_SE_TIP_DUPLICATE_GENERATED" ),
+                                                 ._unsaved   = LOCALE_TEXT( "EDITOR_SE_TIP_DUPLICATE_UNSAVED" ),
+                                                 ._playing   = LOCALE_TEXT( "EDITOR_ADD_NODE_BLOCKED_PLAYING" ) } );
         if ( ret._blockedReason == nullptr && !ret._nodeGUIDs.empty() )
         {
             const SceneGraph& sceneGraph = *Attorney::EditorNodeCreator::activeScene( _parent )->sceneGraph();
@@ -803,8 +838,7 @@ namespace Divide
         return ret;
     }
 
-    NodeCreator::NodeSet NodeCreator::collectNodes( const std::span<const I64> nodeGUIDs,
-                                                    const DELEGATE<const char*, const SceneGraphNode&>& blockedReason ) const
+    NodeCreator::NodeSet NodeCreator::collectNodes( const std::span<const I64> nodeGUIDs, const BlockedReasons& reasons ) const
     {
         NodeSet ret;
         const Scene* scene = Attorney::EditorNodeCreator::activeScene( _parent );
@@ -832,8 +866,15 @@ namespace Divide
             ret._nodeGUIDs.push_back( guid );
             if ( ret._blockedReason == nullptr )
             {
-                ret._blockedReason = blockedReason( *node );
+                ret._blockedReason = node->parent() == nullptr ? reasons._root
+                                     : IsModelPart( *node )    ? reasons._generated
+                                     : node->savedWithScene()  ? nullptr
+                                                               : reasons._unsaved;
             }
+        }
+        if ( ret._blockedReason == nullptr && _parent.simulationState() == SimulationState::PLAYING )
+        {
+            ret._blockedReason = reasons._playing;
         }
         return ret;
     }
@@ -872,6 +913,100 @@ namespace Divide
         {
             _requests.push( { ._node = { ._copiedGUIDs = nodes._nodeGUIDs }, ._inOrder = true } );
         }
+    }
+
+    NodeCreator::NodeSet NodeCreator::checkRenaming( const std::span<const I64> nodeGUIDs ) const
+    {
+        NodeSet ret = collectNodes( nodeGUIDs, { ._root      = LOCALE_TEXT( "EDITOR_SE_TIP_RENAME_ROOT" ),
+                                                 ._generated = LOCALE_TEXT( "EDITOR_SE_TIP_RENAME_GENERATED" ),
+                                                 ._unsaved   = LOCALE_TEXT( "EDITOR_SE_TIP_RENAME_UNSAVED" ),
+                                                 ._playing   = LOCALE_TEXT( "EDITOR_SE_TIP_RENAME_SIM_PLAYING" ) } );
+        if ( nodeGUIDs.size() > 1u )
+        {
+            ret._blockedReason = LOCALE_TEXT( "EDITOR_SE_TIP_RENAME_SEVERAL" );
+        }
+        return ret;
+    }
+
+    void NodeCreator::rename( const I64 nodeGUID, const std::string_view name )
+    {
+        const auto renaming = std::make_shared<Renaming>();
+        renaming->_newName  = Str<64>( name.data(), name.size() );
+        renaming->_nodeGUID = nodeGUID;
+        queueRenaming( renaming, false );
+    }
+
+    void NodeCreator::renameNode( const Scene& scene, const std::shared_ptr<Renaming>& renaming, const bool isUndo )
+    {
+        const SceneGraph& sceneGraph = *scene.sceneGraph();
+        const Str<64>     wantedName = isUndo ? renaming->_states.front()._name : renaming->_newName;
+        SceneGraphNode*   node       = sceneGraph.findAuthoredNode( currentGUID( renaming->_nodeGUID ) );
+        if ( node == nullptr )
+        {
+            showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_GONE" ), wantedName ), true );
+            return;
+        }
+        if ( !renaming->_inHistory )
+        {
+            // The scene can have changed since the request
+            const NodeSet nodes = checkRenaming( std::array{ node->getGUID() } );
+            if ( nodes._blockedReason != nullptr )
+            {
+                showMessage( nodes._blockedReason, true );
+                return;
+            }
+        }
+
+        const Str<64> oldName = node->name();
+        if ( isUndo )
+        {
+            restoreStates( sceneGraph, renaming->_states );
+            SeparateSavedFiles( sceneGraph, *node );
+        }
+        else
+        {
+            renaming->_states = CaptureStates( *node );
+            Rename( sceneGraph, *node, wantedName.c_str() );
+        }
+        const Str<64> newName = node->name();
+        if ( newName != wantedName )
+        {
+            showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_RENAME_NODE_TAKEN" ), wantedName, newName ), false );
+        }
+        if ( newName == oldName )
+        {
+            return;
+        }
+
+        Attorney::EditorNodeCreator::registerUnsavedSceneChanges( _parent );
+        if ( std::exchange( renaming->_inHistory, true ) )
+        {
+            return;
+        }
+        if ( newName == wantedName )
+        {
+            showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_RENAME_NODE_DONE" ), oldName, newName ), false );
+        }
+        renaming->_newName = newName;
+        UndoEntry<bool> undo = {};
+        undo._name = Util::StringFormat( LOCALE_TEXT( "EDITOR_RENAME_NODE_UNDO" ), oldName, newName );
+        undo._ownerGUID = scene.getGUID();
+        undo._oldVal = false;
+        undo._newVal = true;
+        undo._dataSetter = [this, renaming]( const bool& renamed )
+        {
+            queueRenaming( renaming, !renamed );
+        };
+        _parent.registerUndoEntry( undo );
+    }
+
+    void NodeCreator::restoreStates( const SceneGraph& sceneGraph, vector<NodeState>& statesInOut ) const
+    {
+        for ( NodeState& state : statesInOut )
+        {
+            state._nodeGUID = currentGUID( state._nodeGUID );
+        }
+        RestoreStates( sceneGraph, statesInOut );
     }
 
     void NodeCreator::removeNodes( Scene& scene, const std::shared_ptr<NodeGroup>& group )
@@ -1096,13 +1231,52 @@ namespace Divide
         return complete;
     }
 
-    bool NodeCreator::IsNameTaken( const SceneGraph& sceneGraph, const SceneGraphNode& parent, const std::string_view name )
+    bool NodeCreator::IsNameTaken( const SceneGraph& sceneGraph,
+                                   const SceneGraphNode& parent,
+                                   const std::string_view name,
+                                   const SceneGraphNode* skipped )
     {
+        const string wantedName{ name };
         const string fileName = parent.saveLocation().child( name, false, 0u ).fileName();
-        return AnyNode( sceneGraph, [name, &fileName]( const SceneGraphNode* node )
+        return std::ranges::any_of( sceneGraph.authoredNodes(), [&wantedName, &fileName, skipped]( const SceneGraphNode* node )
         {
-            return IsSameName( node->name().c_str(), string{ name } ) || IsSavedAs( *node, fileName );
+            return node != skipped && ( IsSameName( node->name().c_str(), wantedName ) || IsSavedAs( *node, fileName ) );
         } );
+    }
+
+    vector<NodeCreator::NodeState> NodeCreator::CaptureStates( SceneGraphNode& node )
+    {
+        vector<NodeState> states;
+        for ( const SceneGraphNode* current : WithAllBelow( node ) )
+        {
+            states.push_back( { ._name = current->name(), ._nodeGUID = current->getGUID() } );
+        }
+        return states;
+    }
+
+    void NodeCreator::RestoreStates( const SceneGraph& sceneGraph, const std::span<const NodeState> states )
+    {
+        const std::array top{ states.front()._nodeGUID };
+        for ( const NodeState& state : states )
+        {
+            SceneGraphNode* node = sceneGraph.findAuthoredNode( state._nodeGUID );
+            // One that was moved out has its name from there
+            if ( node != nullptr && ( state._nodeGUID == top.front() || IsBelowOneOf( *node, top ) ) )
+            {
+                node->rename( state._name );
+            }
+        }
+    }
+
+    void NodeCreator::Rename( const SceneGraph& sceneGraph, SceneGraphNode& nodeInOut, const std::string_view name )
+    {
+        const SceneGraphNode& root = *sceneGraph.getRoot();
+        SavedFiles files;
+        CollectSavedFiles( root, root.saveLocation(), nodeInOut, files );
+        const NodeSaveLocation parentLocation = nodeInOut.parent()->saveLocation();
+        RenameNode( sceneGraph, nodeInOut, parentLocation, name, files );
+        // The files of the nodes below it start with its name
+        SeparateFiles( sceneGraph, nodeInOut, parentLocation, nodeInOut.saveLocation(), files );
     }
 
     void NodeCreator::SeparateSavedFiles( const SceneGraph& sceneGraph, SceneGraphNode& movedInOut )

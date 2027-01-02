@@ -1459,6 +1459,8 @@ namespace Divide
                 CHECK( NodeCreator::IsNameTaken( graph, root, "c" ) );
                 CHECK( NodeCreator::IsNameTaken( graph, *parent, "B_C" ) );
                 CHECK( NodeCreator::IsNameTaken( graph, *parent, "b_c" ) );
+                addNode( root, "\xC3\x89toile" );
+                CHECK( NodeCreator::IsNameTaken( graph, root, "\xC3\xA9TOILE" ) );
                 CHECK_FALSE( NodeCreator::IsNameTaken( graph, *parent, "B_C 2" ) );
                 CHECK_FALSE( NodeCreator::IsNameTaken( graph, *otherParent, "B_C" ) );
 
@@ -1577,6 +1579,99 @@ namespace Divide
                 CHECK( lamp->name() == "Lamp 3" );
             }
 
+            SECTION( "A renamed node gets the name, or the next free one" )
+            {
+                const auto [name, newName] = GENERATE( table<const char*, const char*>( {
+                    { "Torch", "Torch" },
+                    { "lamp", "lamp" },     // Only the case differs from its own name
+                    { "Lamp", "Lamp" },
+                    { "Box 2", "Box 3" },   // Another node has it
+                    { "B_C", "B_C 2" }      // Another node has the file
+                } ) );
+                CAPTURE( name );
+                SceneGraphNode* parent = addNode( root, "A" );
+                SceneGraphNode* lamp = addNode( *parent, "Lamp" );
+                const SceneGraphNode* child = addNode( *lamp, "Child" );
+                SceneGraphNode* otherParent = addNode( root, "A_B" );
+                addNode( *otherParent, "C" );
+                addNode( *otherParent, "box 2" );
+
+                NodeCreator::Rename( graph, *lamp, name );
+                CHECK( lamp->name() == newName );
+                CHECK( graph.findNode( Str<128>( newName ) ) == lamp );
+                CHECK( child->name() == "Child" );
+            }
+
+            SECTION( "A name that is too long is cut" )
+            {
+                SceneGraphNode* lamp = addNode( root, "Lamp" );
+                NodeCreator::Rename( graph, *lamp, string( 100u, 'x' ) );
+                CHECK( lamp->name().size() < Str<64>::kMaxSize );
+                CHECK( lamp->name().find( 'x' ) == 0u );
+            }
+
+            SECTION( "Nodes below a renamed one don't take the file of another node" )
+            {
+                SceneGraphNode* lamp = addNode( root, "Lamp" );
+                const SceneGraphNode* child = addNode( *lamp, "B_C" );
+                SceneGraphNode* otherParent = addNode( root, "A_B" );
+                const SceneGraphNode* otherChild = addNode( *otherParent, "C" );
+
+                const vector<NodeCreator::NodeState> states = NodeCreator::CaptureStates( *lamp );
+                NodeCreator::Rename( graph, *lamp, "A" );
+                CHECK( lamp->name() == "A" );
+                CHECK( child->name() == "B_C 2" );
+                CHECK( otherChild->name() == "C" );
+
+                // Another node can have the old file by now
+                const bool taken = GENERATE( false, true );
+                CAPTURE( taken );
+                if ( taken )
+                {
+                    addNode( root, "Lamp" );
+                }
+                NodeCreator::RestoreStates( graph, states );
+                NodeCreator::SeparateSavedFiles( graph, *lamp );
+                CHECK( lamp->name() == ( taken ? "Lamp 2" : "Lamp" ) );
+                CHECK( child->name() == "B_C" );
+            }
+
+            SECTION( "A node that was moved out of a renamed one keeps its name on Undo" )
+            {
+                SceneGraphNode* lamp = addNode( root, "Lamp" );
+                SceneGraphNode* child = addNode( *lamp, "B_C" );
+                SceneGraphNode* parent = addNode( root, "A" );
+                SceneGraphNode* otherParent = addNode( root, "A_B" );
+                addNode( *otherParent, "C" );
+
+                const vector<NodeCreator::NodeState> states = NodeCreator::CaptureStates( *lamp );
+                NodeCreator::Rename( graph, *lamp, "Torch" );
+                move( *child, *parent );
+                REQUIRE( child->name() == "B_C 2" );
+                NodeCreator::RestoreStates( graph, states );
+                NodeCreator::SeparateSavedFiles( graph, *lamp );
+                CHECK( lamp->name() == "Lamp" );
+                CHECK( child->name() == "B_C 2" );
+            }
+
+            SECTION( "The parts of a renamed model don't take the name of another node" )
+            {
+                SceneGraphNode* car = addNode( root, "Car" );
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = "Car_0";
+                descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<SubMesh>{ "Car_0" } ) );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM );
+                const SceneGraphNode* part = car->addChildNode( descriptor );
+                addNode( root, "Truck_0" );
+
+                NodeCreator::Rename( graph, *car, "car" );
+                CHECK( car->name() == "car" );
+                CHECK( part->name() == "car_0" );
+                NodeCreator::Rename( graph, *car, "Truck" );
+                CHECK( car->name() == "Truck 2" );
+                CHECK( part->name() == "Truck 2_0" );
+            }
+
             SECTION( "A node added below a part of a renamed model doesn't take the file of a later part" )
             {
                 const auto addPart = []( SceneGraphNode& model, const char* name )
@@ -1595,11 +1690,30 @@ namespace Divide
                 SceneGraphNode* group = addNode( *firstPart, "Car__2" );
                 const SceneGraphNode* added = addNode( *group, "Car__2_1" );
 
-                move( *car, *parent );
+                const vector<NodeCreator::NodeState> states = NodeCreator::CaptureStates( *car );
+                const bool byMove = GENERATE( true, false );
+                CAPTURE( byMove );
+                if ( byMove )
+                {
+                    move( *car, *parent );
+                }
+                else
+                {
+                    NodeCreator::Rename( graph, *car, "Car" );
+                }
                 CHECK( car->name() == "Car 2" );
                 CHECK( firstPart->name() == "Car 2_0" );
                 CHECK( secondPart->name() == "Car 2_1" );
                 CHECK( added->saveFileName() != secondPart->saveFileName() );
+
+                if ( !byMove )
+                {
+                    NodeCreator::RestoreStates( graph, states );
+                    NodeCreator::SeparateSavedFiles( graph, *car );
+                    CHECK( car->name() == "Car" );
+                    CHECK( firstPart->name() == "Car_0" );
+                    CHECK( added->name() == "Car__2_1" );
+                }
             }
 
             SECTION( "Nodes below one that leaves a model don't share a file either" )
@@ -2004,6 +2118,8 @@ namespace Divide
                 removeAtFrameEnd( tool );
                 CHECK( graph.findNodeByGUID( authored->getGUID() ) == nullptr );
                 CHECK( graph.findAuthoredNode( authored->getGUID() ) == authored );
+                CHECK( NodeCreator::IsNameTaken( graph, *graph.getRoot(), "Authored" ) );
+                CHECK_FALSE( NodeCreator::IsNameTaken( graph, *graph.getRoot(), "Tool" ) );
 
                 graph.restoreSimulationNodes();
                 CHECK( graph.findNodeByGUID( authored->getGUID() ) == authored );

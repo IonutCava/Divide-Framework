@@ -438,12 +438,14 @@ namespace Divide
     {
         [[nodiscard]] string GrassCacheFileName( const char* terrainName, const char* vegetationName, const U32 chunkID, const U64 placementHash )
         {
-            return Util::StringFormat( "{}_{}_grass_{}_{:016x}.cache", terrainName, vegetationName, chunkID, placementHash );
+            const string name = Util::StringFormat( "{}_{}_grass_{}_{:016x}", terrainName, vegetationName, chunkID, placementHash );
+            return Util::MakeFileNameSafe( name ) + ".cache";
         }
 
         [[nodiscard]] string TreeCacheFileName( const char* terrainName, const char* vegetationName, const U32 chunkID, const U64 placementHash )
         {
-            return Util::StringFormat( "{}_{}_trees_{}_mix7_{:016x}.cache", terrainName, vegetationName, chunkID, placementHash );
+            const string name = Util::StringFormat( "{}_{}_trees_{}_mix7_{:016x}", terrainName, vegetationName, chunkID, placementHash );
+            return Util::MakeFileNameSafe( name ) + ".cache";
         }
     }
 
