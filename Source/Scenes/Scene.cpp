@@ -546,6 +546,7 @@ namespace Divide
         }
 
         _physicsPlayTools->onSimulationReset();
+        _decalPool->resetTransients();
         _sceneGraph->restoreSimulationNodes();
 
         // Scripts can cache the restored pose, so restore before their hook and again after it
@@ -2099,6 +2100,7 @@ namespace Divide
         {
             vector<Str<64>> definitionNames;
             decals->collectDefinitionNames( definitionNames );
+            collectRuntimeDecalDefinitions( definitionNames );
             _decalPool->loadDefinitions( definitionNames );
             if constexpr ( Config::Build::ENABLE_EDITOR )
             {
@@ -2225,6 +2227,7 @@ namespace Divide
 
     void Scene::onRemoveActive()
     {
+        _decalPool->resetTransients();
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
 
         _simulationBeginPending = false;
@@ -2619,12 +2622,13 @@ namespace Divide
         }
     }
 
-    void Scene::updateSceneState( const U64 deltaTimeUS )
+    void Scene::updateSceneState( const U64 deltaTimeUS, const U32 gameTimeMS )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
 
         sceneRuntimeUS( sceneRuntimeUS() + deltaTimeUS );
 
+        _decalPool->beginStep( gameTimeMS );
         _lightPool->onSimulationTick();
         // Before game logic, so the sounds it starts are placed around the current view
         if ( const Camera* camera = playerCamera( to_U8( 0u ) ) )
@@ -2661,6 +2665,7 @@ namespace Divide
 
         _sceneGraph->updateStaticGeometryBounds();
         _aiManager->update( deltaTimeUS );
+        _decalPool->finishStep( gameTimeMS );
     }
 
     void Scene::updateSceneStateInternal( [[maybe_unused]] const U64 deltaTimeUS )
@@ -3740,7 +3745,12 @@ namespace Divide
             }
         }
 
-        return _sceneGraph->loadCache( inputBuffer );
+        if ( !_sceneGraph->loadCache( inputBuffer ) )
+        {
+            return false;
+        }
+        _decalPool->resetTransients();
+        return true;
     }
 
     bool Scene::dropSavedTransformEdits( ByteBuffer& bufferInOut ) const

@@ -74,8 +74,10 @@ class SceneShaderData
         float4 _previewLight = VECTOR4_ZERO;
         // x - intensity of the sun's light, 0 once it has set, y - parallax quality in bits 0-1, self-shadow enable in bit 2, z,w - unused
         float4 _sunDetails = VECTOR4_ZERO;
+        // x - exact game time (ms, wraps), y,z,w - unused
+        uint4 _gameClockMS{ 0u, 0u, 0u, 0u };
         // Must match dvd_SceneData in sceneData.cmn
-        float4 _padding[11];
+        float4 _padding[10];
     };
     static_assert(sizeof(SceneShaderBufferData) % Config::Shaders::MAX_UNIFORM_BUFFER_OFFSET_ALIGNMENT == 0u,
                   "SceneShaderBufferData must be padded to the largest uniform buffer offset alignment");
@@ -86,9 +88,11 @@ class SceneShaderData
     void appData( const U32 elapsedGameTimeMS, const U32 elapsedAppTimeMS,
                   const MaterialDebugFlag materialDebugFlag, const U8 parallaxQuality, const bool selfShadow )
     {
-        if (!COMPARE(_sceneBufferData._appData.x, to_F32(elapsedGameTimeMS)))
+        // Preserve the exact modulo clock alongside the floating-point animation time.
+        if ( _sceneBufferData._gameClockMS.x != elapsedGameTimeMS )
         {
-            _sceneBufferData._appData.x = to_F32(elapsedGameTimeMS);
+            _sceneBufferData._appData.x = to_F32( elapsedGameTimeMS );
+            _sceneBufferData._gameClockMS.x = elapsedGameTimeMS;
             _sceneDataDirty = true;
         }
         if (!COMPARE(_sceneBufferData._appData.y, to_F32(elapsedAppTimeMS)))
