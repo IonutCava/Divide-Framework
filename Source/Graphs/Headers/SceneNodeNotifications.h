@@ -44,12 +44,9 @@ namespace Divide
             case ECS::CustomEvent::Type::AnimationReSync:
                 return to_base( NodeNotification::SPATIAL_CHANGED );
             case ECS::CustomEvent::Type::EntityFlagChanged:
-            {
-                const SceneGraphNode::Flags flag = static_cast<SceneGraphNode::Flags>(evt._flag);
-                return (flag == SceneGraphNode::Flags::ACTIVE || flag == SceneGraphNode::Flags::LOADING)
+                return static_cast<SceneGraphNode::Flags>(evt._flag) == SceneGraphNode::Flags::ACTIVE
                            ? to_base( NodeNotification::SPATIAL_CHANGED )
                            : to_base( NodeNotification::NONE );
-            }
             case ECS::CustomEvent::Type::NewShaderReady:
                 return to_base( NodeNotification::SHADER_READY );
             default: break;

@@ -31,16 +31,6 @@ namespace Divide
             {
                 comp->_materialUpdateMask |= Get(comp->_materialInstance)->update( microSec );
             }
-            if (comp->parentSGN()->hasFlag(SceneGraphNode::Flags::LOADING))
-            {
-                if (comp->_worldAOParticipant)
-                {
-                    comp->parentSGN()->invalidateWorldAO();
-                    comp->_worldAOParticipant = false;
-                }
-                comp->_worldAOPolicyRevision = U64_MAX;
-                continue;
-            }
             const U64 materialRevision = comp->_materialInstance == INVALID_HANDLE<Material>
                                        ? 0u : Get(comp->_materialInstance)->coverageRevision();
             const U64 nodeRevision = comp->parentSGN()->getNode().renderState().coverageRevision();
