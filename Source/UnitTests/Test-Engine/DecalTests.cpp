@@ -888,7 +888,7 @@ TEST_CASE( "Decal definitions round-trip every field through XML", "[decals][ser
     definition._parallaxMaxSteps = 16u;
     definition._sortPriority = 7u;
     definition._projectsOntoMask = 0x5u;
-    definition._flags = DefinitionFlags::PROJECTED_NORMAL;
+    definition._flags = DefinitionFlags::SELF_SHADOW | DefinitionFlags::PROJECTED_NORMAL;
 
     XML::Document tree;
     const XML::Node root = tree.root().appendChild( "decal" );
@@ -923,8 +923,13 @@ TEST_CASE( "Decal definitions round-trip every field through XML", "[decals][ser
     CHECK( read._sortPriority == 7u );
     CHECK( read._projectsOntoMask == 0x5u );
     CHECK( ( read._flags & DefinitionFlags::PROJECTED_NORMAL ) != 0u );
+    CHECK( ( read._flags & DefinitionFlags::SELF_SHADOW ) != 0u );
     // A parallax scale turns on the height march
     CHECK( ( read._flags & DefinitionFlags::HAS_HEIGHT ) != 0u );
+
+    root.child( "parallax" ).setAttribute( "selfShadow", false );
+    CHECK( LoadDefinitionXML( root, loaded, &errors ) );
+    CHECK( ( read._flags & DefinitionFlags::SELF_SHADOW ) == 0u );
 
     // Saving over an existing tree clears the flag again
     saved._definition._flags = 0u;
@@ -972,12 +977,14 @@ TEST_CASE( "Decal definition XML keeps defaults for invalid values and reports t
     const XML::Node parallax = root.ensureChild( "parallax" );
     parallax.setAttribute( "scale", 0.25f );
     parallax.setAttribute( "minSteps", 0u );
+    parallax.setAttribute( "selfShadow", "maybe" );
     root.ensureChild( "sortPriority" ).setValue( 300u );
     root.ensureChild( "projectsOnto" ).setValue( 256u );
 
     DefinitionAsset loaded{};
     string errors;
     CHECK_FALSE( LoadDefinitionXML( root, loaded, &errors ) );
+    CHECK( errors.find( "<parallax> attribute 'selfShadow' has an invalid value" ) != string::npos );
     for ( const char* element : { "version", "sheet", "albedo", "normal", "roughness", "metalness", "projected", "angleFade", "distanceFade", "parallax", "sortPriority", "projectsOnto" } )
     {
         INFO( "error for <" << element << "> in: " << errors );

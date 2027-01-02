@@ -61,9 +61,11 @@ namespace ParallaxMathFixture
     using HeightFunction = F32 ( * )( const vec2& uv );
 
     inline HeightFunction g_heightFunction = nullptr;
+    inline U32 g_heightSamples = 0u;
 
     inline F32 SampleField( const vec2& uv, const vec2&, const vec2& ) noexcept
     {
+        ++g_heightSamples;
         return g_heightFunction( uv );
     }
 
@@ -829,6 +831,17 @@ TEST_CASE( "The shadow march returns 1 for a flat field and 0 behind a wall", "[
         const ParallaxRay ray = MakeRay( float2( 0.3f, 0.5f ), float2( 0.2f, 0.f ), 16 );
         const ParallaxHit hit = FieldMarch( ray );
         REQUIRE( hit._t > 0.4f );
+        ParallaxMathFixture::g_heightSamples = 0u;
+        CHECK( FieldShadow( ray, hit, float2( -0.4f, 0.f ), steps ) == 1.f );
+        CHECK( ParallaxMathFixture::g_heightSamples == steps - 1u );
+    }
+
+    // A wall in the next atlas cell cannot shadow this hit.
+    g_heightFunction = &WallField;
+    {
+        ParallaxRay ray = MakeRay( float2( 0.3f, 0.5f ), float2( 0.f ), 16, PARALLAX_FLAG_CLIP_UV );
+        ray._uvBounds = float4( 0.f, 0.f, 0.34f, 1.f );
+        const ParallaxHit hit = FieldMarch( ray );
         CHECK( FieldShadow( ray, hit, float2( -0.4f, 0.f ), steps ) == 1.f );
     }
 
@@ -863,6 +876,25 @@ TEST_CASE( "The shadow march returns 1 for a flat field and 0 behind a wall", "[
         const F32 visibility = FieldShadow( ray, hit, float2( -0.4f, 0.f ), steps );
         CHECK( visibility > 0.f );
         CHECK( visibility < 1.f );
+    }
+}
+
+TEST_CASE( "Planar visibility agrees with a full shadow ray on a zero-curvature surface", "[parallax][math]" )
+{
+    g_heightFunction = &NoiseField;
+    for ( int sample = 0; sample < 128; ++sample )
+    {
+        const float2 uv( 0.1f + 0.006f * to_F32( sample ), 0.45f );
+        const ParallaxRay planar = MakeRay( uv, float2( 0.04f, -0.02f ), 16 );
+        const ParallaxHit hit = FieldMarch( planar );
+        ParallaxRay full = planar;
+        full._flags |= PARALLAX_FLAG_CURVED;
+        for ( const int steps : { 3, 6 } )
+        {
+            const float2 shift( -0.08f, 0.18f );
+            CHECK( FieldShadow( planar, hit, shift, steps ) ==
+                   Catch::Approx( FieldShadow( full, hit, shift, steps ) ).margin( 1e-6f ) );
+        }
     }
 }
 
