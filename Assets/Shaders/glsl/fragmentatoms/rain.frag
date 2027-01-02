@@ -194,6 +194,7 @@ float rainDiffuseScale(in NodeMaterialData data)
 
 #else //!DISABLE_WORLD_AO && MAIN_DISPLAY_PASS
 
+#define RAIN_ENABLED() false
 #define rainPixelXZ() mat2(0.f)
 #define applyRainGBuffer(DATA, NORMAL, ROUGHNESS, PIXEL_XZ)
 #define rainDiffuseScale(DATA) 1.f

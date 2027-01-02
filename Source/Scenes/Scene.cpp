@@ -19,6 +19,7 @@
 #include "Core/Headers/StartupLaunch.h"
 #include "Core/Time/Headers/ApplicationTimer.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "Core/Resources/Headers/ResourcePreload.h"
 #include "Editor/Headers/Editor.h"
 
 #include "Managers/Headers/ProjectManager.h"
@@ -121,6 +122,64 @@ namespace Divide
     }
 
     I64 Scene::DEFAULT_SCENE_GUID = 0;
+
+    F32 SanitizeWindSpeed( const F32 windSpeed )
+    {
+        const F32 corrected = ValidWindSpeed( windSpeed );
+        if ( corrected == windSpeed )
+        {
+            return windSpeed;
+        }
+
+        Console::warnfn( LOCALE_STR( "WARN_SCENE_WIND_SPEED_NEGATIVE" ), windSpeed, corrected );
+        return corrected;
+    }
+
+    WindGustSettings SanitizeWindGustSettings( const WindGustSettings& settings )
+    {
+        const WindGustSettings defaults{};
+        const auto sanitize = []( const char* name, const F32 value, const F32 fallback, const F32 minValue, const F32 maxValue )
+        {
+            if ( std::isfinite( value ) && value >= minValue && value <= maxValue )
+            {
+                return value;
+            }
+
+            const F32 corrected = std::isfinite( value ) ? std::clamp( value, minValue, maxValue ) : fallback;
+            Console::warnfn( LOCALE_STR( "WARN_SCENE_WIND_GUST_OUTSIDE_RANGE" ), name, value, minValue, maxValue, corrected );
+            return corrected;
+        };
+
+        WindGustSettings result{};
+        result._size     = sanitize( "gustSize", settings._size, defaults._size, WindGustSettings::MIN_SIZE, WindGustSettings::MAX_SIZE );
+        result._stretch  = sanitize( "gustStretch", settings._stretch, defaults._stretch, WindGustSettings::MIN_STRETCH, WindGustSettings::MAX_STRETCH );
+        result._speed    = sanitize( "gustSpeed", settings._speed, defaults._speed, 0.f, WindGustSettings::MAX_SPEED );
+        result._coverage = sanitize( "gustCoverage", settings._coverage, defaults._coverage, 0.f, 1.f );
+        result._softness = sanitize( "gustSoftness", settings._softness, defaults._softness, WindGustSettings::MIN_SOFTNESS, 1.f );
+        return result;
+    }
+
+    WindGustSettings LoadWindGustSettings( const XML::Node& sceneTree )
+    {
+        const XML::Node wind = sceneTree.child( "wind" );
+        WindGustSettings settings{};
+        settings._size     = wind.child( "gustSize" ).value( settings._size );
+        settings._stretch  = wind.child( "gustStretch" ).value( settings._stretch );
+        settings._speed    = wind.child( "gustSpeed" ).value( settings._speed );
+        settings._coverage = wind.child( "gustCoverage" ).value( settings._coverage );
+        settings._softness = wind.child( "gustSoftness" ).value( settings._softness );
+        return SanitizeWindGustSettings( settings );
+    }
+
+    void SaveWindGustSettings( const XML::Node& sceneTree, const WindGustSettings& settings )
+    {
+        const XML::Node wind = sceneTree.ensureChild( "wind" );
+        wind.ensureChild( "gustSize" ).setValue( settings._size );
+        wind.ensureChild( "gustStretch" ).setValue( settings._stretch );
+        wind.ensureChild( "gustSpeed" ).setValue( settings._speed );
+        wind.ensureChild( "gustCoverage" ).setValue( settings._coverage );
+        wind.ensureChild( "gustSoftness" ).setValue( settings._softness );
+    }
 
     Scene::Scene( PlatformContext& context, Project& parent, const SceneEntry& entry )
         : Resource( entry._name, "Scene" )
@@ -487,6 +546,7 @@ namespace Divide
         }
 
         _physicsPlayTools->onSimulationReset();
+        _decalPool->resetTransients();
         _sceneGraph->restoreSimulationNodes();
 
         // Scripts can cache the restored pose, so restore before their hook and again after it
@@ -708,6 +768,7 @@ namespace Divide
             pt.ensureChild("wind").ensureChild("windDirX").setValue(state()->windDirX());
             pt.ensureChild("wind").ensureChild("windDirZ").setValue(state()->windDirZ());
             pt.ensureChild("wind").ensureChild("windSpeed").setValue(state()->windSpeed());
+            SaveWindGustSettings( pt, state()->windGusts() );
 
             pt.ensureChild("options").ensureChild("visibility").setValue(state()->renderState().generalVisibility());
             SaveSceneWorldAOCeiling( pt, state()->renderState().worldAOCeiling() );
@@ -859,7 +920,8 @@ namespace Divide
 
         state()->windDirX( pt.child("wind").child("windDirX").value(state()->windDirX()) );
         state()->windDirZ( pt.child("wind").child("windDirZ").value(state()->windDirZ()) );
-        state()->windSpeed( pt.child("wind").child("windSpeed").value(state()->windSpeed()) );
+        state()->windSpeed( SanitizeWindSpeed( pt.child("wind").child("windSpeed").value(state()->windSpeed()) ) );
+        state()->windGusts( LoadWindGustSettings( pt ) );
 
         state()->saveLoadDisabled( !LoadSavedStateEnabled( pt ) );
         state()->physicsSettings( LoadPhysicsSceneSettings( pt ) );
@@ -1080,14 +1142,16 @@ namespace Divide
                 {
                     if ( !modelName.empty() )
                     {
-                        const Handle<Mesh> handle = CreateResource( XMLModelDescriptor<Mesh>( modelName ), _loadingTasks );
-                        ResourcePtr<Mesh> meshPtr = Get(handle);
-                        if ( meshPtr == nullptr )
+                        Handle<Mesh> handle = CreateResource( XMLModelDescriptor<Mesh>( modelName ), _loadingTasks );
+                        // The editor may still be loading the same model in the background
+                        if ( !WaitForLoad( handle, _context.taskPool( TaskPoolType::ASSET_LOADER ) ) )
                         {
-                            // A failed load releases the handle and has already reported why. The scene loads without this node.
+                            // A failed load has already reported why. The scene loads without this node.
+                            DestroyResource( handle );
                             Console::errorfn( LOCALE_STR( "ERROR_SCENE_MODEL_NOT_LOADED" ), sceneNode.name, modelName );
                             break;
                         }
+                        ResourcePtr<Mesh> meshPtr = Get( handle );
                         nodeStatic = meshPtr->animationCount() == 0u;
                         meshPtr->loadFromXML( nodeTree );
 
@@ -1129,14 +1193,33 @@ namespace Divide
         return addedNode;
     }
 
-    void Scene::loadAsset( const XML::SceneNode& sceneNode, SceneGraphNode* parent, const NodeSaveLocation& parentLocation, const U64 xmlLoadPath )
+    SceneGraphNode* Scene::addCapturedNode( const XML::SceneNode& capturedNode, SceneGraphNode& parent, const U64 xmlLoadPath )
+    {
+        DIVIDE_ASSERT( capturedNode.snapshot != nullptr );
+        return loadAsset( capturedNode, &parent, parent.saveLocation(), xmlLoadPath );
+    }
+
+    SceneGraphNode* Scene::loadAsset( const XML::SceneNode& sceneNode, SceneGraphNode* parent, const NodeSaveLocation& parentLocation, const U64 xmlLoadPath )
     {
         DIVIDE_ASSERT( parent != nullptr );
 
         const NodeSaveLocation location = parentLocation.child( sceneNode.name.c_str(), sceneNode.generated, sceneNode.sameNameIndex );
+
         const ResourcePath nodePath = GetSceneFullPath( *this ) / Paths::g_nodesSaveLocation / (location.fileName() + ".xml");
+        const bool captured = sceneNode.snapshot != nullptr;
+        const bool hasState = captured || fileExists( nodePath );
+
+        XML::Document nodeDocument;
+        XML::Node nodeState;
+        const auto readState = [&sceneNode, &nodePath, &nodeDocument, &nodeState, captured]() -> bool
+        {
+            const bool read = captured || XML::readXML( nodePath, nodeDocument );
+            nodeState = captured ? sceneNode.snapshot->_document.root() : nodeDocument.root();
+            return read;
+        };
 
         SceneGraphNode* crtNode = parent;
+        SceneGraphNode* loadedNode = nullptr;
         if ( sceneNode.generated )
         {
             // The parent's scene node already created this node on post-load: restore its saved state instead of adding a copy
@@ -1164,26 +1247,19 @@ namespace Divide
                     }
                 };
                 loadAddedDescendants( loadAddedDescendants, sceneNode, location, xmlLoadPath );
-                return;
+                return nullptr;
             }
-            else
+
+            crtNode = loadedNode = generatedNode;
+            if ( hasState && readState() )
             {
-                crtNode = generatedNode;
-                if ( fileExists( nodePath ) )
-                {
-                    XML::Document nodeDocument;
-                    if ( XML::readXML( nodePath, nodeDocument ) )
-                    {
-                        crtNode->loadFromXML( nodeDocument.root() );
-                    }
-                }
+                crtNode->loadFromXML( nodeState );
             }
         }
-        else if ( fileExists( nodePath ) )
+        else if ( hasState )
         {
-            XML::Document nodeDocument;
-            const bool nodeRead = XML::readXML( nodePath, nodeDocument );
-            DIVIDE_UNUSED( nodeRead );
+            const bool stateRead = readState();
+            DIVIDE_UNUSED( stateRead );
 
             if ( sceneNode.typeHash == _ID( "SUBMESH" ) )
             {
@@ -1191,19 +1267,24 @@ namespace Divide
                 SceneGraphNode* subMesh = parent->findChild( _ID( sceneNode.name.c_str() ), false, true );
                 if ( subMesh != nullptr )
                 {
-                    subMesh->loadFromXML( nodeDocument.root() );
-                    crtNode = subMesh;
+                    subMesh->loadFromXML( nodeState );
+                    crtNode = loadedNode = subMesh;
                 }
             }
             else
             {
-                SceneGraphNode* addedNode = addNodeFromXML( sceneNode, parent, nodeDocument.root(), xmlLoadPath );
+                loadedNode = addNodeFromXML( sceneNode, parent, nodeState, xmlLoadPath );
                 // Older scenes saved the sky's own geometry node
-                if ( addedNode != nullptr && sceneNode.typeHash != _ID( "SKY" ) )
+                if ( loadedNode != nullptr && ( captured || sceneNode.typeHash != _ID( "SKY" ) ) )
                 {
-                    crtNode = addedNode;
+                    crtNode = loadedNode;
                 }
             }
+        }
+
+        if ( captured && loadedNode == nullptr )
+        {
+            return nullptr; // Its children stay out with it
         }
 
         const U32 childCount = to_U32( sceneNode.children.size() );
@@ -1218,7 +1299,7 @@ namespace Divide
         // Children's files were saved under this node's saved location. A node moved up because its generated parent is missing
         // keeps that location for its whole subtree. Nodes that load into their parent (crtNode == parent) pass the parent's on
         const NodeSaveLocation& childrenParentLocation = crtNode != parent ? location : parentLocation;
-        if ( childCount == 1u ||
+        if ( childCount == 1u || captured ||
              (childCount > 1u && eastl::any_of( sceneNode.children.begin(), sceneNode.children.end(),
                  []( const XML::SceneNode& node ) { return node.typeHash == _ID( "SUBMESH" ); } )) )
         {
@@ -1242,6 +1323,7 @@ namespace Divide
                 }
             });
         }
+        return loadedNode;
     }
 
     SceneGraphNode* Scene::addParticleEmitter( const std::string_view name,
@@ -1354,12 +1436,13 @@ namespace Divide
         }
 
         Handle<Terrain> terrain = CreateResource( *descriptor, _loadingTasks );
-        Terrain* terrainResource = Get( terrain );
-        if ( terrainResource == nullptr )
+        // The editor may still be loading the same terrain in the background
+        if ( !WaitForLoad( terrain, _context.taskPool( TaskPoolType::ASSET_LOADER ) ) )
         {
+            DestroyResource( terrain );
             return nullptr;
         }
-        terrainResource->loadFromXML( pt );
+        Get( terrain )->loadFromXML( pt );
 
         SceneGraphNodeDescriptor terrainNodeDescriptor;
         terrainNodeDescriptor._name = nodeName;
@@ -2020,6 +2103,7 @@ namespace Divide
         {
             vector<Str<64>> definitionNames;
             decals->collectDefinitionNames( definitionNames );
+            collectRuntimeDecalDefinitions( definitionNames );
             _decalPool->loadDefinitions( definitionNames );
             if constexpr ( Config::Build::ENABLE_EDITOR )
             {
@@ -2146,6 +2230,7 @@ namespace Divide
 
     void Scene::onRemoveActive()
     {
+        _decalPool->resetTransients();
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
 
         _simulationBeginPending = false;
@@ -2540,13 +2625,19 @@ namespace Divide
         }
     }
 
-    void Scene::updateSceneState( const U64 deltaTimeUS )
+    void Scene::updateSceneState( const U64 deltaTimeUS, const U32 gameTimeMS )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
 
         sceneRuntimeUS( sceneRuntimeUS() + deltaTimeUS );
 
+        _decalPool->beginStep( gameTimeMS );
         _lightPool->onSimulationTick();
+        // Before game logic, so the sounds it starts are placed around the current view
+        if ( const Camera* camera = playerCamera( to_U8( 0u ) ) )
+        {
+            _context.sfx().setListener( camera->viewMatrix() );
+        }
         updateSceneStateInternal( deltaTimeUS );
         if ( physicsToolsAvailable() )
         {
@@ -2577,6 +2668,7 @@ namespace Divide
 
         _sceneGraph->updateStaticGeometryBounds();
         _aiManager->update( deltaTimeUS );
+        _decalPool->finishStep( gameTimeMS );
     }
 
     void Scene::updateSceneStateInternal( [[maybe_unused]] const U64 deltaTimeUS )
@@ -2912,6 +3004,10 @@ namespace Divide
             if ( _context.editor().inEditMode() )
             {
                 query._eligibility = PickEligibility::EDITOR;
+                if ( DecalSystem* decals = _sceneGraph->GetECSEngine().GetSystemManager()->GetSystem<DecalSystem>() )
+                {
+                    query._editorBoxes = decals->editorPickBoxes();
+                }
             }
         }
         return query;
@@ -3652,7 +3748,12 @@ namespace Divide
             }
         }
 
-        return _sceneGraph->loadCache( inputBuffer );
+        if ( !_sceneGraph->loadCache( inputBuffer ) )
+        {
+            return false;
+        }
+        _decalPool->resetTransients();
+        return true;
     }
 
     bool Scene::dropSavedTransformEdits( ByteBuffer& bufferInOut ) const

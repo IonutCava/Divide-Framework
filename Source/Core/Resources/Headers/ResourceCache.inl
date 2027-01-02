@@ -68,7 +68,7 @@ namespace Divide
             std::atomic<ResourcePtr<T>> _ptr{ nullptr };
             size_t                      _descriptorHash{ 0u };
             U32                         _refCount{ 0u };
-            /// The generation of the slot's current or next handle. LIVE_BIT is set while a handle is in use.
+            /// LIVE_BIT and a 31-bit reuse count. Only the low eight bits of the count travel in a handle.
             std::atomic<U32>            _state{ 0u };
         };
 
@@ -76,14 +76,22 @@ namespace Divide
         constexpr static size_t ResourcePoolSize = 512u;
         /// Covers every index a handle can hold, except for the last ones, which include the invalid index.
         constexpr static size_t MAX_BLOCKS = 15u;
-        constexpr static U32 LIVE_BIT = 1u << 8u;
+
+        constexpr static U32 GENERATION_MASK = U8_MAX;
+        constexpr static U32 LIVE_BIT        = 1u << 31u;
+
+        [[nodiscard]] static constexpr Handle<T> MakeHandle( const U32 index, const U32 state ) noexcept
+        {
+            return Handle<T>{ ._generation = state & GENERATION_MASK, ._index = index };
+        }
 
         explicit ResourcePool( RenderAPI api );
 
         void queueDeletion(Handle<T>& handle);
         void processDeletionQueue() override;
 
-        /// Returns nullptr if the handle is stale or its resource is not committed yet. Never blocks.
+        /// Returns nullptr for a generation mismatch or an uncommitted resource. Never blocks.
+        /// A stale handle can match again after 256 reuses of its slot.
         [[nodiscard]] ResourcePtr<T> get( Handle<T> handle ) const noexcept;
 
         /// The slot the handle refers to, or nullptr if the handle is stale. Needs the lock.
@@ -110,6 +118,11 @@ namespace Divide
         [[nodiscard]] Handle<T> allocateLocked( size_t descriptorHash );
 
     private:
+        [[nodiscard]] static constexpr bool IsLiveGeneration( const U32 state, const U32 generation ) noexcept
+        {
+            return ( state & ( LIVE_BIT | GENERATION_MASK ) ) == ( LIVE_BIT | generation );
+        }
+
         [[nodiscard]] static constexpr size_t BlockSize( const size_t block ) noexcept
         {
             return ResourcePoolSize << block;
@@ -256,23 +269,29 @@ namespace Divide
     ResourcePtr<T> ResourcePool<T>::get( const Handle<T> handle ) const noexcept
     {
         const Slot* slot = findSlot( handle._index );
-        const U32 liveState = handle._generation | LIVE_BIT;
-        if ( slot == nullptr || slot->_state.load( std::memory_order_acquire ) != liveState )
+        if ( slot == nullptr )
+        {
+            return nullptr;
+        }
+
+        const U32 state = slot->_state.load( std::memory_order_acquire );
+        if ( !IsLiveGeneration( state, handle._generation ) )
         {
             return nullptr;
         }
 
         const ResourcePtr<T> ptr = slot->_ptr.load( std::memory_order_acquire );
-        // Another thread may have freed and reused the slot since the first check. The pointer can then belong to the
-        // slot's next handle, but its acquire load also makes the changed state visible here.
-        return slot->_state.load( std::memory_order_relaxed ) == liveState ? ptr : nullptr;
+        // Acquiring a newer pointer also makes its slot state visible. Compare the full count in case the
+        // handle generation wrapped while this reader was paused.
+        return slot->_state.load( std::memory_order_relaxed ) == state ? ptr : nullptr;
     }
 
     template<typename T>
     typename ResourcePool<T>::Slot* ResourcePool<T>::findLiveSlotLocked( const Handle<T> handle ) noexcept
     {
-        Slot* slot = findSlot( handle._index );
-        const bool isLive = slot != nullptr && slot->_state.load( std::memory_order_relaxed ) == ( handle._generation | LIVE_BIT );
+        Slot*      slot   = findSlot( handle._index );
+        const bool isLive = slot != nullptr &&
+                            IsLiveGeneration( slot->_state.load( std::memory_order_relaxed ), handle._generation );
         return isLive ? slot : nullptr;
     }
 
@@ -325,17 +344,16 @@ namespace Divide
         Handle<T> handleOut = INVALID_HANDLE<T>;
         const auto claimFreeSlot = [&handleOut, descriptorHash]( const U32 index, Slot& slot )
         {
-            // A free slot's state is just the generation of its next handle
-            const U32 generation = slot._state.load( std::memory_order_relaxed );
-            if ( ( generation & LIVE_BIT ) != 0u )
+            const U32 state = slot._state.load( std::memory_order_relaxed );
+            if ( ( state & LIVE_BIT ) != 0u )
             {
                 return false;
             }
 
             slot._descriptorHash = descriptorHash;
             slot._refCount       = 1u;
-            slot._state.store( generation | LIVE_BIT, std::memory_order_release );
-            handleOut = from_U32<T>( ( generation << 24u ) | index );
+            slot._state.store( state | LIVE_BIT, std::memory_order_release );
+            handleOut = MakeHandle( index, state );
             return true;
         };
 
@@ -423,7 +441,8 @@ namespace Divide
                 descriptorHash = slot->_descriptorHash;
 
                 // Retire the handle before the pointer goes, so get() can't pair this generation with a later resource
-                slot->_state.store( ( handle._generation + 1u ) & 0xFFu, std::memory_order_release );
+                const U32 state = slot->_state.load( std::memory_order_relaxed );
+                slot->_state.store( ( state + 1u ) & ~LIVE_BIT, std::memory_order_release );
                 slot->_ptr.store( nullptr, std::memory_order_release );
                 slot->_descriptorHash = 0u;
                 _liveCount.fetch_sub( 1u, std::memory_order_relaxed );
@@ -476,7 +495,7 @@ namespace Divide
             }
 
             ++slot._refCount;
-            ret = from_U32<T>( ( ( state & 0xFFu ) << 24u ) | index );
+            ret = MakeHandle( index, state );
 
             if constexpr ( Config::Build::IS_DEBUG_BUILD )
             {
@@ -538,7 +557,7 @@ namespace Divide
             }
 
             ++slot._refCount;
-            handle = from_U32<T>( ( ( state & 0xFFu ) << 24u ) | index );
+            handle = ResourcePool<T>::MakeHandle( index, state );
             return true;
         } );
 
@@ -772,7 +791,10 @@ namespace Divide
             s_context->taskPool(TaskPoolType::ASSET_LOADER).enqueue(
                 *CreateTask([ptr, descriptor]( const Task& )
                             {
+                                // A stolen Parallel_For partition could wait for this same resource
+                                TaskPool::PushParallelForHelperBlock();
                                 ResourceCache::Build<T>( ptr, descriptor );
+                                TaskPool::PopParallelForHelperBlock();
                             }),
                             descriptor.waitForReady() ? TaskPriority::REALTIME : TaskPriority::HIGH,
                             [ptr, ret, taskCounter, resName = descriptor.resourceName()]()

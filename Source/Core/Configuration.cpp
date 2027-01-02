@@ -164,10 +164,12 @@ void Configuration::readValues()
     GET_PARAM(rendering.reflection.treeVisibilityDistance);
     GET_PARAM(rendering.reflection.grassVisibilityDistance);
     GET_PARAM(rendering.numLightsPerCluster);
+    GET_PARAM(rendering.maxSkinnedVertexPoolMB);
     GET_PARAM(rendering.decals.enabled);
     GET_PARAM(rendering.decals.decalsPerCluster);
     GET_PARAM(rendering.decals.visibleCap);
     GET_PARAM(rendering.parallax.quality);
+    GET_PARAM( rendering.parallax.selfShadow );
     rendering.parallax.quality = std::min( rendering.parallax.quality, U8{ 2u } );
     GET_PARAM(rendering.enableFog);
     GET_PARAM(rendering.fogDensity);
@@ -402,10 +404,12 @@ void Configuration::writeValues() const
     PUT_PARAM(rendering.reflection.treeVisibilityDistance);
     PUT_PARAM(rendering.reflection.grassVisibilityDistance);
     PUT_PARAM(rendering.numLightsPerCluster);
+    PUT_PARAM(rendering.maxSkinnedVertexPoolMB);
     PUT_PARAM(rendering.decals.enabled);
     PUT_PARAM(rendering.decals.decalsPerCluster);
     PUT_PARAM(rendering.decals.visibleCap);
     PUT_PARAM(rendering.parallax.quality);
+    PUT_PARAM( rendering.parallax.selfShadow );
     PUT_PARAM(rendering.enableFog);
     PUT_PARAM(rendering.fogDensity);
     PUT_PARAM(rendering.fogScatter);

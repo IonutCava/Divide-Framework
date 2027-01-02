@@ -10,7 +10,7 @@
 
 namespace Divide
 {
-    constexpr U16 BYTE_BUFFER_VERSION_ANIMATOR = 1u;
+    constexpr U16 BYTE_BUFFER_VERSION_ANIMATOR = 2u;
     constexpr U16 BYTE_BUFFER_VERSION_SKELETON = 2u;
 
 namespace
@@ -87,6 +87,7 @@ namespace
 
 SceneAnimator::SceneAnimator(const bool useDualQuaternion)
     : _useDualQuaternion(useDualQuaternion)
+    , _poseSourceID( to_U64( GUIDWrapper::generateGUID() ) )
 {
 }
 
@@ -97,6 +98,7 @@ SceneAnimator::~SceneAnimator()
 
 void SceneAnimator::release(const bool releaseAnimations)
 {
+    _poseSourceID = to_U64( GUIDWrapper::generateGUID() );
     _skeleton.reset();
 
     _skeletonLines.clear();
@@ -107,6 +109,7 @@ void SceneAnimator::release(const bool releaseAnimations)
     _clips.clear();
     _bindLocalTransforms.clear();
     _jointBounds = {};
+    _skinBoundsPadding = 0.f;
     _skeletonBuildStats = {};
 
     if (releaseAnimations)
@@ -261,20 +264,10 @@ void SceneAnimator::buildFlatAnimationData()
     }
 }
 
-void SceneAnimator::buildBuffers(GFXDevice& gfxDevice)
-{
-    // pay the cost upfront
-    for (AnimEvaluator_uptr& crtAnimation : _animations)
-    {
-        DIVIDE_EXPECTED_CALL( crtAnimation->initBuffers(gfxDevice, useDualQuaternion()) );
-    }
-}
-
 /// This will build the skeleton based on the scene passed to it and CLEAR EVERYTHING
 bool SceneAnimator::init( PlatformContext& context, Bone_uptr&& skeleton)
 {
     release(false);
-
 
     _skeleton = MOV(skeleton);
     _skeletonDepthCache = _skeleton->hierarchyDepth();
@@ -355,6 +348,7 @@ void SceneAnimator::save([[maybe_unused]] PlatformContext& context, ByteBuffer& 
     }
 
     dataOut << BYTE_BUFFER_VERSION_ANIMATOR;
+    dataOut << _skinBoundsPadding;
 
     const U32 nsize = to_U32(_animations.size());
     dataOut << nsize;
@@ -377,6 +371,7 @@ void SceneAnimator::load(PlatformContext& context, ByteBuffer& dataIn)
     auto tempVer = decltype(BYTE_BUFFER_VERSION_ANIMATOR){0};
     dataIn >> tempVer;
     DIVIDE_EXPECTED_CALL(tempVer == BYTE_BUFFER_VERSION_ANIMATOR);
+    dataIn >> _skinBoundsPadding;
 
     U32 nsize = 0u;
     dataIn >> nsize;

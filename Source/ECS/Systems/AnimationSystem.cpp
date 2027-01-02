@@ -2,11 +2,33 @@
 
 #include "Headers/AnimationSystem.h"
 
+#include "Core/Headers/PlatformContext.h"
+#include "ECS/Components/Headers/BoundsComponent.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
-#include "Geometry/Shapes/Headers/SubMesh.h"
+#include "Geometry/Animations/Headers/SkinPaletteTable.h"
 
 namespace Divide {
+    namespace
+    {
+        void UpdatePoseBounds( AnimationComponent& comp )
+        {
+            BoundsComponent* const bounds = comp.parentSGN() != nullptr ? comp.parentSGN()->get<BoundsComponent>() : nullptr;
+            if ( bounds == nullptr )
+            {
+                // A component added later starts without the box, even if the clip stays the same
+                comp.resetPoseBounds();
+                return;
+            }
+
+            BoundingBox poseBounds;
+            if ( comp.takePoseBounds( poseBounds ) )
+            {
+                bounds->setLocalBoundsOverride( poseBounds );
+            }
+        }
+    } // namespace
+
     AnimationSystem::AnimationSystem(ECS::ECSEngine& parentEngine, PlatformContext& context)
         : PlatformContextComponent(context)
         , ECSSystem(parentEngine)
@@ -47,7 +69,6 @@ namespace Divide {
 
         for (AnimationComponent* comp : _componentCache)
         {
-            comp->_frameTicked = false;
             const SceneAnimator* animator = comp->animator();
 
             if (!animator)
@@ -63,16 +84,55 @@ namespace Divide {
 
                 if ( comp->animationIndex() != U32_MAX )
                 {
+                    comp->_holdingFrame   = false;
                     comp->_sampledReverse = comp->playInReverse();
                     comp->_frameIndex     = animator->frameIndexForTimeStamp( comp->animationIndex(),
                                                                               timeStampSec,
                                                                               !comp->_sampledReverse );
                 }
             }
+        }
 
-            const U32 currentFrame = comp->renderedFrameIndex();
-            comp->_frameTicked = currentFrame != comp->_lastObservedFrameIndex;
-            comp->_lastObservedFrameIndex = currentFrame;
+        advanceBlendedPoses( dt );
+
+        // The bounds system runs after this one, so the box and the drawn pose change in the same update
+        for ( AnimationComponent* const comp : _componentCache )
+        {
+            const Animation::PoseKey pose     = comp->renderedPose();
+            const Animation::PoseKey lastPose = std::exchange( comp->_observedPose, pose );
+            comp->_frameTicked                = lastPose.valid() && lastPose != pose;
+            UpdatePoseBounds( *comp );
+        }
+    }
+
+    void AnimationSystem::advanceBlendedPoses( const F32 dt )
+    {
+        for ( AnimationComponent* const comp : _componentCache )
+        {
+            Animation::BlendedPose* const pose = comp->activeBlend();
+            if ( pose == nullptr )
+            {
+                continue;
+            }
+
+            if ( pose->leader() == nullptr )
+            {
+                pose->leader( comp );
+            }
+            if ( pose->leader() != comp )
+            {
+                // The parts share the pose, so only one of them may move it
+                continue;
+            }
+
+            pose->advance
+            ( {
+                ._baseSeconds  = comp->clipSeconds(),
+                ._deltaSeconds = comp->playAnimations() ? Time::MillisecondsToSeconds<D64>( dt ) : 0.0,
+                ._speed        = comp->animationSpeed(),
+                ._baseClip     = comp->animationIndex(),
+                ._reverse      = comp->playInReverse()
+            } );
         }
     }
 
@@ -81,22 +141,43 @@ namespace Divide {
         Parent::PostUpdate(dt);
         for (AnimationComponent* const comp : _componentCache)
         {
-            if (comp->frameTicked())
-            {
-                comp->parentSGN()->SendEvent(
-                    ECS::CustomEvent
-                    {
-                        ._type = ECS::CustomEvent::Type::AnimationUpdated,
-                        ._sourceCmp = comp
-                    }
-                );
-            }
-
             comp->emitAnimationEvents( [comp]( ECS::CustomEvent&& event )
             {
                 comp->parentSGN()->SendEvent( MOV( event ) );
             } );
         }
+    }
+
+    void AnimationSystem::requestSkinPalettes( Animation::SkinPaletteTable& tableInOut )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+        // Components can be removed between the last update and this call
+        refreshComponentCache();
+        for ( AnimationComponent* const comp : _componentCache )
+        {
+            if ( comp->animator() != nullptr )
+            {
+                comp->requestSkinPalette( tableInOut );
+            }
+        }
+    }
+
+    void AnimationSystem::placeSkinPalettes( const U32 currentBase, const U32 previousBase )
+    {
+        for ( AnimationComponent* const comp : _componentCache )
+        {
+            if ( comp->animator() != nullptr )
+            {
+                comp->placeSkinPalettes( currentBase, previousBase );
+            }
+        }
+    }
+
+    std::span<AnimationComponent* const> AnimationSystem::components()
+    {
+        refreshComponentCache();
+        return { _componentCache.data(), _componentCache.size() };
     }
 
     bool AnimationSystem::saveCache(const SceneGraphNode* sgn, ByteBuffer& outputBuffer)
@@ -168,23 +249,17 @@ namespace Divide {
                 comp->_simulationStart.reset();
             }
 
+            if ( comp->_blendedPose != nullptr )
+            {
+                comp->leaveBlendedPose();
+                comp->markLocalChange();
+            }
             // Every sibling is switched back by this loop, so a pending change must not fan out again
             comp->_resyncAllSiblings = false;
             comp->resetTimers( 0.0 );
 
-            // Bounds follow the restored clip now; the queued AnimationChanged would otherwise wait for a later tick
-            if ( comp->takeAnimationChange() )
-            {
-                SceneGraphNode* node = comp->parentSGN();
-                if ( comp->_animationIndex != U32_MAX && node != nullptr && node->getNode().type() == SceneNodeType::TYPE_SUBMESH )
-                {
-                    Attorney::SubMeshMeshSceneGraphNode::onAnimationChange( node->getNode<SubMesh>(),
-                                                                            node,
-                                                                            comp->_animationIndex,
-                                                                            false,
-                                                                            comp->_playInReverse );
-                }
-            }
+            DIVIDE_UNUSED( comp->takeAnimationChange() );
+            UpdatePoseBounds( *comp );
         }
     }
 

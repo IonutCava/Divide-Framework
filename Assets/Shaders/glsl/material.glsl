@@ -2,7 +2,11 @@
 
 // Copyright (c) 2026 DIVIDE-Studio
 
-#if !defined(ALPHA_TEST_PASS) || defined(ALPHA_TEST_DEPTH_READY)
+#if defined( POM_DEPTH_OFFSET )
+#include "depthConvention.cmn"
+// Relief only recedes.
+layout( DEPTH_RECEDING_LAYOUT ) out float gl_FragDepth;
+#elif !defined(ALPHA_TEST_PASS) || defined(ALPHA_TEST_DEPTH_READY)
 // Forced early tests would write depth before an alpha test could discard the fragment
 layout(early_fragment_tests) in;
 #endif //!ALPHA_TEST_PASS || ALPHA_TEST_DEPTH_READY
@@ -31,7 +35,7 @@ void main (void) {
 #if defined(ALPHA_TEST_DEPTH_READY)
     // Its depth pass already cut this geometry out
     vec4 albedo = vec4(getTextureColour(data, texCoord).rgb, 1.f);
-#elif defined(ALPHA_TEST_PASS)
+#elif defined( ALPHA_TEST_PASS ) && defined( HAS_TRANSPARENCY )
     // Cut out before fetching colour: most of a foliage card is discarded
     const float coverage = alphaTestCoverage(getAlpha(data, texCoord), dvd_AlphaCutoff(data));
     #if !defined( MESH_POM )
@@ -82,7 +86,22 @@ void main (void) {
     const IBLGradients gradients = IBL_GRADIENTS(iblNormalW, iblBRDFCoords);
 
 // Each displaced slot needs the original quad derivatives, including cutout edges.
-#if defined( MESH_POM ) && defined( ALPHA_TEST_PASS ) && !defined( ALPHA_TEST_DEPTH_READY )
+#if defined( POM_CLIP_UV ) || defined( POM_CURVATURE )
+    if ( g_meshClipped )
+    {
+        discard;
+    }
+#endif
+#if defined( POM_DEPTH_OFFSET )
+    gl_FragDepth = gl_FragCoord.z;
+    // Held items write a reserved depth range (decision 0055)
+    if ( g_meshDepthOffset > 0.f && VAR._viewAttached == 0u )
+    {
+        const vec3 hitWV = VAR._vertexWV.xyz - viewVec * g_meshDepthOffset;
+        gl_FragDepth = DEPTH_FARTHEST( gl_FragCoord.z, computeDepth( vec4( hitWV, 1.f ), dvd_ProjectionMatrix, DEPTH_RANGE ) );
+    }
+#endif
+#if defined( MESH_POM ) && defined( ALPHA_TEST_PASS ) && defined( HAS_TRANSPARENCY ) && !defined( ALPHA_TEST_DEPTH_READY )
     if ( coverage <= 0.f )
     {
         discard;

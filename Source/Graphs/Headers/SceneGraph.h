@@ -51,6 +51,7 @@ class SceneGraphNode;
 namespace XML
 {
     struct SaveSnapshot;
+    struct SceneNode;
     struct WrittenNode;
 }
 
@@ -109,6 +110,8 @@ class SceneGraph final : NonCopyable,
     SceneGraphNode* findNode(I64 guid) const;
     /// Constant-time lookup of a live node; returns nullptr once the node is destroyed
     [[nodiscard]] SceneGraphNode* findNodeByGUID(I64 guid) const;
+    /// Also finds a node that gameplay removed: Stop brings it back
+    [[nodiscard]] SceneGraphNode* findAuthoredNode(I64 guid) const;
 
     /// Update all nodes. Called from "updateSceneState" from class Scene
     void sceneUpdate(U64 deltaTimeUS, SceneState& sceneState);
@@ -185,6 +188,8 @@ class SceneGraph final : NonCopyable,
     // A later save of any kind reads the result of the write, so let the write end first.
     void saveToXML( const ResourcePath& sceneLocation, const ResourcePath& assetsFile, XML::SaveSnapshot& snapshotOut );
     void loadFromXML( const ResourcePath& assetsFile);
+    /// The node and everything below it as the scene's files would hold them. The scene must save the node
+    [[nodiscard]] static XML::SceneNode CaptureNode( const SceneGraphNode& node );
 
     ECSManager& GetECSManager() { return *_ecsManager; }
     const ECSManager& GetECSManager() const { return *_ecsManager; }
@@ -225,6 +230,8 @@ class SceneGraph final : NonCopyable,
     void onNodeUpdated(const SceneGraphNode& node);
     /// A shader finished compiling: probes, world AO and shadow maps may need to redraw the node. Nothing moved, so no collision or spatial work.
     void onNodeShaderReady(const SceneGraphNode& node);
+    /// An animated node shows another pose. Its bounds hold every pose, so only what draws its shape again has to know.
+    void onNodePosed(const SceneGraphNode& node);
     /// poseInterpolates: the change moves the rendered pose on every frame until the next simulation tick
     void onNodeSpatialChange(const SceneGraphNode& node, bool poseInterpolates = false);
 
@@ -320,6 +327,11 @@ class SceneGraphSGN
     static void onNodeShaderReady(Divide::SceneGraph* sceneGraph, const SceneGraphNode& node)
     {
         sceneGraph->onNodeShaderReady(node);
+    }
+
+    static void onNodePosed(Divide::SceneGraph* sceneGraph, const SceneGraphNode& node)
+    {
+        sceneGraph->onNodePosed(node);
     }
 
     static void onNodeSpatialChange(Divide::SceneGraph* sceneGraph, const SceneGraphNode& node, const bool poseInterpolates = false)

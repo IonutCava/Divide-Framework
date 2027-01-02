@@ -225,6 +225,8 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
         AddVariableF( descriptor, "grassPlacementLean", grassPlacement._leanDegrees );
         AddVariableF( descriptor, "grassPlacementDensity", grassPlacement._density );
         AddVariableF( descriptor, "vegetationPlacementSeed", to_F32( ReadVegetationPlacementSeed( vegetation, terrainDescriptorPath.string() ) ) );
+        descriptor._grassWind = ReadGrassWind( vegetation, terrainDescriptorPath.string() );
+        descriptor._treeWind = ReadTreeWind( vegetation, terrainDescriptorPath.string() );
         descriptor._hasVegetation = !!vegetation;
         if ( descriptor._hasVegetation &&
              ( !ParseGrassMaps( vegetation, descriptor._grassMaps, terrainDescriptorPath.string() ) ||
@@ -273,6 +275,7 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
         }
 
         const XML::Node alphaMaps = descTree.child( "alphaMaps" );
+        AddVariableF( descriptor, "parallaxSelfShadow", alphaMaps.attribute( "parallaxSelfShadow", false ) ? 1.f : 0.f );
         AddVariableF( descriptor, "heightBlend", alphaMaps.attribute( "heightBlend", false ) ? 1.f : 0.f );
         alphaMapDescriptor = ResourcePath{ alphaMaps.attribute( "file" ).value_or( "" ) };
         descriptor._layerLookup = alphaMaps.attribute( "layerLookup", false );

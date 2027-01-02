@@ -8,11 +8,15 @@
 #include "Geometry/Animations/Headers/GreyboxCharacter.h"
 #include "Geometry/Animations/Headers/JointBounds.h"
 #include "Geometry/Animations/Headers/PoseEvaluation.h"
+#include "Geometry/Animations/Headers/SkinBounds.h"
+#include "Geometry/Animations/Headers/SkinPaletteTable.h"
+#include "Graphs/Headers/SceneNodeFwd.h"
 #include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
 #include "UnitTests/Test-Engine/AnimationTestAccess.h"
 #include "Utility/Headers/XMLNode.h"
 
 #include <assimp/anim.h>
+#include <numbers>
 
 namespace Divide
 {
@@ -648,6 +652,404 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Dual-quaternion skinning blends rotations and translations like the shader", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+
+        const auto toPalette = []( const std::array<mat4<F32>, 2>& matrices )
+        {
+            std::array<DualQuaternion, 2> ret{};
+            for ( size_t i = 0u; i < ret.size(); ++i )
+            {
+                REQUIRE( Util::ToDualQuaternion( matrices[i], ret[i].a, ret[i].b ) );
+            }
+            return ret;
+        };
+
+        const float3 position{ 1.f, 0.f, 0.f };
+        const vec4<U8> indices{ to_U8( 0u ), to_U8( 1u ), U8_ZERO, U8_ZERO };
+        const vec4<U8> evenWeights{ to_U8( 128u ), to_U8( 127u ), U8_ZERO, U8_ZERO };
+        const vec4<U8> secondOnly{ U8_ZERO, to_U8( 255u ), U8_ZERO, U8_ZERO };
+
+        JointTransform turned{};
+        turned._rotation = quatf( 0.f, 0.f, std::sqrt( 0.5f ), std::sqrt( 0.5f ) );
+        const std::array<mat4<F32>, 2> turn{ MAT4_IDENTITY, ToMatrix( turned ) };
+        std::array<DualQuaternion, 2> palette = toPalette( turn );
+
+        // Half of a quarter turn stays on the circle, where a blended matrix would cut the corner
+        const float3 halfTurn = SkinPosition( position, indices, evenWeights, palette );
+        CHECK( halfTurn.length() == Catch::Approx( 1.f ).margin( 1e-3f ) );
+        CHECK( halfTurn.x == Catch::Approx( std::sqrt( 0.5f ) ).margin( 5e-3f ) );
+        CHECK( std::abs( halfTurn.y ) == Catch::Approx( std::sqrt( 0.5f ) ).margin( 5e-3f ) );
+        CHECK( SkinPosition( position, indices, secondOnly, palette ).compare( turn[1] * position, 1e-3f ) );
+        CHECK( DualQuaternionOvershoot( position, indices, secondOnly, turn, palette ) < 1e-3f );
+
+        // Both signs of a quaternion are the same rotation
+        palette[1].a = palette[1].a * -1.f;
+        palette[1].b = palette[1].b * -1.f;
+        CHECK( SkinPosition( position, indices, evenWeights, palette ).compare( halfTurn, 1e-3f ) );
+
+        JointTransform moved{};
+        moved._translation = { 2.f, 4.f, 6.f };
+        const std::array<mat4<F32>, 2> move{ MAT4_IDENTITY, ToMatrix( moved ) };
+        const float3 halfMove = SkinPosition( position, indices, evenWeights, toPalette( move ) );
+        CHECK( halfMove.x == Catch::Approx( 2.f ).margin( 2e-2f ) );
+        CHECK( halfMove.y == Catch::Approx( 2.f ).margin( 2e-2f ) );
+        CHECK( halfMove.z == Catch::Approx( 3.f ).margin( 2e-2f ) );
+    }
+
+    TEST_CASE( "Posed skin bounds hold every vertex in every baked frame", "[animation][bounds]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        const bool useDualQuaternions = GENERATE( false, true );
+        CAPTURE( useDualQuaternions );
+
+        Application app;
+        PlatformContext context{ app };
+
+        GreyboxCharacterDescriptor descriptor{};
+        descriptor._animateScale = true;
+        GreyboxCharacter character = BuildGreyboxCharacter( descriptor );
+
+        SceneAnimator animator{ useDualQuaternions };
+        Attorney::SceneAnimatorTestAccess::RegisterAnimations( animator, MOV( character._clips ) );
+        REQUIRE( animator.init( context, MOV( character._root ) ) );
+
+        const size_t vertexCount = character._positions.size();
+        F32 padding = 0.f;
+        SkinBoundsBuilder builder( animator.skeleton().inverseBind() );
+        for ( size_t v = 0u; v < vertexCount; ++v )
+        {
+            builder.add( character._positions[v], character._boneIndices[v], character._boneWeights[v] );
+            for ( size_t clip = 0u; useDualQuaternions && clip < animator.animations().size(); ++clip )
+            {
+                const AnimEvaluator& evaluator = animator.animationByIndex( to_U32( clip ) );
+                for ( U32 frame = 0u; frame < evaluator.frameCount(); ++frame )
+                {
+                    const BoneMatrices& matrices       = evaluator.transformMatrices( frame );
+                    const BoneQuaternions& quaternions = evaluator.transQuaternions()[frame];
+                    padding = std::max( padding, DualQuaternionOvershoot( character._positions[v],
+                                                                          character._boneIndices[v],
+                                                                          character._boneWeights[v],
+                                                                          { matrices.data(), matrices.size() },
+                                                                          { quaternions.data(), quaternions.size() } ) );
+                }
+            }
+        }
+
+        SkinBounds bounds;
+        builder.finish( padding, {}, bounds );
+        REQUIRE_FALSE( bounds.empty() );
+        CHECK( (padding > 0.f) == useDualQuaternions );
+
+        size_t escaped = 0u;
+        for ( size_t clip = 0u; clip < animator.animations().size(); ++clip )
+        {
+            const AnimEvaluator& evaluator = animator.animationByIndex( to_U32( clip ) );
+            for ( U32 frame = 0u; frame < evaluator.frameCount(); ++frame )
+            {
+                const BoneMatrices& matrices = evaluator.transformMatrices( frame );
+                const BoundingBox posed = PoseSkinBounds( bounds, { matrices.data(), matrices.size() } );
+                for ( size_t v = 0u; v < vertexCount; ++v )
+                {
+                    float3 skinned = SkinVertex( character, v, matrices );
+                    if ( useDualQuaternions )
+                    {
+                        const BoneQuaternions& quaternions = evaluator.transQuaternions()[frame];
+                        skinned = SkinPosition( character._positions[v],
+                                                character._boneIndices[v],
+                                                character._boneWeights[v],
+                                                { quaternions.data(), quaternions.size() } );
+                    }
+                    escaped += ContainsWithTolerance( posed, skinned ) ? 0u : 1u;
+                }
+            }
+        }
+        CHECK( escaped == 0u );
+    }
+
+    TEST_CASE( "Skin bounds keep vertices that no joint moves", "[animation][bounds]" )
+    {
+        platformInitRunListener::PlatformInit();
+
+        const std::array<mat4<F32>, 1> inverseBind{ MAT4_IDENTITY };
+        const vec4<U8> noInfluence{ U8_ZERO };
+        const vec4<U8> fullWeight{ to_U8( 255u ), U8_ZERO, U8_ZERO, U8_ZERO };
+
+        SkinBoundsBuilder builder( inverseBind );
+        builder.add( float3{ 5.f, 5.f, 5.f }, noInfluence, fullWeight );
+        builder.add( float3{ -3.f, 0.f, 0.f }, noInfluence, noInfluence );
+        SkinBounds bounds;
+        builder.finish( 0.f, {}, bounds );
+
+        const BoundingBox posed = PoseSkinBounds( bounds, inverseBind );
+        CHECK( posed._min == float3{ -3.f, 0.f, 0.f } );
+        CHECK( posed._max == float3{ 5.f, 5.f, 5.f } );
+    }
+
+    TEST_CASE( "Clip bounds include a rotation extremum before the middle of a sample interval", "[animation][bounds]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        aiAnimation animation;
+        animation.mName = aiString( "swing" );
+        animation.mTicksPerSecond = 60.0;
+        animation.mDuration = 2.0;
+        animation.mNumChannels = 1u;
+        animation.mChannels = new aiNodeAnim*[1];
+        auto* channel = new aiNodeAnim();
+        animation.mChannels[0] = channel;
+        channel->mNodeName = aiString( "joint" );
+        const aiVector3D axis{ 0.f, 0.f, 1.f };
+        const aiQuaternion from{ axis, -std::numbers::pi_v<F32> / 12.f };
+        const aiQuaternion to{ axis, std::numbers::pi_v<F32> / 4.f };
+        channel->mNumRotationKeys = 3u;
+        channel->mRotationKeys = new aiQuatKey[3]{ aiQuatKey( 0.0, from ), aiQuatKey( 1.0, to ), aiQuatKey( 2.0, from ) };
+
+        const Bone_uptr root = std::make_unique<Bone>( "joint", nullptr );
+        root->_boneID = 0u;
+        const U64 animatedNames[] = { _ID( "joint" ) };
+        Skeleton skeleton;
+        SkeletonBuildStats stats;
+        REQUIRE( BuildSkeleton( *root, animatedNames, skeleton, stats ) );
+        AnimationClip clip;
+        REQUIRE( BuildClip( skeleton, AnimEvaluator( &animation, 0u ), clip ) );
+        REQUIRE( clip.sampleCount() == 3u );
+
+        SkinBoundsBuilder builder( skeleton.inverseBind() );
+        builder.add( float3{ 1.f, 0.f, 0.f }, vec4<U8>{ U8_ZERO }, vec4<U8>{ to_U8( 255u ), U8_ZERO, U8_ZERO, U8_ZERO } );
+        SkinBounds bounds;
+        builder.finish( 0.f, {}, bounds );
+        // The joint swings from -15 to +45 degrees. The vertex reaches x = 1 as the joint passes zero.
+        const BoundingBox box = ClipSkinBounds( bounds, skeleton, clip );
+        CHECK( box._max.x >= 1.f - 1e-5f );
+    }
+
+    TEST_CASE( "Clip and blend bounds hold every pose that can be drawn", "[animation][bounds]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        GreyboxCharacterDescriptor descriptor{};
+        descriptor._animateScale = GENERATE( false, true );
+        CAPTURE( descriptor._animateScale );
+        const GreyboxCharacter character = BuildGreyboxCharacter( descriptor );
+        const Skeleton skeleton          = BuildGreyboxSkeleton( character );
+        vector<AnimationClip> clips( character._clips.size() );
+        REQUIRE( clips.size() == 2u );
+        for ( size_t i = 0u; i < clips.size(); ++i )
+        {
+            REQUIRE( BuildClip( skeleton, *character._clips[i], clips[i] ) );
+        }
+
+        SkinBoundsBuilder builder( skeleton.inverseBind() );
+        for ( size_t v = 0u; v < character._positions.size(); ++v )
+        {
+            builder.add( character._positions[v], character._boneIndices[v], character._boneWeights[v] );
+        }
+        SkinBounds bounds;
+        builder.finish( 0.f, {}, bounds );
+        const std::array<BoundingBox, 2> clipBounds{ ClipSkinBounds( bounds, skeleton, clips[0] ), ClipSkinBounds( bounds, skeleton, clips[1] ) };
+        const BoundingBox blendBounds = BlendSkinBounds( bounds, skeleton, { clips.data(), clips.size() } );
+        CHECK_FALSE( clipBounds[0] == clipBounds[1] );
+
+        PoseEvaluator evaluator;
+        const auto posed = [&]( const PoseLayer& layer )
+        {
+            evaluator.evaluate( skeleton, { &layer, 1u } );
+            return PoseSkinBounds( bounds, evaluator.palette() );
+        };
+        const auto holds = []( const BoundingBox& outer, const BoundingBox& inner )
+        {
+            return ContainsWithTolerance( outer, inner._min ) && ContainsWithTolerance( outer, inner._max );
+        };
+
+        // Steps that do not line up with the samples or their midpoints
+        constexpr D64 STEP = 0.0137;
+        bool clipsHold = true;
+        bool blendsHold = true;
+        F32 weight = 0.f;
+        for ( D64 time = 0.0; time < clips[0].duration(); time += STEP )
+        {
+            weight = std::fmod( weight + 0.37f, 1.f );
+            const PoseSource first{ ._clip = &clips[0], ._cursor = LocateTime( clips[0], time, true ), ._weight = 1.f };
+            const PoseSource second{ ._clip = &clips[1], ._cursor = LocateTime( clips[1], time * 1.7, true ), ._weight = 1.f };
+            clipsHold = clipsHold && holds( clipBounds[0], posed( { ._current = first } ) ) && holds( clipBounds[1], posed( { ._current = second } ) );
+
+            PoseLayer blend{ ._current = first, ._previous = second };
+            blend._current._weight  = weight;
+            blend._previous._weight = (1.f - weight) * 0.8f;
+            blendsHold = blendsHold && holds( blendBounds, posed( blend ) );
+        }
+        CHECK( clipsHold );
+        CHECK( blendsHold );
+        CHECK( holds( blendBounds, clipBounds[0] ) );
+        CHECK( holds( blendBounds, posed( {} ) ) );
+    }
+
+    TEST_CASE( "Instances of one submesh keep the bounds of their own clip", "[animation][bounds]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        Application app;
+        PlatformContext context{ app };
+
+        GreyboxCharacter character = BuildGreyboxCharacter( {} );
+        SceneAnimator animator{ false };
+        Attorney::SceneAnimatorTestAccess::RegisterAnimations( animator, MOV( character._clips ) );
+        REQUIRE( animator.init( context, MOV( character._root ) ) );
+        REQUIRE( animator.animations().size() == 2u );
+
+        SkinBoundsBuilder builder( animator.skeleton().inverseBind() );
+        for ( size_t v = 0u; v < character._positions.size(); ++v )
+        {
+            builder.add( character._positions[v], character._boneIndices[v], character._boneWeights[v] );
+        }
+        SkinBounds bounds;
+        builder.finish( 0.f, {}, bounds );
+
+        AnimationComponent first{ nullptr, context };
+        AnimationComponent second{ nullptr, context };
+        first.setAnimator( &animator );
+        second.setAnimator( &animator );
+        BoundingBox firstBounds, secondBounds;
+        CHECK_FALSE( first.takePoseBounds( firstBounds ) );
+
+        first.setSkinBounds( &bounds );
+        second.setSkinBounds( &bounds );
+        // Nothing has measured the clips yet
+        CHECK_FALSE( first.takePoseBounds( firstBounds ) );
+        for ( const AnimationClip& clip : animator.clips() )
+        {
+            bounds._clipBounds.push_back( ClipSkinBounds( bounds, animator.skeleton(), clip ) );
+        }
+
+        REQUIRE( second.playAnimation( 1u ) );
+        REQUIRE( first.takePoseBounds( firstBounds ) );
+        REQUIRE( second.takePoseBounds( secondBounds ) );
+        CHECK( firstBounds == bounds._clipBounds[0] );
+        CHECK( secondBounds == bounds._clipBounds[1] );
+
+        // One box covers the whole clip
+        first.resetTimers( 400.0 );
+        CHECK_FALSE( first.takePoseBounds( firstBounds ) );
+        first.resetPoseBounds();
+        CHECK( first.takePoseBounds( firstBounds ) );
+
+        REQUIRE( second.playAnimation( 0u ) );
+        REQUIRE( second.takePoseBounds( secondBounds ) );
+        CHECK( secondBounds == bounds._clipBounds[0] );
+    }
+
+    TEST_CASE( "Rays hit the volumes of the rendered pose and report joint and tag", "[animation][raycast]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        Application app;
+        PlatformContext context{ app };
+
+        GreyboxCharacter character = BuildGreyboxCharacter( {} );
+        SceneAnimator animator{ false };
+        Attorney::SceneAnimatorTestAccess::RegisterAnimations( animator, MOV( character._clips ) );
+        REQUIRE( animator.init( context, MOV( character._root ) ) );
+
+        const Skeleton& skeleton = animator.skeleton();
+        vector<U64> tags( skeleton.paletteSize() );
+        for ( size_t p = 0u; p < tags.size(); ++p )
+        {
+            tags[p] = p + 1u;
+        }
+
+        SkinBoundsBuilder builder( skeleton.inverseBind() );
+        for ( size_t v = 0u; v < character._positions.size(); ++v )
+        {
+            builder.add( character._positions[v], character._boneIndices[v], character._boneWeights[v] );
+        }
+        SkinBounds bounds;
+        builder.finish( 0.f, { tags.data(), tags.size() }, bounds );
+        REQUIRE( bounds.hasHitVolumes() );
+
+        AnimationComponent component{ nullptr, context };
+        component.setAnimator( &animator );
+        CHECK_FALSE( component.hasHitVolumes() );
+        component.setSkinBounds( &bounds );
+        REQUIRE( component.hasHitVolumes() );
+
+        // A scaled, turned and moved character: distances must still come back in world units
+        JointTransform placement{};
+        placement._rotation    = NormalizedRotation( quatf( 0.f, 0.6f, 0.f, 0.8f ) );
+        placement._translation = { 10.f, 1.f, -4.f };
+        placement._scale       = float3{ 0.01f };
+        const mat4<F32> world  = ToMatrix( placement );
+
+        const auto checkHits = [&]( const std::span<const mat4<F32>> palette )
+        {
+            for ( const SkinBounds::Entry& entry : bounds._entries )
+            {
+                // Start inside the volume, so that this joint is hit whatever overlaps it
+                const mat4<F32> toWorld = entry._bind * palette[entry._paletteIndex] * world;
+                Ray ray{};
+                ray._origin    = float4{ toWorld * entry._hitBox.getCenter(), 1.f };
+                ray._direction = float4{ 0.f, 1.f, 0.f, 0.f };
+
+                SGNRayResult hit{};
+                INFO( "palette " << entry._paletteIndex );
+                REQUIRE( component.intersectHitVolumes( GetIntersectionRay( ray ), world, { 0.f, 100.f }, hit ) );
+                CHECK( hit.inside );
+                CHECK( hit.dist == Catch::Approx( 0.f ).margin( 1e-4f ) );
+                REQUIRE( hit.hitTag != 0u );
+                CHECK( hit.joint == skeleton.paletteJoints()[hit.hitTag - 1u] );
+            }
+
+            const BoundingBox posed = PoseSkinBounds( bounds, palette );
+            const float3 top{ posed.getCenter().x, posed._max.y, posed.getCenter().z };
+
+            // The topmost volume, seen from two world units above the character
+            const JointIndex head = skeleton.findJoint( _ID( "head" ) );
+            size_t headEntry = 0u;
+            while ( skeleton.paletteJoints()[bounds._entries[headEntry]._paletteIndex] != head )
+            {
+                ++headEntry;
+            }
+            const SkinBounds::Entry& entry = bounds._entries[headEntry];
+            Ray down{};
+            down._origin    = float4{ (entry._bind * palette[entry._paletteIndex] * world) * entry._hitBox.getCenter(), 1.f };
+            down._origin.y  = (world * top).y + 2.f;
+            down._direction = float4{ 0.f, -1.f, 0.f, 0.f };
+            SGNRayResult hit{};
+            REQUIRE( component.intersectHitVolumes( GetIntersectionRay( down ), world, { 0.f, 100.f }, hit ) );
+            CHECK( hit.joint == head );
+            CHECK_FALSE( hit.inside );
+            CHECK( hit.dist >= 2.f - 1e-3f );
+            CHECK( hit.dist < (down._origin.y - (world * posed._min).y) );
+            CHECK_FALSE( component.intersectHitVolumes( GetIntersectionRay( down ), world, { 0.f, 1.f }, hit ) );
+
+            down._origin.x += 50.f;
+            CHECK_FALSE( component.intersectHitVolumes( GetIntersectionRay( down ), world, { 0.f, 100.f }, hit ) );
+        };
+
+        PoseEvaluator evaluator;
+        for ( const D64 seconds : { 0.0, 0.31 } )
+        {
+            CAPTURE( seconds );
+            component.resetTimers( seconds * 1000.0 );
+            const AnimationClip& clip = animator.clips()[0];
+            const PoseLayer layer{ ._current = { ._clip = &clip, ._cursor = LocateTime( clip, seconds, true ), ._weight = 1.f } };
+            evaluator.evaluate( skeleton, { &layer, 1u } );
+            checkHits( evaluator.palette() );
+        }
+
+        // The rays follow the held pose even though the playback clock is elsewhere.
+        component.holdAnimationAt( 0.f );
+        const BoneMatrices& held = animator.transformMatrices( 0u, component.renderedFrameIndex() );
+        checkHits( { held.data(), held.size() } );
+    }
+
     TEST_CASE( "Hit volume tags resolve through the bone table", "[animation]" )
     {
         platformInitRunListener::PlatformInit();
@@ -927,7 +1329,7 @@ namespace Divide
         CHECK( moved );
     }
 
-    TEST_CASE( "The bone buffer follows the selected clip, even while paused", "[animation]" )
+    TEST_CASE( "Skin palettes follow the selected clip, even while paused", "[animation]" )
     {
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
@@ -947,26 +1349,189 @@ namespace Divide
         component.setAnimator( &animator );
         component.playAnimations( false );
 
-        // The first clip is selected on load, so a draw before the first fixed tick still binds a bone buffer
-        CHECK( component.animationIndex() == 0u );
-        CHECK( component.getBoneBuffer() == animator.animationByIndex( 0u ).boneBuffer() );
+        const auto expected = [&animator]( const U32 clipIndex, const D64 seconds )
+        {
+            const AnimationClip& clip = animator.clips()[clipIndex];
+            const PoseLayer layer{ ._current = { ._clip = &clip, ._cursor = LocateTime( clip, seconds, true ), ._weight = 1.f } };
+            PoseEvaluator evaluator;
+            evaluator.evaluate( animator.skeleton(), { &layer, 1u } );
+            return vector<mat4<F32>>( evaluator.palette().data(), evaluator.palette().data() + evaluator.palette().size() );
+        };
+        SkinPaletteTable table;
+        const auto draws = [&component, &table]( const std::span<const mat4<F32>> palette )
+        {
+            const std::span<const float4> values = table.buildAll();
+            if ( component.skinPaletteOffset() + palette.size() * 4u > values.size() )
+            {
+                return false;
+            }
 
+            bool ret = true;
+            for ( size_t i = 0u; i < palette.size(); ++i )
+            {
+                mat4<F32> stored;
+                std::memcpy( &stored, values.data() + component.skinPaletteOffset() + i * 4u, sizeof( stored ) );
+                ret = ret && stored.compare( palette[i], MATRIX_TOLERANCE );
+            }
+            return ret;
+        };
+
+        // The first clip is selected on load, so a draw before the first fixed tick still has a pose
+        CHECK( component.animationIndex() == 0u );
+        CHECK( component.skinPaletteOffset() == SkinPaletteTable::INVALID_OFFSET );
+
+        table.beginFrame();
+        component.requestSkinPalette( table );
+        CHECK( draws( expected( 0u, 0.0 ) ) );
+        const PoseKey firstPose = component.pose();
+        CHECK( firstPose.valid() );
+        CHECK( component.previousPose() == firstPose );
+
+        // Motion vectors compare against the pose that was drawn, even if it belongs to another clip
         REQUIRE( component.playAnimation( 1u ) );
-        CHECK( component.getBoneBuffer() == animator.animationByIndex( 1u ).boneBuffer() );
-        CHECK( component.renderedFrameIndex() == 0u );
-        CHECK( component.skeletonLines().size() == animator.skeletonLines( 1u, 0u ).size() );
-        component.setAnimator( &animator );
-        CHECK( component.animationIndex() == 1u );
+        table.beginFrame();
+        component.requestSkinPalette( table );
+        CHECK( draws( expected( 1u, 0.0 ) ) );
+        const PoseKey secondPose = component.pose();
+        CHECK_FALSE( secondPose == firstPose );
+        CHECK( component.previousPose() == firstPose );
+        CHECK( table.findPrevious( firstPose ) == 0u );
+        constexpr U32 CURRENT_BASE  = 1000u;
+        constexpr U32 PREVIOUS_BASE = 5000u;
+        component.placeSkinPalettes( CURRENT_BASE, PREVIOUS_BASE );
+        CHECK( component.skinPaletteOffset() == CURRENT_BASE );
+        CHECK( component.previousSkinPaletteOffset() == PREVIOUS_BASE );
+
+        // The same pose twice in a row reads one palette
+        table.beginFrame();
+        component.requestSkinPalette( table );
+        component.placeSkinPalettes( CURRENT_BASE, PREVIOUS_BASE );
+        CHECK( component.previousSkinPaletteOffset() == component.skinPaletteOffset() );
+        CHECK( component.pose() == secondPose );
+        CHECK( component.previousPose() == secondPose );
+        CHECK( table.valueCount() == animator.skeleton().paletteSize() * 4u );
+
+        // The buffer lost the last frame
         REQUIRE( component.playAnimation( 0u ) );
-        CHECK( component.getBoneBuffer() == animator.animationByIndex( 0u ).boneBuffer() );
+        component.resetTimers( 110.0 );
+        table.beginFrame();
+        component.requestSkinPalette( table );
+        CHECK( draws( expected( 0u, 0.11 ) ) );
+        component.placeSkinPalettes( CURRENT_BASE, SkinPaletteTable::INVALID_OFFSET );
+        CHECK( component.previousSkinPaletteOffset() == CURRENT_BASE );
+
+        // The usual case: the clip plays on
+        const PoseKey earlierPose = component.pose();
+        component.resetTimers( 120.0 );
+        table.beginFrame();
+        component.requestSkinPalette( table );
+        CHECK( draws( expected( 0u, 0.12 ) ) );
+        CHECK_FALSE( component.pose() == earlierPose );
+        CHECK( component.previousPose() == earlierPose );
+        CHECK( table.findPrevious( earlierPose ) == 0u );
+
+        // The clock is still at 120 ms. Holding the first baked frame must not share its key with time zero.
+        const PoseKey runningPose = component.pose();
+        component.holdAnimationAt( 1.f / ANIMATION_TICKS_PER_SECOND );
+        REQUIRE( component.renderedFrameIndex() == 0u );
+        table.beginFrame();
+        component.requestSkinPalette( table );
+        const BoneMatrices& held = animator.transformMatrices( 0u, 0u );
+        REQUIRE( held.size() >= animator.skeleton().paletteSize() );
+        CHECK( draws( { held.data(), animator.skeleton().paletteSize() } ) );
+        CHECK_FALSE( component.pose() == firstPose );
+        CHECK_FALSE( component.pose() == runningPose );
+
+        component.playAnimations( true );
+        table.beginFrame();
+        component.requestSkinPalette( table );
+        CHECK( draws( expected( 0u, 0.12 ) ) );
+        CHECK( component.pose() == runningPose );
+
+        vector<Line> lines;
+        component.skeletonLines( lines );
+        CHECK( lines.size() + 1u == animator.skeleton().jointCount() );
+        component.setAnimator( &animator );
+        CHECK( component.animationIndex() == 0u );
 
         SceneAnimator empty{ false };
         AnimationComponent clipless{ nullptr, context };
         clipless.setAnimator( &empty );
         CHECK_FALSE( clipless.playAnimation( 0u ) );
-        CHECK( clipless.getBoneBuffer() == nullptr );
         CHECK( clipless.renderedFrameIndex() == 0u );
-        CHECK( clipless.skeletonLines().empty() );
+        clipless.skeletonLines( lines );
+        CHECK( lines.empty() );
+    }
+
+    TEST_CASE( "A skin palette table finds the poses of this frame and the last one", "[animation]" )
+    {
+        // Enough poses to grow the lookup more than once
+        constexpr U32 POSE_COUNT  = 1000u;
+        constexpr U64 SOURCE      = 7u;
+        constexpr U32 VALUE_COUNT = 4u;
+
+        const SceneAnimator animator{ false };
+        SkinPaletteTable table;
+        for ( U64 frame = 0u; frame < 3u; ++frame )
+        {
+            table.beginFrame();
+            CHECK( table.valueCount() == 0u );
+            CHECK( table.jobs().empty() );
+
+            // Half of the poses were there in the last frame
+            const U64 firstPose = frame * POSE_COUNT / 2u;
+            bool isFound     = true;
+            bool isKept      = true;
+            bool isForgotten = true;
+            for ( U32 i = 0u; i < POSE_COUNT; ++i )
+            {
+                const PoseKey pose{ ._source = SOURCE, ._pose = firstPose + i };
+                isForgotten = isForgotten && table.find( pose ) == SkinPaletteTable::INVALID_OFFSET;
+                const U32 offset = table.addBindPose( pose, animator );
+                isFound = isFound && offset == i * VALUE_COUNT;
+
+                const U32 expected = frame > 0u && i < POSE_COUNT / 2u ? (i + POSE_COUNT / 2u) * VALUE_COUNT : SkinPaletteTable::INVALID_OFFSET;
+                isKept = isKept && table.findPrevious( pose ) == expected;
+            }
+            for ( U32 i = 0u; i < POSE_COUNT; ++i )
+            {
+                isFound = isFound && table.find( { ._source = SOURCE, ._pose = firstPose + i } ) == i * VALUE_COUNT;
+            }
+            CHECK( isForgotten );
+            CHECK( isFound );
+            CHECK( isKept );
+            CHECK( table.find( { ._source = SOURCE + 1u, ._pose = firstPose } ) == SkinPaletteTable::INVALID_OFFSET );
+            CHECK( table.valueCount() == POSE_COUNT * VALUE_COUNT );
+            CHECK( table.jobs().size() == POSE_COUNT );
+        }
+    }
+
+    TEST_CASE( "Matrix and dual-quaternion palettes share one table", "[animation]" )
+    {
+        mat4<F32> matrix = MAT4_IDENTITY;
+        matrix.setTranslation( 2.f, 4.f, 6.f );
+        DualQuaternion rotation;
+        REQUIRE( Util::ToDualQuaternion( matrix, rotation.a, rotation.b ) );
+
+        const SceneAnimator matrices{ false };
+        const SceneAnimator quaternions{ true };
+        SkinPaletteTable table;
+        table.beginFrame();
+        const std::span<const mat4<F32>> palette{ &matrix, 1u };
+        CHECK( table.add( { ._source = 1u }, quaternions, palette ) == 0u );
+        CHECK( table.add( { ._source = 2u }, matrices, palette ) == 2u );
+        // The bind pose is what the identity transform produces in either format
+        CHECK( table.addBindPose( { ._source = 3u }, quaternions ) == 6u );
+        CHECK( table.addBindPose( { ._source = 4u }, matrices ) == 8u );
+
+        const std::span<const float4> values = table.buildAll();
+        REQUIRE( values.size() == 12u );
+        CHECK( values[0] == rotation.a._elements );
+        CHECK( values[1] == rotation.b._elements );
+        CHECK( std::memcmp( &values[2], &matrix, sizeof( matrix ) ) == 0 );
+        CHECK( std::abs( values[6].w ) == 1.f );
+        CHECK( values[7].xyz == VECTOR3_ZERO );
+        CHECK( std::memcmp( &values[8], &MAT4_IDENTITY, sizeof( matrix ) ) == 0 );
     }
 
     namespace
@@ -1344,6 +1909,11 @@ namespace Divide
                 U32 count = 0u;
                 Access::EmitEvents( halfway, [&count]( const ECS::CustomEvent& event )
                 {
+                    if ( event._type == ECS::CustomEvent::Type::AnimationUpdated )
+                    {
+                        return;
+                    }
+
                     if ( count == 0u )
                     {
                         CHECK( event._type == ECS::CustomEvent::Type::AnimationChanged );

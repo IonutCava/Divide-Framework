@@ -376,6 +376,26 @@ namespace Divide
         }
     }
 
+    void SceneGraph::onNodePosed( const SceneGraphNode& node )
+    {
+        if ( node.isDetached() ) [[unlikely]]
+        {
+            return;
+        }
+        invalidateWorldAO( node );
+        const BoundsComponent* const bounds = node.get<BoundsComponent>();
+        if ( bounds != nullptr && IsShadowCaster( node ) )
+        {
+            // The event drain reports either a spatial change or a pose change for this node.
+            _movedShadowCasters.add(
+            {
+                ._volume   = bounds->getBoundingSphere(),
+                ._sizeCull = ShadowSizeCull( node ),
+                ._isStatic = node.usageContext() == NodeUsageContext::NODE_STATIC
+            } );
+        }
+    }
+
     void SceneGraph::onNodeSpatialChange( const SceneGraphNode& node, const bool poseInterpolates )
     {
         if ( node.isDetached() ) [[unlikely]]
@@ -1280,6 +1300,12 @@ namespace Divide
 
     SceneGraphNode* SceneGraph::findNodeByGUID( const I64 guid ) const
     {
+        SceneGraphNode* node = findAuthoredNode( guid );
+        return node != nullptr && !node->simulationRemoved() ? node : nullptr;
+    }
+
+    SceneGraphNode* SceneGraph::findAuthoredNode( const I64 guid ) const
+    {
         if ( _root != nullptr && _root->getGUID() == guid )
         {
             return _root;
@@ -1287,7 +1313,7 @@ namespace Divide
 
         SharedLock<SharedMutex> r_lock( _nodesByTypeLock );
         const auto it = _nodesByGUID.find( guid );
-        return it != _nodesByGUID.end() && !it->second->simulationRemoved() ? it->second : nullptr;
+        return it != _nodesByGUID.end() ? it->second : nullptr;
     }
 
     SceneGraphNode* SceneGraph::findNode( const I64 guid ) const
@@ -1503,7 +1529,7 @@ namespace Divide
         /// 2: nodes a model generates carry generated="true", restore that node on load and are never created
         constexpr size_t g_sceneGraphVersion = 2;
 
-        void dumpSGNtoAssets( SceneGraphNode* node, const XML::Node& entry )
+        void dumpSGNtoAssets( const SceneGraphNode* node, const XML::Node& entry )
         {
             entry.setAttribute( "name", node->name().c_str() );
             entry.setAttribute( "type", Names::sceneNodeType[to_base( node->getNode().type() )] );
@@ -1523,7 +1549,35 @@ namespace Divide
                 }
             }
         }
+
+        /// The files are in the order in which SceneGraphNode::saveToXML adds them: a node, then its children
+        void AttachFiles( vector<XML::FileSnapshot>& files, size_t& nextFile, XML::SceneNode& entryInOut )
+        {
+            entryInOut.snapshot = std::make_shared<const XML::FileSnapshot>( MOV( files[nextFile++] ) );
+            for ( XML::SceneNode& child : entryInOut.children )
+            {
+                AttachFiles( files, nextFile, child );
+            }
+        }
     };
+
+    XML::SceneNode SceneGraph::CaptureNode( const SceneGraphNode& node )
+    {
+        DIVIDE_ASSERT( node.savedWithScene(), "SceneGraph::CaptureNode: the scene doesn't save this node" );
+
+        XML::Document hierarchy;
+        const XML::Node hierarchyNode = hierarchy.root().appendChild( "node" );
+        dumpSGNtoAssets( &node, hierarchyNode );
+        XML::SceneNode ret;
+        XML::ReadSceneNode( hierarchyNode, ret );
+
+        XML::SaveSnapshot snapshot;
+        node.saveToXML( {}, snapshot );
+        size_t fileCount = 0u;
+        AttachFiles( snapshot._files, fileCount, ret );
+        DIVIDE_ASSERT( fileCount == snapshot._files.size() );
+        return ret;
+    }
 
     void SceneGraph::saveToXML( const ResourcePath& sceneLocation, const ResourcePath& assetsFile, XML::SaveSnapshot& snapshotOut )
     {

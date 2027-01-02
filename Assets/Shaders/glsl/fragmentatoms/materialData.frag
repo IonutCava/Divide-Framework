@@ -5,6 +5,10 @@
 
 #include "decalMath.cmn"
 
+#if defined(MAIN_DISPLAY_PASS) && !defined(PRE_PASS) && !defined(OIT_PASS) && !defined(TRANSPARENCY_PASS) && !defined(ALPHA_TEST_PASS)
+#define USE_SCENE_NORMALS
+#endif
+
 #if defined(SHADING_MODE_PBR_MR) || defined(SHADING_MODE_PBR_SG)
 #define SHADING_MODE_PBR
 #endif //SHADING_MODE_PBR_MR || SHADING_MODE_PBR_SG
@@ -81,7 +85,7 @@ vec3 slotUV(in vec3 uv, in uint slot) {
 void prepareMeshParallax()
 {
     const vec2 heightUV = SLOT_UV( vec3( VAR._texCoord, 0.f ), TEXTURE_SLOT_HEIGHTMAP ).xy;
-    g_meshHitPixels = meshHitPixels( heightUV, VAR._vertexWV.xyz, dvd_ParallaxFactor( MATERIAL_IDX ) );
+    g_meshHitPixels = meshHitPixels( heightUV, VAR._vertexWV.xyz, VAR._normalWV, dvd_ParallaxFactor( MATERIAL_IDX ) );
 }
 #define SAMPLE_MATERIAL_SLOT sampleMeshSlot
 #else
@@ -335,7 +339,7 @@ PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, 
     // glTF occlusionTexture.strength: 1 + strength * (occlusion - 1)
     material._occlusion = mix(1.f, OMR.r, dvd_OcclusionStrength(matData));
 
-#if defined(MAIN_DISPLAY_PASS) && !defined(PRE_PASS) && !defined(OIT_PASS) && !defined(TRANSPARENCY_PASS) && !defined(ALPHA_TEST_PASS)
+#if defined( USE_SCENE_NORMALS )
     material._roughness = sampleTexSceneNormals().b;
 #else
 #if defined(SHADING_MODE_PBR_SG)
@@ -502,7 +506,7 @@ vec3 getNormalMap(in sampler2DArray tex, in vec3 uv, out float normalVariation) 
 
 vec3 getNormalWV(in NodeMaterialData data, in vec3 uv, out float normalVariation) {
     normalVariation = 0.f;
-#if defined(MAIN_DISPLAY_PASS) && !defined(PRE_PASS) && !defined(OIT_PASS) && !defined(TRANSPARENCY_PASS) && !defined(ALPHA_TEST_PASS)
+#if defined( USE_SCENE_NORMALS )
     return normalize(unpackNormal(sampleTexSceneNormals().rg));
 #else
     vec3 normalWV = VAR._normalWV;

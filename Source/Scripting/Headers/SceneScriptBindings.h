@@ -12,6 +12,7 @@ class Light;
 struct RectangleEmitter;
 class Script;
 class SceneGraph;
+class SceneSounds;
 class SceneGraphNode;
 class HeatHazeComponent;
 class TransformComponent;
@@ -19,6 +20,10 @@ class TransformComponent;
 /// Scene functions for scripts. Every node is addressed the same
 /// way, so moving a light and moving a box use the same calls:
 ///
+///   spawnDecal(name, position, yawPitchRoll, size, seconds, handle, variant) -> accepted for this fixed step
+///     Use a loaded definition, degrees, metres and a sheet cell. Handle -1 selects world coordinates,
+///     otherwise the pose is relative to the node. Zero seconds lasts until removal or eviction.
+///     Always false when decals are off, as in headless runs, so gameplay must not depend on the result.
 ///   findNode(name)                          -> handle, or -1 if no node has that name
 ///   getPosition(handle)                     -> vector, local space, including a
 ///                                              position set earlier in the same frame
@@ -61,6 +66,13 @@ class TransformComponent;
 ///   clearPlayerEffect(player, name)         name as in the calls above, such as "Noise"
 ///   clearPlayerEffects(player)
 ///   getLocaleString(key)                    -> localised text for key (engine + active project override), or nil if missing
+///   getCameraPosition()                     -> the first player camera's world position, zero while the script body runs
+///   preloadSound(name)                      loads assets/sounds/<name> for playSound and playSoundAt ahead of use
+///   playSound(name, volume)                 -> true if a one-shot without a position started; volume in [0, 1]
+///   playSoundAt(name, position, volume)     -> true if a one-shot at a world position started
+///   loopSound(name, volume)                 starts or updates a loop without a position
+///   loopSoundAt(name, position, volume)     starts or updates a loop at a world position
+///   stopLoop(name)                          stops and unloads it; set the volume to 0 to keep it ready
 ///
 /// Player effects replace the shared ones in one local player's view, counted from 0.
 /// Call them when a value changes; there is no need to repeat them. A value lasts until
@@ -76,6 +88,13 @@ class TransformComponent;
 /// emitters and calls during load or reload. Requests combine on the next nonzero
 /// simulation step. Particles beyond the available capacity are dropped.
 ///
+/// A name has one voice as a one-shot and one as a loop, so replaying a one-shot restarts it. One-shots
+/// return false while the script body runs. Loops requested there start on the scene's first tick. A hot
+/// reload keeps loops that the new body does not mention. Unknown files log one error and stay silent.
+/// A body that fails to reload has still started or stopped its loops. Non-finite volumes and positions are
+/// ignored. Positional sounds are heard from the first player's camera. A name can hold folders, but it cannot
+/// leave assets/sounds. Only the SDL_mixer backend plays these sounds.
+///
 /// Fades take positive finite seconds of simulation time. Inactive scenes, calls
 /// during a project transition and calls while the script body runs (at load or
 /// hot reload) return false. Invalid durations raise a Luau error.
@@ -87,16 +106,32 @@ class TransformComponent;
 ///   setAnimationReverse(handle, reverse)    bool
 ///   setAnimationTimeOffset(handle, seconds) added to the clip time, so that copies of one
 ///                                              character need not move in step
+///   crossfadeAnimation(handle, name, seconds) -> like playAnimation, but blends into the new clip
+///   playAnimationLayer(handle, layer, name, joint, seconds, looping)
+///                                           -> true if the clip now plays over the current one.
+///                                              Layers go from 1 to 3 and higher ones win. joint
+///                                              limits the layer to that joint and everything
+///                                              below it; "" covers the whole character. The layer
+///                                              fades in over the seconds, and a clip that does not
+///                                              loop fades out at its end. Until every layer ends,
+///                                              all submeshes follow the first one. false if the
+///                                              character lacks the clip or the joint
+///                                              A looping clip that already plays on the layer
+///                                              plays on, so this is safe to call in every tick
+///   stopAnimationLayer(handle, layer, seconds) fades the layer out
 ///
+/// Fades run on simulation time and hold while the character is paused. A zero fade switches at once.
 /// Animation calls act on the whole character that owns the node: its mesh root and every
-/// submesh under it, so parts such as a held prop stay in step. Speed and time offset must be
+/// submesh under it, so parts such as a held prop stay in step. Speeds, time offsets and fades must be
 /// finite, non-negative and in float range; for a live node anything else throws
-/// std::invalid_argument. Invalid handles do nothing, including for out-of-range numbers.
+/// std::invalid_argument, and so does a layer outside its range. Invalid handles do nothing,
+/// including for out-of-range numbers.
 ///
 /// Resolve handles once (for example when the script body runs) and reuse them
 /// every tick. findNode searches the scene graph. Animation controls walk the
-/// owning character without allocating on a tick and stop at nested meshes.
+/// owning character and stop at nested meshes. Starting a blend allocates.
 /// During load, animation writes take effect together if the entire body succeeds.
+/// Crossfades and layers run during simulation. In the script body they return false or do nothing.
 /// Destroyed nodes invalidate their handles. For invalid
 /// handles or missing components or materials, getters return zero and setters
 /// do nothing. Retain the initial values before animating them.
@@ -109,6 +144,10 @@ public:
     /// With no scene graph, findNode finds nothing and every handle is invalid. Player effects are those of the graph's
     /// scene unless `findPlayerEffects` is set.
     explicit SceneScriptBindings( SceneGraph* sceneGraph, FindPlayerEffects&& findPlayerEffects = {} );
+    ~SceneScriptBindings();
+
+    /// Call once per simulation tick of the active scene, before the script's own update
+    void onTick();
 
     /// The bindings must outlive the script they are registered with.
     bool registerWith( Script& script );
@@ -138,6 +177,9 @@ public:
     void setAnimationSpeed( I32 handle, D64 speed );
     void setAnimationReverse( I32 handle, bool reverse );
     void setAnimationTimeOffset( I32 handle, D64 seconds );
+    [[nodiscard]] bool crossfadeAnimation( I32 handle, std::string_view name, D64 seconds );
+    [[nodiscard]] bool playAnimationLayer( I32 handle, I32 layer, std::string_view name, std::string_view joint, D64 seconds, bool looping );
+    void stopAnimationLayer( I32 handle, I32 layer, D64 seconds );
     [[nodiscard]] F32 getHeatHazeStrength( I32 handle );
     void setHeatHazeStrength( I32 handle, F32 strength );
     void setHeatHazeEnabled( I32 handle, bool enabled );
@@ -156,6 +198,8 @@ private:
     [[nodiscard]] bool clearPlayerEffects( const Script& script, I32 player, std::string_view name );
     /// Unsets every value the script set, in every view
     void releasePlayerEffects();
+
+    [[nodiscard]] vec3<F32> getCameraPosition( const Script& script ) const;
 
     struct NodeEntry
     {
@@ -200,7 +244,9 @@ private:
     InitialWrites* _initialWrites{ nullptr };
     vector<NodeEntry> _nodes;
     FindPlayerEffects _findPlayerEffects;
+    std::unique_ptr<SceneSounds> _sounds; ///< Null without a scene graph
     SceneGraph* _sceneGraph{ nullptr };
+    bool _ticked{ false }; ///< The script body runs while the scene loads, before it has players or a camera
 };
 
 } //namespace Divide

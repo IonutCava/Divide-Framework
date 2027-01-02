@@ -178,6 +178,8 @@ struct Configuration final : XML::IXMLSerializable {
         U8 maxAnisotropicFilteringLevel = 16;
         U16 reflectionProbeResolution = 256; ///< Face size of probe and cube reflector captures, rounded up to a power of two
         U16 reflectionPlaneResolution = 1024; ///< Short side of planar targets. See GFXDevice::PlanarTargetResolution
+        /// The most video memory that vertices skinned ahead of the draws may use. Zero skins everything in the vertex shader.
+        U16 maxSkinnedVertexPoolMB = 128u;
         struct Reflection
         {
             // Viewer-relative distance caps (world units) for vegetation in planar reflection/refraction passes. 0 = use scene distance.
@@ -196,7 +198,8 @@ struct Configuration final : XML::IXMLSerializable {
         } decals = {};
         struct Parallax
         {
-            U8 quality = 0u; // Off, Low, High
+            U8   quality    = 0u; // Off, Low, High
+            bool selfShadow = false;
         } parallax = {};
         bool enableFog = true;
         F32 fogDensity = 0.008f;

@@ -339,6 +339,7 @@ set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
                            Editor/Headers/GizmoSelectionRefresh.h
                            Editor/Headers/NodeCatalogue.h
                            Editor/Headers/NodeCreator.h
+                           Editor/Headers/NodeNames.h
                            Editor/Headers/NodeRequestQueue.h
                            Editor/Headers/TerrainEditor.h
                            Editor/Headers/OutputLogQueue.h
@@ -376,6 +377,7 @@ set( EDITOR_SOURCE Editor/Editor.cpp
                    Editor/EditorCameraControl.cpp
                    Editor/NodeCatalogue.cpp
                    Editor/NodeCreator.cpp
+                   Editor/NodeNames.cpp
                    Editor/TerrainEditor.cpp
                    Editor/UndoManager.cpp
                    Editor/Utils.cpp
@@ -419,6 +421,7 @@ set( ENVIRONMENT_SOURCE_HEADERS Environment/Sky/Headers/CloudDrift.h
                                 Environment/Vegetation/Headers/VegetationDescriptor.h
                                 Environment/Vegetation/Headers/VegetationDescriptor.inl
                                 Environment/Vegetation/Headers/VegetationPlacement.h
+                                Environment/Vegetation/Headers/VegetationWind.h
                                 Environment/Water/Headers/Water.h
 )
 
@@ -444,6 +447,7 @@ set( GEOMETRY_SOURCE_HEADERS Geometry/Animations/Headers/AnimationClip.h
                              Geometry/Animations/Headers/AnimationEvaluator.h
                              Geometry/Animations/Headers/AnimationEvaluator.inl
                              Geometry/Animations/Headers/AnimationUtils.h
+                             Geometry/Animations/Headers/BlendedPose.h
                              Geometry/Animations/Headers/Bone.h
                              Geometry/Animations/Headers/GreyboxCharacter.h
                              Geometry/Animations/Headers/JointBounds.h
@@ -451,6 +455,9 @@ set( GEOMETRY_SOURCE_HEADERS Geometry/Animations/Headers/AnimationClip.h
                              Geometry/Animations/Headers/SceneAnimator.h
                              Geometry/Animations/Headers/SceneAnimator.inl
                              Geometry/Animations/Headers/Skeleton.h
+                             Geometry/Animations/Headers/SkinBounds.h
+                             Geometry/Animations/Headers/SkinPaletteTable.h
+                             Geometry/Animations/Headers/SkinnedVertexCache.h
                              Geometry/Importer/Headers/DVDConverter.h
                              Geometry/Importer/Headers/MeshImporter.h
                              Geometry/Material/Headers/Material.h
@@ -476,11 +483,15 @@ set( GEOMETRY_SOURCE Geometry/Animations/Bone.cpp
                      Geometry/Animations/AnimationClip.cpp
                      Geometry/Animations/AnimationEvaluator.cpp
                      Geometry/Animations/AnimationUtils.cpp
+                     Geometry/Animations/BlendedPose.cpp
                      Geometry/Animations/GreyboxCharacter.cpp
                      Geometry/Animations/JointBounds.cpp
                      Geometry/Animations/PoseEvaluation.cpp
                      Geometry/Animations/SceneAnimator.cpp
                      Geometry/Animations/Skeleton.cpp
+                     Geometry/Animations/SkinBounds.cpp
+                     Geometry/Animations/SkinPaletteTable.cpp
+                     Geometry/Animations/SkinnedVertexCache.cpp
                      Geometry/Importer/DVDConverter.cpp
                      Geometry/Importer/MeshImporter.cpp
                      Geometry/Material/Material.cpp
@@ -610,6 +621,7 @@ set( PHYSICS_SOURCE_HEADERS Physics/Headers/CollisionGeometry.h
                             Physics/Headers/PhysicsCharacter.h
                             Physics/Headers/PhysicsCharacterSettings.h
                             Physics/Headers/PhysicsCharacterState.h
+                            Physics/Headers/PhysicsRagdoll.h
                             Physics/Headers/PhysicsSceneSettings.h
                             Physics/Headers/PhysicsFluidSettings.h
                             Physics/Headers/PXDevice.h
@@ -619,6 +631,7 @@ set( PHYSICS_SOURCE Physics/PhysicsAPIWrapper.cpp
                     Physics/PhysicsAsset.cpp
                     Physics/PhysicsCharacter.cpp
                     Physics/PhysicsCharacterSettings.cpp
+                    Physics/PhysicsRagdoll.cpp
                     Physics/PhysicsSceneSettings.cpp
                     Physics/PhysicsFluidSettings.cpp
                     Physics/PXDevice.cpp
@@ -633,12 +646,14 @@ set ( PHYSICS_NONE_SOURCE_HEADERS Physics/None/Headers/None.h
 
 set ( JOLT_SOURCE Physics/Jolt/Jolt.cpp
                   Physics/Jolt/JoltFluidVolumes.cpp
+                  Physics/Jolt/JoltRagdoll.cpp
                   Physics/Jolt/JoltTestBodies.cpp
 )
 
 set ( JOLT_SOURCE_HEADERS Physics/Jolt/Headers/Jolt.h
                           Physics/Jolt/Headers/JoltFluidVolumes.h
                           Physics/Jolt/Headers/JoltLayers.h
+                          Physics/Jolt/Headers/JoltRagdoll.h
                           Physics/Jolt/Headers/JoltTestBodies.h
 )
 
@@ -923,6 +938,8 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/Camera/Headers/Frustum.h
                               Rendering/Headers/ClipRegion.h
                               Rendering/Headers/Renderer.h
+                              Rendering/Headers/SkinPalettePass.h
+                              Rendering/Headers/SkinnedVertexPool.h
                               Rendering/Lighting/Headers/CascadeGridAnchor.h
                               Rendering/Lighting/Headers/ClusteredLighting.h
                               Rendering/Decals/Headers/DecalDefinitionAsset.h
@@ -977,6 +994,8 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
 )
 
 set( RENDERING_SOURCE Rendering/Renderer.cpp
+                      Rendering/SkinPalettePass.cpp
+                      Rendering/SkinnedVertexPool.cpp
                       Rendering/Camera/Camera.cpp
                       Rendering/Camera/CameraAnimator.cpp
                       Rendering/Camera/CameraTrack.cpp
@@ -1035,6 +1054,7 @@ Scenes/TestNavigation/Headers/TestNavigationRoute.h
                            Scenes/Headers/ScenePool.h
                            Scenes/Headers/SceneShaderData.h
                            Scenes/Headers/SceneState.h
+                           Scenes/Headers/SceneWind.h
                            Scenes/Headers/SelectionPicking.h
                            Scenes/Headers/SelectionPickingCore.h
                            Scenes/Headers/SimulationBaseline.h
@@ -1068,12 +1088,14 @@ set ( SCRIPTING_SOURCE_HEADERS Scripting/Headers/GameScript.h
                                Scripting/Headers/Script.inl
                                Scripting/Headers/SceneScript.h
                                Scripting/Headers/SceneScriptBindings.h
+                               Scripting/Headers/SceneSounds.h
 )
 
 set( SCRIPTING_SOURCE Scripting/GameScript.cpp
                       Scripting/Script.cpp
                       Scripting/SceneScript.cpp
                       Scripting/SceneScriptBindings.cpp
+                      Scripting/SceneSounds.cpp
 )
 
 set ( UTILITY_SOURCE_HEADERS Utility/Headers/Colours.h
@@ -1120,6 +1142,8 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/AITeamTests.cpp
                         UnitTests/Test-Engine/AllocationTrackerTests.cpp
                         UnitTests/Test-Engine/AnimationTests.cpp
+                        UnitTests/Test-Engine/BlendedPoseTests.cpp
+                        UnitTests/Test-Engine/SkinnedVertexCacheTests.cpp
                         UnitTests/Test-Engine/SkeletalAnimationTests.cpp
                         UnitTests/Test-Engine/AudioTests.cpp
                         UnitTests/Test-Engine/BlockArrayTests.cpp
@@ -1190,6 +1214,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ParticleTests.cpp
                         UnitTests/Test-Engine/ParticleAuthoringTests.cpp
                         UnitTests/Test-Engine/PhysicsNonBlockingTests.cpp
+                        UnitTests/Test-Engine/PhysicsRagdollTests.cpp
                         UnitTests/Test-Engine/PhysicsTests.cpp
                         UnitTests/Test-Engine/PlanarTargetsTests.cpp
                         UnitTests/Test-Engine/SelectionPickingTests.cpp

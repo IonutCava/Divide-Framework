@@ -27,12 +27,15 @@ namespace GFX
 }
 
 struct CameraSnapshot;
+class SceneGraph;
 class Texture;
 
 FWD_DECLARE_MANAGED_CLASS( ShaderBuffer );
 
 namespace Decals
 {
+    class SpawnQueue;
+
     /// What the decal cull dispatch of one view needs
     struct ViewBinding
     {
@@ -49,6 +52,9 @@ namespace Decals
         }
         return { visibleList, visibleCount };
     }
+
+    /// Moves a placement from its owner's space to the world. False when the owner is gone; transparent while it is inactive.
+    [[nodiscard]] bool ResolveAttachment( const SceneGraph& graph, I64 owner, Placement& worldInOut );
 
     struct FrameMetrics
     {
@@ -67,6 +73,14 @@ public:
     ~DecalPool();
 
     [[nodiscard]] bool enabled() const noexcept { return _store != nullptr; }
+    /// One writer per stable requester index, joined before finishStep. Key zero belongs to the scene script.
+    /// With an owner the placement is local to that node. Unattached placements use world coordinates.
+    /// Always false when decals are off, so gameplay must not depend on the result.
+    [[nodiscard]] bool spawnDecal( U32 requester, const Decals::Placement& placement, I64 owner = -1 ) noexcept;
+    void beginStep( U32 gameTimeMS );
+    void finishStep( U32 gameTimeMS );
+    void resetTransients();
+
     /// Only valid when enabled()
     [[nodiscard]] Decals::DecalStore& store() noexcept { return *_store; }
     [[nodiscard]] const Decals::DecalStore& store() const noexcept { return *_store; }
@@ -142,6 +156,8 @@ private:
                                            TextureArrays& arraysOut ) const;
 
     std::unique_ptr<Decals::DecalStore> _store;
+    std::unique_ptr<Decals::SpawnQueue> _spawns;
+    bool _acceptSpawns{ false };
     ShaderBuffer_uptr _recordBuffer;
     /// Index-aligned with the store's definitions table
     vector<Decals::DefinitionAsset> _definitionAssets;

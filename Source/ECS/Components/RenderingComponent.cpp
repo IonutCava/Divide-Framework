@@ -990,7 +990,7 @@ namespace Divide
                         return false;
                     }
 
-                    pipelineDescriptor._stateBlock = material->getOrCreateRenderStateBlock( renderStagePass );
+                    pipelineDescriptor._stateBlock = material->pipelineRenderState( renderStagePass );
                     pipelineDescriptor._shaderProgramHandle = material->getProgramHandle( renderStagePass );
                     if ( pipelineDescriptor._shaderProgramHandle == INVALID_HANDLE<ShaderProgram> )
                     {
@@ -1114,12 +1114,6 @@ namespace Divide
 
             if ( _instanceShaderBuffer != nullptr )
             {
-                if ( !DIVIDE_ASSERT( !_parentSGN->HasComponents( ComponentType::ANIMATION ),
-                                     "Instance and animation buffers cannot share the PER_DRAW SSBO_0 slot" ) )
-                {
-                    return false;
-                }
-
                 DescriptorSet& set = pkg.descriptorSetCmd()._set;
                 DescriptorSetBinding* instanceBinding = nullptr;
                 for ( U8 i = 0u; i < set._bindingCount; ++i )
@@ -1564,7 +1558,7 @@ namespace Divide
         // Get the animation component of any submesh. They should be synced anyway.
         if ( _parentSGN->HasComponents( ComponentType::ANIMATION ) )
         {
-            _skeletonLinesDescriptor._lines = _parentSGN->get<AnimationComponent>()->skeletonLines();
+            _parentSGN->get<AnimationComponent>()->skeletonLines( _skeletonLinesDescriptor._lines );
             // The skeleton sits inside its own skinned mesh, so the overlay ignores depth
             _skeletonLinesDescriptor.noDepth = true;
             _skeletonLinesDescriptor.worldMatrix.set( _parentSGN->get<TransformComponent>()->getWorldMatrix() );

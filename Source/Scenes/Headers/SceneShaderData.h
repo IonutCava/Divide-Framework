@@ -62,20 +62,24 @@ class SceneShaderData
         FColour4 _sunColour = DefaultColours::WHITE;
         // x,y,z - direction, w - speed
         float4 _windDetails = VECTOR4_ZERO;
-        // x - elapsed game time (ms), y - elapsed app time (ms), z - material debug flag, w - parallax quality
+        // x - elapsed game time (ms), y - elapsed app time (ms), z - material debug flag, w - game time at the rendered frame (s)
         float4 _appData = {0.f, 0.f, to_F32(MaterialDebugFlag::COUNT), 0.f};
+        float4 _windGust = VECTOR4_ZERO; // See WindGustShaderData
+        float4 _windGustRange = VECTOR4_ZERO;
         FogDetails _fogDetails{};
         WaterBodyData _waterEntities[GLOBAL_WATER_BODIES_COUNT] = {};
         // x,y - how far the wind has carried the clouds, z - height of the clouds' underside, w - strength (0 = off)
         float4 _cloudShadow = VECTOR4_ZERO;
         // Material preview: rgb - light of the sun, w - 1: lit by the scene, 0: by the studio
         float4 _previewLight = VECTOR4_ZERO;
-        // x - intensity of the sun's light, 0 once it has set, y,z,w - unused
+        // x - intensity of the sun's light, 0 once it has set, y - parallax quality in bits 0-1, self-shadow enable in bit 2, z,w - unused
         float4 _sunDetails = VECTOR4_ZERO;
+        // x - exact game time (ms, wraps), y,z,w - unused
+        uint4 _gameClockMS{ 0u, 0u, 0u, 0u };
         // x - rain intensity
         float4 _weatherData = VECTOR4_ZERO;
         // Must match dvd_SceneData in sceneData.cmn
-        float4 _padding[12];
+        float4 _padding[9];
     };
     static_assert(sizeof(SceneShaderBufferData) % Config::Shaders::MAX_UNIFORM_BUFFER_OFFSET_ALIGNMENT == 0u,
                   "SceneShaderBufferData must be padded to the largest uniform buffer offset alignment");
@@ -84,11 +88,13 @@ class SceneShaderData
     explicit SceneShaderData(GFXDevice& context);
 
     void appData( const U32 elapsedGameTimeMS, const U32 elapsedAppTimeMS,
-                  const MaterialDebugFlag materialDebugFlag, const U8 parallaxQuality )
+                  const MaterialDebugFlag materialDebugFlag, const U8 parallaxQuality, const bool selfShadow )
     {
-        if (!COMPARE(_sceneBufferData._appData.x, to_F32(elapsedGameTimeMS)))
+        // Preserve the exact modulo clock alongside the floating-point animation time.
+        if ( _sceneBufferData._gameClockMS.x != elapsedGameTimeMS )
         {
-            _sceneBufferData._appData.x = to_F32(elapsedGameTimeMS);
+            _sceneBufferData._appData.x = to_F32( elapsedGameTimeMS );
+            _sceneBufferData._gameClockMS.x = elapsedGameTimeMS;
             _sceneDataDirty = true;
         }
         if (!COMPARE(_sceneBufferData._appData.y, to_F32(elapsedAppTimeMS)))
@@ -96,9 +102,10 @@ class SceneShaderData
             _sceneBufferData._appData.y = to_F32(elapsedAppTimeMS);
             _sceneDataDirty = true;
         }
-        if ( !COMPARE( _sceneBufferData._appData.w, to_F32( parallaxQuality ) ) )
+        const F32 flags = to_F32( parallaxQuality | ( selfShadow ? 4u : 0u ) );
+        if ( !COMPARE( _sceneBufferData._sunDetails.y, flags ) )
         {
-            _sceneBufferData._appData.w = to_F32( parallaxQuality );
+            _sceneBufferData._sunDetails.y = flags;
             _sceneDataDirty = true;
         }
         setMaterialDebugFlag( materialDebugFlag );
@@ -179,6 +186,27 @@ class SceneShaderData
             !COMPARE(_sceneBufferData._windDetails.w, speed))
         {
             _sceneBufferData._windDetails.set(directionX, directionY, directionZ, speed);
+            _sceneDataDirty = true;
+        }
+    }
+
+    void windGusts( const WindGustShaderData& gusts ) noexcept
+    {
+        if ( _sceneBufferData._windGust != gusts._gust || _sceneBufferData._windGustRange != gusts._range )
+        {
+            _sceneBufferData._windGust      = gusts._gust;
+            _sceneBufferData._windGustRange = gusts._range;
+            _sceneDataDirty = true;
+        }
+    }
+
+    /// Game time at the frame about to be rendered, in seconds into the render clock's period (RenderClockSeconds).
+    /// Set every frame, unlike appData.
+    void renderTime( const F32 seconds ) noexcept
+    {
+        if ( !COMPARE( _sceneBufferData._appData.w, seconds ) )
+        {
+            _sceneBufferData._appData.w = seconds;
             _sceneDataDirty = true;
         }
     }

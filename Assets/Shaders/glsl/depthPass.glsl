@@ -16,6 +16,7 @@ void main() {
 
 #else //ALPHA_TEST_DEPTH_PASS
 
+#define DECAL_RECEIVER
 #include "prePass.frag"
 #if defined(USE_ALPHA_DISCARD)
 #include "materialData.frag"
@@ -26,20 +27,14 @@ void main() {
     prepareMeshParallax();
 #endif
     const float normalDerivativesSq = vertexNormalDerivativesSq();
-    const mat2 pixelXZ = rainPixelXZ();
     const NodeMaterialData data = dvd_Materials[MATERIAL_IDX];
-#if defined( MESH_POM )
-    // Resolve all slot gradients before alpha discard removes neighbouring lanes.
-    writeGBuffer( data, normalDerivativesSq, pixelXZ );
-#endif
+    // Resolve material and decal gradients before alpha discard removes neighbouring lanes.
+    writeGBuffer( data, normalDerivativesSq );
 #if defined(USE_ALPHA_DISCARD)
     if (getAlpha(data, vec3(VAR._texCoord, 0)) < dvd_AlphaCutoff(data)) {
         discard;
     }
 #endif //USE_ALPHA_DISCARD
-#if !defined( MESH_POM )
-    writeGBuffer( data, normalDerivativesSq, pixelXZ );
-#endif
 }
 
 #endif //ALPHA_TEST_DEPTH_PASS

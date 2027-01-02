@@ -15,6 +15,9 @@
 #define NO_METALNESS_TEX
 #include "materialData.frag"
 #include "rain.frag"
+#if defined( MAIN_DISPLAY_PASS ) && defined( DECAL_RECEIVER )
+#include "decals.frag"
+#endif
 
 #if defined(MAIN_DISPLAY_PASS)
 layout(location = TARGET_VELOCITY) out vec2 _velocityOut;
@@ -31,20 +34,54 @@ void writeGBuffer(in vec3 normalWV, in float roughness) {
 #endif //MAIN_DISPLAY_PASS
 }
 
-void writeGBuffer(in NodeMaterialData data, in float normalDerivativesSq, in mat2 pixelXZ) {
+#if defined( MAIN_DISPLAY_PASS )
+// Blends the decals' normals over the surface and returns their roughness
+DecalChannel1 applyDecals( NodeMaterialData data, inout vec3 normalWV )
+{
+#if defined( HAS_DECALS )
+    const DecalResult decals = evaluateDecals( data,
+                                               VAR._vertexW.xyz,
+                                               normalWV,
+                                               dFdx( VAR._vertexW.xyz ),
+                                               dFdy( VAR._vertexW.xyz ) );
+    normalWV = decals._normalWV;
+    return decals._roughness;
+#else
+    return DecalChannel1Identity();
+#endif
+}
+
+void writeGBuffer( NodeMaterialData data, vec3 normalWV, float roughness )
+{
+    const DecalChannel1 decalRoughness = applyDecals( data, normalWV );
+    writeGBuffer( normalWV, Saturate( DecalApply1( decalRoughness, roughness ) ) );
+}
+#endif
+
+void writeGBuffer(in NodeMaterialData data, in float normalDerivativesSq) {
 #if defined(MAIN_DISPLAY_PASS)
     float normalVariation = 0.f;
     vec3 normalWV = getNormalWV(data, vec3(VAR._texCoord, 0), normalVariation);
     float roughness = getUnfilteredRoughness(data, VAR._texCoord, normalVariation);
-    applyRainGBuffer(data, normalWV, roughness, pixelXZ);
-    roughness = applySpecularAA(roughness, normalDerivativesSq);
+    const DecalChannel1 decalRoughness = applyDecals( data, normalWV );
+    if ( RAIN_ENABLED() )
+    {
+        // Decals get wet too
+        roughness = Saturate( DecalApply1( decalRoughness, roughness ) );
+        applyRainGBuffer( data, normalWV, roughness, rainPixelXZ() );
+        roughness = applySpecularAA( roughness, normalDerivativesSq );
+    }
+    else
+    {
+        roughness = Saturate( DecalApply1( decalRoughness, applySpecularAA( roughness, normalDerivativesSq ) ) );
+    }
 
-    writeGBuffer(normalWV, roughness);
+    writeGBuffer( normalWV, roughness );
 #endif //MAIN_DISPLAY_PASS
 }
 
 void writeGBuffer(in NodeMaterialData data) {
-    writeGBuffer(data, vertexNormalDerivativesSq(), rainPixelXZ());
+    writeGBuffer(data, vertexNormalDerivativesSq());
 }
 
 #endif //_PRE_PASS_FRAG_

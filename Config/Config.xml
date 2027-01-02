@@ -113,8 +113,9 @@
 	</terrain>
 	<rendering>
 		<parallax>
-			<!-- Display mesh and terrain relief. 0 off, 1 low, 2 high. -->
+			<!-- Display mesh, terrain and decal relief. 0 off, 1 low, 2 high. -->
 			<quality>0</quality>
+			<selfShadow>false</selfShadow>
 		</parallax>
 		<MSAASamples>4</MSAASamples>
 		<maxAnisotropicFilteringLevel>16</maxAnisotropicFilteringLevel>
@@ -131,6 +132,8 @@
 			<grassVisibilityDistance>30</grassVisibilityDistance>
 		</reflection>
 		<numLightsPerCluster>100</numLightsPerCluster>
+		<!-- Characters are skinned once per pose in a compute pass, in video memory that grows with demand up to this many megabytes. Whatever does not fit is skinned in the vertex shader. 0 = off -->
+		<maxSkinnedVertexPoolMB>128</maxSkinnedVertexPoolMB>
 		<!-- Clustered decals. decalsPerCluster is clamped to 1..32 and visibleCap to 1..1024. -->
 		<decals>
 			<enabled>true</enabled>

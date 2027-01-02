@@ -1041,9 +1041,9 @@ namespace Divide
         Scene* activeScene = activeProject()->getActiveScene();
         DIVIDE_ASSERT( activeScene->getState() == ResourceState::RES_LOADED );
         _elapsedGameTime += deltaGameTimeUS;
-        _elapsedGameTimeMS = Time::MicrosecondsToMilliseconds<U32>( _elapsedGameTime );
+        _elapsedGameTimeMS = to_U32( ( _elapsedGameTime / 1000u ) & U32_MAX );
         _elapsedAppTime += deltaAppTimeUS;
-        _elapsedAppTimeMS = Time::MicrosecondsToMilliseconds<U32>( _elapsedAppTime );
+        _elapsedAppTimeMS = to_U32( ( _elapsedAppTime / 1000u ) & U32_MAX );
 
         const Scene::DayNightData& dayNightData = activeScene->dayNightData();
 
@@ -1062,10 +1062,12 @@ namespace Divide
 
         sceneData->sunDetails( activeScene->getSunDirection(), sunColour, altitudeShare, sunAzimuth);
         sceneData->sunIntensity( activeScene->sunIntensity() );
+        const auto& parallax = parent().platformContext().config().rendering.parallax;
         sceneData->appData( _elapsedGameTimeMS,
                             _elapsedAppTimeMS,
                             gfx.materialDebugFlag(),
-                            parent().platformContext().config().rendering.parallax.quality );
+                            parallax.quality,
+                            parallax.selfShadow );
 
         const SceneRenderState& renderState = activeScene->state()->renderState();
         FogDetails fog = renderState.fogDetails();
@@ -1083,11 +1085,12 @@ namespace Divide
         sceneData->windDetails( activeSceneState->windDirX(),
                                0.0f,
                                activeSceneState->windDirZ(),
-                               activeSceneState->windSpeed() );
+                               ValidWindSpeed( activeSceneState->windSpeed() ) );
+        sceneData->windGusts( PackWindGusts( activeSceneState->windGusts() ) );
 
         Attorney::GFXDeviceProjectManager::shadowingSettings( _parent.platformContext().gfx(), activeSceneState->lightBleedBias(), activeSceneState->minShadowVariance() );
 
-        activeScene->updateSceneState( deltaGameTimeUS );
+        activeScene->updateSceneState( deltaGameTimeUS, _elapsedGameTimeMS );
 
         // After the update, which moves the clouds and the light
         sceneData->cloudShadow( dayNightData._skyInstance != nullptr ? dayNightData._skyInstance->cloudShadowDetails( dayNightData._sunLight ) : float4{ VECTOR4_ZERO } );
@@ -1116,6 +1119,12 @@ namespace Divide
         {
             _parent.platformContext().gfx().getRenderer().postFX().isDayTime( dayNightData._skyInstance->isDay() );
         }
+    }
+
+    void ProjectManager::updateRenderTime( const D64 interpolation, const U64 tickDurationUS, const bool gameTimeFrozen )
+    {
+        const U64 renderTimeUS = RenderGameTimeUS( _elapsedGameTime, tickDurationUS, interpolation, gameTimeFrozen );
+        parent().platformContext().gfx().sceneData()->renderTime( RenderClockSeconds( renderTimeUS ) );
     }
 
     void ProjectManager::updateCameraAnimations( const U64 deltaSimTimeUS, const U64 deltaAppTimeUS, const bool simulationPaused )

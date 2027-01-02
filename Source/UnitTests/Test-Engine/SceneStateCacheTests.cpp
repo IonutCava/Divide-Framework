@@ -22,6 +22,7 @@
 #include "Editor/Headers/UndoManager.h"
 #include "Environment/Sky/Headers/Sky.h"
 #include "Geometry/Animations/Headers/GreyboxCharacter.h"
+#include "Geometry/Animations/Headers/SkinBounds.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Geometry/Shapes/Headers/Mesh.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
@@ -45,6 +46,7 @@
 #include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
 #include "UnitTests/Test-Engine/LightPoolTestAccess.h"
+#include "UnitTests/Test-Engine/SceneGraphTestAccess.h"
 #include "UnitTests/Test-Engine/TransformTestHelpers.h"
 #include "Utility/Headers/XMLNode.h"
 
@@ -108,6 +110,22 @@ namespace Divide
             [[nodiscard]] static bool CamerasLinked( const Editor& editor )
             {
                 return editor._cameraLinkEnabled;
+            }
+
+            /// Opening the editor needs a renderer
+            static void SetRunning( Editor& editorInOut, const bool running )
+            {
+                editorInOut.running( running );
+            }
+
+            [[nodiscard]] static NodeCreator& GetNodeCreator( Editor& editorInOut )
+            {
+                return *editorInOut._nodeCreator;
+            }
+
+            [[nodiscard]] static size_t UndoStackSize( const Editor& editor )
+            {
+                return editor._undoManager->UndoStackSize();
             }
         };
     }
@@ -309,6 +327,33 @@ namespace Divide
             }
         };
 
+        /// The editor only changes the nodes of a loaded scene
+        class EditedScene final : public Scene
+        {
+          public:
+            EditedScene( PlatformContext& context, Project& project )
+                : Scene( context, project, SceneEntry{ ._name = "SceneStateCacheTest" } )
+            {
+                setState( ResourceState::RES_LOADED );
+                sceneGraph()->load();
+            }
+
+            ~EditedScene() override
+            {
+                sceneGraph()->unload();
+            }
+
+            [[nodiscard]] SceneGraphNode& addNode( const char* name, const bool saved )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = name;
+                descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM );
+                descriptor._serialize     = saved;
+                return *sceneGraph()->getRoot()->addChildNode( descriptor );
+            }
+        };
+
         /// Runs body( context, project ) with everything a scene without content needs
         template<typename Body>
         void WithProject( Body&& body )
@@ -388,7 +433,7 @@ namespace Divide
             SceneGraphNodeDescriptor child{};
             child._name           = name;
             child._nodeHandle     = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
-            child._componentMask  = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::ANIMATION );
+            child._componentMask  = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::ANIMATION ) | to_base( ComponentType::BOUNDS );
             child._persistOnReset = true;
             SceneGraphNode* const added = nodeInOut.addChildNode( child );
             REQUIRE( added != nullptr );
@@ -1843,6 +1888,82 @@ namespace Divide
         } );
     }
 
+    TEST_CASE( "A removal that had to wait takes no more than the user agreed to lose", "[scene_graph][editor][undo]" )
+    {
+        if constexpr ( !Config::Build::ENABLE_EDITOR )
+        {
+            SKIP( "Requires an editor build" );
+        }
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            context.networking()._client = std::make_unique<Networking::Client>();
+            EditedScene scene{ context, project };
+            Attorney::ProjectManagerTestAccess::SetActiveScene( *context.kernel().projectManager(), scene );
+            SceneGraphNode& box    = scene.addNode( "Box", true );
+            SceneGraphNode& player = scene.addNode( "Player", false );
+            SceneGraphNode& guest  = scene.addNode( "Guest", false );
+            const I64 boxGUID = box.getGUID();
+
+            Editor& editor = context.editor();
+            EditorTestAccess::SetRunning( editor, true );
+            SCOPE_EXIT
+            {
+                EditorTestAccess::SetRunning( editor, false );
+            };
+            NodeCreator& nodeCreator = EditorTestAccess::GetNodeCreator( editor );
+            NodeCreator::Removal removal = nodeCreator.checkRemoval( std::array{ boxGUID } );
+            REQUIRE( removal._blockedReason == nullptr );
+
+            bool leaves = true;
+            DELEGATE<void> changeScene = []() {};
+            SECTION( "Nothing changed" )
+            {
+            }
+
+            SECTION( "A node that isn't saved moved below it" )
+            {
+                changeScene = [&]() { player.setParent( &box ); };
+                leaves = false;
+            }
+
+            SECTION( "It moved below a node that isn't saved" )
+            {
+                changeScene = [&]() { box.setParent( &player ); };
+                leaves = false;
+            }
+
+            SECTION( "The selection was locked" )
+            {
+                changeScene = [&]() { box.setFlag( SceneGraphNode::Flags::SELECTION_LOCKED ); };
+                leaves = false;
+            }
+
+            SECTION( "The user agreed to lose a node below it" )
+            {
+                player.setParent( &box );
+                removal._lostGUIDs.push_back( player.getGUID() );
+
+                SECTION( "Nothing changed since" )
+                {
+                }
+
+                SECTION( "Another one followed" )
+                {
+                    changeScene = [&]() { guest.setParent( &player ); };
+                    leaves = false;
+                }
+            }
+
+            nodeCreator.remove( removal );
+            changeScene();
+            nodeCreator.processRequests();
+            CHECK_FALSE( nodeCreator.busy() );
+            REQUIRE( Attorney::SceneGraphTestAccess::FrameEnded( *scene.sceneGraph() ) );
+            CHECK( ( scene.sceneGraph()->findNodeByGUID( boxGUID ) == nullptr ) == leaves );
+            CHECK( EditorTestAccess::UndoStackSize( editor ) == ( leaves ? 1u : 0u ) );
+        } );
+    }
+
     TEST_CASE( "A scene takes its state from the backup when the last save cannot be used", "[scene_graph][scene_save]" )
     {
         WithProject( []( PlatformContext& context, Project& project )
@@ -2679,6 +2800,55 @@ namespace Divide
         } );
     }
 
+    TEST_CASE( "Animation layers and fades start in callbacks and end on Stop", "[scripting][animation][simulation_reset][blend]" )
+    {
+        WithAnimatedCharacter( []( PlaybackScene& scene, AnimationComponent*, AnimationComponent* part, AnimationComponent* other )
+        {
+            using Access = Attorney::AnimationSystemTestAccess;
+            scene.beginSimulation();
+            SceneScriptBindings bindings( scene.sceneGraph().get() );
+            Script script( R"(
+                local actor = findNode("Actor")
+                assert(not crossfadeAnimation(actor, "greybox_clip_1", 0.25))
+                assert(not playAnimationLayer(actor, 1, "greybox_clip_1", "head", 0.25, true))
+                function animate()
+                    assert(not pcall(crossfadeAnimation, actor, "greybox_clip_1", -1e-100))
+                    assert(not pcall(playAnimationLayer, actor, 0, "greybox_clip_1", "", 0, true))
+                    assert(not pcall(stopAnimationLayer, actor, 1, math.huge))
+                    assert(crossfadeAnimation(actor, "greybox_clip_1", 0.25))
+                    assert(playAnimationLayer(actor, 1, "greybox_clip_0", "head", 0, true))
+                end
+            )" );
+            REQUIRE( bindings.registerWith( script ) );
+            REQUIRE( bindings.evaluateBody( script ) );
+            const U64 clipSource = part->animator()->poseSourceID();
+            CHECK( part->animationIndex() == 0u );
+            CHECK( Access::RenderedPose( *part )._source == clipSource );
+            REQUIRE( script.call( script.findFunction( "animate" ) ) );
+            REQUIRE( part->animationIndex() == 1u );
+            const Animation::PoseKey blend = Access::RenderedPose( *part );
+            REQUIRE( blend._source != clipSource );
+            REQUIRE( Access::RenderedPose( *other ) == blend );
+
+            // A hold selects the clip for that part alone.
+            const bool holdPart = GENERATE( false, true );
+            CAPTURE( holdPart );
+            if ( holdPart )
+            {
+                part->holdAnimationAt( 0.f );
+                CHECK( Access::RenderedPose( *part )._source == clipSource );
+                CHECK( Access::RenderedPose( *other ) == blend );
+            }
+
+            scene.stop();
+            for ( const AnimationComponent* component : { part, other } )
+            {
+                CHECK( component->animationIndex() == 0u );
+                CHECK( Access::RenderedPose( *component )._source == clipSource );
+            }
+        } );
+    }
+
     TEST_CASE( "Character controls commit together after a scene script loads", "[scripting][animation][simulation_reset]" )
     {
         WithAnimatedCharacter( []( PlaybackScene& scene, AnimationComponent* root, AnimationComponent* part, AnimationComponent* other )
@@ -2711,6 +2881,32 @@ namespace Divide
                 CHECK( part->animationIndex() == 0u );
                 CHECK( other->animationIndex() == 0u );
             };
+
+            SECTION( "Stop restores the first clip's bounds before another animation tick" )
+            {
+                Animation::SkinBounds skin;
+                skin._entries.emplace_back();
+                skin._clipBounds = { CasterBounds( 4.f ), CasterBounds( 1.f ) };
+                part->setSkinBounds( &skin );
+                SCOPE_EXIT
+                {
+                    part->setSkinBounds( nullptr );
+                };
+
+                const BoundsComponent* const bounds = part->parentSGN()->get<BoundsComponent>();
+                REQUIRE( bounds != nullptr );
+                AnimationSystem* const animation = ecs.ecsEngine().GetSystemManager()->GetSystem<AnimationSystem>();
+                REQUIRE( animation != nullptr );
+                animation->PreUpdate( 16.f );
+                REQUIRE( part->playAnimation( 1u ) );
+                animation->Update( 16.f );
+                ecs.resolveTransformsNow();
+                REQUIRE( bounds->getBoundingBox() == skin._clipBounds[1] );
+
+                scene.stop();
+                CHECK( part->animationIndex() == 0u );
+                CHECK( bounds->getBoundingBox() == skin._clipBounds[0] );
+            }
 
             SECTION( "The first tick respects the saved overrides of each part" )
             {
