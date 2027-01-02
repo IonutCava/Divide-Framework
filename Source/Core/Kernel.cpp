@@ -902,6 +902,7 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
 
     // A single step drains the accumulator, so alpha would show the pre-step pose.
     GFXDevice::FrameInterpolationFactor( editorStepPresent || fixedCaptureStep ? 1.f : _timingData.alpha() );
+    _projectManager->updateRenderTime( GFXDevice::FrameInterpolationFactor(), FIXED_UPDATE_RATE_US, _timingData.freezeGameTime() );
 
     _platformContext.gui().update( evt._time._game._deltaTimeUS );
 

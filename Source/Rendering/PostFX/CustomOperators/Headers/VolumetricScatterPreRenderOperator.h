@@ -37,16 +37,27 @@ class VolumetricScatterPreRenderOperator final : public PreRenderOperator {
     [[nodiscard]] bool ready() const noexcept override;
 
    private:
+    struct ViewState
+    {
+        RenderTargetHandle _target{};
+        VolumetricScattering::ViewHistory _history{};
+    };
+
+    [[nodiscard]] RenderTargetHandle allocateTarget( const char* name );
     void resizeTargets();
+    void resetHistory() noexcept;
     /// Registers (or re-registers after a resize) the raw march target in the GFXDevice debug view grid.
     void refreshDebugView();
     /// The medium: the active scene's fog (x = falloff, y = scatter), or zero with fog disabled or no scene.
     [[nodiscard]] float2 sceneFog() const;
 
    private:
-    std::array<RenderTargetHandle, 2> _history{};
+    /// Indexed by view. Views after the first one get their target when they need it.
+    std::array<ViewState, Config::MAX_LOCAL_PLAYER_COUNT> _views{};
     std::shared_ptr<DebugView> _marchDebugView;
     RenderTargetHandle _march{};
+    /// Shared by the views: each resolves into it and then swaps it with its own target
+    RenderTargetHandle _resolve{};
     SamplerDescriptor _linearSampler{};
     SamplerDescriptor _nearestSampler{};
 
@@ -60,13 +71,9 @@ class VolumetricScatterPreRenderOperator final : public PreRenderOperator {
     Pipeline* _marchPipeline{ nullptr };
     Pipeline* _temporalPipeline{ nullptr };
     Pipeline* _compositePipeline{ nullptr };
-    U64 _lastExecutedFrame{ 0u };
 
     VolumetricScattering::Settings _settings{};
     vec2<U16> _fullResolution{ 1u, 1u };
-    PlayerIndex _historyPlayer{ 0u };
-    U8 _historyIndex{ 0u };
-    bool _historyValid{ false };
 };
 
 }  // namespace Divide
