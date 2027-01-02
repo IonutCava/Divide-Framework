@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>false</static>
+<TRANSFORM>
+    <Transform>
+        <position x="4" y="6.5" z="-3" />
+        <orientation x="0" y="0" z="0" />
+        <scale x="1" y="1" z="1" />
+    </Transform>
+</TRANSFORM>
+<particles version="1">
+    <capacity>2048</capacity>
+    <enabled>true</enabled>
+    <seed>43</seed>
+    <rate>900</rate>
+    <shape>0</shape>
+    <halfExtent x="3" y="0" z="1.5" />
+    <spawnSpacing x="0.5" y="0" z="0" />
+    <velocityMode>0</velocityMode>
+    <velocityMin x="0.8" y="-5" z="0" />
+    <velocityMax x="1.2" y="-4" z="0" />
+    <lifetime x="0.95" y="1.1" />
+    <size x="0.02" y="0.03" />
+    <colourStart r="0.5" g="0.6" b="0.8" a="0.6" />
+    <colourEnd r="0.5" g="0.6" b="0.8" a="0.4" />
+    <gravityScale>0.3</gravityScale>
+    <velocityShutter>0.04</velocityShutter>
+    <nearFade x="0.5" y="2" />
+    <skyMask>true</skyMask>
+    <localLightGain>1</localLightGain>
+</particles>

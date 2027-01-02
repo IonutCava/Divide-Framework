@@ -497,19 +497,19 @@ namespace Divide
 
     bool SceneInput::addKeyMapping( const Input::KeyCode key, const PressReleaseActions::Entry& keyCbks )
     {
+        flushCache();
         return _keyMap[key].add( keyCbks );
     }
 
     bool SceneInput::removeKeyMapping( const Input::KeyCode key )
     {
-        const KeyMap::iterator it = _keyMap.find( key );
-        if ( it != std::end( _keyMap ) )
+        if ( _keyMap.erase( key ) == 0u )
         {
-            _keyMap.erase( it );
             return false;
         }
 
-        return false;
+        flushCache();
+        return true;
     }
 
     const PressReleaseActionCbks* SceneInput::getKeyMapping( const Input::KeyCode key )
@@ -530,19 +530,19 @@ namespace Divide
 
     bool SceneInput::addMouseMapping( const Input::MouseButton button, const PressReleaseActions::Entry& btnCbks )
     {
+        flushCache();
         return _mouseMap[button].add( btnCbks );
     }
 
     bool SceneInput::removeMouseMapping( const Input::MouseButton button )
     {
-        const MouseMap::iterator it = _mouseMap.find( button );
-        if ( it != std::end( _mouseMap ) )
+        if ( _mouseMap.erase( button ) == 0u )
         {
-            _mouseMap.erase( it );
             return false;
         }
 
-        return false;
+        flushCache();
+        return true;
     }
 
     const PressReleaseActionCbks* SceneInput::getMouseMapping( const Input::MouseButton button )
@@ -568,26 +568,25 @@ namespace Divide
             ._element = elementType
         };
 
+        flushCache();
         return _joystickMap[to_base( device )][key].add( btnCbks );
     }
 
     bool SceneInput::removeJoystickMapping( const Input::Joystick device, const Input::JoystickElementType elementType, const U32 id )
     {
-        JoystickMapEntry& entry = _joystickMap[to_base( device )];
-
-        const JoystickMapEntry::iterator it = entry.find(
-            {
+        const JoystickMapKey key{
             ._id = id,
             ._element = elementType
-            }
-        );
-        if ( it != std::end( entry ) )
+        };
+
+        const JoystickMap::iterator itDevice = _joystickMap.find( to_base( device ) );
+        if ( itDevice == std::end( _joystickMap ) || itDevice->second.erase( key ) == 0u )
         {
-            entry.erase( it );
             return false;
         }
 
-        return false;
+        flushCache();
+        return true;
     }
 
     const PressReleaseActionCbks* SceneInput::getJoystickMapping( const Input::Joystick device, const Input::JoystickElementType elementType, U32 id )
