@@ -486,6 +486,8 @@ namespace Vegetation
     constexpr U64 UNDERGROWTH_RULE_SALT = 0x1F83D9ABFB41BD6Bull;
     /// Sets a terrain's undergrowth lattice apart from its tree lattice
     constexpr U32 UNDERGROWTH_LATTICE_SALT = 0x5BE0CD19u;
+    /// The least two undergrowth plants keep between them, in metres, whatever their footprints ask
+    constexpr F32 UNDERGROWTH_MIN_SPACING = 0.5f;
     /// Metres of ground undergrowth leaves free between itself and the middle of a trunk
     constexpr F32 UNDERGROWTH_TRUNK_CLEARANCE = 1.f;
     /// Noise salt of the first tree mesh's clumps. The meshes after it take the salts that follow.

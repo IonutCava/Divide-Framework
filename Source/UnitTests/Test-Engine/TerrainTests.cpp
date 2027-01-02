@@ -2298,25 +2298,10 @@ namespace Divide
         CHECK( chunks[3].hasInstances() );
     }
 
-    TEST_CASE( "Vegetation synchronization covers only the chunk's populated instances", "[vegetation][render_smoke]" )
-    {
-        const BufferRange<> first = VegetationBufferRange( 0u, 64u, 7u );
-        const BufferRange<> next = VegetationBufferRange( 1u, 64u, 10u );
-        const BufferRange<> distant = VegetationBufferRange( 100000u, 64u, 64u );
-
-        CHECK( first._startOffset == 0u );
-        CHECK( first._length == 7u * sizeof( VegetationData ) );
-        CHECK( next._startOffset == 64u * sizeof( VegetationData ) );
-        CHECK( next._length == 10u * sizeof( VegetationData ) );
-        CHECK_FALSE( Overlaps( first, next ) );
-        CHECK( distant._startOffset == size_t{ 100000u } * 64u * sizeof( VegetationData ) );
-        CHECK( distant._length == 64u * sizeof( VegetationData ) );
-    }
-
-    TEST_CASE( "Grass chunks pack end to end in the buffers they share", "[vegetation][render_smoke]" )
+    TEST_CASE( "Vegetation chunks pack end to end in the buffers they share", "[vegetation][render_smoke]" )
     {
         constexpr std::array<U32, 4u> placed{ 7u, 0u, 10u, 3u };
-        const vector<U32> bases = PackGrassChunks( placed, 1u );
+        const vector<U32> bases = PackVegetationChunks( placed, 1u );
 
         // One entry per chunk, then the total the buffers are sized by
         REQUIRE( bases.size() == placed.size() + 1u );
@@ -2324,25 +2309,25 @@ namespace Divide
 
         for ( size_t i = 0u; i < placed.size(); ++i )
         {
-            const BufferRange<> range = GrassBufferRange( bases[i], placed[i] );
-            CHECK( range._startOffset == bases[i] * sizeof( VegetationData ) );
+            const BufferRange<> range = VegetationBufferRange( bases[i], placed[i] );
+            CHECK( range._startOffset == size_t{ bases[i] } * sizeof( VegetationData ) );
             CHECK( range._length == placed[i] * sizeof( VegetationData ) );
             // A chunk ends where the next begins, so no two chunks share an element and none is left between them
             CHECK( range._startOffset + range._length == bases[i + 1u] * sizeof( VegetationData ) );
         }
-        CHECK_FALSE( Overlaps( GrassBufferRange( bases[0], placed[0] ), GrassBufferRange( bases[2], placed[2] ) ) );
+        CHECK_FALSE( Overlaps( VegetationBufferRange( bases[0], placed[0] ), VegetationBufferRange( bases[2], placed[2] ) ) );
 
-        // A terrain that placed no grass asks for no buffer
-        CHECK( PackGrassChunks( {}, 4u ) == vector<U32>{ 0u } );
-        CHECK( PackGrassChunks( std::array<U32, 2u>{ 0u, 0u }, 4u ).back() == 0u );
+        // A terrain that placed nothing asks for no buffer
+        CHECK( PackVegetationChunks( {}, 4u ) == vector<U32>{ 0u } );
+        CHECK( PackVegetationChunks( std::array<U32, 2u>{ 0u, 0u }, 4u ).back() == 0u );
     }
 
-    TEST_CASE( "Grass chunks start where the device can bind and write", "[vegetation][render_smoke]" )
+    TEST_CASE( "Vegetation chunks start where the device can bind and write", "[vegetation][render_smoke]" )
     {
         constexpr std::array<U32, 4u> placed{ 7u, 0u, 10u, 3u };
         for ( const size_t offsetAlignment : { 0u, 4u, 16u, 32u, 64u, 256u } )
         {
-            const vector<U32> bases = PackGrassChunks( placed, VegetationChunkAlignment( offsetAlignment ) );
+            const vector<U32> bases = PackVegetationChunks( placed, VegetationChunkAlignment( offsetAlignment ) );
             for ( size_t i = 0u; i < placed.size(); ++i )
             {
                 CHECK( bases[i] * sizeof( VegetationData ) % std::max( offsetAlignment, size_t{ 1u } ) == 0u );
@@ -2353,6 +2338,23 @@ namespace Divide
         // Devices whose alignment an instance already meets lose nothing to it
         CHECK( VegetationChunkAlignment( 16u ) == 1u );
         CHECK( VegetationChunkAlignment( 64u ) == 4u );
+    }
+
+    TEST_CASE( "Vegetation that outgrows a buffer thins out evenly", "[vegetation][render_smoke]" )
+    {
+        vector<VegetationData> plants( 1000u );
+        for ( size_t i = 0u; i < plants.size(); ++i )
+        {
+            plants[i]._data.x = to_F32( i );
+        }
+        ThinVegetation( plants, 0.4 );
+        REQUIRE( plants.size() == 400u );
+        for ( size_t i = 1u; i < plants.size(); ++i )
+        {
+            CHECK( plants[i]._data.x - plants[i - 1u]._data.x <= 3.f );
+        }
+        ThinVegetation( plants, 1. );
+        CHECK( plants.size() == 400u );
     }
 
     TEST_CASE( "Tree culling bounds enclose vertices around the instance origin", "[vegetation][render_smoke]" )

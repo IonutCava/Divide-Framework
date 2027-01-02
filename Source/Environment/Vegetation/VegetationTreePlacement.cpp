@@ -136,13 +136,21 @@ std::array<F32, MAX_PLACEMENT_TREE_RULES> LayerDensities( const TreePlacementRul
     return ofLayer;
 }
 
-bool UndergrowthMeetsTrunk( const std::span<const PlacedTree> trees, const float2 position, const F32 footprintRadius ) noexcept
+F32 UndergrowthTrunkDistance( const TreeLayoutSettings& layout, const F32 footprintRadius ) noexcept
 {
-    const F32 clearance = footprintRadius + Config::Vegetation::UNDERGROWTH_TRUNK_CLEARANCE;
-    return std::ranges::any_of( trees, [position, clearance]( const PlacedTree& tree )
+    return layout._spacing * footprintRadius + Config::Vegetation::UNDERGROWTH_TRUNK_CLEARANCE;
+}
+
+bool UndergrowthMeetsTrunk( const std::span<const PlacedTree> trees, const F32 cellSize, const float2 position, const F32 distance ) noexcept
+{
+    const auto rowOf = [cellSize]( const F32 z ) noexcept { return to_I32( std::floor( z / cellSize ) ); };
+    const auto row   = []( const PlacedTree& tree ) noexcept { return tree._candidate._cellZ; };
+    const auto first = std::ranges::lower_bound( trees, rowOf( position.y - distance ), {}, row );
+    const auto last  = std::ranges::upper_bound( first, trees.end(), rowOf( position.y + distance ), {}, row );
+    return std::any_of( first, last, [position, distance]( const PlacedTree& tree )
     {
         const float2 offset = tree._candidate._position - position;
-        return offset.x * offset.x + offset.y * offset.y < clearance * clearance;
+        return offset.x * offset.x + offset.y * offset.y < distance * distance;
     } );
 }
 
@@ -154,7 +162,7 @@ quatf UndergrowthTilt( const float3& groundNormal, const F32 align ) noexcept
 
 F32 TreeSpacing( const TreeLayoutSettings& layout, const F32 crownRadiusA, const F32 crownRadiusB ) noexcept
 {
-    return std::max( layout._spacing * (crownRadiusA + crownRadiusB), Config::Vegetation::TREE_MIN_TRUNK_SPACING );
+    return std::max( layout._spacing * (crownRadiusA + crownRadiusB), layout._leastDistance );
 }
 
 F32 LargestCrownRadius( const TreePlacementRules& rules, const TreeLayer layer ) noexcept

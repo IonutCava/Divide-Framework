@@ -101,21 +101,16 @@ class RigidBodyComponent;
 void UpdateTrunkColliders( RigidBodyComponent& body, std::span<const ManualCollider> trunks,
                            std::span<const WaterBodyData> waterBodies );
 
-[[nodiscard]] inline BufferRange<> VegetationBufferRange( const U32 chunkIndex, const U32 chunkCapacity, const U32 instanceCount ) noexcept
-{
-    DIVIDE_ASSERT( instanceCount <= chunkCapacity );
-    return { to_size( chunkIndex ) * to_size( chunkCapacity ) * sizeof( VegetationData ),
-             to_size( instanceCount ) * sizeof( VegetationData ) };
-}
-
-/// Every chunk's grass shares one pair of buffers, with the chunks packed end to end: each starts at the first multiple
-/// of elementAlignment past the clumps placed in the chunks before it. Returns each chunk's first element, in the order
-/// of placedCounts, then the elements the buffers need, a multiple of elementAlignment too.
-[[nodiscard]] vector<U32> PackGrassChunks( std::span<const U32> placedCounts, U32 elementAlignment );
+/// Every chunk's grass shares one pair of buffers and its trees another, with the chunks packed end to end: each starts
+/// at the first multiple of elementAlignment past the instances placed in the chunks before it. Returns each chunk's
+/// first element, in the order of placedCounts, then the elements the buffers need, a multiple of elementAlignment too.
+[[nodiscard]] vector<U32> PackVegetationChunks( std::span<const U32> placedCounts, U32 elementAlignment );
 /// The fewest instances that start a chunk at a multiple of offsetAlignment bytes
 [[nodiscard]] U32 VegetationChunkAlignment( size_t offsetAlignment ) noexcept;
+/// Drops evenly spread instances until no more than share of them, between zero and one, is left
+void ThinVegetation( vector<VegetationData>& instances, D64 share );
 
-[[nodiscard]] inline BufferRange<> GrassBufferRange( const U32 chunkBase, const U32 instanceCount ) noexcept
+[[nodiscard]] inline BufferRange<> VegetationBufferRange( const U32 chunkBase, const U32 instanceCount ) noexcept
 {
     return { to_size( chunkBase ) * sizeof( VegetationData ), to_size( instanceCount ) * sizeof( VegetationData ) };
 }
@@ -507,9 +502,9 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     void shadeGround();
     /// Where the terrain's vegetation stands as takeCensus counted it, or null before that
     [[nodiscard]] std::shared_ptr<const VegetationCensus> census();
-    /// Creates the grass buffers at the size of the clumps the chunks placed. Call once every chunk's grass is
+    /// Creates the grass and tree buffers at the size of what the chunks placed. Call once every chunk's grass is
     /// placed and before any chunk's node loads.
-    void allocateGrassBuffers( PlatformContext& context );
+    void allocateInstanceBuffers( PlatformContext& context );
 
 
   protected:
@@ -538,6 +533,8 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     [[nodiscard]] VegetationInstance* findInstance(U32 chunkID);
     /// The chunk's first element in the grass buffers
     [[nodiscard]] U32 grassChunkBase( U32 chunkID ) const;
+    /// The chunk's first element in the tree buffers
+    [[nodiscard]] U32 treeChunkBase( U32 chunkID ) const;
     /// True when every chunk of the terrain has a placement cache file of the kind asked for that this run may use
     [[nodiscard]] bool everyChunkCached( const Configuration& config, bool trees ) const;
     /// What the terrain's placement rules read, as preparePlacement measured it. When it measured nothing because
@@ -552,6 +549,8 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     [[nodiscard]] std::shared_ptr<const VegetationPlacementFields> measurePlacementFields( TaskPool* pool ) const;
     /// The cover of the crowns of every chunk's placed trees
     [[nodiscard]] ScalarField measureCanopy();
+    /// Each chunk's first element in the buffers of kind, then their total. Thins the plants out if a buffer cannot hold them.
+    [[nodiscard]] vector<U32> packInstances( VegetationPlacementKind kind );
     /// Builds the grass suitability from the fields the grass rules name
     [[nodiscard]] std::shared_ptr<const GrassSuitability> measureGrassSuitability( const VegetationPlacementFields& fields );
     void applyWindAnimation();
@@ -642,8 +641,9 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     /// Empty on a terrain with placement rules, whose trees stand on the tree lattice
     vector<float2> _treePositions;
     /// Each chunk's first element in the grass buffers, by chunk ID, then their total. Written by
-    /// allocateGrassBuffers and only read afterwards.
+    /// allocateInstanceBuffers and only read afterwards.
     vector<U32> _grassChunkBases;
+    vector<U32> _treeChunkBases; ///< The same for the tree buffers
 
     Handle<ShaderProgram> _cullShaderGrass = INVALID_HANDLE<ShaderProgram>;
     Handle<ShaderProgram> _cullShaderTrees = INVALID_HANDLE<ShaderProgram>;
@@ -673,6 +673,7 @@ private:
     vector<VegetationData> computeTransforms( bool treeData );
     /// Places the chunk's trees by the terrain's placement rules
     [[nodiscard]] vector<VegetationData> growTreesByRules() const;
+    void buildTrunkColliders();
 
 protected:
     friend class Vegetation;

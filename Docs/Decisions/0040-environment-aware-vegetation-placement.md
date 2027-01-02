@@ -94,8 +94,11 @@ and no code. The two layers do not compete for cells, because one candidate per 
 Undergrowth reads exclusions, water and its habitat. It skips the painted tree map and the forest's share, which speak
 for trees alone: rocks belong on ground that grows none. A mesh's density is the share of cells it asks for on its best
 ground, before spacing and trunks take some back, so a rock near a cliff and a bush at the forest's edge are each set
-by one number. Where the meshes together ask for more than every cell, they share the cells in proportion. It yields to
-trunks, which each chunk works out for the ground just past its border as well, and never moves one. Its size is drawn
+by one number. Where the meshes together ask for more than every cell, they share the cells in proportion. Undergrowth
+stands closer than trees do: its cells can be a metre wide and its own least distance is half a metre, so ferns, ivy and
+bramble can close over a forest floor. It yields to trunks, which each chunk works out for the ground just past its
+border as well, and never moves one. The terrain's share of the crown radii also sets how far a plant's foot keeps from
+a trunk, so a small share lets thickets grow up to it. Its size is drawn
 at random from the whole range its rule gives, and size responses only cap it. It gives no canopy, because its shade is
 narrower than a field texel, so changing it regrows no grass. Each mesh can lie along the ground, sink into it and
 stand still in the wind. Each can also have a draw distance shorter than the trees', and shrinks into the ground as the

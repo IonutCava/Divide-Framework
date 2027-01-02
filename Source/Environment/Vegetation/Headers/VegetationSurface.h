@@ -8,7 +8,7 @@ namespace Divide
 {
 
 /// Tree meshes one terrain can grow
-constexpr size_t MAX_VEGETATION_TREE_MESHES = 24u;
+constexpr size_t MAX_VEGETATION_TREE_MESHES = 32u;
 
 /// How one tree mesh's solid surfaces, such as bark and rock, meet the ground they stand on. Leaves take no part.
 struct TreeSurfaceSettings

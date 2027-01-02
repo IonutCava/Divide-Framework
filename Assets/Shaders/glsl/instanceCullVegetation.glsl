@@ -6,6 +6,8 @@
 #if defined(CULL_TREES)
 uniform float dvd_treeVisibilityDistance;
 uniform uint dvd_treeInstanceCount;
+// The chunk's first entry in the tree buffers. Chunks are packed end to end, each as long as the trees it placed.
+uniform uint dvd_treeChunkBase;
 // 1 for each species that sways in this pass, four to a vector. Written into the whole part of each visible draw
 // entry's data.x.
 uniform uvec4 dvd_treeWindAnimated[TREE_RANGE_VECTORS];
@@ -104,14 +106,11 @@ void main(void) {
     const uint countIndex = (dvd_terrainChunkOffset * MAX_VEGETATION_TREE_MESHES) + species;
     const uint rangeCount = dvd_treeRangeCounts[species / 4u][species % 4u];
     const float speciesDistance = dvd_treeMeshDistances[species / 4u][species % 4u];
-    // Every chunk owns MAX_TREE_INSTANCES entries
-    const uint drawBase = (dvd_terrainChunkOffset * MAX_TREE_INSTANCES) + rangeOffset;
-    const uint capacity = uint(MAX_TREE_INSTANCES) - min(rangeOffset, uint(MAX_TREE_INSTANCES));
+    const uint drawBase = dvd_treeChunkBase + rangeOffset;
 #else
     const uint countIndex = dvd_terrainChunkOffset;
     const uint rangeCount = dvd_grassInstanceCount;
     const uint drawBase = dvd_grassChunkBase;
-    const uint capacity = rangeCount;
 #endif
 
     if (localIndex == 0u) {
@@ -123,7 +122,7 @@ void main(void) {
         s_visibleCount = 0u;
     }
     barrier();
-    const uint sourceCount = min(s_sourceCount, capacity);
+    const uint sourceCount = s_sourceCount;
 
     for (uint roundBase = 0u; roundBase < sourceCount; roundBase += WORK_GROUP_SIZE) {
         const uint idx = roundBase + localIndex;
