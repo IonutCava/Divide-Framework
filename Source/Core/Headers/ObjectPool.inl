@@ -61,23 +61,29 @@ void ObjectPool<T, N, allowResize>::appendFreeSlotsUnlocked(const size_t first, 
 }
 
 template<typename T, size_t N, bool allowResize>
-T* ObjectPool<T, N, allowResize>::find(const PoolHandle handle) const noexcept
+T* ObjectPool<T, N, allowResize>::find( const PoolHandle handle ) const noexcept
 {
-    if (handle._id == 0u)
+    if ( handle._id == 0u )
     {
         return nullptr;
     }
 
-    const Slot* slot = _slots.find(handle._id - 1u);
-    if (slot == nullptr)
+    const Slot* slot = _slots.find( handle._id - 1u );
+    if ( slot == nullptr )
     {
         return nullptr;
     }
 
-    // The order matters: if another thread has reused the slot and this reads the new object, the acquire load also
-    // makes the slot's new generation visible, so the old handle cannot match.
-    T* object = slot->_object.load(std::memory_order_acquire);
-    return slot->_generation.load(std::memory_order_relaxed) == handle._generation ? object : nullptr;
+    const U32 generation = slot->_generation.load( std::memory_order_acquire );
+    if ( ( generation & U8_MAX ) != handle._generation )
+    {
+        return nullptr;
+    }
+
+    // Acquiring a replacement also makes its generation visible. Compare the full count in case the
+    // handle generation wrapped while this reader was paused.
+    T* const object = slot->_object.load( std::memory_order_acquire );
+    return slot->_generation.load( std::memory_order_relaxed ) == generation ? object : nullptr;
 }
 
 template<typename T, size_t N, bool allowResize>
@@ -156,11 +162,11 @@ PoolHandle ObjectPool<T, N, allowResize>::registerExistingUnlocked( T& object )
         _freeTail = NO_FREE_SLOT;
     }
 
-    slot->_object.store(&object, std::memory_order_release);
+    slot->_object.store( &object, std::memory_order_release );
 
     PoolHandle handle{};
-    handle._id         = to_U16(idx + 1u);
-    handle._generation = slot->_generation.load(std::memory_order_relaxed);
+    handle._id         = to_U16( idx + 1u );
+    handle._generation = to_U8( slot->_generation.load( std::memory_order_relaxed ) & U8_MAX );
     return handle;
 }
 
@@ -181,11 +187,12 @@ T* ObjectPool<T, N, allowResize>::unregisterExistingUnlocked(const PoolHandle ha
         DIVIDE_UNEXPECTED_CALL();
     }
 
-    const U32 idx = handle._id - 1u;
-    Slot* slot = _slots.find(idx);
-    slot->_object.store(nullptr, std::memory_order_relaxed);
-    slot->_generation.fetch_add(1u, std::memory_order_relaxed);
-    appendFreeSlotsUnlocked(idx, idx + 1u);
+    const U32 idx  = handle._id - 1u;
+    Slot*     slot = _slots.find( idx );
+    // Readers that see the new generation must also see the removal of the previous object.
+    slot->_object.store( nullptr, std::memory_order_relaxed );
+    slot->_generation.fetch_add( 1u, std::memory_order_release );
+    appendFreeSlotsUnlocked( idx, idx + 1u );
     return obj;
 }
 

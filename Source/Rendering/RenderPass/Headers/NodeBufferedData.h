@@ -87,9 +87,9 @@ namespace Divide {
     struct NodeTransformData
     {
         TransformData _transform;
-        TransformData _prevTransform; //_scale.w = animation frame drawn in the previous render frame
+        TransformData _prevTransform;
         float4        _boundingSphere;
-        float4        _data; //x = animation frame, y = bone count, z = LoDLevel, w = 4x8u: occlusion cull flag, unused, casts local shadows, unused
+        float4        _data; //x = skin palette offset, y = previous frame's skin palette offset, z = LoDLevel, w = 4x8u: occlusion cull flag, unused, casts local shadows, unused
     };
 
     /// Decides what a node's motion vector starts from

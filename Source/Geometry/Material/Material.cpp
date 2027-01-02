@@ -575,7 +575,7 @@ namespace Divide
         // must change together when the global quality crosses Off.
         if ( shadersOutdated() )
         {
-            _reliefEligible = ( properties().parallaxDepthOffset() || properties().parallaxClipUV() ) &&
+            _reliefEligible = ( properties().parallaxDepthOffset() || properties().parallaxClipUV() || properties().parallaxCurvature() ) &&
                               properties().bumpMethod() == BumpMethod::PARALLAX_OCCLUSION &&
                               !_hasOwnShaders &&
                               ( _baseShaderData._colourShaderVertSource == "baseVertexShaders" ||
@@ -1701,6 +1701,10 @@ namespace Divide
                 if ( properties().parallaxClipUV() )
                 {
                     shaderDescriptor._globalDefines.emplace_back( "POM_CLIP_UV", true );
+                }
+                if ( properties().parallaxCurvature() )
+                {
+                    shaderDescriptor._globalDefines.emplace_back( "POM_CURVATURE", true );
                 }
             }
             if ( !isPrePass && properties().parallaxSelfShadow() )
