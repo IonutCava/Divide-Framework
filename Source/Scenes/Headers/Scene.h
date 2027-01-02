@@ -504,6 +504,7 @@ class Scene : public Resource, public PlatformContextComponent {
         void updateSelectionData(PlayerIndex idx, DragSelectData& data);
         void queueDirtyNodeEvent(const SceneGraphNode& node, U8 eventMask);
         void flushDirtySceneData();
+        void streamScatteredDecals();
         void resetWaterBodySlots();
         void rebuildWaterBodySlots();
         void removeWaterBodySlot(I64 guid);

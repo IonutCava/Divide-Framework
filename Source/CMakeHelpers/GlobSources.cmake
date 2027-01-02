@@ -401,6 +401,7 @@ set( ENVIRONMENT_SOURCE_HEADERS Environment/Sky/Headers/CloudDrift.h
                                 Environment/Sky/Headers/CloudShadowMap.h
                                 Environment/Sky/Headers/Sky.h
                                 Environment/Sky/Headers/Sun.h
+                                Environment/Terrain/Headers/GroundDecals.h
                                 Environment/Terrain/Headers/GroundMaterial.h
                                 Environment/Terrain/Headers/InfinitePlane.h
                                 Environment/Terrain/Headers/Terrain.h
@@ -412,6 +413,7 @@ set( ENVIRONMENT_SOURCE_HEADERS Environment/Sky/Headers/CloudDrift.h
                                 Environment/Terrain/Headers/TileRing.h
                                 Environment/Terrain/Quadtree/Headers/Quadtree.h
                                 Environment/Terrain/Quadtree/Headers/QuadtreeNode.h
+                                Environment/Vegetation/Headers/PlantFoot.h
                                 Environment/Vegetation/Headers/Vegetation.h
                                 Environment/Vegetation/Headers/VegetationCensus.h
                                 Environment/Vegetation/Headers/VegetationDescriptor.h
@@ -428,6 +430,7 @@ set( ENVIRONMENT_SOURCE Environment/Sky/CloudDrift.cpp
                         Environment/Sky/CloudShadowMap.cpp
                         Environment/Sky/Sky.cpp
                         Environment/Sky/Sun.cpp
+                        Environment/Terrain/GroundDecals.cpp
                         Environment/Terrain/GroundMaterial.cpp
                         Environment/Terrain/InfinitePlane.cpp
                         Environment/Terrain/Terrain.cpp
@@ -929,6 +932,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/Lighting/Headers/ClusteredLighting.h
                               Rendering/Decals/Headers/DecalDefinitionAsset.h
                               Rendering/Decals/Headers/DecalPool.h
+                              Rendering/Decals/Headers/DecalScatter.h
                               Rendering/Decals/Headers/DecalStore.h
                               Rendering/Decals/Headers/DecalTypes.h
                               Rendering/HeatHaze/Headers/HeatHaze.h
@@ -985,6 +989,7 @@ set( RENDERING_SOURCE Rendering/Renderer.cpp
                       Rendering/Camera/Frustum.cpp
                       Rendering/Decals/DecalDefinitionAsset.cpp
                       Rendering/Decals/DecalPool.cpp
+                      Rendering/Decals/DecalScatter.cpp
                       Rendering/Decals/DecalStore.cpp
                       Rendering/HeatHaze/HeatHaze.cpp
                       Rendering/Lighting/Light.cpp
@@ -1214,6 +1219,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/OpenGLSyncTests.cpp
                         UnitTests/Test-Engine/StartupLaunchTests.cpp
                         UnitTests/Test-Engine/TaskPoolTests.cpp
+                        UnitTests/Test-Engine/GroundDecalTests.cpp
                         UnitTests/Test-Engine/GroundMaterialTests.cpp
                         UnitTests/Test-Engine/TerrainFolderTests.cpp
                         UnitTests/Test-Engine/TerrainTests.cpp

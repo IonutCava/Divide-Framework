@@ -409,6 +409,7 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
         }
 
         descriptor._groundVariation = ReadGroundVariation( descTree, terrainDescriptorPath.string() );
+        descriptor._groundDecals = ReadGroundDecals( descTree, terrainDescriptorPath.string() );
 
         const XML::Node alphaMaps = descTree.child( "alphaMaps" );
         AddVariableF( descriptor, "parallaxSelfShadow", alphaMaps.attribute( "parallaxSelfShadow", false ) ? 1.f : 0.f );

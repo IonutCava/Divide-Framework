@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<!-- Loose gravel that thins out, for the edge of a road. Made from the Poly Haven scan rocky_trail (CC0) -->
+<version>1</version>
+<textures colour="forest_road_edge_colour.png" normal="forest_road_edge_normal.png" surface="forest_road_edge_surface.png"/>
+<sheet columns="1" rows="1"/>
+<channels>
+    <albedo strength="1" blend="ALPHA"/>
+    <normal strength="1" blend="ALPHA"/>
+    <roughness strength="1" blend="ALPHA"/>
+    <metalness strength="1" blend="ALPHA"/>
+    <occlusion strength="1" blend="ALPHA"/>
+    <emissive strength="0" blend="ALPHA"/>
+</channels>
+<angleFade start="55" end="78"/>
+<distanceFade start="35" end="50"/>
+<parallax scale="0" distance="0" minSteps="8" maxSteps="32"/>
+<sortPriority>0</sortPriority>
+<projectsOnto>1</projectsOnto>

@@ -21,6 +21,7 @@
 #include "Scenes/Headers/Scene.h"
 
 #include "Environment/Vegetation/Headers/Vegetation.h"
+#include "Environment/Vegetation/Headers/VegetationPlacement.h"
 
 #include "ECS/Components/Headers/BoundsComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
@@ -387,6 +388,29 @@ namespace
             }
         }
         return placementMaps;
+    }
+
+    [[nodiscard]] GroundPaint ReadGroundPaint( const ImageTools::ImageData& image,
+                                               const GroundDecalEdge& edge,
+                                               const float2 terrainMin,
+                                               const float2 terrainMax )
+    {
+        const vec3<U16>& size = image.dimensions( 0u, 0u );
+        GroundPaint paint{};
+        paint._width     = size.width;
+        paint._height    = size.height;
+        paint._origin    = terrainMin;
+        paint._texelSize = (terrainMax - terrainMin) / float2{ to_F32( size.width ), to_F32( size.height ) };
+        paint._texels.resize( to_size( size.width ) * size.height );
+        for ( I32 y = 0; y < size.height; ++y )
+        {
+            for ( I32 x = 0; x < size.width; ++x )
+            {
+                const bool isPainted = ExclusionCovers( image.getColour( x, y ), edge._channelMask, edge._threshold );
+                paint._texels[to_size( y ) * size.width + x] = isPainted ? 1u : 0u;
+            }
+        }
+        return paint;
     }
 }
 
@@ -1526,6 +1550,7 @@ bool Terrain::loadResources( PlatformContext& context, TerrainMapImages& maps )
         vegetationPtr->shadeGround();
         vegetationPtr->allocateGrassBuffers( context );
     }
+    layGroundDecals( context, maps );
 
     static std::atomic<U64> s_collisionHeightRevision{ 0u };
     _collisionHeightRevision = ++s_collisionHeightRevision;
@@ -1547,6 +1572,60 @@ TerrainFields Terrain::environmentFields( const TerrainFieldSettings& settings, 
     return BuildTerrainFields( heights, texelSize, settings, pool );
 }
 
+void Terrain::layGroundDecals( PlatformContext& context, TerrainMapImages& maps )
+{
+    const GroundDecalRules& rules = _descriptor._groundDecals;
+    const float2 terrainCentre = getBounds().getCenter().xz();
+    const float2 halfSize{ _descriptor._dimensions.width * 0.5f, _descriptor._dimensions.height * 0.5f };
+    const float2 terrainMin = terrainCentre - halfSize;
+    const float2 terrainMax = terrainCentre + halfSize;
+    const auto groundAt = [this, terrainMin, terrainMax]( const float2 position ) -> std::optional<GroundDecals::Ground>
+    {
+        if ( position.x <= terrainMin.x || position.y <= terrainMin.y ||
+             position.x >= terrainMax.x || position.y >= terrainMax.y )
+        {
+            return std::nullopt;
+        }
+        const Vert vert = getVertFromGlobal( position.x, position.y, true );
+        return GroundDecals::Ground{ ._position = vert._position, ._normal = Normalized( vert._normal ) };
+    };
+
+    const U32 missingMeshes = MissingPlantMeshes( rules, TreeMeshNumbers( _descriptor ) );
+    for ( U32 mesh = 0u; mesh < MAX_VEGETATION_TREE_MESHES; ++mesh )
+    {
+        if ( ((missingMeshes >> mesh) & 1u) != 0u )
+        {
+            Console::warnfn( LOCALE_STR( "WARN_TERRAIN_GROUND_DECALS_ROUND_MISSING_MESH" ),
+                             resourceName().c_str(), mesh + 1u, mesh + 1u );
+        }
+    }
+
+    GroundDecals decals{};
+    if ( Vegetation* vegetationPtr = Get( _vegetation ); vegetationPtr != nullptr && !rules._plants.empty() )
+    {
+        const vector<PlantFoot> feet = vegetationPtr->plantFeet();
+        for ( const GroundDecalPlants& plants : rules._plants )
+        {
+            decals.addPlants( plants, feet, groundAt );
+        }
+    }
+
+    const ResourcePath terrainLocation{ Paths::g_heightmapLocation / GetVariable( _descriptor, "descriptor" ) };
+    for ( const GroundDecalEdge& edge : rules._edges )
+    {
+        const std::shared_ptr<ImageTools::ImageData> image = maps.load( context, terrainLocation, edge._file );
+        if ( image == nullptr )
+        {
+            Console::errorfn( LOCALE_STR( "ERROR_TERRAIN_CANNOT_READ_GROUND_DECAL_EDGE" ),
+                              resourceName().c_str(), edge._file );
+            continue;
+        }
+        const GroundPaint paint = ReadGroundPaint( *image, edge, terrainMin, terrainMax );
+        decals.addEdge( edge, TraceGroundEdge( paint ), groundAt );
+    }
+    _groundDecals = MOV( decals );
+}
+
 void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps )
 {
     VegetationDescriptor vegDetails = {};
@@ -1554,27 +1633,22 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
     vegDetails.chunkSize = getQuadtree().targetChunkDimension();
     DIVIDE_ASSERT( vegDetails.chunkSize > 0u );
 
-    for ( size_t i = 1u; i <= MAX_VEGETATION_TREE_MESHES; ++i )
+    vegDetails.treeMeshNumbers = TreeMeshNumbers( _descriptor );
+    for ( const U8 number : vegDetails.treeMeshNumbers )
     {
-        string currentMesh = GetVariable( _descriptor, Util::StringFormat( "treeMesh{}", i ) );
-        if ( !currentMesh.empty() )
-        {
-            const size_t meshIndex = vegDetails.treeMeshes.size();
-            vegDetails.treeMeshes.push_back( currentMesh );
-            vegDetails.treeScales[meshIndex] = GetVariableF( _descriptor, Util::StringFormat( "treeScale{}", i ) );
-            vegDetails.treeDensities[meshIndex] = GetVariableF( _descriptor, Util::StringFormat( "treeDensity{}", i ) );
-            vegDetails.treeDrawDistances[meshIndex] = GetVariableF( _descriptor, Util::StringFormat( "treeDrawDistance{}", i ) );
-            vegDetails.treeSways[meshIndex] = GetVariableF( _descriptor, Util::StringFormat( "treeSways{}", i ) ) > 0.5f;
-            vegDetails.trunkDimensions[meshIndex].set(
-                GetVariableF( _descriptor, Util::StringFormat( "trunkRadius{}", i ) ),
-                GetVariableF( _descriptor, Util::StringFormat( "trunkHeight{}", i ) ) );
-            vegDetails.treeSurfaces[meshIndex] = _descriptor._treeSurfaces[i - 1u];
-            vegDetails.treeRotations[meshIndex].set(
-                GetVariableF( _descriptor, Util::StringFormat( "treeRotationX{}", i ) ),
-                GetVariableF( _descriptor, Util::StringFormat( "treeRotationY{}", i ) ),
-                GetVariableF( _descriptor, Util::StringFormat( "treeRotationZ{}", i ) )
-            );
-        }
+        const size_t i         = number + 1u;
+        const size_t meshIndex = vegDetails.treeMeshes.size();
+        vegDetails.treeMeshes.push_back( GetVariable( _descriptor, Util::StringFormat( "treeMesh{}", i ) ) );
+        vegDetails.treeScales[meshIndex]        = GetVariableF( _descriptor, Util::StringFormat( "treeScale{}", i ) );
+        vegDetails.treeDensities[meshIndex]     = GetVariableF( _descriptor, Util::StringFormat( "treeDensity{}", i ) );
+        vegDetails.treeDrawDistances[meshIndex] = GetVariableF( _descriptor, Util::StringFormat( "treeDrawDistance{}", i ) );
+        vegDetails.treeSways[meshIndex]         = GetVariableF( _descriptor, Util::StringFormat( "treeSways{}", i ) ) > 0.5f;
+        vegDetails.treeSurfaces[meshIndex]      = _descriptor._treeSurfaces[number];
+            vegDetails.trunkDimensions[meshIndex].set( GetVariableF( _descriptor, Util::StringFormat( "trunkRadius{}", i ) ),
+                                                       GetVariableF( _descriptor, Util::StringFormat( "trunkHeight{}", i ) ) );
+        vegDetails.treeRotations[meshIndex].set( GetVariableF( _descriptor, Util::StringFormat( "treeRotationX{}", i ) ),
+                                                 GetVariableF( _descriptor, Util::StringFormat( "treeRotationY{}", i ) ),
+                                                 GetVariableF( _descriptor, Util::StringFormat( "treeRotationZ{}", i ) ) );
     }
 
     vegDetails.grassWind = _descriptor._grassWind;
@@ -1631,7 +1705,7 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
     vegDetails.name = resourceName() + "_vegetation";
     if ( vegDetails.placementRules._enabled )
     {
-        AssignTreeRules( vegDetails.placementRules, TreeMeshNumbers( _descriptor ), resourceName().c_str() );
+        AssignTreeRules( vegDetails.placementRules, vegDetails.treeMeshNumbers, resourceName().c_str() );
         WarnAboutUnusedPlacementRules( vegDetails.placementRules, billboards._clutterFirstLayer, vegDetails.grassClutter.size(), resourceName().c_str() );
         ResolveGrassSlotRules( vegDetails.placementRules, billboards._clutterFirstLayer, vegDetails.grassClutter.size() );
     }
@@ -1732,6 +1806,12 @@ void Terrain::postLoad(SceneGraphNode* sgn)
     if (sgn != nullptr && _collisionHeightDataValid)
     {
         clearGeometryRejection(*sgn);
+    }
+
+    if ( sgn != nullptr && !_groundDecals.decals().empty() && sgn->sceneGraph()->parentScene().loadComplete() )
+    {
+        Console::warnfn( LOCALE_STR( "WARN_TERRAIN_TOO_LATE_FOR_GROUND_DECALS" ),
+                         resourceName().c_str() );
     }
 
     if (!_initialSetupDone)

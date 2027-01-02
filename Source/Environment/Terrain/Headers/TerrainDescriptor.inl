@@ -134,6 +134,36 @@ namespace Divide
             Util::Hash_combine( hash, HashGrassPlacementRules( descriptor._vegetationPlacement, 0u ), HashTreePlacementRules( descriptor._vegetationPlacement, 0u ) );
         }
 
+        const auto hashDecals = [&hash]( const vector<GroundDecalStyle>& styles )
+        {
+            for ( const GroundDecalStyle& style : styles )
+            {
+                Util::Hash_combine( hash,
+                                    _ID( style._definition.c_str() ),
+                                    style._size._min,
+                                    style._size._max,
+                                    style._offset._min,
+                                    style._offset._max,
+                                    style._brightness._min,
+                                    style._brightness._max,
+                                    style._aspect,
+                                    style._depth,
+                                    style._share,
+                                    style._spacing,
+                                    style._alongEdge );
+            }
+        };
+        for ( const GroundDecalPlants& plants : descriptor._groundDecals._plants )
+        {
+            Util::Hash_combine( hash, plants._meshMask );
+            hashDecals( plants._styles );
+        }
+        for ( const GroundDecalEdge& edge : descriptor._groundDecals._edges )
+        {
+            Util::Hash_combine( hash, edge._file, edge._threshold, edge._channelMask );
+            hashDecals( edge._styles );
+        }
+
         for ( U8 i = 0; i < descriptor._ringCount; ++i )
         {
             Util::Hash_combine( hash, descriptor._ringTileCount[i] );

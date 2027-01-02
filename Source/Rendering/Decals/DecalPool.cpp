@@ -146,11 +146,49 @@ namespace Divide
             DIVIDE_ASSERT( index == i, "DecalPool: the store rejected a loaded definition" );
         }
 
+        buildScatter();
+
         Console::printfn( LOCALE_STR( "LOG_DECAL_DECALPOOL_LOADED_DECAL_DEFINITIONS_USING_COLOUR" ),
                           _definitionAssets.size(),
                           files[to_base( Decals::TextureArray::COLOUR )].size(),
                           files[to_base( Decals::TextureArray::NORMAL )].size(),
                           files[to_base( Decals::TextureArray::SURFACE )].size() );
+    }
+
+    void DecalPool::buildScatter()
+    {
+        vector<Decals::ScatterDefinition> definitions;
+        definitions.reserve( _scatter.definitionNames().size() );
+        for ( const Str<64>& name : _scatter.definitionNames() )
+        {
+            const U16 index = findDefinition( name );
+            if ( index == Decals::INVALID_DEFINITION )
+            {
+                definitions.push_back( Decals::ScatterDefinition{} );
+                continue;
+            }
+            const F32 range = _definitionAssets[index]._definition._fadeEndDistance;
+            if ( range <= 0.f || range > Config::Decals::MAX_SCATTER_RANGE )
+            {
+                Console::warnfn( LOCALE_STR( "WARN_DECAL_DECALPOOL_SCATTERED_DEFINITION_WITHOUT_FADE" ),
+                                 name.c_str(), Config::Decals::MAX_SCATTER_RANGE );
+            }
+            definitions.push_back( Decals::ScatterDefinition{ ._range = range, ._index = index } );
+        }
+        _scatter.build( definitions );
+        if ( _scatter.size() > 0u )
+        {
+            Console::printfn( LOCALE_STR( "LOG_DECAL_DECALPOOL_SCATTERED_DECALS" ),
+                              _scatter.size(), Config::Decals::MAX_SCATTERED_DECALS );
+        }
+    }
+
+    void DecalPool::updateScatter( const std::span<const float3> viewers )
+    {
+        if ( enabled() )
+        {
+            _scatter.update( *_store, viewers );
+        }
     }
 
     bool DecalPool::buildTextureArrays( const Decals::LayerFiles& files )

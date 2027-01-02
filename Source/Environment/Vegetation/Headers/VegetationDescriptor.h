@@ -382,6 +382,7 @@ struct PropertyDescriptor<Vegetation>
     fixed_vector<GrassMapLayer, MAX_GRASS_MAP_LAYERS, false> grassMaps;
     std::shared_ptr<ImageTools::ImageData> treeMap;
     vector<Str<256>> treeMeshes;
+    vector<U8> treeMeshNumbers; ///< Per tree mesh, the number of its `<treeMeshN>`, counted from zero
     Str<256> name = "";
     string billboardTextureArray = "";
     string billboardNormalArray = ""; ///< Per-layer tangent-space normal maps for the billboard cards, or empty

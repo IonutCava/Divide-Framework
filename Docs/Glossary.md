@@ -80,6 +80,8 @@ For source locations, use the [component map](Architecture/index.md).
 | Decal definition | The appearance and priority shared by a set of decals, described in one descriptor file. |
 | Decal placement | One oriented projection box that references a decal definition. |
 | `DecalComponent` | A scene node component that places one authored decal at the node's transform. |
+| `DecalScatter` | A scene's large fixed set of decals, of which only those near a viewer take part in rendering. |
+| Ground decal rule | Terrain descriptor data that lays decals round plants or along the edge of a painted area (`GroundDecalRules`). |
 | Environment field | A low-resolution map of one measure of a terrain, such as slope or wetness, built while vegetation is placed (`TerrainFields`). |
 | Placement rule | Terrain descriptor data that says how well vegetation does across the values of environment fields (`VegetationPlacementRules`). |
 | Suitability map | A placement rule's answer at every texel of the environment fields, from nothing grows to grows at its best. |
