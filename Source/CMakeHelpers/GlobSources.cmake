@@ -419,6 +419,7 @@ set( ENVIRONMENT_SOURCE_HEADERS Environment/Sky/Headers/CloudDrift.h
                                 Environment/Vegetation/Headers/VegetationDescriptor.h
                                 Environment/Vegetation/Headers/VegetationDescriptor.inl
                                 Environment/Vegetation/Headers/VegetationPlacement.h
+                                Environment/Vegetation/Headers/VegetationWind.h
                                 Environment/Water/Headers/Water.h
 )
 
@@ -1039,6 +1040,7 @@ Scenes/TestNavigation/Headers/TestNavigationRoute.h
                            Scenes/Headers/ScenePool.h
                            Scenes/Headers/SceneShaderData.h
                            Scenes/Headers/SceneState.h
+                           Scenes/Headers/SceneWind.h
                            Scenes/Headers/SelectionPicking.h
                            Scenes/Headers/SelectionPickingCore.h
                            Scenes/Headers/SimulationBaseline.h
