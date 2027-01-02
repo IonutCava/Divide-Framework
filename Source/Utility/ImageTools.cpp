@@ -22,6 +22,8 @@ DISABLE_NON_MSVC_WARNING_POP()
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
 
+#include <fpng.h>
+
 #include <glm/detail/type_half.hpp>
 
 #include "Headers/TextureCompression.h"
@@ -2536,8 +2538,8 @@ namespace
 
         for ( I32 j = height - 1; j >= 0; --j )
         {
-            const Byte* src = sourceBuffer + (bytesPerPixel * width * j);
-                  Byte* dst = destBuffer   + (3 * width * (height - 1 - j));
+            const Byte* src = sourceBuffer + (to_size( bytesPerPixel ) * width * to_size( j ));
+                  Byte* dst = destBuffer   + (to_size( width ) * 3u * to_size( height - 1 - j ));
 
             for (U16 i = 0u; i < width; ++i)
             {
@@ -2589,29 +2591,47 @@ namespace
 
 bool EncodePNG( const U16 width, const U16 height, const U8 numberOfComponents, const U8 bytesPerPixel, const bool sourceIsBGR, const Byte* imageData, vector<Byte>& pngOut )
 {
+    if ( ( to_size( width ) * 3u + 1u ) * height > to_size( I32_MAX ) ) // fpng uses 32-bit sizes
+    {
+        return false;
+    }
+
     vector<Byte> pixels{};
     if ( !ConvertToRGB8( width, height, numberOfComponents, bytesPerPixel, sourceIsBGR, imageData, pixels ) )
     {
         return false;
     }
 
-    I32 length = 0;
-    U8* encoded = stbi_write_png_to_mem( reinterpret_cast<const U8*>( pixels.data() ), width * 3, width, height, 3, &length );
-    if ( encoded == nullptr )
+    static std::once_flag s_isInitialised;
+    std::call_once( s_isInitialised, fpng::fpng_init );
+
+    std::vector<U8> encoded{};
+    if ( !fpng::fpng_encode_image_to_memory( pixels.data(), width, height, 3u, encoded ) )
     {
         return false;
     }
-    SCOPE_EXIT
-    {
-        STBIW_FREE( encoded );
-    };
 
-    const Byte* begin = reinterpret_cast<const Byte*>( encoded );
-    pngOut.assign( begin, begin + length );
+    const Byte* begin = reinterpret_cast<const Byte*>( encoded.data() );
+    pngOut.assign( begin, begin + encoded.size() );
     return true;
 }
 
 bool SaveImage(const ResourcePath& filename, const U16 width, const U16 height, const U8 numberOfComponents, const U8 bytesPerPixel, const bool sourceIsBGR, const Byte* imageData, const SaveImageFormat format) {
+    if ( format == SaveImageFormat::PNG )
+    {
+        vector<Byte> png{};
+        if ( !EncodePNG( width, height, numberOfComponents, bytesPerPixel, sourceIsBGR, imageData, png ) )
+        {
+            return false;
+        }
+        const FileNameAndPath file = splitPathToNameAndLocation( filename );
+        return writeFile( file._path.empty() ? ResourcePath{ "." } : file._path, //filePath
+                          file._fileName,                                        //fileName
+                          reinterpret_cast<const char*>( png.data() ),           //content
+                          png.size(),                                            //length
+                          FileType::BINARY ) == FileError::NONE;                 //fileType
+    }
+
     vector<Byte> pix{};
     if ( !ConvertToRGB8( width, height, numberOfComponents, bytesPerPixel, sourceIsBGR, imageData, pix ) )
     {
@@ -2620,7 +2640,6 @@ bool SaveImage(const ResourcePath& filename, const U16 width, const U16 height, 
 
     switch (format)
     {
-        case SaveImageFormat::PNG: return stbi_write_png(filename.string().c_str(), width, height, 3, pix.data(), width * 3 * sizeof(Byte)) == 1;
         case SaveImageFormat::BMP: return stbi_write_bmp(filename.string().c_str(), width, height, 3, pix.data())                           == 1;
         case SaveImageFormat::TGA: return stbi_write_tga(filename.string().c_str(), width, height, 3, pix.data())                           == 1;
         case SaveImageFormat::JPG: return stbi_write_jpg(filename.string().c_str(), width, height, 3, pix.data(), 85)                       == 1;
