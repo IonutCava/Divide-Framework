@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "Headers/DVDConverter.h"
+#include "Headers/CardLoD.h"
 #include "Headers/MeshImporter.h"
 
 #include "Core/Headers/PlatformContext.h"
@@ -986,6 +987,18 @@ bool Load(PlatformContext& context, Import::ImportData& target)
         detail::ResolveUVSets( subMeshSources[i], target._subMeshData[firstSubMesh + i]._material );
     }
 
+    for ( const string& cardMaterial : target._cardLoD._materials )
+    {
+        const auto usesCardMaterial = [&cardMaterial]( const Import::SubMeshData& subMesh )
+        {
+            return cardMaterial == subMesh._material.name().c_str();
+        };
+        if ( std::ranges::none_of( target._subMeshData, usesCardMaterial ) )
+        {
+            Console::warnfn( LOCALE_STR( "WARN_IMPORTER_CARD_LOD_MISSING_MATERIAL" ), fileName, cardMaterial );
+        }
+    }
+
     // Geometry converts in parallel. Each task writes only its own submesh and reads the skeleton.
     ParallelForDescriptor descriptor = {};
     descriptor._iterCount = to_U32( subMeshSources.size() );
@@ -1387,6 +1400,19 @@ void LoadSubMeshGeometry(const aiMesh* source, Import::SubMeshData& subMeshData,
     }
 
     OptimiseSubMeshGeometry( input_indices, vertices, subMeshData );
+
+    if ( target._cardLoD.appliesTo( subMeshData._material.name() ) )
+    {
+        // Joint bounds and hit volumes read every vertex, so enlarged copies would widen them
+        if ( subMeshData._boneCount > 0u )
+        {
+            Console::warnfn( LOCALE_STR( "WARN_IMPORTER_CARD_LOD_SKINNED_SUBMESH" ), subMeshData.name().c_str() );
+        }
+        else if ( Import::BuildCardLoDs( subMeshData, target._cardLoD._maxScale, target._cardLoD._fullness ) == 0u )
+        {
+            Console::warnfn( LOCALE_STR( "WARN_IMPORTER_CARD_LOD_NO_CARDS" ), subMeshData.name().c_str() );
+        }
+    }
 }
 
 void OptimiseSubMeshGeometry( vector<U32>& indices, vector<Import::SubMeshData::Vertex>& vertices, Import::SubMeshData& subMeshData )
