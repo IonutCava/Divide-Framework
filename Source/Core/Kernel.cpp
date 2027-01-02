@@ -1389,6 +1389,10 @@ ErrorCode Kernel::initialize(const string& entryPoint)
         {
             config.rendering.MSAASamples = msaaSamples;
         }
+        if ( const U8 quality = RenderSmokeTest::RequestedParallaxQuality(); quality != RenderSmokeTest::PARALLAX_QUALITY_FROM_CONFIG )
+        {
+            config.rendering.parallax.quality = quality;
+        }
         if ( const U8 logicalCores = RenderSmokeTest::RequestedLogicalCores(); logicalCores != 0u && !Runtime::limitLogicalCores( logicalCores ) )
         {
             Console::errorfn( LOCALE_STR( "ERROR_KERNEL_RENDER_SMOKE_TEST_COULD_NOT_LIMIT" ), logicalCores );

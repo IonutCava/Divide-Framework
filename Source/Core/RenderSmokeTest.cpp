@@ -30,6 +30,7 @@ namespace Divide::RenderSmokeTest
 {
     std::atomic<U32> RuntimeOptions::g_options{ 0u };
     std::atomic<U8> RuntimeOptions::g_msaaSamples{ MSAA_SAMPLES_FROM_CONFIG };
+    std::atomic<U8> RuntimeOptions::g_parallaxQuality{ PARALLAX_QUALITY_FROM_CONFIG };
     std::atomic<U8> RuntimeOptions::g_logicalCores{ 0u };
 
     void UpdateCaptureTiming( LoopTimingData& timing, const U64 elapsedTimeUSApp, const U32 presentsBefore ) noexcept
@@ -538,6 +539,18 @@ namespace Divide::RenderSmokeTest
                 options._msaaSamples = to_U8( samples );
                 return true;
             }
+            if ( ConsumePrefix( argument, "--smokeParallaxQuality=", value ) )
+            {
+                state._sawOption = true;
+                if ( options._parallaxQuality != PARALLAX_QUALITY_FROM_CONFIG ||
+                     ( value != "0" && value != "1" && value != "2" ) )
+                {
+                    errorOut = "Invalid or duplicate --smokeParallaxQuality option (expected 0, 1 or 2)";
+                    return false;
+                }
+                options._parallaxQuality = to_U8( value.front() - '0' );
+                return true;
+            }
             if ( ConsumePrefix( argument, "--smokeLogicalCores=", value ) )
             {
                 state._sawOption = true;
@@ -658,7 +671,7 @@ namespace Divide::RenderSmokeTest
 
         [[nodiscard]] bool ValidateNoneBackendOptions( Options& options, const ParsedOptionState& state, std::string& errorOut )
         {
-            const std::array<std::pair<bool, const char*>, 21u> needsPictures
+            const std::array<std::pair<bool, const char*>, 22u> needsPictures
             {{
                 { options._windowCapture,                            "--smokeWindowCapture"       },
                 { options._renderDocCapture,                         "--smokeRenderDocCapture"    },
@@ -672,6 +685,7 @@ namespace Divide::RenderSmokeTest
                 { options._fixedCaptureStep,                         "--smokeFixedCaptureStep"    },
                 { options._resetSimulationAtPresent != 0u,           "--smokeResetSimulationAt"   },
                 { options._msaaSamples != MSAA_SAMPLES_FROM_CONFIG,  "--smokeMSAASamples"         },
+                { options._parallaxQuality != PARALLAX_QUALITY_FROM_CONFIG, "--smokeParallaxQuality" },
                 { options._midFrameAllocs != MidFrameAllocMode::OFF, "--smokeMidFrameAllocs"      },
                 { state._hasExpectedGPU,                             "--smokeExpectedGPU"         },
                 { state._hasMaterialView,                            "--smokeMaterialView"        },
@@ -1724,6 +1738,7 @@ namespace Divide::RenderSmokeTest
                                      bit( options._frameCapture._every != 0u, OptionBit::FRAME_CAPTURE ),
                                      std::memory_order_relaxed );
             RuntimeOptions::g_msaaSamples.store( options._msaaSamples, std::memory_order_relaxed );
+            RuntimeOptions::g_parallaxQuality.store( options._parallaxQuality, std::memory_order_relaxed );
             RuntimeOptions::g_logicalCores.store( options._logicalCores, std::memory_order_relaxed );
         }
         char msaaText[8]{ "config" };
@@ -1731,13 +1746,19 @@ namespace Divide::RenderSmokeTest
         {
             std::snprintf( msaaText, sizeof( msaaText ), "%u", to_U32( state._options._msaaSamples ) );
         }
-        Emit( "START run=%s target=%u backend=%s project=%s scene=%s music=%u msaa=%s bestPractices=%u syncValidation=%u syncDebugOutput=%u depth=%s",
+        char parallaxText[8]{ "config" };
+        if ( state._options._parallaxQuality != PARALLAX_QUALITY_FROM_CONFIG )
+        {
+            std::snprintf( parallaxText, sizeof( parallaxText ), "%u", to_U32( state._options._parallaxQuality ) );
+        }
+        Emit( "START run=%s target=%u backend=%s project=%s scene=%s music=%u msaa=%s parallax=%s bestPractices=%u syncValidation=%u syncDebugOutput=%u depth=%s",
               state._options._runID.c_str(), state._options._targetPresents,
               BackendName( state._options._backend ),
               state._options._project.empty() ? "<default>" : state._options._project.c_str(),
               state._options._scene.empty() ? "<first>" : state._options._scene.c_str(),
               state._options._music ? 1u : 0u,
               msaaText,
+              parallaxText,
               state._options._apiBestPractices ? 1u : 0u,
               state._options._apiSyncValidation ? 1u : 0u,
               state._options._apiSyncDebugOutput ? 1u : 0u,
