@@ -5,9 +5,28 @@
 #include "Core/Headers/ByteBuffer.h"
 #include "ECS/Systems/Headers/TransformHierarchy.h"
 #include "Graphs/Headers/SceneGraphNode.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
+    void CopyTransformParts( TransformValues&       target,
+                             const TransformValues& source,
+                             const U32              transformTypeMask ) noexcept
+    {
+        if ( ( transformTypeMask & to_U32( TransformType::TRANSLATION ) ) != 0u )
+        {
+            target._translation = source._translation;
+        }
+        if ( ( transformTypeMask & to_U32( TransformType::ROTATION ) ) != 0u )
+        {
+            target._orientation = source._orientation;
+        }
+        if ( ( transformTypeMask & to_U32( TransformType::SCALE ) ) != 0u )
+        {
+            target._scale = source._scale;
+        }
+    }
+
     DVD_INSTANTIATE_SGN_COMPONENT_NODE_OPS(TransformComponent);
 
     TransformComponent::TransformComponent(SceneGraphNode* parentSGN, PlatformContext& context)
@@ -47,23 +66,16 @@ namespace Divide
 
         EditorComponentField recomputeMatrixField = {};
         recomputeMatrixField._name = "Recompute World Matrix";
-        recomputeMatrixField._range = { recomputeMatrixField._name.length() * 10.0f, 20.0f };//dimensions
         recomputeMatrixField._type = EditorComponentFieldType::BUTTON;
         recomputeMatrixField._readOnly = false;
         _editorComponent.registerField(MOV(recomputeMatrixField));
 
         _editorComponent.onChangedCbk([this](const std::string_view field)
         {
-            if (field == "Transform")
+            if (field == "Transform" || field == "Recompute World Matrix")
             {
                 setTransformDirty(TransformType::ALL);
             }
-            else if (field == "Recompute World Matrix")
-            {
-                setTransformDirty(TransformType::ALL);
-            }
-
-            _hasChanged = true;
         });
     }
 
@@ -74,7 +86,9 @@ namespace Divide
 
     void TransformComponent::reset()
     {
+        const U32 snapCount = _world._snapCount;
         _local = _world = {};
+        _world._snapCount = snapCount;
         _transformInterface.setTransforms( MAT4_IDENTITY );
 
         while (!_transformStack.empty())
@@ -482,6 +496,11 @@ namespace Divide
         setTransformDirty(TransformType::ALL);
     }
 
+    void TransformComponent::snap() noexcept
+    {
+        setTransformDirty( TransformType::SNAP );
+    }
+
     TransformValues TransformComponent::getLocalValues() const
     {
         return TransformValues
@@ -562,6 +581,11 @@ namespace Divide
         return _world._values._orientation;
     }
 
+    TransformValues TransformComponent::getInterpolatedWorldValues( const F32 factor ) const
+    {
+        return Lerp( _world._previousValues, _world._values, factor );
+    }
+
     const float3& TransformComponent::getLocalPosition() const
     {
         return _local._values._translation;
@@ -612,20 +636,7 @@ namespace Divide
     {
         if (Parent::saveCache(outputBuffer))
         {
-            if (_hasChanged.exchange(false))
-            {
-                SharedLock<SharedMutex> r_lock(_lock);
-
-                outputBuffer << true;
-                outputBuffer << _transformInterface._translation;
-                outputBuffer << _transformInterface._scale;
-                outputBuffer << _transformInterface._orientation;
-            }
-            else
-            {
-                outputBuffer << false;
-            }
-
+            _edit.save(outputBuffer);
             return true;
         }
 
@@ -636,15 +647,17 @@ namespace Divide
     {
         if (Parent::loadCache(inputBuffer))
         {
-            bool isSet = false;
-            inputBuffer.read<bool>(isSet);
-            if (isSet)
+            TransformValues values = pendingLocalValues();
+            switch (_edit.load(inputBuffer, values))
             {
-                LockGuard<SharedMutex> w_lock(_lock);
-                inputBuffer >> _transformInterface._translation;
-                inputBuffer >> _transformInterface._scale;
-                inputBuffer >> _transformInterface._orientation;
-                setTransformDirty(TransformType::ALL);
+                case TransformEdit::LoadResult::RESTORED:
+                    setTransform(values);
+                    break;
+                case TransformEdit::LoadResult::OUTDATED:
+                    Console::printfn(LOCALE_STR( "LOG_ECS_DROPPED_SAVED_TRANSFORM_NODE_SCENE_FILE" ), _parentSGN->name().c_str());
+                    break;
+                case TransformEdit::LoadResult::NONE:
+                    break;
             }
 
             return true;

@@ -188,5 +188,54 @@ namespace Input {
 
         return (state & SDL_BUTTON_MASK(sdlButton)) != 0 ? InputState::PRESSED : InputState::RELEASED;
     }
+
+    U16 KeyModifierMaskFromSDL( const U16 sdlModifiers ) noexcept
+    {
+        constexpr std::pair<SDL_Keymod, KeyModifier> MODIFIERS[] = {
+            { SDL_KMOD_LSHIFT, KeyModifier::LSHIFT },
+            { SDL_KMOD_RSHIFT, KeyModifier::RSHIFT },
+            { SDL_KMOD_LCTRL,  KeyModifier::LCTRL  },
+            { SDL_KMOD_RCTRL,  KeyModifier::RCTRL  },
+            { SDL_KMOD_LALT,   KeyModifier::LALT   },
+            { SDL_KMOD_RALT,   KeyModifier::RALT   },
+            { SDL_KMOD_LGUI,   KeyModifier::LGUI   },
+            { SDL_KMOD_RGUI,   KeyModifier::RGUI   },
+            { SDL_KMOD_NUM,    KeyModifier::NUM    },
+            { SDL_KMOD_CAPS,   KeyModifier::CAPS   },
+            { SDL_KMOD_MODE,   KeyModifier::MODE   }
+        };
+
+        U16 mask = 0u;
+        for ( const auto& [sdlModifier, modifier] : MODIFIERS )
+        {
+            if ( ( sdlModifiers & sdlModifier ) != 0u )
+            {
+                mask |= to_base( modifier );
+            }
+        }
+        return mask;
+    }
+
+    U16 CurrentKeyModifierMask() noexcept
+    {
+        return KeyModifierMaskFromSDL( SDL_GetModState() );
+    }
+
+    U16 KeyModifierForKey( const KeyCode key ) noexcept
+    {
+        switch ( key )
+        {
+            case KeyCode::KC_LSHIFT:   return to_base( KeyModifier::LSHIFT );
+            case KeyCode::KC_RSHIFT:   return to_base( KeyModifier::RSHIFT );
+            case KeyCode::KC_LCONTROL: return to_base( KeyModifier::LCTRL );
+            case KeyCode::KC_RCONTROL: return to_base( KeyModifier::RCTRL );
+            case KeyCode::KC_LMENU:    return to_base( KeyModifier::LALT );
+            case KeyCode::KC_RMENU:    return to_base( KeyModifier::RALT );
+            case KeyCode::KC_LWIN:     return to_base( KeyModifier::LGUI );
+            case KeyCode::KC_RWIN:     return to_base( KeyModifier::RGUI );
+            default: break;
+        }
+        return 0u;
+    }
 }; //namespace Input
 }; //namespace Divide

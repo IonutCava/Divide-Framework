@@ -332,6 +332,19 @@ TEST_CASE( "Decal and cluster overlap separates on either box's axes", "[decals]
     }
 }
 
+TEST_CASE( "Decal projection follows the visible face across framebuffer conventions", "[decals][math]" )
+{
+    const float3 dx( 2.f, 0.f, 0.f );
+    const float3 dy( 0.f, 2.f, 2.f );
+    const float3 eye( 1.f, -2.f, 1.f );
+    const float3 front = Normalized( float3( 0.f, -1.f, 1.f ) );
+
+    CheckVec( decalReceiverNormal( dx, dy, eye ), front );
+    CheckVec( decalReceiverNormal( dx, -dy, eye ), front );
+    CheckVec( decalReceiverNormal( dx, dy, -eye ), -front );
+    CheckVec( decalReceiverNormal( dx, dx, eye ), float3( 0.f ) );
+}
+
 TEST_CASE( "Decal fades reach their end points", "[decals][math]" )
 {
     const float3 decalAxisZ( 0.f, 0.f, 1.f );
@@ -354,16 +367,19 @@ TEST_CASE( "Decal fades reach their end points", "[decals][math]" )
     CHECK( DecalRangeFade( 20.f, 20.f, 20.f ) == Catch::Approx( 0.f ) );
     CHECK( DecalRangeFade( 25.f, 20.f, 20.f ) == Catch::Approx( 0.f ) );
 
-    CHECK( DecalLifetimeFade( 1.0e6f, 0.f, 0.f, 500.f ) == Catch::Approx( 1.f ) );
-    CHECK( DecalLifetimeFade( 1000.f, 1000.f, 4000.f, 1000.f ) == Catch::Approx( 1.f ) );
-    CHECK( DecalLifetimeFade( 4500.f, 1000.f, 4000.f, 1000.f ) == Catch::Approx( 0.5f ) );
-    CHECK( DecalLifetimeFade( 5000.f, 1000.f, 4000.f, 1000.f ) == Catch::Approx( 0.f ) );
-    CHECK( DecalLifetimeFade( 9000.f, 1000.f, 4000.f, 1000.f ) == Catch::Approx( 0.f ) );
-    CHECK( DecalLifetimeFade( 4900.f, 1000.f, 4000.f, 0.f ) == Catch::Approx( 1.f ) );
-    CHECK( DecalLifetimeFade( 5000.f, 1000.f, 4000.f, 0.f ) == Catch::Approx( 0.f ) );
+    CHECK( DecalLifetimeFade( 2147483785u, 2147483768u, 50.f, 50.f ) == Catch::Approx( 0.66f ) );
+    CHECK( DecalLifetimeFade( 33554432u, 33554432u, 1.f, 0.f ) == Catch::Approx( 1.f ) );
+    CHECK( DecalLifetimeFade( 0u, 4294967040u, 512.f, 512.f ) == Catch::Approx( 0.5f ) );
+    CHECK( DecalLifetimeFade( 1000000u, 0u, 0.f, 500.f ) == Catch::Approx( 1.f ) );
+    CHECK( DecalLifetimeFade( 1000u, 1000u, 4000.f, 1000.f ) == Catch::Approx( 1.f ) );
+    CHECK( DecalLifetimeFade( 4500u, 1000u, 4000.f, 1000.f ) == Catch::Approx( 0.5f ) );
+    CHECK( DecalLifetimeFade( 5000u, 1000u, 4000.f, 1000.f ) == Catch::Approx( 0.f ) );
+    CHECK( DecalLifetimeFade( 9000u, 1000u, 4000.f, 1000.f ) == Catch::Approx( 0.f ) );
+    CHECK( DecalLifetimeFade( 4900u, 1000u, 4000.f, 0.f ) == Catch::Approx( 1.f ) );
+    CHECK( DecalLifetimeFade( 5000u, 1000u, 4000.f, 0.f ) == Catch::Approx( 0.f ) );
     // A fade longer than the lifetime starts at spawn.
-    CHECK( DecalLifetimeFade( 1000.f, 1000.f, 4000.f, 8000.f ) == Catch::Approx( 1.f ) );
-    CHECK( DecalLifetimeFade( 3000.f, 1000.f, 4000.f, 8000.f ) == Catch::Approx( 0.5f ) );
+    CHECK( DecalLifetimeFade( 1000u, 1000u, 4000.f, 8000.f ) == Catch::Approx( 1.f ) );
+    CHECK( DecalLifetimeFade( 3000u, 1000u, 4000.f, 8000.f ) == Catch::Approx( 0.5f ) );
 }
 
 TEST_CASE( "Decal tangent frames follow the receiver and keep the decal's orientation", "[decals][math]" )
@@ -414,6 +430,38 @@ TEST_CASE( "Decal tangent frames follow the receiver and keep the decal's orient
         // A tangent-space tilt towards +X leans the normal towards the decal's +X.
         CHECK( Dot( DecalBlendNormal( frame, tilted, 1.f ), decalX ) > Dot( receiver, decalX ) );
     }
+}
+
+TEST_CASE( "Projected decal normals stay flat across receiver detail", "[decals][math]" )
+{
+    const float3 decalX( 1.f, 0.f, 0.f );
+    const float3 decalY( 0.f, 1.f, 0.f );
+    const float3 decalZ( 0.f, 0.f, 1.f );
+    const float3 flat( 0.f, 0.f, 1.f );
+    const float3 tilted = Normalized( float3( 0.5f, 0.f, 0.8f ) );
+
+    // The walls of a mortar joint
+    for ( const float3 receiver : { Normalized( float3( 0.6f, 0.f, 0.8f ) ), Normalized( float3( -0.6f, 0.2f, 0.7f ) ), decalZ } )
+    {
+        CAPTURE( receiver.x, receiver.y, receiver.z );
+        CheckVec( DecalProjectedNormal( receiver, receiver, decalX, decalY, decalZ, flat, 1.f ), decalZ );
+        CheckVec( DecalProjectedNormal( receiver, receiver, decalX, decalY, decalZ, tilted, 1.f ), tilted );
+        CheckVec( DecalProjectedNormal( receiver, receiver, decalX, decalY, decalZ, flat, 0.f ), receiver );
+    }
+
+    // The back of a thin receiver keeps its own side, and halfway weights stay finite
+    const float3 back( 0.f, 0.f, -1.f );
+    CheckVec( DecalProjectedNormal( back, back, decalX, decalY, decalZ, flat, 1.f ), back );
+    CheckVec( DecalProjectedNormal( back, back, decalX, decalY, decalZ, flat, 0.5f ), back );
+    CheckVec( DecalProjectedNormal( decalZ, back, decalX, decalY, decalZ, flat, 0.5f ), back );
+
+    // An older decal bent the normal past the sheet's plane; the sheet still faces the receiver's side
+    const float3 receiver = Normalized( float3( 0.95f, 0.f, 0.3f ) );
+    const float3 bent = Normalized( float3( 0.95f, 0.f, -0.3f ) );
+    CheckVec( DecalProjectedNormal( receiver, bent, decalX, decalY, decalZ, flat, 1.f ), decalZ );
+
+    // A mirrored decal keeps its texture's lean along its own axes
+    CheckVec( DecalProjectedNormal( decalZ, decalZ, decalX * -1.f, decalY, decalZ, tilted, 1.f ), float3( -tilted.x, 0.f, tilted.z ) );
 }
 
 TEST_CASE( "Folded decal channels match blending the decals one after another", "[decals][math]" )

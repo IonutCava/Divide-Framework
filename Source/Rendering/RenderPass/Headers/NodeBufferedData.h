@@ -79,7 +79,7 @@ namespace Divide {
 
     struct TransformData
     {
-        float4 _position; //(w - unused)
+        float4 _position; //(w - view-attached nodes only: projection scale, otherwise 0)
         float4 _scale; //(w - unused)
         float4 _rotation;
     };
@@ -89,13 +89,29 @@ namespace Divide {
         TransformData _transform;
         TransformData _prevTransform;
         float4        _boundingSphere;
-        float4        _data; //x = animation frame, y = bone count, z = LoDLevel, w = 4x8u: occlusion cull flag, selection flag, casts local shadows, unused
+        float4        _data; //x = skin palette offset, y = previous frame's skin palette offset, z = LoDLevel, w = 4x8u: occlusion cull flag, unused, casts local shadows, unused
+    };
+
+    /// Decides what a node's motion vector starts from
+    class DrawnTransformHistory
+    {
+    public:
+        /// Returns the transform drawn last, or the current one if the node jumped since then or was never drawn
+        [[nodiscard]] const TransformData& advance( const TransformData& lastDrawn,
+                                                    const TransformData& current,
+                                                    const U32 snapCount ) noexcept
+        {
+            return std::exchange( _snapCount, snapCount ) == snapCount ? lastDrawn : current;
+        }
+
+    private:
+        U32 _snapCount{ 0u }; //< TransformComponent::Values::_snapCount of the transform drawn last
     };
 
     struct NodeMaterialData
     {
         //base colour
-        float4 _albedo;
+        FColour4 _albedo;
         //rgb - emissive
         //a   - parallax factor
         float4 _emissiveAndParallax;

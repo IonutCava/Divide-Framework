@@ -16,6 +16,49 @@
 
 namespace Divide
 {
+    TEST_CASE( "Numeric property ranges apply only to committed edits and resets", "[editor][undo]" )
+    {
+        PropertyEditState<F32> edits;
+        const auto record = []( F32, F32 )
+        {
+            FAIL( "Focus alone must not register undo" );
+        };
+        for ( const F32 original : { 0.f, 150.f, 601.f } )
+        {
+            F32       value   = original;
+            const F32 minimum = original > 600.f ? 0.f : 0.01f;
+            const F32 maximum = original > 600.f ? 600.f : 100.f;
+            RecordPropertyEdits( edits,        //state
+                                 1u,           //activatedItem
+                                 0u,           //deactivatedItem
+                                 false,        //deactivatedAfterEdit
+                                 false,        //reset
+                                 original,     //previous
+                                 value,        //current
+                                 record );     //record
+            ClampPropertyEdit<1>( value, minimum, maximum, false, false );
+            CHECK( value == original );
+            RecordPropertyEdits( edits,        //state
+                                 0u,           //activatedItem
+                                 1u,           //deactivatedItem
+                                 false,        //deactivatedAfterEdit
+                                 false,        //reset
+                                 original,     //previous
+                                 value,        //current
+                                 record );     //record
+            ClampPropertyEdit<1>( value, minimum, maximum, true, false );
+            CHECK( value == ( original == 0.f ? minimum : maximum ) );
+        }
+
+        float2 values{ -1.f, 2.f };
+        ClampPropertyEdit<2>( values, 0.f, 1.f, false, false );
+        CHECK( values.x == -1.f );
+        CHECK( values.y == 2.f );
+        ClampPropertyEdit<2>( values, 0.f, 1.f, false, true );
+        CHECK( values.x == 0.f );
+        CHECK( values.y == 1.f );
+    }
+
     TEST_CASE("Property edits retain each widget's original value", "[editor][undo]")
     {
         PropertyEditState<int> edits;
@@ -59,6 +102,41 @@ namespace Divide
         RecordPropertyEdits(edits, 0u, 3u, false, false, 0, 0, record);
         RecordPropertyEdits(edits, 0u, 3u, true, false, 0, 1, record);
         CHECK(changes.size() == 4u);
+    }
+
+    TEST_CASE("A blocked undo entry stays on the stack until it can run", "[editor][undo]")
+    {
+        UndoManager history(4u);
+        I32 value = 2;
+        string reason = "busy";
+        UndoEntry<I32> entry = {};
+        entry._oldVal = 1;
+        entry._newVal = 2;
+        entry._dataSetter = [&value](const I32& newValue) { value = newValue; };
+        entry._blockedReason = [&reason]() { return reason; };
+        history.registerUndoEntry(entry);
+
+        CHECK(history.undoBlockedReason() == "busy");
+        CHECK_FALSE(history.Undo());
+        CHECK(value == 2);
+        CHECK(history.UndoStackSize() == 1u);
+        CHECK(history.RedoStackSize() == 0u);
+
+        reason.clear();
+        CHECK(history.undoBlockedReason().empty());
+        REQUIRE(history.Undo());
+        CHECK(value == 1);
+
+        reason = "busy";
+        CHECK(history.undoBlockedReason().empty());
+        CHECK(history.redoBlockedReason() == "busy");
+        CHECK_FALSE(history.Redo());
+        CHECK(value == 1);
+        CHECK(history.RedoStackSize() == 1u);
+
+        reason.clear();
+        REQUIRE(history.Redo());
+        CHECK(value == 2);
     }
 
     TEST_CASE("Compound property edits restore their original value as one action", "[editor][undo]")
@@ -127,6 +205,159 @@ namespace Divide
         state._fillMode = FillMode::WIREFRAME;
         CHECK( material.getOrCreateRenderStateBlock( edited ) == state );
         CHECK( material.getOrCreateRenderStateBlock( selected )._fillMode == FillMode::SOLID );
+    }
+
+    TEST_CASE( "An undo entry that can't be applied keeps its place in the history", "[editor][undo]" )
+    {
+        I32  value    = 2;
+        bool writable = false;
+
+        UndoEntry<I32> entry;
+        entry._oldVal     = 1;
+        entry._newVal     = 2;
+        entry._dataSetter = [&value]( const I32& newValue ) { value = newValue; };
+        entry._canApply   = [&writable]() { return writable; };
+
+        UndoManager history( 2u );
+        history.registerUndoEntry( entry );
+        CHECK_FALSE( history.Undo() );
+        CHECK( value == 2 );
+        writable = true;
+        REQUIRE( history.Undo() );
+        CHECK( value == 1 );
+
+        writable = false;
+        CHECK_FALSE( history.Redo() );
+        CHECK( value == 1 );
+        writable = true;
+        REQUIRE( history.Redo() );
+        CHECK( value == 2 );
+    }
+
+    TEST_CASE( "Undo and redo of a render state also restore whether it was set by hand", "[editor][undo][materials]" )
+    {
+        const RenderStagePass pass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        Material material{ ResourceDescriptor<Material>{ "render-state-undo" } };
+        UndoManager history( 2u );
+        const auto edit = [&material, &history, pass]( const CullMode mode )
+        {
+            RenderStateBlock state = material.getOrCreateRenderStateBlock( pass );
+            UndoEntry<I32> entry;
+            entry._oldVal     = to_I32( state._cullMode );
+            entry._newVal     = to_I32( mode );
+            entry._dataSetter = RenderStateUndoSetter( &material, pass, &RenderStateBlock::_cullMode );
+            state._cullMode   = mode;
+            material.setRenderStateBlock( state, pass._stage, pass._passType, pass._variant );
+            history.registerUndoEntry( entry );
+        };
+        const auto cullMode = [&material, pass]( const bool doubleSided )
+        {
+            material.properties().doubleSided( doubleSided );
+            material.clearRenderStates();
+            return material.getOrCreateRenderStateBlock( pass )._cullMode;
+        };
+
+        // Making the material double-sided changes the computed value from BACK to NONE. Undo does not know about it.
+        REQUIRE( cullMode( false ) == CullMode::BACK );
+        edit( CullMode::NONE );
+
+        SECTION( "An earlier edit stays" )
+        {
+            REQUIRE( cullMode( true ) == CullMode::NONE );
+            edit( CullMode::FRONT );
+            REQUIRE( history.Undo() );
+            CHECK( cullMode( false ) == CullMode::NONE );
+        }
+        SECTION( "An earlier edit comes back when a later one had removed it" )
+        {
+            edit( CullMode::BACK );
+            REQUIRE( material.editedRenderStateFields( pass ) == 0u );
+            REQUIRE( cullMode( true ) == CullMode::NONE );
+            REQUIRE( history.Undo() );
+            CHECK( cullMode( false ) == CullMode::NONE );
+            REQUIRE( history.Redo() );
+            CHECK( material.editedRenderStateFields( pass ) == 0u );
+        }
+        SECTION( "Without an earlier edit nothing stays" )
+        {
+            REQUIRE( cullMode( true ) == CullMode::NONE );
+            REQUIRE( history.Undo() );
+            CHECK( material.editedRenderStateFields( pass ) == 0u );
+            CHECK( cullMode( true ) == CullMode::NONE );
+            CHECK( cullMode( false ) == CullMode::BACK );
+        }
+        SECTION( "Redo brings the edit back" )
+        {
+            REQUIRE( history.Undo() );
+            REQUIRE( cullMode( true ) == CullMode::NONE );
+            REQUIRE( history.Redo() );
+            CHECK( cullMode( false ) == CullMode::NONE );
+        }
+    }
+
+    TEST_CASE( "Undo of a render state that a depth-first cutout hides restores the saved value", "[editor][undo][materials]" )
+    {
+        const RenderStagePass depthPass{ RenderStage::DISPLAY, RenderPassType::PRE_PASS };
+        const auto zBiasAfterReload = [depthPass]( const Material& material )
+        {
+            XML::Document tree;
+            const XML::Node savedMaterial = tree.root().appendChild( "Material" );
+            material.saveToXML( savedMaterial );
+            Material loaded{ ResourceDescriptor<Material>{ "hidden-render-state-load" } };
+            loaded.loadFromXML( savedMaterial );
+            loaded.properties().alphaTested( false );
+            const U32 updateResult = loaded.update( 0u );
+            DIVIDE_UNUSED( updateResult );
+            loaded.clearRenderStates();
+            return loaded.getOrCreateRenderStateBlock( depthPass )._zBias;
+        };
+
+        Material material{ ResourceDescriptor<Material>{ "hidden-render-state-undo" } };
+        material.properties().alphaTested( true );
+        material.properties().baseColour( FColour4( 1.f, 1.f, 1.f, 0.5f ) );
+        const U32 updateResult = material.update( 0u );
+        DIVIDE_UNUSED( updateResult );
+        REQUIRE( material.hasAlphaTestedDepthPass( depthPass._stage ) );
+
+        UndoManager history( 2u );
+        const auto edit = [&material, &history, depthPass]( const F32 newValue )
+        {
+            RenderStateBlock state = material.getOrCreateRenderStateBlock( depthPass );
+            const F32 oldValue     = state._zBias;
+            UndoEntry<F32> entry;
+            entry._oldVal     = oldValue;
+            entry._newVal     = newValue;
+            entry._dataSetter = RenderStateUndoSetter( &material, depthPass, &RenderStateBlock::_zBias );
+            state._zBias = newValue;
+            material.setRenderStateBlock( state, depthPass._stage, depthPass._passType, depthPass._variant );
+            REQUIRE( COMPARE( material.getOrCreateRenderStateBlock( depthPass )._zBias, 0.f ) );
+
+            history.registerUndoEntry( entry );
+        };
+
+        edit( 1.f );
+        CHECK( COMPARE( zBiasAfterReload( material ), 1.f ) );
+
+        SECTION( "Without an earlier edit nothing stays" )
+        {
+            REQUIRE( history.Undo() );
+            CHECK( material.editedRenderStateFields( depthPass ) == 0u );
+            CHECK( COMPARE( zBiasAfterReload( material ), 0.f ) );
+            REQUIRE( history.Redo() );
+            CHECK( COMPARE( zBiasAfterReload( material ), 1.f ) );
+        }
+        SECTION( "An earlier hidden edit comes back" )
+        {
+            edit( 2.f );
+            CHECK( COMPARE( zBiasAfterReload( material ), 2.f ) );
+            REQUIRE( history.Undo() );
+            CHECK( COMPARE( zBiasAfterReload( material ), 1.f ) );
+            REQUIRE( history.Undo() );
+            CHECK( COMPARE( zBiasAfterReload( material ), 0.f ) );
+            REQUIRE( history.Redo() );
+            REQUIRE( history.Redo() );
+            CHECK( COMPARE( zBiasAfterReload( material ), 2.f ) );
+        }
     }
 
     TEST_CASE("Undo and redo retain capacity and discard superseded history", "[editor][undo]")
@@ -205,6 +436,42 @@ namespace Divide
         CHECK(history.RedoStackSize() == 0u);
         CHECK_FALSE(history.Undo());
         CHECK_FALSE(history.Redo());
+    }
+
+    TEST_CASE("A group is undone as one and outlives its removed members", "[editor][undo]")
+    {
+        UndoManager history(4u);
+        std::array<int, 3> values{ 10, 20, 30 };
+        UndoGroup group;
+        group._name = "All";
+        for (size_t i = 0u; i < values.size(); ++i)
+        {
+            UndoEntry<int> entry;
+            entry._ownerGUID = to_I64(i);
+            entry._oldVal = values[i];
+            entry._newVal = 7;
+            entry._dataSetter = [&value = values[i]](const int& restored) { value = restored; };
+            group._entries.push_back(std::make_shared<UndoEntry<int>>(entry));
+            values[i] = 7;
+        }
+        history.registerUndoGroup(group);
+        history.registerUndoGroup({});
+        CHECK(history.UndoStackSize() == 1u);
+
+        REQUIRE(history.Undo());
+        CHECK(history.lasActionName() == "All");
+        CHECK(values == std::array{ 10, 20, 30 });
+        REQUIRE(history.Redo());
+        CHECK(values == std::array{ 7, 7, 7 });
+
+        history.removeEntriesForOwner(1);
+        REQUIRE(history.Undo());
+        CHECK(values == std::array{ 10, 7, 30 });
+
+        history.removeEntriesForOwner(0);
+        CHECK(history.RedoStackSize() == 1u);
+        history.removeEntriesForOwner(2);
+        CHECK(history.RedoStackSize() == 0u);
     }
 
     TEST_CASE("Scene-owned undo entries are discarded on owner clear", "[editor][undo]")
@@ -310,6 +577,74 @@ namespace Divide
         CHECK( camera->minRadius() == 3.f );
     }
 
+    TEST_CASE( "A camera field shows what its edit did and can be undone", "[editor][undo][camera]" )
+    {
+        constexpr const char* CAMERA_NAME = "property-window-camera-field";
+        static constexpr F32  NEW_RADIUS  = 2.f;
+
+        Camera* camera = Camera::CreateCamera( CAMERA_NAME, Camera::Mode::FREE_FLY );
+        SCOPE_EXIT { Camera::DestroyCamera( camera ); };
+        const CameraEditTarget target{ _ID( CAMERA_NAME ), camera->getGUID() };
+        const F32 original = camera->minRadius();
+        REQUIRE( original != NEW_RADIUS );
+
+        F32 shown = original;
+        EditorComponentField field{};
+        field._data = &shown;
+        SECTION( "The field takes the new value" )
+        {
+            BindCameraField<F32>( field, target, []( Camera& live, const F32 value )
+            {
+                live.minRadius( value );
+            } );
+            field.set( NEW_RADIUS );
+        }
+        SECTION( "The field takes what the writer made of it" )
+        {
+            BindCameraField<F32>( field, target, []( Camera& live, const F32 value )
+            {
+                live.minRadius( std::min( value, NEW_RADIUS ) );
+                return live.minRadius();
+            } );
+            field.set( NEW_RADIUS * 2.f );
+        }
+        CHECK( camera->minRadius() == NEW_RADIUS );
+        CHECK( field.get<F32>() == NEW_RADIUS );
+
+        // Undo runs when the field is long gone
+        const auto undoSetter = field._undoDataSetterFactory( &original, &NEW_RADIUS );
+        field = {};
+        undoSetter( &original );
+        CHECK( camera->minRadius() == original );
+        CHECK( shown == NEW_RADIUS );
+    }
+
+    TEST_CASE( "Undo restores a camera plane outside the limits of its field", "[editor][undo][camera]" )
+    {
+        constexpr const char* CAMERA_NAME         = "property-window-camera-lens";
+        constexpr F32         ORIGINAL_NEAR_PLANE = 0.01f;
+        constexpr F32         TYPED_NEAR_PLANE    = 0.05f;
+
+        Camera* camera = Camera::CreateCamera( CAMERA_NAME, Camera::Mode::FREE_FLY );
+        SCOPE_EXIT { Camera::DestroyCamera( camera ); };
+        camera->setProjection( 1.f, Angle::DEGREES_F{ 60.f }, float2{ ORIGINAL_NEAR_PLANE, 80.f } );
+
+        F32 shown = ORIGINAL_NEAR_PLANE;
+        EditorComponentField field{};
+        field._data = &shown;
+        const CameraEditTarget target{ _ID( CAMERA_NAME ), camera->getGUID() };
+        BindCameraLensField<CameraLensField::NEAR_PLANE>( field, target );
+        const auto setter = field._undoDataSetterFactory( &ORIGINAL_NEAR_PLANE, &TYPED_NEAR_PLANE );
+
+        field.set( TYPED_NEAR_PLANE );
+        CHECK( camera->snapshot()._zPlanes.min == Camera::s_minNearZ );
+        CHECK( shown == Camera::s_minNearZ );
+        setter( &ORIGINAL_NEAR_PLANE );
+        CHECK( camera->snapshot()._zPlanes.min == ORIGINAL_NEAR_PLANE );
+        setter( &TYPED_NEAR_PLANE );
+        CHECK( camera->snapshot()._zPlanes.min == Camera::s_minNearZ );
+    }
+
     TEST_CASE("Emissive strength preserves tiny and ordinary tints", "[editor][undo][materials]")
     {
         const FColour3 red = WithEmissiveStrength( FColour3{ 2e-38f, 0.f, 0.f }, 10.f );
@@ -322,11 +657,8 @@ namespace Divide
 
         const FColour3 tint{ 1.f, 2.f, 4.f };
         CHECK( COMPARE( WithEmissiveStrength( tint, 8.f ), FColour3( 2.f, 4.f, 8.f ) ) );
-        // A zero strength keeps a faint copy of the tint so a later strength can restore its hue.
-        const FColour3 floor = WithEmissiveStrength( tint, 0.f );
-        CHECK( floor.r > 0.f );
-        CHECK( floor.g == Catch::Approx( 2.f * floor.r ) );
-        CHECK( floor.b == Catch::Approx( 4.f * floor.r ) );
+        const FColour3 black = WithEmissiveStrength( tint, 0.f );
+        CHECK( std::max( { black.r, black.g, black.b } ) == 0.f );
         CHECK( COMPARE( WithEmissiveStrength( FColour3{}, -1.f ), FColour3{} ) );
         CHECK_FALSE( COMPARE( WithEmissiveStrength( FColour3{}, 0.1f ), FColour3{} ) );
     }

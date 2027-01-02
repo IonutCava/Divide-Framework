@@ -87,6 +87,7 @@ class VertexBuffer final : public GUIDWrapper, public GraphicsResource
     inline void resizeVertexCount(const size_t size ) { resizeVertexCount( size, {} ); }
 
     [[nodiscard]] size_t getVertexCount() const noexcept;
+    [[nodiscard]] bool allowsDynamicUpdates() const noexcept { return _descriptor._allowDynamicUpdates; }
 
     [[nodiscard]] const vector<Vertex>& getVertices() const noexcept;
 
@@ -129,7 +130,8 @@ class VertexBuffer final : public GUIDWrapper, public GraphicsResource
     void modifyPositionValue(const U32 index, const F32 x, const F32 y, const F32 z);
 
     /// Rounds each channel, clamped to [0, 1], to the nearest 16-bit unorm value
-    [[nodiscard]] static Colour PackColour(const float4& colour) noexcept;
+    [[nodiscard]] static Colour PackColour(const FColour3& colour) noexcept;
+    [[nodiscard]] static Colour PackColour(const FColour4& colour) noexcept;
     /// The first colour gives every vertex a colour; the others start white
     void modifyColourValue(const U32 index, const Colour newValue);
     [[nodiscard]] const vector<Colour>& getColours() const noexcept;
@@ -170,7 +172,7 @@ class VertexBuffer final : public GUIDWrapper, public GraphicsResource
 
     U16 partitionBuffer();
 
-    size_t getPartitionIndexCount(const U16 partitionID);
+    size_t getPartitionIndexCount(const U16 partitionID) const;
 
     [[nodiscard]] size_t getPartitionOffset(const U16 partitionID) const;
 

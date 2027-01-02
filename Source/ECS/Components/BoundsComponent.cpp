@@ -86,7 +86,6 @@ BoundsComponent::BoundsComponent(SceneGraphNode* sgn, PlatformContext& context)
 
     EditorComponentField recomputeBoundsField = {};
     recomputeBoundsField._name = "Recompute Bounds";
-    recomputeBoundsField._range = { to_F32(recomputeBoundsField._name.length()) * 10, 20.0f };//dimensions
     recomputeBoundsField._type = EditorComponentFieldType::BUTTON;
     recomputeBoundsField._readOnly = false;
     _editorComponent.registerField(MOV(recomputeBoundsField));
@@ -120,6 +119,13 @@ void BoundsComponent::collisionsEnabled(const bool enabled)
     }
 }
 
+void BoundsComponent::onNodeReplaced() noexcept
+{
+    // The new node counts its bounds changes from zero
+    _sourceBoundsRevision = U64_MAX;
+    _boundsChanges        = {};
+}
+
 void BoundsComponent::flagBoundingBoxDirty(const U32 transformMask, const bool recursive) {
     PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
@@ -139,13 +145,14 @@ void BoundsComponent::flagBoundingBoxDirty(const U32 transformMask, const bool r
 
 bool BoundsComponent::boundsInWorldSpace() const noexcept
 {
-    return _worldBoundsOverride.active() || _parentSGN->getNode().boundsInWorldSpace();
+    return _boundsOverride.active() ? _boundsOverride.space() == BoundsSpace::WORLD
+                                    : _parentSGN->getNode().boundsInWorldSpace();
 }
 
 void BoundsComponent::setRefBoundingBox(const BoundingBox& nodeBounds) noexcept
 {
     // All the parents should already be dirty thanks to the bounds system
-    _refBoundingBox.set(_worldBoundsOverride.apply(nodeBounds));
+    _refBoundingBox.set(_boundsOverride.apply(nodeBounds));
     _containsWorldSpaceBounds = boundsInWorldSpace();
     _boundsUpdate.markDirty(to_base(TransformType::ALL));
     _obbCache.invalidate();
@@ -179,14 +186,50 @@ void BoundsComponent::appendChildRefBBs()
         {
             BoundsComponent* const bComp = children._data[i]->get<BoundsComponent>();
             bComp->appendChildRefBBs();
-            _containsWorldSpaceBounds |= bComp->_containsWorldSpaceBounds;
-            if (!boundsInWorldSpace() && !bComp->boundsInWorldSpace())
-            {
-                _refBoundingBox.add(bComp->_refBoundingBox);
-            }
+            addChildRefBB( *bComp );
         }
     }
     _obbCache.invalidate();
+}
+
+void BoundsComponent::addChildRefBB( const BoundsComponent& child ) noexcept
+{
+    _containsWorldSpaceBounds |= child._containsWorldSpaceBounds;
+    if ( !boundsInWorldSpace() && !child.boundsInWorldSpace() )
+    {
+        _refBoundingBox.add( child._refBoundingBox );
+    }
+}
+
+void BoundsComponent::refreshStaleRefBB()
+{
+    PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+    RefreshStaleBounds( *this,
+        []( BoundsComponent& comp )
+        {
+            return std::exchange( comp._refBoundsStale, false );
+        },
+        []( BoundsComponent& comp )
+        {
+            comp.setRefBoundingBox( comp._parentSGN->getNode().getBounds() );
+        },
+        []( BoundsComponent& comp, const auto& visit )
+        {
+            const SceneGraphNode::ChildContainer& children = comp._parentSGN->getChildren();
+            SharedLock<SharedMutex> r_lock( children._lock );
+            for ( U32 i = 0u; i < children._count; ++i )
+            {
+                if ( children._data[i]->HasComponents( ComponentType::BOUNDS ) )
+                {
+                    visit( *children._data[i]->get<BoundsComponent>() );
+                }
+            }
+        },
+        []( BoundsComponent& comp, const BoundsComponent& child )
+        {
+            comp.addChildRefBB( child );
+        } );
 }
 
 void BoundsComponent::appendChildBBs()
@@ -217,8 +260,7 @@ void BoundsComponent::appendChildBBs()
     _boundingSphere.fromBoundingBox(_boundingBox);
     if (BoundingSphereChanged(previous, _boundingSphere))
     {
-        _parentSGN->sceneGraph()->invalidateShadowBounds(
-            *_parentSGN, previous, _parentSGN->usageContext() == NodeUsageContext::NODE_STATIC);
+        _previousBounds.record( previous );
     }
 }
 

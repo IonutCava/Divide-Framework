@@ -1,48 +1,17 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "UnitTests/unitTestCommon.h"
+#include "UnitTests/Test-Platform/TemporaryDirectory.h"
 
 #include "Core/Headers/ByteBuffer.h"
 #include "Platform/File/Headers/FileManagement.h"
 
 namespace Divide{
 
-template<typename T>
-bool compareVectors(const vector<T>& a, const vector<T>& b) {
-    if (a.size() == b.size()) {
-        for (size_t i = 0; i < a.size(); ++i) {
-            if (a[i] != b[i]) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    return false;
-}
-
-template<typename T, size_t N>
-bool compareArrays(const std::array<T, N>& a, const std::array<T, N>& b) noexcept {
-    for (size_t i = 0; i < N; ++i) {
-        if (a[i] != b[i]) {
-            return false;
-        }
-    }
-
-    return true;
-}
-
 TEST_CASE( "ByteBuffer file loading handles empty and incomplete versioned files", "[byte_buffer][render_smoke]" )
 {
-    const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-    const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
-                                            ( "divide-byte-buffer-" + std::to_string( suffix ) );
-    REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
-    SCOPE_EXIT
-    {
-        const FileError removeError = removeDirectory( ResourcePath{ directory } );
-        DIVIDE_UNUSED( removeError );
-    };
+    const TemporaryDirectory temporary{ "divide-byte-buffer" };
+    const std::filesystem::path directory = temporary._path.fileSystemPath();
     const ResourcePath path{ directory.string() };
     {
         std::ofstream empty{ directory / "empty.bin", std::ios::binary };
@@ -84,65 +53,161 @@ TEST_CASE( "ByteBuffer file loading handles empty and incomplete versioned files
     CHECK( loaded.wpos() == 0u );
 }
 
-TEST_CASE("ByteBuffer RW Bool", "[byte_buffer]")
+TEST_CASE( "ByteBuffer reads past the end return empty values and mark the buffer", "[byte_buffer]" )
 {
-    constexpr bool input = false;
+    platformInitRunListener::PlatformInit();
+    const platformInitRunListener::LocalizationScope localization{};
 
     ByteBuffer test;
-    test << input;
 
-    bool output = true;
-    test >> output;
-    CHECK_EQUAL(output, input);
-}
+    SECTION( "A value cut short fails, and so does everything after it" )
+    {
+        test << U16{ 7u };
+        test << U8{ 9u };
+        U16 first = 0u;
+        test >> first;
+        CHECK( first == 7u );
+        CHECK_FALSE( test.readFailed() );
 
-TEST_CASE( "ByteBuffer RW POD", "[byte_buffer]" )
-{
-    constexpr U8  inputU8 = 2;
-    constexpr U16 inputU16 = 4;
-    constexpr U32 inputU32 = 6;
-    constexpr I8  inputI8 = -2;
-    constexpr I16 inputI16 = 40;
-    constexpr I32 inputI32 = -6;
-    constexpr F32 inputF32 = 3.45632f;
-    constexpr D64 inputD64 = 1.14159;
+        U32 value = 5u;
+        test >> value;
+        CHECK( value == 0u );
+        CHECK( test.readFailed() );
 
-    ByteBuffer test;
-    test << inputU8;
-    test << inputU16;
-    test << inputU32;
-    test << inputI8;
-    test << inputI16;
-    test << inputI32;
-    test << inputF32;
-    test << inputD64;
+        // One byte is left, but a reader that lost its place must not use it
+        U8 last = 5u;
+        test >> last;
+        CHECK( last == 0u );
+        string text = "old";
+        test >> text;
+        CHECK( text.empty() );
+        CHECK( test.bufferEmpty() );
+    }
 
-    U8  outputU8 = 0;
-    U16 outputU16 = 0;
-    U32 outputU32 = 0;
-    I8  outputI8 = 0;
-    I16 outputI16 = 0;
-    I32 outputI32 = 0;
-    F32 outputF32 = 0.0f;
-    D64 outputD64 = 0.0;
+    SECTION( "The last byte can still be read" )
+    {
+        test << U8{ 9u };
+        U8 value = 0u;
+        test >> value;
+        CHECK( value == 9u );
+        CHECK_FALSE( test.readFailed() );
+        CHECK( test.bufferEmpty() );
+    }
 
-    test >> outputU8;
-    test >> outputU16;
-    test >> outputU32;
-    test >> outputI8;
-    test >> outputI16;
-    test >> outputI32;
-    test >> outputF32;
-    test >> outputD64;
+    SECTION( "Text without a terminator" )
+    {
+        constexpr std::array<char, 3> unterminated{ { 'a', 'b', 'c' } };
+        test.append( unterminated.data(), unterminated.size() );
+        std::string text = "old";
+        SECTION( "Read" )
+        {
+            test >> text;
+        }
+        SECTION( "Peek" )
+        {
+            test.readNoSkip( text );
+        }
+        CHECK( text.empty() );
+        CHECK( test.readFailed() );
+    }
 
-    CHECK_EQUAL(outputU8,  inputU8);
-    CHECK_EQUAL(outputU16, inputU16);
-    CHECK_EQUAL(outputU32, inputU32);
-    CHECK_EQUAL(outputI8,  inputI8);
-    CHECK_EQUAL(outputI16, inputI16);
-    CHECK_EQUAL(outputI32, inputI32);
-    CHECK_TRUE(COMPARE(outputF32, inputF32));
-    CHECK_TRUE(COMPARE(outputD64, inputD64));
+    SECTION( "Element counts larger than the remaining data allocate nothing" )
+    {
+        test << U32_MAX;
+        test << U32{ 1u };
+        SECTION( "Values" )
+        {
+            vector<U64> values( 2u );
+            test >> values;
+            CHECK( values.empty() );
+            CHECK( values.capacity() == 2u );
+        }
+        SECTION( "Text" )
+        {
+            vector<string> values( 2u );
+            test >> values;
+            CHECK( values.empty() );
+            CHECK( values.capacity() == 2u );
+        }
+        CHECK( test.readFailed() );
+    }
+
+    SECTION( "Containers stop at the first element they cannot read" )
+    {
+        // The count passes the check against the remaining bytes, which hold only one whole element
+        constexpr U32 count = 6u;
+        test << count;
+        test << U32{ 1u };
+        test << U16{ 2u };
+        SECTION( "List" )
+        {
+            std::list<U32> values{ 5u };
+            test >> values;
+            CHECK( values.empty() );
+        }
+        SECTION( "Map" )
+        {
+            eastl::map<U32, U32> values{ { 5u, 5u } };
+            test >> values;
+            CHECK( values.empty() );
+        }
+        SECTION( "Text" )
+        {
+            vector<string> values( 1u );
+            test >> values;
+            CHECK( values.empty() );
+        }
+        CHECK( test.readFailed() );
+    }
+
+    SECTION( "An array of another size" )
+    {
+        test << std::array<U32, 2>{ { 1u, 2u } };
+        std::array<U32, 3> values{ { 5u, 5u, 5u } };
+        test >> values;
+        CHECK( values[0] == 5u );
+        CHECK( test.readFailed() );
+    }
+
+    SECTION( "Skips, raw reads and positions that would overflow" )
+    {
+        test << U32{ 1u };
+        SECTION( "Skip" )
+        {
+            test.readSkip( SIZE_MAX );
+        }
+        SECTION( "Raw read" )
+        {
+            std::array<Byte, 5> raw{};
+            raw.fill( Byte{ 1u } );
+            test.read( raw.data(), raw.size() );
+            CHECK( raw[0] == Byte{ 0u } );
+        }
+        SECTION( "Position" )
+        {
+            CHECK( test[SIZE_MAX] == Byte{ 0u } );
+        }
+        CHECK( test.readFailed() );
+    }
+
+    SECTION( "Searching for a marker that is cut short is not a failure" )
+    {
+        constexpr U16 marker[3]{ 444u, 555u, 777u };
+        test << marker[0];
+        test << marker[1];
+        test.readSkipToMarker( marker );
+        CHECK( test.bufferEmpty() );
+        CHECK_FALSE( test.readFailed() );
+    }
+
+    // New contents start with a clean state
+    test.clear();
+    CHECK_FALSE( test.readFailed() );
+    test.resize( 4u );
+    test.readSkip( 5u );
+    CHECK( test.readFailed() );
+    test.resize( 4u );
+    CHECK_FALSE( test.readFailed() );
 }
 
 TEST_CASE( "ByteBuffer Simple Marker", "[byte_buffer]" )
@@ -215,82 +280,51 @@ TEST_CASE( "ByteBuffer Wrong Marker", "[byte_buffer]" )
 }
 
 
-TEST_CASE( "ByteBuffer RW String", "[byte_buffer]" )
+TEST_CASE( "ByteBuffer blocks can be skipped, nested and left early", "[byte_buffer]" )
 {
-    const string input = "StringTest Whatever";
+    ByteBuffer buffer;
+    const size_t outer = buffer.beginBlock();
+    buffer << U8{ 1u };
+    const size_t inner = buffer.beginBlock();
+    buffer << U64{ 2u };
+    buffer.endBlock( inner );
+    buffer.endBlock( outer );
+    const size_t empty = buffer.beginBlock();
+    buffer.endBlock( empty );
+    buffer << U8{ 3u };
 
-    ByteBuffer test;
-    test << input;
-
-    string output = "Output";
-
-    test >> output;
-
-    CHECK_EQUAL(input, output);
+    size_t outerEnd = 0u;
+    size_t innerEnd = 0u;
+    size_t emptyEnd = 0u;
+    U8 value = 0u;
+    REQUIRE( buffer.readBlock( outerEnd ) );
+    buffer >> value;
+    CHECK( value == 1u );
+    REQUIRE( buffer.readBlock( innerEnd ) );
+    CHECK( innerEnd == outerEnd );
+    CHECK( innerEnd - buffer.rpos() == sizeof( U64 ) );
+    CHECK( buffer.rpos( outerEnd ) == outerEnd );
+    REQUIRE( buffer.readBlock( emptyEnd ) );
+    CHECK( emptyEnd == buffer.rpos() );
+    buffer >> value;
+    CHECK( value == 3u );
 }
 
-
-TEST_CASE( "ByteBuffer RW Vector<Int>", "[byte_buffer]" )
+TEST_CASE( "ByteBuffer refuses an incomplete block without moving the read head", "[byte_buffer]" )
 {
+    ByteBuffer buffer;
+    size_t end = 0u;
+    CHECK_FALSE( buffer.readBlock( end ) );
 
-    SECTION("Int")
-    {
-        const vector<I32> input = { -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5 };
+    buffer << U16{ 0u };
+    CHECK_FALSE( buffer.readBlock( end ) );
+    CHECK( buffer.rpos() == 0u );
 
-        ByteBuffer test;
-        test << input;
-
-        vector<I32> output;
-
-        test >> output;
-
-        CHECK_TRUE(compareVectors(input, output));
-    }
-    SECTION("String")
-    {
-        const vector<string> input = { "-5", "-4", "-3", "-2", "-1", "0", "1", "2", "3", "4", "5" };
-
-        ByteBuffer test;
-        test << input;
-
-        vector<string> output;
-
-        test >> output;
-
-        CHECK_TRUE( compareVectors( input, output ) );
-    }
+    buffer.clear();
+    buffer << U32{ 5u } << U32{ 0u };
+    CHECK_FALSE( buffer.readBlock( end ) );
+    CHECK( buffer.rpos() == 0u );
 }
-
-TEST_CASE( "ByteBuffer RW Array", "[byte_buffer]" )
-{
-    SECTION("Int")
-    {
-        const std::array<I32, 11> input = { -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5 };
-
-        ByteBuffer test;
-        test << input;
-
-        std::array<I32, 11> output{};
-
-        test >> output;
-
-        CHECK_TRUE(compareArrays(input, output));
-    }
-    SECTION("String")
-    {
-        const std::array<string, 11> input = { "-5", "-4", "-3", "-2", "-1", "0", "1", "2", "3", "4", "5" };
-
-        ByteBuffer test;
-        test << input;
-
-        std::array<string, 11> output;
-
-        test >> output;
-
-        CHECK_TRUE(compareArrays(input, output));
-    }
-}
-
 
 TEST_CASE( "ByteBuffer RW Mixed Data", "[byte_buffer]" )
 {
@@ -357,10 +391,10 @@ TEST_CASE( "ByteBuffer RW Mixed Data", "[byte_buffer]" )
     test >> outputD64;
 
     CHECK_EQUAL(inputBool, outputBool);
-    CHECK_TRUE(compareVectors(inputVectorInt, outputVectorInt));
-    CHECK_TRUE(compareVectors(inputVectorStr, outputVectorStr));
-    CHECK_TRUE(compareArrays(inputArrayInt, outputArrayInt));
-    CHECK_TRUE(compareArrays(inputArrayStr, outputArrayStr));
+    CHECK_EQUAL(inputVectorInt, outputVectorInt);
+    CHECK_EQUAL(inputVectorStr, outputVectorStr);
+    CHECK_EQUAL(inputArrayInt, outputArrayInt);
+    CHECK_EQUAL(inputArrayStr, outputArrayStr);
     CHECK_EQUAL(outputU8, inputU8);
     CHECK_EQUAL(outputU16, inputU16);
     CHECK_EQUAL(outputU32, inputU32);

@@ -75,60 +75,6 @@ AnimEvaluator::AnimEvaluator(const aiAnimation* pAnim, U32 idx) noexcept
     Console::d_printfn(LOCALE_STR("CREATE_ANIMATION_END"), _name.c_str());
 }
 
-bool AnimEvaluator::initBuffers( GFXDevice& context, const bool useDualQuaternions )
-{
-    DIVIDE_ASSERT(boneBuffer() == nullptr);
-    
-    DIVIDE_ASSERT((useDualQuaternions && _transformQuaternions.size() == frameCount()) ||
-                  _transformMatrices.size() == frameCount(),
-                  "AnimEvaluator error: can't create bone buffer at current stage!");
-
-
-    if ( frameCount() > 0u)
-    {
-        DIVIDE_ASSERT(_transformMatrices.front().size() <= Config::MAX_BONE_COUNT_PER_NODE, "AnimEvaluator error: Too many bones for current node! Increase MAX_BONE_COUNT_PER_NODE in Config!");
-
-        ShaderBufferDescriptor bufferDescriptor{};
-        bufferDescriptor._ringBufferLength = 1;
-        Util::StringFormatTo(bufferDescriptor._name, "BONE_BUFFER_{}", name());
-        bufferDescriptor._usageType = BufferUsageType::UNBOUND_BUFFER;
-        bufferDescriptor._updateFrequency = BufferUpdateFrequency::ONCE;
-
-        if ( useDualQuaternions )
-        {
-            vector<DualQuaternion> animationData;
-            animationData.reserve(frameCount() * _transformQuaternions.size() * 2u);
-            for (const BoneQuaternions& boneTransforms : _transformQuaternions)
-            {
-                animationData.insert(eastl::end(animationData), eastl::begin(boneTransforms), eastl::end(boneTransforms));
-            }
-
-            bufferDescriptor._elementSize = sizeof(DualQuaternion);
-            bufferDescriptor._elementCount = to_U32(animationData.size());
-            bufferDescriptor._initialData = { animationData.data(), animationData.size() * sizeof(DualQuaternion) };
-            _boneBuffer = context.newShaderBuffer(bufferDescriptor);
-        }
-        else
-        {
-            vector<mat4<F32>> animationData;
-            animationData.reserve(frameCount() * _transformMatrices.size());
-            for (const BoneMatrices& boneTransforms : _transformMatrices)
-            {
-                animationData.insert(eastl::end(animationData), eastl::begin(boneTransforms), eastl::end(boneTransforms));
-            }
-
-            bufferDescriptor._elementSize = sizeof(mat4<F32>);
-            bufferDescriptor._elementCount = to_U32(animationData.size());
-            bufferDescriptor._initialData = { animationData.data(), animationData.size() * sizeof(mat4<F32>) };
-            _boneBuffer = context.newShaderBuffer(bufferDescriptor);
-        }
-
-        return _boneBuffer != nullptr;
-    }
-
-    return false;
-}
-
 AnimEvaluator::FrameIndex AnimEvaluator::frameIndexAt(const D64 elapsedTimeS, const bool forward) const noexcept
 {
     FrameIndex ret = {};
@@ -162,16 +108,18 @@ AnimEvaluator::FrameIndex AnimEvaluator::frameIndexAt(const D64 elapsedTimeS, co
     return ret;
 }
 
-// ------------------------------------------------------------------------------------------------
 // Evaluates the animation tracks for a given time stamp.
 void AnimEvaluator::evaluate(const D64 dt, Bone& skeleton)
 {
-    const D64 pTime = dt * ticksPerSecond();
+    evaluateTicks(dt * ticksPerSecond(), skeleton);
+}
 
+void AnimEvaluator::evaluateTicks(const D64 ticks, Bone& skeleton)
+{
     D64 time = 0.0f;
     if (duration() > 0.0)
     {
-        time = std::fmod(pTime, duration());
+        time = std::fmod(ticks, duration());
     }
 
     const aiQuaternion presentRotationDefault(1, 0, 0, 0);

@@ -28,6 +28,7 @@
 #endif //HAS_WAYLAND_LIB
 
 #include <malloc.h>
+#include <sched.h>
 #include <sys/prctl.h>
 #include <sys/syscall.h>
 #include <X11/Xlib.h>
@@ -203,9 +204,104 @@ namespace Divide
 #endif //IS_MACOS_BUILD
     }
 
-    bool CallSystemCmd(const std::string_view cmd, const std::string_view args)
+    bool SetLogicalCoreLimit([[maybe_unused]] const U32 logicalCores) noexcept
     {
-        return std::system(Util::StringFormat("{} {}", cmd, args).c_str()) == 0;
+#if defined(IS_MACOS_BUILD)
+        return false;
+#else //IS_MACOS_BUILD
+        cpu_set_t allowedSet;
+        if (logicalCores == 0u || logicalCores > to_U32(CPU_SETSIZE) || sched_getaffinity(0, sizeof(allowedSet), &allowedSet) != 0)
+        {
+            return false;
+        }
+
+        cpu_set_t limitSet;
+        CPU_ZERO(&limitSet);
+        for (U32 i = 0u; i < logicalCores; ++i)
+        {
+            // Setting a CPU this process may not use succeeds and is then ignored
+            if (!CPU_ISSET(i, &allowedSet))
+            {
+                return false;
+            }
+            CPU_SET(i, &limitSet);
+        }
+        return sched_setaffinity(0, sizeof(limitSet), &limitSet) == 0;
+#endif //IS_MACOS_BUILD
+    }
+
+    namespace
+    {
+        [[nodiscard]] string ShellQuote(const std::string_view text)
+        {
+            string quoted = "'";
+            for (const char c : text)
+            {
+                if (c == '\'')
+                {
+                    quoted += "'\\'";
+                }
+                quoted += c;
+            }
+            quoted += "'";
+            return quoted;
+        }
+    }
+
+    bool OpenFileInProgram(const std::string_view program, const std::string_view file)
+    {
+#if defined(IS_MACOS_BUILD)
+        if (program.ends_with(".app"))
+        {
+            return std::system(Util::StringFormat("open -a {} {}", ShellQuote(program), ShellQuote(file)).c_str()) == 0;
+        }
+#endif //IS_MACOS_BUILD
+        const string quotedProgram = ShellQuote(program);
+        return std::system(Util::StringFormat("command -v {} >/dev/null 2>&1 && ({} {} >/dev/null 2>&1 &)", quotedProgram, quotedProgram, ShellQuote(file)).c_str()) == 0;
+    }
+
+    bool OpenFileInDefaultTextEditor(const std::string_view file)
+    {
+        const string quotedFile = ShellQuote(file);
+#if defined(IS_MACOS_BUILD)
+        return std::system(Util::StringFormat("open -t {}", quotedFile).c_str()) == 0;
+#else //IS_MACOS_BUILD
+        // xdg-open picks a program by the file's own type, which may not be a text editor
+        return std::system(Util::StringFormat("command -v xdg-open >/dev/null 2>&1 && "
+                                              "( (gtk-launch \"$(xdg-mime query default text/plain)\" {} || xdg-open {}) >/dev/null 2>&1 & )",
+                                              quotedFile, quotedFile).c_str()) == 0;
+#endif //IS_MACOS_BUILD
+    }
+
+    string DefaultTextEditorName()
+    {
+        string name;
+#if defined(IS_MACOS_BUILD)
+        DISABLE_NON_MSVC_WARNING_PUSH("deprecated-declarations")
+        const CFURLRef program = LSCopyDefaultApplicationURLForContentType(CFSTR("public.plain-text"), kLSRolesEditor, nullptr);
+        DISABLE_NON_MSVC_WARNING_POP()
+        if (program != nullptr)
+        {
+            std::array<UInt8, 1024> path{};
+            if (CFURLGetFileSystemRepresentation(program, true, path.data(), static_cast<CFIndex>(path.size())))
+            {
+                name = std::filesystem::path(reinterpret_cast<const char*>(path.data())).stem().c_str();
+            }
+            CFRelease(program);
+        }
+#else //IS_MACOS_BUILD
+        if (FILE* output = popen("xdg-mime query default text/plain 2>/dev/null", "r"))
+        {
+            std::array<char, 256> desktopFile{};
+            if (fgets(desktopFile.data(), to_I32(desktopFile.size()), output) != nullptr)
+            {
+                name = desktopFile.data();
+                name = name.substr(0u, std::min(name.find(".desktop"), name.find('\n')));
+            }
+            pclose(output);
+        }
+#endif //IS_MACOS_BUILD
+        return name;
     }
 
 }; //namespace Divide

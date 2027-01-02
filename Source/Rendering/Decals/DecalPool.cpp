@@ -1,20 +1,27 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/DecalPool.h"
+#include "Headers/DecalSpawnQueue.h"
+#include "Graphs/Headers/SceneGraph.h"
+#include "Graphs/Headers/SceneGraphNode.h"
+#include "ECS/Components/Headers/TransformComponent.h"
 
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Headers/RenderSmokeTest.h"
+#include "Core/Headers/TaskPool.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "Platform/File/Headers/FileManagement.h"
+#include "Platform/Headers/ConditionalWait.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/CommandBuffer.h"
 #include "Platform/Video/Buffers/ShaderBuffer/Headers/ShaderBuffer.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
-#include "Platform/File/Headers/FileManagement.h"
 #include "Rendering/Camera/Headers/CameraSnapshot.h"
 #include "Scenes/Headers/Scene.h"
 #include "Utility/Headers/ImageTools.h"
 #include "Utility/Headers/XMLParser.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -24,6 +31,28 @@ namespace Divide
         constexpr U32 RECORD_BUFFER_ELEMENT_SIZE = sizeof( float4 );
         static_assert(RECORD_RING_LENGTH <= Decals::DecalStore::MAX_RING_SLOTS);
         static_assert(Decals::DecalStore::BUFFER_BYTES % RECORD_BUFFER_ELEMENT_SIZE == 0u);
+    }
+
+    bool Decals::ResolveAttachment( const SceneGraph& graph, const I64 owner, Placement& worldInOut )
+    {
+        const SceneGraphNode* node = graph.findNodeByGUID( owner );
+        const TransformComponent* transform = node != nullptr ? node->get<TransformComponent>() : nullptr;
+        if ( transform == nullptr )
+        {
+            return false;
+        }
+        if ( !node->hasFlag( SceneGraphNode::Flags::ACTIVE ) )
+        {
+            // Hidden, not removed: the decal keeps its age and returns with its owner, whatever its scale is meanwhile
+            worldInOut._opacity = 0.f;
+            return true;
+        }
+        const mat4<F32>& matrix = transform->getWorldMatrix();
+        worldInOut._position = matrix * worldInOut._position;
+        return ResolveAttachmentAxes( ( matrix * float4{ worldInOut._axisX, 0.f } ).xyz,
+                                      ( matrix * float4{ worldInOut._axisY, 0.f } ).xyz,
+                                      ( matrix * float4{ worldInOut._axisZ, 0.f } ).xyz,
+                                      worldInOut );
     }
 
     DecalPool::StageViews::StageViews() = default;
@@ -41,7 +70,8 @@ namespace Divide
         }
 
         _visibleCap = Decals::ResolveVisibleCap( settings.visibleCap );
-        _store = std::make_unique<Decals::DecalStore>();
+        _store  = std::make_unique<Decals::DecalStore>();
+        _spawns = std::make_unique<Decals::SpawnQueue>();
 
         ShaderBufferDescriptor descriptor{};
         descriptor._ringBufferLength = RECORD_RING_LENGTH;
@@ -60,6 +90,19 @@ namespace Divide
         _textureSampler._mipSampling = TextureMipSampling::LINEAR;
         _textureSampler._anisotropyLevel = 8u;
 
+        if constexpr ( Config::Build::ENABLE_EDITOR )
+        {
+            _definitionAssets.reserve( Config::Decals::MAX_DECAL_DEFINITIONS );
+            _requestedDefinitions.reserve( Config::Decals::MAX_DECAL_DEFINITIONS );
+            _loadingDefinitions.reserve( Config::Decals::MAX_DECAL_DEFINITIONS );
+            _definitionLoad._assets.reserve( Config::Decals::MAX_DECAL_DEFINITIONS );
+            _definitionLoad._textureArrays.fill( INVALID_HANDLE<Texture> );
+            for ( vector<Str<64>>& files : _definitionLoad._files )
+            {
+                files.reserve( Config::Decals::MAX_ARRAY_LAYERS );
+            }
+        }
+
         for ( U8 i = 0u; i < to_base( RenderStage::COUNT ); ++i )
         {
             const RenderStage stage = static_cast<RenderStage>( i );
@@ -76,6 +119,24 @@ namespace Divide
 
     DecalPool::~DecalPool()
     {
+        if ( !_loadingDefinitions.empty() )
+        {
+            // Wait for the worker's last access to this pool, even if its task slot has been reused.
+            TaskPool& loader = _context.taskPool( TaskPoolType::ASSET_LOADER );
+            while ( !_definitionLoadFinished.load( std::memory_order_acquire ) )
+            {
+                PlatformContextIdleCall();
+                if ( !loader.threadWaiting() )
+                {
+                    std::this_thread::yield();
+                }
+            }
+            for ( Handle<Texture>& texture : _definitionLoad._textureArrays )
+            {
+                DestroyResource( texture );
+            }
+        }
+
         for ( Handle<Texture>& texture : _textureArrays )
         {
             DestroyResource( texture );
@@ -99,21 +160,37 @@ namespace Divide
         const size_t definitionCount = std::min( names.size(), to_size( Config::Decals::MAX_DECAL_DEFINITIONS ) );
         if ( definitionCount < names.size() )
         {
-            Console::errorfn( "DecalPool: the scene uses {} decal definitions; only the first {} load", names.size(), definitionCount );
+            Console::errorfn( LOCALE_STR( "ERROR_DECAL_DECALPOOL_SCENE_USES_DECAL_DEFINITIONS_ONLY" ), names.size(), definitionCount );
         }
 
-        _definitionAssets.resize( definitionCount );
+        DefinitionLoad load{};
+        load._textureArrays.fill( INVALID_HANDLE<Texture> );
+        load._assets.swap( _definitionAssets );
+        load._assets.resize( definitionCount );
         for ( size_t i = 0u; i < definitionCount; ++i )
         {
-            Decals::DefinitionAsset& asset = _definitionAssets[i];
-            asset._name = names[i];
+            load._assets[i]._name = names[i];
+        }
 
-            const ResourcePath file = Paths::g_decalsLocation / Util::StringFormat( "{}.xml", names[i].c_str() );
+        runDefinitionLoad( load, _definitionGeneration + 1u );
+        adoptDefinitionLoad( load );
+    }
+
+    void DecalPool::runDefinitionLoad( DefinitionLoad& loadInOut, const U32 generation ) const
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Streaming );
+
+        for ( size_t i = loadInOut._firstNew; i < loadInOut._assets.size(); ++i )
+        {
+            Decals::DefinitionAsset& asset = loadInOut._assets[i];
+            const Str<64>&           name  = asset._name;
+
+            const ResourcePath file = Paths::g_decalsLocation / Util::StringFormat( "{}.xml", name.c_str() );
             XML::Document document;
-            if ( !Decals::IsDecalAssetName( std::string_view{ names[i].c_str(), names[i].size() } ) || !XML::readXML( file, document ) )
+            if ( !Decals::IsDecalAssetName( name ) || !XML::readXML( file, document ) )
             {
                 // A visible stand-in: the missing-texture image at full opacity
-                Console::errorfn( "DecalPool: decal definition [ {} ] is missing, unreadable or outside the decal folder; it shows a placeholder", file );
+                Console::errorfn( LOCALE_STR( "ERROR_DECAL_DECALPOOL_DECAL_DEFINITION_MISSING_UNREADABLE_OR" ), file );
                 asset._textures[to_base( Decals::TextureArray::COLOUR )] = Decals::PLACEHOLDER_TEXTURE_MARKER;
                 continue;
             }
@@ -121,38 +198,172 @@ namespace Divide
             string errors;
             if ( !Decals::LoadDefinitionXML( document.root(), asset, &errors ) )
             {
-                Console::errorfn( "DecalPool: decal definition [ {} ] has invalid entries; numbers keep their defaults and textures show the missing-texture image: {}", file, errors );
+                Console::errorfn( LOCALE_STR( "ERROR_DECAL_DECALPOOL_DECAL_DEFINITION_HAS_INVALID_ENTRIES" ), file, errors );
             }
         }
 
-        Decals::LayerFiles files{};
-        const U32 dropped = Decals::AssignTextureLayers( _definitionAssets, files );
-        if ( dropped > 0u )
+        loadInOut._droppedLayers = Decals::AssignTextureLayers( loadInOut._assets, loadInOut._files );
+        loadInOut._arraysBuilt   = buildTextureArrays( loadInOut._files, generation, loadInOut._textureArrays );
+    }
+
+    void DecalPool::adoptDefinitionLoad( DefinitionLoad& loadInOut )
+    {
+        if ( loadInOut._droppedLayers > 0u )
         {
-            Console::errorfn( "DecalPool: {} decal textures did not fit the {}-layer arrays and are not drawn", dropped, Config::Decals::MAX_ARRAY_LAYERS );
+            Console::errorfn( LOCALE_STR( "ERROR_DECAL_DECALPOOL_DECAL_TEXTURES_DID_NOT_FIT" ), loadInOut._droppedLayers, Config::Decals::MAX_ARRAY_LAYERS );
         }
 
-        _textureArraysReady = buildTextureArrays( files );
-        if ( !_textureArraysReady )
+        if ( !loadInOut._arraysBuilt && loadInOut._firstNew > 0u && _textureArraysReady )
         {
-            Console::errorfn( "DecalPool: decal texture arrays failed to build; decals will not render" );
+            // Keep the decals that already draw: the new definitions use only the layers the current arrays hold
+            Console::errorfn( LOCALE_STR( "ERROR_DECAL_DECALPOOL_REBUILDING_TEXTURE_ARRAYS_FAILED" ) );
+            for ( Handle<Texture>& texture : loadInOut._textureArrays )
+            {
+                DestroyResource( texture );
+            }
+            // Every definition can be rewritten by AssignTextureLayers; clamp all of them to the retained arrays
+            for ( size_t i = 0u; i < loadInOut._assets.size(); ++i )
+            {
+                for ( U8 a = 0u; a < to_base( Decals::TextureArray::COUNT ); ++a )
+                {
+                    U8& layer = Decals::DefinitionLayer( loadInOut._assets[i]._definition, static_cast<Decals::TextureArray>( a ) );
+                    if ( layer != Decals::NO_LAYER && layer >= _textureArrayLayers[a] )
+                    {
+                        layer = Decals::NO_LAYER;
+                    }
+                }
+            }
+        }
+        else
+        {
+            // Frames still in flight keep the old arrays alive; the resource cache releases them later
+            for ( U8 i = 0u; i < to_base( Decals::TextureArray::COUNT ); ++i )
+            {
+                DestroyResource( _textureArrays[i] );
+                _textureArrays[i]           = loadInOut._textureArrays[i];
+                loadInOut._textureArrays[i] = INVALID_HANDLE<Texture>;
+                _textureArrayLayers[i]      = to_U16( loadInOut._files[i].size() );
+            }
+
+            _textureArraysReady = loadInOut._arraysBuilt;
+            if ( !_textureArraysReady )
+            {
+                Console::errorfn( LOCALE_STR( "ERROR_DECAL_DECALPOOL_DECAL_TEXTURE_ARRAYS_FAILED_BUILD" ) );
+            }
         }
 
-        for ( size_t i = 0u; i < _definitionAssets.size(); ++i )
+        for ( size_t i = 0u; i < loadInOut._assets.size(); ++i )
         {
-            const U16 index = _store->addDefinition( _definitionAssets[i]._definition );
-            // The loader accepts only blend modes the store accepts, and the count is capped above
+            if ( i < loadInOut._firstNew )
+            {
+                const bool updated = _store->updateDefinition( to_U16( i ), loadInOut._assets[i]._definition );
+                DIVIDE_ASSERT( updated, "DecalPool: the store rejected a reloaded definition" );
+                continue;
+            }
+            const U16 index = _store->addDefinition( loadInOut._assets[i]._definition );
+            // The loader accepts only blend modes the store accepts, and requests stop at the definition cap
             DIVIDE_ASSERT( index == i, "DecalPool: the store rejected a loaded definition" );
         }
 
-        Console::printfn( "DecalPool: loaded [ {} ] decal definitions using [ {} / {} / {} ] colour, normal and surface layers",
+        _definitionAssets.swap( loadInOut._assets );
+        ++_definitionGeneration;
+
+        Console::printfn( LOCALE_STR( "LOG_DECAL_DECALPOOL_LOADED_DECAL_DEFINITIONS_USING_COLOUR" ),
                           _definitionAssets.size(),
-                          files[to_base( Decals::TextureArray::COLOUR )].size(),
-                          files[to_base( Decals::TextureArray::NORMAL )].size(),
-                          files[to_base( Decals::TextureArray::SURFACE )].size() );
+                          _textureArrayLayers[to_base( Decals::TextureArray::COLOUR )],
+                          _textureArrayLayers[to_base( Decals::TextureArray::NORMAL )],
+                          _textureArrayLayers[to_base( Decals::TextureArray::SURFACE )] );
     }
 
-    bool DecalPool::buildTextureArrays( const Decals::LayerFiles& files )
+    bool DecalPool::requestDefinition( const std::string_view name )
+    {
+        if ( !enabled() )
+        {
+            return false;
+        }
+
+        const auto queued = [name]( const vector<Str<64>>& names )
+        {
+            for ( const Str<64>& entry : names )
+            {
+                if ( std::string_view{ entry } == name )
+                {
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        if ( findDefinition( name ) != Decals::INVALID_DEFINITION || queued( _requestedDefinitions ) || queued( _loadingDefinitions ) )
+        {
+            return true;
+        }
+
+        if ( _definitionAssets.size() + _loadingDefinitions.size() + _requestedDefinitions.size() >= Config::Decals::MAX_DECAL_DEFINITIONS )
+        {
+            return false;
+        }
+
+        _requestedDefinitions.emplace_back( name.data(), name.size() );
+        return true;
+    }
+
+    void DecalPool::frameEnded()
+    {
+        if ( !enabled() )
+        {
+            return;
+        }
+
+        if ( !_loadingDefinitions.empty() )
+        {
+            if ( !_definitionLoadFinished.load( std::memory_order_acquire ) )
+            {
+                return;
+            }
+            _definitionLoadFinished.store( false, std::memory_order_relaxed );
+            _loadingDefinitions.clear();
+            adoptDefinitionLoad( _definitionLoad );
+            _definitionLoad._assets.clear();
+            for ( vector<Str<64>>& files : _definitionLoad._files )
+            {
+                files.clear();
+            }
+            _definitionLoad._firstNew      = 0u;
+            _definitionLoad._droppedLayers = 0u;
+            _definitionLoad._arraysBuilt   = false;
+        }
+
+        if ( _requestedDefinitions.empty() )
+        {
+            return;
+        }
+
+        PROFILE_SCOPE_AUTO( Profiler::Category::Streaming );
+
+        _definitionLoad._textureArrays.fill( INVALID_HANDLE<Texture> );
+        _definitionLoad._assets   = _definitionAssets;
+        _definitionLoad._firstNew = _definitionAssets.size();
+        for ( const Str<64>& name : _requestedDefinitions )
+        {
+            _definitionLoad._assets.emplace_back()._name = name;
+        }
+        _loadingDefinitions.swap( _requestedDefinitions );
+        _requestedDefinitions.clear();
+
+        // Cold texture cooks wait inside the load, so it runs on an asset loader thread rather than this one
+        _definitionLoadFinished.store( false, std::memory_order_relaxed );
+        Task* const task = CreateTask( [this, generation = _definitionGeneration + 1u]( const Task& )
+        {
+            runDefinitionLoad( _definitionLoad, generation );
+            _definitionLoadFinished.store( true, std::memory_order_release );
+        } );
+        _context.taskPool( TaskPoolType::ASSET_LOADER ).enqueue( *task );
+    }
+
+    bool DecalPool::buildTextureArrays( const Decals::LayerFiles& files,
+                                        const U32 generation,
+                                        TextureArrays& arraysOut ) const
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Streaming );
 
@@ -218,7 +429,7 @@ namespace Divide
                         }
                         if ( !decodedOnly )
                         {
-                            Console::errorfn( "DecalPool: decal texture [ {} ] is missing or unreadable; its layer shows the missing-texture image", folder / fileName );
+                            Console::errorfn( LOCALE_STR( "ERROR_DECAL_DECALPOOL_DECAL_TEXTURE_MISSING_OR_UNREADABLE" ), folder / fileName );
                         }
                         if ( isPlaceholder || !loadLayer( Paths::g_texturesLocation, Texture::MissingTextureFileName() ) )
                         {
@@ -234,7 +445,7 @@ namespace Divide
                         {
                             if ( decodedOnly )
                             {
-                                Console::errorfn( "DecalPool: decal texture [ {} ] has an incompatible format or mip chain; its layer shows the missing-texture image", folder / fileName );
+                                Console::errorfn( LOCALE_STR( "ERROR_DECAL_DECALPOOL_DECAL_TEXTURE_HAS_INCOMPATIBLE_FORMAT" ), folder / fileName );
                             }
                             usePlaceholder.set( layerIdx );
                         }
@@ -274,23 +485,65 @@ namespace Divide
             textureDescriptor._textureOptions = options;
 
             // Each pool owns its arrays: a scene that loads while another is active must not replace the active scene's layers
-            const string name = Util::StringFormat( "DECAL_{}_ARRAY_{}", Decals::Names::textureArray[i], parentScene().getGUID() );
+            // A rebuild must not find the arrays it replaces in the resource cache, so each generation has its own name
+            const string name = Util::StringFormat( "DECAL_{}_ARRAY_{}_{}",
+                                                    Decals::Names::textureArray[i],
+                                                    parentScene().getGUID(),
+                                                    generation );
             ResourceDescriptor<Texture> resource( name, textureDescriptor );
             resource.waitForReady( true );
-            _textureArrays[i] = CreateResource( resource );
-            Texture* texture = Get( _textureArrays[i] );
+            arraysOut[i] = CreateResource( resource );
+            Texture* const texture = Get( arraysOut[i] );
             if ( texture == nullptr || texture->createWithData( image, {} ) == ImageUsage::UNDEFINED )
             {
                 // A failed load hands back a released handle; drop it so the destructor skips it
                 if ( texture == nullptr )
                 {
-                    _textureArrays[i] = INVALID_HANDLE<Texture>;
+                    arraysOut[i] = INVALID_HANDLE<Texture>;
                 }
                 built = false;
             }
         }
 
         return built;
+    }
+
+    bool DecalPool::spawnDecal( const U32 requester, const Decals::Placement& placement, const I64 owner ) noexcept
+    {
+        return _acceptSpawns && placement._definition < _store->definitionCount() &&
+               _spawns->push( requester, placement, owner );
+    }
+
+    void DecalPool::beginStep( const U32 gameTimeMS )
+    {
+        if ( enabled() )
+        {
+            _store->expireTransients( gameTimeMS );
+            _acceptSpawns = true;
+        }
+    }
+
+    void DecalPool::finishStep( const U32 gameTimeMS )
+    {
+        if ( !_acceptSpawns )
+        {
+            return;
+        }
+        _acceptSpawns = false;
+        _spawns->apply( *_store, gameTimeMS, [this]( const I64 owner, Decals::Placement& worldInOut )
+        {
+            return Decals::ResolveAttachment( *parentScene().sceneGraph(), owner, worldInOut );
+        } );
+    }
+
+    void DecalPool::resetTransients()
+    {
+        if ( enabled() )
+        {
+            _acceptSpawns = false;
+            _spawns->clear();
+            _store->clearTransients();
+        }
     }
 
     U16 DecalPool::findDefinition( const std::string_view name ) const noexcept
@@ -336,8 +589,15 @@ namespace Divide
                 if ( present > 0u && present % Config::Decals::PERF_LOG_INTERVAL_PRESENTS == 0u && present != _lastPerfLogPresent )
                 {
                     _lastPerfLogPresent = present;
-                    Console::printfn( "[DecalMetrics] frame={} active={} transient={} visible={} capped={} spawned={} evicted={}",
-                                      frame, _store->liveCount(), 0u, _lastFrameMetrics._visible, _lastFrameMetrics._capped, 0u, 0u );
+                    constexpr std::string_view FORMAT = "[DecalMetrics] frame={} active={} transient={} visible={} capped={} spawned={} evicted={}";
+                    Console::printfn( FORMAT,                      //format
+                                      frame,                       //frame
+                                      _store->liveCount(),         //active
+                                      _store->transientCount(),    //transient
+                                      _lastFrameMetrics._visible,  //visible
+                                      _lastFrameMetrics._capped,   //capped
+                                      _store->spawnedCount(),      //spawned
+                                      _store->evictedCount() );    //evicted
                 }
             }
 

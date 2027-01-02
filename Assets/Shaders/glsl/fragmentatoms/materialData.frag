@@ -5,6 +5,10 @@
 
 #include "decalMath.cmn"
 
+#if defined(MAIN_DISPLAY_PASS) && !defined(PRE_PASS) && !defined(OIT_PASS) && !defined(TRANSPARENCY_PASS) && !defined(ALPHA_TEST_PASS)
+#define USE_SCENE_NORMALS
+#endif
+
 #if defined(SHADING_MODE_PBR_MR) || defined(SHADING_MODE_PBR_SG)
 #define SHADING_MODE_PBR
 #endif //SHADING_MODE_PBR_MR || SHADING_MODE_PBR_SG
@@ -41,6 +45,9 @@ struct PBRMaterial
 #else//!MAIN_DISPLAY_PASS
 #if !defined(PRE_PASS)
 DESCRIPTOR_SET_RESOURCE(PER_PASS, SCENE_NORMALS) uniform sampler2D texSceneNormals;
+#if defined(SCENE_NORMALS_MSAA)
+DESCRIPTOR_SET_RESOURCE(PER_PASS, SCENE_NORMALS_MS) uniform sampler2DMS texSceneNormalsMS;
+#endif //SCENE_NORMALS_MSAA
 #endif //PRE_PASS
 #endif //!MAIN_DISPLAY_PASS
 
@@ -73,6 +80,18 @@ vec3 slotUV(in vec3 uv, in uint slot) {
 #define SLOT_UV(UV, SLOT) (UV)
 #endif //USE_SECOND_UV || USE_TEXTURE_TRANSFORM
 
+#if defined( MESH_POM )
+#include "meshParallax.frag"
+void prepareMeshParallax()
+{
+    const vec2 heightUV = SLOT_UV( vec3( VAR._texCoord, 0.f ), TEXTURE_SLOT_HEIGHTMAP ).xy;
+    g_meshHitPixels = meshHitPixels( heightUV, VAR._vertexWV.xyz, VAR._normalWV, dvd_ParallaxFactor( MATERIAL_IDX ) );
+}
+#define SAMPLE_MATERIAL_SLOT sampleMeshSlot
+#else
+#define SAMPLE_MATERIAL_SLOT texture
+#endif
+
 #if defined(USE_TRANSMISSION)
 // KHR_materials_transmission factor. Its section follows the header, the transforms, and any dielectric specular entry (MaterialExtensions::BuildBlock).
 // Until the block is built the material points at the empty header at offset 0, whose feature bits are clear
@@ -100,7 +119,74 @@ DESCRIPTOR_SET_RESOURCE(PER_PASS, SSAO_SAMPLE) uniform sampler2D texSSAO;
 #endif //NO_SSAO
 
 #if !defined(PRE_PASS)
+#if defined(SCENE_NORMALS_MSAA)
+#if defined(TERRAIN_SURFACE_NORMAL)
+vec3 GetTerrainSurfaceNormalWV();
+#define SCENE_SURFACE_NORMAL_WV() GetTerrainSurfaceNormalWV()
+#else //TERRAIN_SURFACE_NORMAL
+#define SCENE_SURFACE_NORMAL_WV() normalize(VAR._normalWV)
+#endif //TERRAIN_SURFACE_NORMAL
+
+vec4 _private_sceneNormals = vec4(0.f);
+bool _private_sceneNormalsRead = false;
+
+// Reads the normal and roughness this surface wrote. The resolved texture blends every surface in the pixel, and that
+// blend can catch a highlight none of them has. Coverage ignores depth, so a covered sample may belong to a nearer
+// surface: where the samples differ, keep the one written at this fragment's view distance, then the one closest to the
+// geometric normal.
+vec4 sampleTexSceneNormals()
+{
+    if (_private_sceneNormalsRead)
+    {
+        return _private_sceneNormals;
+    }
+    _private_sceneNormalsRead = true;
+
+    const ivec2 pixel = ivec2(gl_FragCoord.xy);
+    const uint coverage = uint(gl_SampleMaskIn[0]);
+    const int firstSample = max(findLSB(coverage), 0);
+    _private_sceneNormals = texelFetch(texSceneNormalsMS, pixel, firstSample);
+
+    const int sampleCount = textureSamples(texSceneNormalsMS);
+    bool mixed = false;
+    for (int i = firstSample + 1; i < sampleCount && !mixed; ++i)
+    {
+        mixed = (coverage & (1u << i)) != 0u && any(notEqual(texelFetch(texSceneNormalsMS, pixel, i), _private_sceneNormals));
+    }
+    if (!mixed)
+    {
+        return _private_sceneNormals;
+    }
+
+    const vec3 surfaceNormal = SCENE_SURFACE_NORMAL_WV();
+    const float viewDistance = min(1.f / gl_FragCoord.w, 65504.f);
+    float bestScore = -10.f;
+    for (int i = firstSample; i < sampleCount; ++i)
+    {
+        const vec4 data = texelFetch(texSceneNormalsMS, pixel, i);
+        if ((coverage & (1u << i)) == 0u || dot(data.rgb, data.rgb) <= 0.f)
+        {
+            continue;
+        }
+        // The prepass flips the normals of double-sided surfaces, so compare the axis and ignore the sign
+        float score = abs(dot(unpackNormal(data.rg), surfaceNormal));
+        // The prepass stores a distance of 0 for nodes without local shadows: that sample could be this surface's own.
+        // The tolerance covers the target's half-float precision.
+        if (data.a > 0.f)
+        {
+            score += abs(data.a - viewDistance) <= viewDistance * 0.002f ? 2.f : -2.f;
+        }
+        if (score > bestScore)
+        {
+            _private_sceneNormals = data;
+            bestScore = score;
+        }
+    }
+    return _private_sceneNormals;
+}
+#else //SCENE_NORMALS_MSAA
 #define sampleTexSceneNormals() SampleScreenTexture(texSceneNormals)
+#endif //SCENE_NORMALS_MSAA
 #endif //!PRE_PASS
 
 #if defined(USE_CUSTOM_TEXTURE_OMR)
@@ -114,24 +200,24 @@ void getTextureOMR(in bool usePacked, in vec3 uv, in uvec3 texOps, inout vec3 OM
 void getTextureOMR(in bool usePacked, in vec3 uv, in uvec3 texOps, inout vec3 OMR) {
 #if !defined(NO_OCCLUSION_TEX) && defined(USE_OCCLUSION_TEXTURE)
     if (texOps.x != TEX_NONE) {
-        OMR.r = texture(texOcclusion, SLOT_UV(uv, TEXTURE_SLOT_OCCLUSION)).r;
+        OMR.r = SAMPLE_MATERIAL_SLOT(texOcclusion, SLOT_UV(uv, TEXTURE_SLOT_OCCLUSION)).r;
     }
 #endif //!NO_OCCLUSION_TEX && USE_OCCLUSION_TEXTURE
 #if defined(USE_METALNESS_TEXTURE)
     if (usePacked) {
-        OMR.gb *= texture(texMetalness, SLOT_UV(uv, TEXTURE_SLOT_METALNESS)).bg;
+        OMR.gb *= SAMPLE_MATERIAL_SLOT(texMetalness, SLOT_UV(uv, TEXTURE_SLOT_METALNESS)).bg;
     }
     else 
 #endif //USE_METALNESS_TEXTURE
     {
 #if !defined(NO_METALNESS_TEX) && defined(USE_METALNESS_TEXTURE)
         if (texOps.y != TEX_NONE) {
-            OMR.g = texture(texMetalness, SLOT_UV(uv, TEXTURE_SLOT_METALNESS)).r;
+            OMR.g = SAMPLE_MATERIAL_SLOT(texMetalness, SLOT_UV(uv, TEXTURE_SLOT_METALNESS)).r;
         }
 #endif //NO_METALNESS_TEX && USE_METALNESS_TEXTURE
 #if !defined(NO_ROUGHNESS_TEX) && defined(USE_ROUGHNESS_TEXTURE)
         if (texOps.z != TEX_NONE) {
-            OMR.b = texture(texRoughness, SLOT_UV(uv, TEXTURE_SLOT_ROUGHNESS)).r;
+            OMR.b = SAMPLE_MATERIAL_SLOT(texRoughness, SLOT_UV(uv, TEXTURE_SLOT_ROUGHNESS)).r;
         }
 #endif //!NO_ROUGHNESS_TEX && USE_ROUGHNESS_TEXTURE
     }
@@ -171,7 +257,7 @@ vec4 getSpecular(in NodeMaterialData matData, in vec3 uv) {
 #if defined(USE_SPECULAR_TEXTURE)
     const uint texOp = dvd_TexOpSpecular(matData);
     if (texOp != TEX_NONE) {
-        specData = ApplyTexOperation(specData, texture(texSpecular, SLOT_UV(uv, TEXTURE_SLOT_SPECULAR)), texOp);
+        specData = ApplyTexOperation(specData, SAMPLE_MATERIAL_SLOT(texSpecular, SLOT_UV(uv, TEXTURE_SLOT_SPECULAR)), texOp);
     }
 #endif //USE_SPECULAR_TEXTURE
 
@@ -188,7 +274,7 @@ vec3 getEmissiveColour(in NodeMaterialData matData, in vec3 uv) {
     if (texOp != TEX_NONE)
     {
         // The emissive colour is the factor of the texture, as in glTF. It may exceed one to make the texture bloom.
-        return texture(texEmissive, SLOT_UV(uv, TEXTURE_SLOT_EMISSIVE)).rgb * dvd_EmissiveColour(matData);
+        return SAMPLE_MATERIAL_SLOT(texEmissive, SLOT_UV(uv, TEXTURE_SLOT_EMISSIVE)).rgb * dvd_EmissiveColour(matData);
     }
 #endif //USE_EMISSIVE_TEXTURE
 
@@ -251,7 +337,7 @@ PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, 
     // glTF occlusionTexture.strength: 1 + strength * (occlusion - 1)
     material._occlusion = mix(1.f, OMR.r, dvd_OcclusionStrength(matData));
 
-#if defined(MAIN_DISPLAY_PASS) && !defined(PRE_PASS) && !defined(OIT_PASS) && !defined(TRANSPARENCY_PASS) && !defined(ALPHA_TEST_PASS)
+#if defined( USE_SCENE_NORMALS )
     material._roughness = sampleTexSceneNormals().b;
 #else
 #if defined(SHADING_MODE_PBR_SG)
@@ -286,7 +372,7 @@ PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, 
         const vec4 specularSection = dvd_MaterialExtensions[blockOffset + 1u + 2u * uint(bitCount(header.y))];
         dielectricSpecularFactor = specularSection.w;
         // The colour may exceed 1 and the IOR is unbounded, so only their product is clamped
-        dielectricSpecular = min(specularSection.xyz, vec3(1.f)) * dielectricSpecularFactor;
+        dielectricSpecular = min(specularSection.rgb, vec3(1.f)) * dielectricSpecularFactor;
     }
 #else //USE_DIELECTRIC_SPECULAR
     const float dielectricSpecularFactor = 1.f;
@@ -324,17 +410,20 @@ vec4 getTextureColour(in NodeMaterialData data, in vec3 uv) {
 
 #if defined(USE_UNIT0_TEXTURE)
     if (texOps.x != TEX_NONE) {
-        colour = ApplyTexOperation(colour, texture(texDiffuse0, SLOT_UV(uv, TEXTURE_SLOT_UNIT0)), texOps.x);
+        colour = ApplyTexOperation(colour, SAMPLE_MATERIAL_SLOT(texDiffuse0, SLOT_UV(uv, TEXTURE_SLOT_UNIT0)), texOps.x);
     }
 #endif //USE_UNIT0_TEXTURE
 #if defined(USE_UNIT1_TEXTURE)
     if (texOps.y != TEX_NONE) {
-        colour = ApplyTexOperation(colour, texture(texDiffuse1, SLOT_UV(uv, TEXTURE_SLOT_UNIT1)), texOps.y);
+        colour = ApplyTexOperation(colour, SAMPLE_MATERIAL_SLOT(texDiffuse1, SLOT_UV(uv, TEXTURE_SLOT_UNIT1)), texOps.y);
     }
 #endif //USE_UNIT1_TEXTURE
 #if defined(USE_VERTEX_COLOUR)
     colour *= VAR._vertexColour;
 #endif //USE_VERTEX_COLOUR
+#if defined(ENABLE_VERTEX_TINT)
+    colour.rgb *= VAR._vertexTint;
+#endif //ENABLE_VERTEX_TINT
 
     return colour;
 }
@@ -346,13 +435,13 @@ float getMaterialAlpha(in NodeMaterialData data, in vec3 uv)
 #if defined(USE_OPACITY_TEXTURE)
     if (dvd_TexOpOpacity(data) != TEX_NONE)
     {
-        return dvd_UseOpacityAlphaChannel(data) ? texture(texOpacityMap, SLOT_UV(uv, TEXTURE_SLOT_OPACITY)).a : texture(texOpacityMap, SLOT_UV(uv, TEXTURE_SLOT_OPACITY)).r;
+        return dvd_UseOpacityAlphaChannel(data) ? SAMPLE_MATERIAL_SLOT(texOpacityMap, SLOT_UV(uv, TEXTURE_SLOT_OPACITY)).a : SAMPLE_MATERIAL_SLOT(texOpacityMap, SLOT_UV(uv, TEXTURE_SLOT_OPACITY)).r;
     }
 #endif //USE_OPACITY_TEXTURE
 #if defined(USE_UNIT0_TEXTURE)
     if (dvd_UseAlbedoTextureAlphaChannel(data) && dvd_TexOpUnit0(data) != TEX_NONE)
     {
-        return texture(texDiffuse0, SLOT_UV(uv, TEXTURE_SLOT_UNIT0)).a;
+        return SAMPLE_MATERIAL_SLOT(texDiffuse0, SLOT_UV(uv, TEXTURE_SLOT_UNIT0)).a;
     }
     // A replacing texture discards the base colour, alpha included
     if (dvd_TexOpUnit0(data) == TEX_REPLACE)
@@ -387,11 +476,11 @@ vec4 getAlbedo(in NodeMaterialData data, in vec3 uv)
 
 #if defined(MAIN_DISPLAY_PASS)
 vec3 getNormalMap(in sampler2DArray tex, in vec3 uv) {
-    return normalize(2.f * texture(tex, uv).rgb - 1.f);
+    return normalize(2.f * SAMPLE_MATERIAL_SLOT(tex, uv).rgb - 1.f);
 }
 
 vec3 getNormalMap(in sampler2DArray tex, in vec3 uv, out float normalVariation) {
-    const vec3 normalMap = 2.f * texture(tex, uv).rgb - 1.f;
+    const vec3 normalMap = 2.f * SAMPLE_MATERIAL_SLOT(tex, uv).rgb - 1.f;
     const float normalMap_Mip = textureQueryLod(tex, uv.xy).x;
     const float normalMap_Length = length(normalMap);
 
@@ -405,17 +494,17 @@ vec3 getNormalMap(in sampler2DArray tex, in vec3 uv, out float normalVariation) 
 }
 #else //MAIN_DISPLAY_PASS
 vec3 getNormalMap(in sampler2DArray tex, in vec3 uv) {
-    return normalize(2.f * texture(tex, uv).rgb - 1.f);
+    return normalize(2.f * SAMPLE_MATERIAL_SLOT(tex, uv).rgb - 1.f);
 }
 vec3 getNormalMap(in sampler2DArray tex, in vec3 uv, out float normalVariation) {
     normalVariation = 0.f;
-    return normalize(2.f * texture(tex, uv).rgb - 1.f);
+    return normalize(2.f * SAMPLE_MATERIAL_SLOT(tex, uv).rgb - 1.f);
 }
 #endif //MAIN_DISPLAY_PASS
 
 vec3 getNormalWV(in NodeMaterialData data, in vec3 uv, out float normalVariation) {
     normalVariation = 0.f;
-#if defined(MAIN_DISPLAY_PASS) && !defined(PRE_PASS) && !defined(OIT_PASS) && !defined(TRANSPARENCY_PASS) && !defined(ALPHA_TEST_PASS)
+#if defined( USE_SCENE_NORMALS )
     return normalize(unpackNormal(sampleTexSceneNormals().rg));
 #else
     vec3 normalWV = VAR._normalWV;
@@ -427,7 +516,10 @@ vec3 getNormalWV(in NodeMaterialData data, in vec3 uv, out float normalVariation
         normalWV = getTBNWV() * normalData;
     }
 #endif //COMPUTE_TBN
-#if defined(OIT_PASS) || defined(TRANSPARENCY_PASS) || defined(ALPHA_TEST_PASS)
+#if defined(USE_SHARED_FACE_NORMAL)
+    // The vertex stage supplies one normal for both faces of the surface
+    return normalize(normalWV);
+#elif defined(OIT_PASS) || defined(TRANSPARENCY_PASS) || defined(ALPHA_TEST_PASS)
     return normalize(normalWV) * (2.f * float(gl_FrontFacing) - 1.f);
 #else
     return normalize(normalWV) * (dvd_IsDoubleSided(data) ? (2.f * float(gl_FrontFacing) - 1.f) : 1.f);

@@ -8,6 +8,7 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 
 #include "Rendering/PostFX/Headers/PostFX.h"
+#include "Rendering/RenderPass/Headers/PlanarReflectionFilter.h"
 #include "Rendering/Lighting/Headers/ClusteredLighting.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
 #include "Rendering/Decals/Headers/DecalTypes.h"
@@ -138,6 +139,7 @@ Renderer::Renderer(PlatformContext& context, std::atomic_uint& loadTasks)
         }
     }
 
+    _planarReflectionFilter = std::make_unique<PlanarReflectionFilter>( _context.gfx(), loadTasks );
     _postFX = std::make_unique<PostFX>(context);
 
     if (config.rendering.postFX.postAA.qualityLevel > 0) {
@@ -148,6 +150,12 @@ Renderer::Renderer(PlatformContext& context, std::atomic_uint& loadTasks)
     }
     if (config.rendering.postFX.ssao.enable) {
         _postFX->pushFilter(FilterType::FILTER_SS_AMBIENT_OCCLUSION);
+    }
+    if (config.rendering.postFX.screenSpaceShadows.enabled) {
+        _postFX->pushFilter(FilterType::FILTER_SS_SHADOWS);
+    }
+    if (config.rendering.postFX.heatHaze.enabled) {
+        _postFX->pushFilter(FilterType::FILTER_HEAT_HAZE);
     }
     if (config.rendering.postFX.volumetricScattering.enabled) {
         _postFX->pushFilter(FilterType::FILTER_VOLUMETRIC_SCATTERING);
@@ -391,6 +399,7 @@ void Renderer::idle(const U64 deltaTimeUSGame) const
 {
     PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
+    _planarReflectionFilter->allocateRequestedTargets();
     _postFX->idle(_context.config(), deltaTimeUSGame);
 }
 

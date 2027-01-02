@@ -94,112 +94,25 @@ void Character::lookAt(const float3& targetPos) {
     _velocityDirty = true;
 }
 
-void Character::playAnimation(U32 index) const
+void Character::playAnimation( const U32 index ) const
 {
-    SceneGraphNode* node(getBoundNode());
-    if (node)
-    {
-        AnimationComponent* anim = node->get<AnimationComponent>();
-        if (anim)
-        {
-            anim->playAnimation(index);
-        }
-        else
-        {
-            const SceneGraphNode::ChildContainer& children = node->getChildren();
-            SharedLock<SharedMutex> r_lock(children._lock);
-            const U32 childCount = children._count;
-
-            for (U32 i = 0u; i < childCount; ++i)
-            {
-                AnimationComponent* childAnim = children._data[i]->get<AnimationComponent>();
-                if (childAnim)
-                {
-                    childAnim->playAnimation(index);
-                }
-            }
-        }
-    }
+    const bool ret = AnimationComponent::PlayCharacterAnimation( getBoundNode(), index );
+    DIVIDE_UNUSED( ret );
 }
 
 void Character::playNextAnimation() const
 {
-    SceneGraphNode* node(getBoundNode());
-    if (node)
-    {
-        AnimationComponent* anim = node->get<AnimationComponent>();
-        if (anim)
-        {
-            anim->playNextAnimation();
-        }
-        else
-        {
-            const SceneGraphNode::ChildContainer& children = node->getChildren();
-            SharedLock<SharedMutex> r_lock(children._lock);
-            const U32 childCount = children._count;
-            for (U32 i = 0u; i < childCount; ++i)
-            {
-                AnimationComponent* childAnim = children._data[i]->get<AnimationComponent>();
-                if (childAnim)
-                {
-                    childAnim->playNextAnimation();
-                }
-            }
-        }
-    }
+    AnimationComponent::PlayCharacterNextAnimation( getBoundNode() );
 }
 
-void Character::playPreviousAnimation() const {
-    SceneGraphNode* node(getBoundNode());
-    if (node)
-    {
-        AnimationComponent* anim = node->get<AnimationComponent>();
-        if (anim)
-        {
-            anim->playPreviousAnimation();
-        }
-        else
-        {
-            const SceneGraphNode::ChildContainer& children = node->getChildren();
-            SharedLock<SharedMutex> r_lock(children._lock);
-            const U32 childCount = children._count;
-            for (U32 i = 0u; i < childCount; ++i)
-            {
-                AnimationComponent* childAnim = children._data[i]->get<AnimationComponent>();
-                if (childAnim)
-                {
-                    childAnim->playPreviousAnimation();
-                }
-            }
-        }
-    }
-}
-
-void Character::pauseAnimation(bool state) const
+void Character::playPreviousAnimation() const
 {
-    SceneGraphNode* node(getBoundNode());
-    if (node)
-    {
-        AnimationComponent* anim = node->get<AnimationComponent>();
-        if (anim)
-        {
-            anim->playAnimations(state);
-        }
-        else
-        {
-            const SceneGraphNode::ChildContainer& children = node->getChildren();
-            SharedLock<SharedMutex> r_lock(children._lock);
-            const U32 childCount = children._count;
-            for (U32 i = 0u; i < childCount; ++i)
-            {
-                AnimationComponent* childAnim = children._data[i]->get<AnimationComponent>();
-                if (childAnim)
-                {
-                    childAnim->playAnimations(state);
-                }
-            }
-        }
-    }
+    AnimationComponent::PlayCharacterPreviousAnimation( getBoundNode() );
+}
+
+void Character::pauseAnimation( const bool state ) const
+{
+    AnimationComponent::SetCharacterPlaying( getBoundNode(), state );
 }
 
 } //namespace Divide
