@@ -1317,6 +1317,18 @@ namespace Divide
         return it != _nodesByGUID.end() ? it->second : nullptr;
     }
 
+    vector<const SceneGraphNode*> SceneGraph::authoredNodes() const
+    {
+        vector<const SceneGraphNode*> ret;
+        SharedLock<SharedMutex> r_lock( _nodesByTypeLock );
+        ret.reserve( _nodesByGUID.size() );
+        for ( const auto& [guid, node] : _nodesByGUID )
+        {
+            ret.push_back( node );
+        }
+        return ret;
+    }
+
     SceneGraphNode* SceneGraph::findNode( const I64 guid ) const
     {
         if ( _root->getGUID() == guid )

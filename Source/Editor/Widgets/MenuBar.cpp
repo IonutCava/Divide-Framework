@@ -1505,17 +1505,7 @@ namespace Divide
 
             ImGui::Separator();
 
-            SolutionExplorerWindow& solutionExplorer = Attorney::EditorMenuBar::solutionExplorer( _context.editor() );
-            const NodeCreator::Removal removal = solutionExplorer.selectedRemoval();
-            const bool canRemove = !removal._nodeGUIDs.empty() && removal._blockedReason == nullptr;
-            if ( ImGui::MenuItem( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_SE_REMOVE" ), "Remove" ).c_str(), "Del", false, canRemove ) )
-            {
-                solutionExplorer.removeSelectedNodes();
-            }
-            if ( removal._blockedReason != nullptr && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
-            {
-                ImGui::SetTooltip( "%s", removal._blockedReason );
-            }
+            Attorney::EditorMenuBar::solutionExplorer( _context.editor() ).drawSelectionActions( false );
 
             ImGui::Separator();
 

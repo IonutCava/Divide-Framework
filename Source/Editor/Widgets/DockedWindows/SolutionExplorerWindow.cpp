@@ -173,21 +173,7 @@ namespace Divide {
             }
             ImGui::NewLine();
             ImGui::Separator();
-            // The menu only opens on a selected node
-            const NodeCreator::Removal removal = selectedRemoval();
-            const size_t removeCount = removal._nodeGUIDs.size();
-            const string removeText  = removeCount > 1u ? Util::StringFormat( LOCALE_TEXT( "EDITOR_SE_REMOVE_COUNT" ), removeCount )
-                                                        : LOCALE_TEXT( "EDITOR_SE_REMOVE" );
-            ImGui::BeginDisabled( removal._blockedReason != nullptr );
-            if ( ImGui::Selectable( ImGui::LocalisedIconLabel( ICON_FK_TRASH, removeText.c_str(), "Remove" ).c_str() ) )
-            {
-                _removeSelection = true;
-            }
-            ImGui::EndDisabled();
-            if ( removal._blockedReason != nullptr && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
-            {
-                ImGui::SetTooltip( "%s", removal._blockedReason );
-            }
+            drawSelectionActions( true ); // The menu only opens on a selected node
             ImGui::EndPopup();
         }
     }
@@ -987,15 +973,94 @@ namespace Divide {
         }
     }
 
-    NodeCreator::Removal SolutionExplorerWindow::selectedRemoval() const
+    std::span<const I64> SolutionExplorerWindow::selectedNodes() const
     {
         const Selections& selections = context().kernel().projectManager()->activeProject()->getActiveScene()->getCurrentSelection();
-        return Attorney::EditorGeneralWidget::nodeCreator( _parent ).checkRemoval( { selections._selections.data(), selections._selectionCount } );
+        return { selections._selections.data(), selections._selectionCount };
+    }
+
+    void SolutionExplorerWindow::drawSelectionActions( const bool inHierarchy )
+    {
+        struct Action
+        {
+            const char* _icon;
+            const char* _id;
+            const char* _shortcut;
+            const char* _text;
+            const char* _countText;
+        };
+        const auto drawAction = [inHierarchy]( const Action& action, const NodeCreator::NodeSet& nodes ) -> bool
+        {
+            const size_t count = nodes._nodeGUIDs.size();
+            const string text  = count > 1u ? Util::StringFormat( action._countText, count ) : string{ action._text };
+            const Str<256> label = inHierarchy ? ImGui::LocalisedIconLabel( action._icon, text.c_str(), action._id )
+                                               : ImGui::LocalisedLabel( text.c_str(), action._id );
+            const bool clicked = ImGui::MenuItem( label.c_str(), action._shortcut, false, count > 0u && nodes._blockedReason == nullptr );
+            if ( nodes._blockedReason != nullptr && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
+            {
+                ImGui::SetTooltip( "%s", nodes._blockedReason );
+            }
+            return clicked;
+        };
+
+        const NodeCreator& nodeCreator = Attorney::EditorGeneralWidget::nodeCreator( _parent );
+        const Action duplicate
+        {
+            ._icon      = ICON_FK_FILES_O,
+            ._id        = "Duplicate",
+            ._shortcut  = "Ctrl+D",
+            ._text      = LOCALE_TEXT( "EDITOR_SE_DUPLICATE" ),
+            ._countText = LOCALE_TEXT( "EDITOR_SE_DUPLICATE_COUNT" )
+        };
+        if ( drawAction( duplicate, nodeCreator.checkDuplication( selectedNodes() ) ) )
+        {
+            duplicateSelectedNodes();
+        }
+        const Action remove
+        {
+            ._icon      = ICON_FK_TRASH,
+            ._id        = "Remove",
+            ._shortcut  = "Del",
+            ._text      = LOCALE_TEXT( "EDITOR_SE_REMOVE" ),
+            ._countText = LOCALE_TEXT( "EDITOR_SE_REMOVE_COUNT" )
+        };
+        if ( drawAction( remove, nodeCreator.checkRemoval( selectedNodes() ) ) )
+        {
+            if ( inHierarchy )
+            {
+                _removeSelection = true;
+            }
+            else
+            {
+                removeSelectedNodes();
+            }
+        }
+    }
+
+    bool SolutionExplorerWindow::duplicateSelectedNodes()
+    {
+        NodeCreator& nodeCreator = Attorney::EditorGeneralWidget::nodeCreator( _parent );
+        const NodeCreator::NodeSet nodes = nodeCreator.checkDuplication( selectedNodes() );
+        if ( nodes._nodeGUIDs.empty() )
+        {
+            return false;
+        }
+
+        if ( nodes._blockedReason != nullptr )
+        {
+            Attorney::EditorGeneralWidget::showStatusMessage( _parent, nodes._blockedReason, Time::SecondsToMilliseconds<F32>( 3 ), true );
+        }
+        else
+        {
+            nodeCreator.duplicate( nodes );
+        }
+        return true;
     }
 
     bool SolutionExplorerWindow::removeSelectedNodes()
     {
-        NodeCreator::Removal removal = selectedRemoval();
+        NodeCreator& nodeCreator = Attorney::EditorGeneralWidget::nodeCreator( _parent );
+        NodeCreator::NodeSet removal = nodeCreator.checkRemoval( selectedNodes() );
         if ( removal._nodeGUIDs.empty() )
         {
             return false;
@@ -1025,7 +1090,7 @@ namespace Divide {
             _descriptor.focusOnFirstDraw = true; // This window draws the dialog
             return true;
         }
-        Attorney::EditorGeneralWidget::nodeCreator( _parent ).remove( removal );
+        nodeCreator.remove( removal );
         return true;
     }
 

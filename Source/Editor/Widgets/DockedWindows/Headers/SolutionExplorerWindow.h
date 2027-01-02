@@ -101,9 +101,12 @@ class SolutionExplorerWindow final : public DockedWindow, public PlatformContext
       void drawInternal() override;
 
       [[nodiscard]] bool treeFocused() const noexcept { return visible() && _treeFocused; }
-      [[nodiscard]] NodeCreator::Removal selectedRemoval() const;
+      /// Menu entries for what can be done with all selected nodes
+      void drawSelectionActions( bool inHierarchy );
       /// Asks first if Undo can't bring them back. False if nothing is selected
       bool removeSelectedNodes();
+      /// False if nothing is selected
+      bool duplicateSelectedNodes();
   protected:
       void backgroundUpdateInternal() override;
       void drawHierarchy(ProjectManager* projectManager, Scene* activeScene, bool sceneValid);
@@ -113,6 +116,7 @@ class SolutionExplorerWindow final : public DockedWindow, public PlatformContext
       void sampleFrameTime();
       void releasePerformanceQueries();
       void drawRemoveNodeDialog();
+      [[nodiscard]] std::span<const I64> selectedNodes() const;
       void drawReparentNodeDialog();
       void drawChangeParentWindow();
       void drawContextMenu(SceneGraphNode* sgn);
@@ -141,7 +145,7 @@ class SolutionExplorerWindow final : public DockedWindow, public PlatformContext
       U32 _maxLocksInFlight = 0u;
 
       ImGuiTextFilter _filter;
-      NodeCreator::Removal _removalToConfirm;
+      NodeCreator::NodeSet _removalToConfirm;
       Str<64> _lostNodeName; ///< The confirmation names it
       I64 _lastAddedGUID = -1;
       const SceneGraphNode* _nodeToReveal = nullptr; ///< Only while drawing the hierarchy

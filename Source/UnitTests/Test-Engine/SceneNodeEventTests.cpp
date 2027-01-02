@@ -1495,8 +1495,8 @@ namespace Divide
                 // Its own file is free, but not that of its part
                 XML::SceneNode model = makeNode( "Mesh 2", "MESH", { makeNode( "Mesh 2_0", "SUBMESH" ) } );
                 names.take( model, root.saveLocation() );
-                CHECK( model.name == "Mesh 2 2" );
-                CHECK( model.children[0].name == "Mesh 2 2_0" );
+                CHECK( model.name == "Mesh 3" );
+                CHECK( model.children[0].name == "Mesh 3_0" );
 
                 XML::SceneNode sameAgain = makeNode( "A", "TRANSFORM" );
                 names.take( sameAgain, root.saveLocation() );
@@ -1626,6 +1626,26 @@ namespace Divide
                     CAPTURE( node->name().c_str() );
                     CHECK( files.insert( node->saveFileName() ).second );
                 }
+            }
+
+            SECTION( "Every node of a copy gets a free name, and the parts of a model go with it" )
+            {
+                addNode( *addNode( root, "Unrelated" ), "mesh 2_0" );
+                NodeNames names{ graph };
+
+                XML::SceneNode model;
+                model.name     = "Mesh";
+                model.typeHash = _ID( "MESH" );
+                for ( const auto& [name, type] : { std::pair{ "Mesh_0", _ID( "SUBMESH" ) }, std::pair{ "Lamp 7", _ID( "TRANSFORM" ) } } )
+                {
+                    XML::SceneNode& child = model.children.emplace_back();
+                    child.name     = name;
+                    child.typeHash = type;
+                }
+                names.takeForCopy( model, root.saveLocation() );
+                CHECK( model.name == "Mesh 3" );
+                CHECK( model.children[0].name == "Mesh 3_0" );
+                CHECK( model.children[1].name == "Lamp 8" );
             }
 
             SECTION( "A node under one that moves can't be made static" )
@@ -1949,6 +1969,9 @@ namespace Divide
 
                 scene.simulationBaseline().begin( 1u );
                 removeAtFrameEnd( authored );
+                CHECK( graph.getNodesByType( SceneNodeType::TYPE_WATER ).empty() );
+                const vector<const SceneGraphNode*> nodes = graph.authoredNodes();
+                CHECK( std::ranges::find( nodes, authored ) != nodes.end() );
                 graph.restoreSimulationNodes();
                 REQUIRE( graph.findNodeByGUID( authored->getGUID() ) == authored );
                 SceneAccess::FlushDirtyData( scene );
