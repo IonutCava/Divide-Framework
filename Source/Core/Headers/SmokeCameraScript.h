@@ -69,5 +69,6 @@ namespace Divide::RenderSmokeTest
 
     /// Starts the smoke camera script playback once the scene is ready, then pins it to the per-present track time.
     /// Called every frame before CameraAnimator::Update. Does nothing unless a camera script was requested.
-    void UpdateCameraScript( const Camera* playerCamera );
+    /// Returns true on the frame that starts the playback.
+    [[nodiscard]] bool UpdateCameraScript( const Camera* playerCamera );
 } // namespace Divide::RenderSmokeTest

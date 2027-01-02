@@ -530,6 +530,11 @@ void PreRenderBatch::onCameraCut(const PlayerIndex idx)
     }
 }
 
+void PreRenderBatch::restartExposure(const PlayerIndex idx) noexcept
+{
+    _luminanceFrame[idx] = U64_MAX;
+}
+
 void PreRenderBatch::lineariseDepth(const CameraSnapshot& cameraSnapshot, GFX::CommandBuffer& bufferInOut)
 {
     _hasLinearDepth = true;

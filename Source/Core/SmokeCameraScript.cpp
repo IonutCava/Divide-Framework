@@ -608,20 +608,21 @@ namespace Divide::RenderSmokeTest
         return true;
     }
 
-    void UpdateCameraScript( const Camera* playerCamera )
+    bool UpdateCameraScript( const Camera* playerCamera )
     {
         if ( !CameraScriptRequested() || playerCamera == nullptr || !SceneReady() )
         {
-            return;
+            return false;
         }
 
         ScriptState& state = ScriptRuntime();
         if ( state._ended )
         {
-            return;
+            return false;
         }
 
-        if ( !state._started )
+        const bool starts = !state._started;
+        if ( starts )
         {
             state._started = true;
             state._track = std::make_shared<CameraTrack>();
@@ -652,5 +653,7 @@ namespace Divide::RenderSmokeTest
             state._ended = true;
             ReportCameraScriptEnd( presentsBefore + 1u );
         }
+
+        return starts;
     }
 } // namespace Divide::RenderSmokeTest
