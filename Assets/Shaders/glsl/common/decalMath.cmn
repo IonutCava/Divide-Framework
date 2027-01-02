@@ -133,6 +133,18 @@ bool DecalOverlapsAABB(const vec3 boxMin, const vec3 boxMax, const DecalBounds d
            abs(localCentre.z) <= DECAL_HALF_EXTENT + localExtent.z;
 }
 
+// The two display passes need the same projection angle, even after the first perturbs the normal.
+// Orient the geometric face towards the eye regardless of the framebuffer Y convention.
+vec3 decalReceiverNormal( const vec3 positionDx, const vec3 positionDy, const vec3 toViewer )
+{
+    const vec3 face = cross( positionDx, positionDy );
+    if ( dot( face, face ) <= 0.f )
+    {
+        return vec3( 0.f, 0.f, 0.f );
+    }
+    return normalize( dot( face, toViewer ) < 0.f ? -face : face );
+}
+
 // 1 while the receiver faces the projector within the start angle, 0 past the end angle. Both are cosines of the
 // angle between the receiver normal and the decal's +Z axis, with cosStart >= cosEnd.
 float DecalAngleFade(const vec3 receiverNormal, const vec3 decalAxisZ, const float cosStart, const float cosEnd)
@@ -156,13 +168,14 @@ float DecalRangeFade(const float distance, const float fadeStart, const float fa
 }
 
 // A lifetime of 0 means forever. Otherwise the decal fades out linearly over the last fadeOutMS of its lifetime.
-float DecalLifetimeFade(const float nowMS, const float spawnMS, const float lifetimeMS, const float fadeOutMS)
+float DecalLifetimeFade(const uint nowMS, const uint spawnMS, const float lifetimeMS, const float fadeOutMS)
 {
     if (lifetimeMS <= 0.f)
     {
         return 1.f;
     }
-    const float remainingMS = spawnMS + lifetimeMS - nowMS;
+    // Subtract before converting so short lifetimes survive clock rollover and long sessions.
+    const float remainingMS = lifetimeMS - float(nowMS - spawnMS);
     const float fadeMS = min(fadeOutMS, lifetimeMS);
     if (fadeMS <= 0.f)
     {
@@ -200,6 +213,19 @@ vec3 DecalBlendNormal(const DecalTangentFrame frame, const vec3 tangentNormal, c
                                        frame._bitangent * tangentNormal.y +
                                        frame._normal * tangentNormal.z);
     return normalize(mix(frame._normal, decalNormal, weight));
+}
+
+// Normal of a flat sheet pasted over the receiver, such as a poster across mortar joints. It bends around the decal's own
+// Z axis, turned to the receiver's side, and replaces the detail in currentNormal instead of following it. Older decals may
+// already have bent currentNormal, so the side comes from the receiver itself.
+vec3 DecalProjectedNormal(const vec3 receiverNormal, const vec3 currentNormal, const vec3 decalAxisX, const vec3 decalAxisY,
+                          const vec3 decalAxisZ, const vec3 tangentNormal, const float weight)
+{
+    const vec3 sheetNormal = decalAxisZ * (dot(decalAxisZ, receiverNormal) < 0.f ? -1.f : 1.f);
+    const DecalTangentFrame frame = DecalBuildTangentFrame(sheetNormal, decalAxisX, decalAxisY);
+    const vec3 blended = mix(currentNormal, DecalBlendNormal(frame, tangentNormal, 1.f), weight);
+    // Opposite normals cancel out halfway
+    return dot(blended, blended) > 1e-8f ? normalize(blended) : currentNormal;
 }
 
 DecalChannel1 DecalChannel1Identity()

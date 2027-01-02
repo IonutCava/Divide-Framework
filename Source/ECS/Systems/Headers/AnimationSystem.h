@@ -49,11 +49,30 @@ namespace Divide {
         void Update(F32 dt) override;
         void PostUpdate(F32 dt) override;
 
+        /// Adds the pose of every character to this frame's table. Call it on the main thread, before anything is prepared for drawing.
+        void requestSkinPalettes( Animation::SkinPaletteTable& tableInOut );
+        /// Tells every character where the GPU finds the palettes of this frame and of the previous one.
+        /// See AnimationComponent::placeSkinPalettes.
+        void placeSkinPalettes( U32 currentBase, U32 previousBase );
+
+        /// Every animation component. Valid until one is added or removed.
+        [[nodiscard]] std::span<AnimationComponent* const> components();
+
         bool saveCache(const SceneGraphNode* sgn, ByteBuffer& outputBuffer) override;
         bool loadCache(SceneGraphNode* sgn, ByteBuffer& inputBuffer) override;
 
+        void onSimulationBegin() noexcept;
+        void onSimulationReset();
+        [[nodiscard]] bool simulating() const noexcept { return _simulating; }
+
         void toggleAnimationState(bool state) noexcept;
         [[nodiscard]] bool getAnimationState() const noexcept;
+
+      private:
+        /// Moves the fades and layers of every blending character
+        void advanceBlendedPoses(F32 dt);
+
+        bool _simulating = false;
     };
 }
 

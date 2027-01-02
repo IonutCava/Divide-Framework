@@ -72,7 +72,6 @@ namespace Divide
         }
 
         UniqueLock<Mutex> lock( _lock );
-        // Another thread may keep submitting, so wait only for the frames that are pending now
         const auto isDone = [this, end = _nextSubmit]() { return _hasFailed || _nextCommit >= end; };
         if ( !timeout.has_value() )
         {
@@ -120,7 +119,6 @@ namespace Divide
                 _isCommitting = true;
                 if ( source._isEncodeFailed )
                 {
-                    // Reported here rather than when encoding failed, so the frames before this one are still saved
                     failed = !_isStopped;
                 }
                 else if ( !_isStopped && !_hasFailed )
@@ -148,7 +146,6 @@ namespace Divide
             }
             else
             {
-                // Every frame is encoded. The thread that is still encoding or committing also commits what is left.
                 return;
             }
 

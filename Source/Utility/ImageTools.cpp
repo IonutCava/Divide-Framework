@@ -57,6 +57,15 @@ namespace
 
     static fixed_vector<U64, 16, true> s_fileLoadingHashes;
 
+    /// Loads images bottom row first while it lives, if asked to. The setting belongs to the thread and other code, such as
+    /// CEGUI's image loader, links the same decoder, so it must not outlive the load.
+    class ScopedRowFlip final : private NonCopyable
+    {
+    public:
+        explicit ScopedRowFlip( const bool flip ) noexcept { stbi_set_flip_vertically_on_load_thread( flip ? 1 : 0 ); }
+        ~ScopedRowFlip() { stbi_set_flip_vertically_on_load_thread( 0 ); }
+    };
+
     template<typename T>
     void LowercaseASCII( T& value )
     {
@@ -252,7 +261,8 @@ ResourcePath DDSCache::CacheDirectory( const ResourcePath& sourceDirectory )
     const ResourcePath working = getWorkingDirectory();
     if ( !working.empty() && source.is_absolute() )
     {
-        const std::filesystem::path relative = source.lexically_relative( working.fileSystemPath() );
+        // The working directory can itself be a symlink or junction, so both sides must be resolved to compare them
+        const std::filesystem::path relative = ResourcePath{ source }.getRelative( working ).fileSystemPath();
         if ( !relative.empty() && *relative.begin() != ".." )
         {
             source = relative;
@@ -463,7 +473,7 @@ void OnStartup(const bool upperLeftOrigin)
     const FileError cacheError = DDSCache::ValidateCacheVersion( Paths::Textures::g_metadataLocation );
     if ( cacheError != FileError::NONE )
     {
-        Console::errorfn( "Could not validate texture cache at '{}': {}.",
+        Console::errorfn( LOCALE_STR( "ERROR_IMAGETOOLS_COULD_NOT_VALIDATE_TEXTURE_CACHE" ),
                           Paths::Textures::g_metadataLocation, Divide::Names::fileError[to_base( cacheError )] );
     }
     DDSCache::ResumeWrites();
@@ -1014,7 +1024,7 @@ namespace
             case DDSCache::WriteStatus::ALREADY_EXISTS:
                 break;
             case DDSCache::WriteStatus::CANCELLED:
-                Console::printfn( "Abandoned DDS cache conversion of [ {} ] at shutdown.", fullPath );
+                Console::printfn( LOCALE_STR( "LOG_IMAGETOOLS_ABANDONED_DDS_CACHE_CONVERSION_SHUTDOWN" ), fullPath );
                 break;
             case DDSCache::WriteStatus::DIRECTORY_ERROR:
             case DDSCache::WriteStatus::MOVE_ERROR:
@@ -1566,7 +1576,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
                 *writeResult = DDSCache::Write( cachePath, cacheFileName, [&]( const ResourcePath& cacheFilePathTemp )
                 {
                     // Decoded in upload row order, so the cache is stored the way it is uploaded and never flipped on load
-                    stbi_set_flip_vertically_on_load_thread( flip ? 1 : 0 );
+                    const ScopedRowFlip rowFlip( flip );
                     I32 width = 0, height = 0, components = 0;
                     stbi_uc* texels = stbi_load_from_memory( sourceBytes->data(), to_I32( sourceBytes->size() ), &width, &height, &components, STBI_rgb_alpha );
                     if ( texels == nullptr )
@@ -1699,6 +1709,20 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
     return !bytes.empty() && decodeSource( bytes, options, srgb, FlipRows( options ), refWidth, refHeight );
 }
 
+bool ImageData::loadDataMap( PlatformContext& context, const ResourcePath& path, const std::string_view name )
+{
+    ImportOptions options{};
+    options._alphaChannelTransparency = false;
+    options._outputFormat             = ImageOutputFormat::UNCOMPRESSED;
+    return loadFromFile( context,   //context
+                         false,     //srgb
+                         0u,        //refWidth
+                         0u,        //refHeight
+                         path,      //path
+                         name,      //name
+                         options ); //options
+}
+
 bool ImageData::decodeSource( const std::span<const U8> source, const ImportOptions& options, const bool srgb, const bool flipRows, const U16 refWidth, const U16 refHeight )
 {
     const string fullPath = (_path / _name).string();
@@ -1723,7 +1747,7 @@ bool ImageData::decodeSource( const std::span<const U8> source, const ImportOpti
         _sourceDataType = SourceDataType::SHORT;
     }
 
-    stbi_set_flip_vertically_on_load_thread(flipRows ? 1 : 0); //< If TRUE: flip the image vertically, so the first pixel in the output array is the bottom left
+    const ScopedRowFlip rowFlip( flipRows );
 
     _hasDummyAlphaChannel = false;
     bool expandGreyAlpha = false;
@@ -2260,8 +2284,11 @@ bool ImageData::loadDDS( const bool srgb, const bool alphaIsOpacity, const bool 
         DECODE_RGBA8
     };
 
+    // There is no sRGB format with fewer than three channels: such a colour image becomes RGBA
+    const bool addsChannels = srgb && (kind == DDSSourceKind::cBC4 || kind == DDSSourceKind::cBC5);
+
     Route route = Route::DECODE_RGBA8;
-    if ( !resize && kind != DDSSourceKind::cUncompressed )
+    if ( !resize && !addsChannels && kind != DDSSourceKind::cUncompressed )
     {
         if ( !flip || blockFlipValid )
         {
@@ -2322,6 +2349,15 @@ bool ImageData::loadDDS( const bool srgb, const bool alphaIsOpacity, const bool 
             {
                 return failLayers( "level decode failed" );
             }
+            if ( srgb && kind == DDSSourceKind::cBC4 )
+            {
+                // Only red is decoded, but a single-channel colour image is grey
+                for ( size_t i = 0u; i < decoded.size(); i += 4u )
+                {
+                    decoded[i + 1u] = decoded[i];
+                    decoded[i + 2u] = decoded[i];
+                }
+            }
             if ( flip )
             {
                 FlipRowsVertically( decoded, to_size( slice.m_width ) * 4u, slice.m_height );
@@ -2350,7 +2386,9 @@ bool ImageData::loadDDS( const bool srgb, const bool alphaIsOpacity, const bool 
                 CompressionSettings settings{};
                 settings._format = BlockFormat::BC7;
                 settings._srgb = srgb;
+                settings._alphaIsOpacity = alphaIsOpacity;
                 settings._generateMips = false;
+                // This result is not cached, so every load pays for it
                 settings._fast = true;
                 vector<vector<Byte>> encoded;
                 if ( !CompressMipChain( decoded, width, height, settings, encoded ) ||
@@ -2523,7 +2561,6 @@ namespace
 
 namespace
 {
-    // Flips the rows to top-down and converts to RGB8
     [[nodiscard]] bool ConvertToRGB8( const U16 width, const U16 height, const U8 numberOfComponents, const U8 bytesPerPixel, const bool sourceIsBGR, const Byte* imageData, vector<Byte>& pixelsOut )
     {
         if ( width == 0u || height == 0u || numberOfComponents == 0u || imageData == nullptr )
@@ -2645,17 +2682,28 @@ bool AverageColour( const U8* fileData, const size_t fileSize, FColour3& average
     return true;
 }
 
-bool LoadRGBA8( const ResourcePath& path, const std::string_view name, vector<U8>& pixelsOut, U16& widthOut, U16& heightOut )
+namespace
+{
+    /// The decoder counts bytes in 32 bits, so larger files are refused before they are read
+    [[nodiscard]] bool ReadImageFile( const ResourcePath& path, const std::string_view name, string& contentOut )
+    {
+        U64 size = 0u;
+        return fileSize( path / name, size ) == FileError::NONE &&
+               size <= to_U64( I32_MAX ) &&
+               readFile( path, name, FileType::BINARY, contentOut ) == FileError::NONE &&
+               contentOut.size() <= to_size( I32_MAX );
+    }
+}
+
+bool LoadRGBA8( const ResourcePath& path, const std::string_view name, vector<U8>& pixelsOut, U16& widthOut, U16& heightOut, U8* sourceChannelsOut )
 {
     string content;
-    if ( readFile( path, name, FileType::BINARY, content ) != FileError::NONE || content.empty() )
+    if ( !ReadImageFile( path, name, content ) )
     {
         return false;
     }
 
     I32 width = 0, height = 0, components = 0;
-    // The flip flag is per thread and other loaders leave it set
-    stbi_set_flip_vertically_on_load_thread( 0 );
     stbi_uc* pixels = stbi_load_from_memory( reinterpret_cast<const stbi_uc*>(content.data()), to_I32( content.size() ), &width, &height, &components, STBI_rgb_alpha );
     if ( pixels == nullptr )
     {
@@ -2674,6 +2722,215 @@ bool LoadRGBA8( const ResourcePath& path, const std::string_view name, vector<U8
     widthOut = to_U16( width );
     heightOut = to_U16( height );
     pixelsOut.assign( pixels, pixels + to_size( width ) * to_size( height ) * 4u );
+    if ( sourceChannelsOut != nullptr )
+    {
+        *sourceChannelsOut = to_U8( components );
+    }
     return true;
+}
+
+bool LoadGrey16( const ResourcePath& file, vector<U16>& pixelsOut, U16& widthOut, U16& heightOut )
+{
+    const FileNameAndPath source = splitPathToNameAndLocation( file );
+    string                content;
+    if ( !ReadImageFile( source._path, source._fileName, content ) )
+    {
+        return false;
+    }
+
+    I32 width = 0, height = 0, components = 0;
+    stbi_set_flip_vertically_on_load_thread( 0 );
+    stbi_us* pixels = stbi_load_16_from_memory( reinterpret_cast<const stbi_uc*>( content.data() ), //buffer
+                                                to_I32( content.size() ),                          //len
+                                                &width,                                            //x
+                                                &height,                                           //y
+                                                &components,                                       //channels_in_file
+                                                STBI_grey );                                       //desired_channels
+    if ( pixels == nullptr )
+    {
+        return false;
+    }
+    SCOPE_EXIT
+    {
+        stbi_image_free( pixels );
+    };
+
+    if ( width <= 0 || height <= 0 || width > U16_MAX || height > U16_MAX )
+    {
+        return false;
+    }
+
+    widthOut  = to_U16( width );
+    heightOut = to_U16( height );
+    pixelsOut.assign( pixels, pixels + to_size( width ) * to_size( height ) );
+    return true;
+}
+
+namespace
+{
+    template<typename T>
+    [[nodiscard]] vector<T> Resize( const std::span<const T> pixels,
+                                    const vec2<U16> size,
+                                    const vec2<U16> newSize,
+                                    const stbir_pixel_layout layout,
+                                    const stbir_datatype type,
+                                    const stbir_edge edge )
+    {
+        const size_t pixelCount = to_size( size.width ) * size.height;
+        DIVIDE_ASSERT( pixelCount > 0u && pixels.size() % pixelCount == 0u );
+        vector<T> resized( to_size( newSize.width ) * newSize.height * ( pixels.size() / pixelCount ), T{ 0 } );
+        const void* output = stbir_resize( pixels.data(),          //input_pixels
+                                           size.width,             //input_w
+                                           size.height,            //input_h
+                                           0,                      //input_stride_in_bytes
+                                           resized.data(),         //output_pixels
+                                           newSize.width,          //output_w
+                                           newSize.height,         //output_h
+                                           0,                      //output_stride_in_bytes
+                                           layout,                 //pixel_layout
+                                           type,                   //data_type
+                                           edge,                   //edge
+                                           STBIR_FILTER_DEFAULT ); //filter
+        if ( output == nullptr )
+        {
+            resized.clear();
+        }
+        return resized;
+    }
+}
+
+vector<U16> ResizeGrey16( const std::span<const U16> pixels, const U16 width, const U16 height, const U16 newWidth, const U16 newHeight )
+{
+    DIVIDE_ASSERT( pixels.size() == to_size( width ) * height );
+    return Resize( pixels,                  //pixels
+                   { width, height },       //size
+                   { newWidth, newHeight }, //newSize
+                   STBIR_1CHANNEL,          //layout
+                   STBIR_TYPE_UINT16,       //type
+                   STBIR_EDGE_CLAMP );      //edge
+}
+
+vector<U8> ResizeRGBA8( const std::span<const U8> pixels, const U16 width, const U16 height, const U16 newWidth, const U16 newHeight )
+{
+    DIVIDE_ASSERT( pixels.size() == to_size( width ) * height * 4u );
+    return Resize( pixels,                  //pixels
+                   { width, height },       //size
+                   { newWidth, newHeight }, //newSize
+                   STBIR_4CHANNEL,          //layout
+                   STBIR_TYPE_UINT8,        //type
+                   STBIR_EDGE_CLAMP );      //edge
+}
+
+vector<U16> ResizeTileGrey16( const std::span<const U16> pixels, const U16 side, const U16 newSide )
+{
+    DIVIDE_ASSERT( pixels.size() == to_size( side ) * side );
+    return Resize( pixels,               //pixels
+                   { side, side },       //size
+                   { newSide, newSide }, //newSize
+                   STBIR_1CHANNEL,       //layout
+                   STBIR_TYPE_UINT16,    //type
+                   STBIR_EDGE_WRAP );    //edge
+}
+
+vector<U8> ResizeTileRGBA8( const std::span<const U8> pixels, const U16 side, const U16 newSide, const bool isSRGB )
+{
+    DIVIDE_ASSERT( pixels.size() == to_size( side ) * side * 4u );
+    return Resize( pixels,                                            //pixels
+                   { side, side },                                    //size
+                   { newSide, newSide },                              //newSize
+                   STBIR_RGBA_NO_AW,                                  //layout
+                   isSRGB ? STBIR_TYPE_UINT8_SRGB : STBIR_TYPE_UINT8, //type
+                   STBIR_EDGE_WRAP );                                 //edge
+}
+
+namespace
+{
+    [[nodiscard]] vector<Byte> EncodePNG( const U8* pixels, const U16 width, const U16 height, const I32 channels )
+    {
+        I32 size = 0;
+        unsigned char* png = stbi_write_png_to_mem( pixels,           //pixels
+                                                    width * channels, //stride_bytes
+                                                    width,            //x
+                                                    height,           //y
+                                                    channels,         //n
+                                                    &size );          //out_len
+        if ( png == nullptr )
+        {
+            return {};
+        }
+        vector<Byte> content( to_size( size ) );
+        std::memcpy( content.data(), png, content.size() );
+        STBIW_FREE( png );
+        return content;
+    }
+}
+
+vector<Byte> EncodeRGBA8PNG( const std::span<const U8> pixels, const U16 width, const U16 height )
+{
+    return pixels.size() == to_size( width ) * height * 4u ? EncodePNG( pixels.data(), width, height, 4 ) : vector<Byte>{};
+}
+
+vector<Byte> EncodeGrey8PNG( const std::span<const U8> pixels, const U16 width, const U16 height )
+{
+    return pixels.size() == to_size( width ) * height ? EncodePNG( pixels.data(), width, height, 1 ) : vector<Byte>{};
+}
+
+vector<Byte> EncodeRGBA8JPG( const std::span<const U8> pixels, const U16 width, const U16 height )
+{
+    if ( pixels.size() != to_size( width ) * height * 4u )
+    {
+        return {};
+    }
+
+    constexpr I32 JPG_QUALITY = 95; // Above 90 the encoder keeps the colours at full resolution
+    const auto append = []( void* context, void* data, const I32 size )
+    {
+        const Byte*   bytes   = static_cast<const Byte*>( data );
+        vector<Byte>& content = *static_cast<vector<Byte>*>( context );
+        content.insert( content.end(), bytes, bytes + size );
+    };
+    vector<Byte> content;
+    const I32 result = stbi_write_jpg_to_func( append,        //func
+                                               &content,      //context
+                                               width,         //x
+                                               height,        //y
+                                               4,             //comp
+                                               pixels.data(), //data
+                                               JPG_QUALITY ); //quality
+    return result == 1 ? content : vector<Byte>{};
+}
+
+vector<Byte> EncodeGrey16PNG( const std::span<const U16> pixels, const U16 width, const U16 height )
+{
+    if ( pixels.size() != to_size( width ) * height )
+    {
+        return {};
+    }
+
+    vector<U8> bigEndian( pixels.size() * 2u );
+    for ( size_t i = 0u; i < pixels.size(); ++i )
+    {
+        bigEndian[i * 2u] = to_U8( pixels[i] >> 8u );
+        bigEndian[i * 2u + 1u] = to_U8( pixels[i] & 0xFFu );
+    }
+
+    // The encoder only knows 8-bit channels. Two of them hold the same bytes as one 16-bit channel, so only the header differs.
+    vector<Byte> content = EncodePNG( bigEndian.data(), width, height, 2 );
+    if ( content.empty() )
+    {
+        return content;
+    }
+
+    constexpr size_t HEADER_CHUNK      = 12u;
+    constexpr size_t HEADER_CHUNK_SIZE = 17u;
+    U8*              header            = reinterpret_cast<U8*>( content.data() + HEADER_CHUNK );
+    header[12] = 16u; // Bits per channel
+    header[13] = 0u;  // Greyscale
+    const U32 checksum = stbiw__crc32( header, to_I32( HEADER_CHUNK_SIZE ) );
+    for ( U32 i = 0u; i < 4u; ++i )
+    {
+        header[HEADER_CHUNK_SIZE + i] = to_U8( ( checksum >> ( 24u - i * 8u ) ) & 0xFFu );
+    }
+    return content;
 }
 }  // namespace Divide::ImageTools

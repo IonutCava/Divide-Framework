@@ -50,6 +50,7 @@ namespace Input
 {
 
 class InputHandler;
+class RecordedInputDelivery;
 
 namespace Attorney
 {
@@ -90,6 +91,7 @@ struct MouseButtonEvent final : MouseEvent
 
     explicit MouseButtonEvent(DisplayWindow* sourceWindow, U32 deviceIndex) noexcept;
 
+    PROPERTY_RW(U16, modMask, 0u); ///< KeyModifier bits
     PROPERTY_RW(InputState, pressedState, InputState::COUNT);
     PROPERTY_RW(MouseButton, button, MouseButton::MB_Left);
     PROPERTY_RW(U8, numCliks, 0u);
@@ -131,6 +133,7 @@ namespace Attorney
         }
 
         friend class Input::InputHandler;
+        friend class Input::RecordedInputDelivery;
     };
 } //Attorney
 
@@ -209,6 +212,8 @@ struct InputAggregatorInterface
     /// and keeps its own button state in step, so a release during the lock does not leave a button stuck down.
     virtual void onLockedOutMouseMoved([[maybe_unused]] MouseMoveEvent& argInOut) {}
     virtual void onLockedOutMouseButton([[maybe_unused]] MouseButtonEvent& argInOut) {}
+    /// Returns true for the repeats and the release of a key this consumer took before the lock
+    [[nodiscard]] virtual bool onLockedOutKey([[maybe_unused]] KeyEvent& argInOut) { return false; }
 
 protected:
     /// Keyboard: return true if input was consumed

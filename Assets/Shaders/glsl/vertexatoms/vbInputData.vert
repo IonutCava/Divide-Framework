@@ -3,11 +3,12 @@
 
 #include "vertexDefault.vert"
 #include "nodeBufferedInput.cmn"
+#include "normalPacking.cmn"
+#include "depthConvention.cmn"
 #if defined(USE_GPU_SKINNING)
 #include "boneTransforms.vert"
+#include "skinnedVertexInput.vert"
 #endif // USE_GPU_SKINNING
-
-#define UnpackVec3(VAL) (2.f * fract(vec3(1.f, 256.f, 65536.f) * VAL) - 1.f)
 
 NodeTransformData fetchInputData()
 {
@@ -56,6 +57,17 @@ NodeTransformData fetchInputData()
     // Depth passes read it too: its alpha cuts and blends like the material's
     VAR._vertexColour = inColourData;
 #endif //USE_VERTEX_COLOUR
+#if defined(ENABLE_VERTEX_OCCLUSION)
+    // Unoccluded until the vertex shader that owns the mesh says otherwise
+    VAR._vertexOcclusion = 1.f;
+#endif //ENABLE_VERTEX_OCCLUSION
+#if defined(ENABLE_VERTEX_TRANSMISSION)
+    // Passes no light until the vertex shader that owns the mesh says otherwise
+    VAR._vertexTransmission = 0.f;
+#endif //ENABLE_VERTEX_TRANSMISSION
+#if defined(ENABLE_VERTEX_TINT)
+    VAR._vertexTint = vec3(1.f);
+#endif //ENABLE_VERTEX_TINT
 
 #if defined(USE_GPU_SKINNING)
 
@@ -66,11 +78,8 @@ NodeTransformData fetchInputData()
 #endif //HAS_BONE_WEIGHT_ATTRIBUTE
 
 #if defined(HAS_BONE_INDICE_ATTRIBUTE) 
-    const uint boneCount = dvd_BoneCount( nodeData ); 
-    const uint dvd_CurrentAnimationFrame = dvd_AnimationFrame( nodeData );
-    const uint dvd_PreviousAnimationFrame = dvd_CurrentAnimationFrame > 0 ? dvd_CurrentAnimationFrame - 1 : 0;
-    dvd_CurrentAnimationOffset  = (boneCount * dvd_CurrentAnimationFrame); 
-    dvd_PreviousAnimationOffset = (boneCount * dvd_PreviousAnimationFrame);
+    dvd_CurrentAnimationOffset  = dvd_SkinPaletteOffset( nodeData );
+    dvd_PreviousAnimationOffset = dvd_PreviousSkinPaletteOffset( nodeData );
     dvd_BoneIndices = inBoneIndiceData;
 #else //HAS_BONE_INDICE_ATTRIBUTE
     dvd_CurrentAnimationOffset = 0u;
@@ -78,7 +87,14 @@ NodeTransformData fetchInputData()
     dvd_BoneIndices = uvec4(0);
 #endif //HAS_BONE_INDICE_ATTRIBUTE
 
-    applyBoneTransforms( dvd_CurrentAnimationOffset );
+    if ( dvd_IsSkinned(nodeData) )
+    {
+        readSkinnedVertex( dvd_SkinnedVertexBase(nodeData) + uint(dvd_VertexIndex) );
+    }
+    else
+    {
+        applyBoneTransforms( dvd_CurrentAnimationOffset );
+    }
 #endif //USE_GPU_SKINNING
 
     return nodeData;
@@ -87,7 +103,7 @@ NodeTransformData fetchInputData()
 vec4 computeData(in NodeTransformData data)
 {
     VAR._LoDLevel  = dvd_LoDLevel(data);
-    VAR._SelectionFlag = dvd_SelectionFlag(data);
+    VAR._viewAttached = 0u;
     VAR._vertexW   = Transform(dvd_Vertex, data._transform);
     VAR._vertexWV  = dvd_ViewMatrix * VAR._vertexW;
 
@@ -99,13 +115,37 @@ vec4 computeData(in NodeTransformData data)
 #endif //HAS_POSITION_ATTRIBUTE
 
 #if defined(USE_GPU_SKINNING)
-    inputVertex = applyBoneTransforms( inputVertex, dvd_PreviousAnimationOffset );
+    // A frame stores every pose once, so equal sources mean that the pose has not changed
+    if ( dvd_HasSamePose(data) )
+    {
+        inputVertex = dvd_Vertex;
+    }
+    else if ( dvd_WasSkinned(data) )
+    {
+        inputVertex = vec4( readSkinnedPosition( dvd_PreviousSkinnedVertexBase(data) + uint(dvd_VertexIndex) ), 1.f );
+    }
+    else
+    {
+        inputVertex = applyBoneTransforms( inputVertex, dvd_PreviousAnimationOffset );
+    }
 #endif //USE_GPU_SKINNING
 
     VAR._prevVertexWVP = dvd_PrevViewProjectionMatrix * Transform(inputVertex, data._prevTransform);
 #endif //HAS_VELOCITY
 
-    return dvd_ProjectionMatrix * VAR._vertexWV;
+    vec4 clipPosition = dvd_ProjectionMatrix * VAR._vertexWV;
+    const float viewProjectionScale = data._transform._position.w;
+    if (viewProjectionScale > 0.f)
+    {
+        VAR._viewAttached = 1u;
+#if defined(HAS_VELOCITY)
+        // The node moves with the screen, so it has no velocity there. Its stored transform can also be from long before.
+        VAR._prevVertexWVP = clipPosition;
+#endif //HAS_VELOCITY
+        clipPosition.xy *= viewProjectionScale;
+        clipPosition.z = VIEW_ATTACHED_CLIP_Z(clipPosition.w);
+    }
+    return clipPosition;
 }
 
 #endif //_VB_INPUT_DATA_VERT_

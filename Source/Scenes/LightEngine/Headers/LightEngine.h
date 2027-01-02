@@ -21,9 +21,11 @@ BEGIN_SCENE(LightEngine)
    protected:
     /// Runs on the fixed simulation step, so the animation speed does not depend on frame rate
     void updateSceneStateInternal(U64 deltaTimeUS) override;
+    bool onSimulationReset() override;
 
    private:
-    void loadLightAnimationScript();
+    /// Returns true if the script ran without an error
+    bool loadLightAnimationScript();
     void loadBindingCheck();
     void runBindingCheckStep();
     [[noreturn]] void failBindingCheck(std::string_view detail) const;
@@ -33,7 +35,7 @@ BEGIN_SCENE(LightEngine)
     std::unique_ptr<SceneScriptBindings> _scriptBindings;
     std::unique_ptr<Script> _lightAnimationScript;
     /// The script's animateLights function; re-resolved when the script reloads
-    Script::FunctionHandle _animateLights{};
+    Script::NamedFunction _animateLights{};
 
     enum class BindingCheckStage : U8
     {

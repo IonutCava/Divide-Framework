@@ -1,6 +1,8 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "UnitTests/Test-Platform/TemporaryDirectory.h"
 #include "Core/Headers/Application.h"
+#include "Geometry/Material/Headers/SurfaceHeight.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
@@ -141,6 +143,49 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "BC7 keeps the hue of colour stored next to data alpha", "[image_data][texture_compression]" )
+    {
+        // Near-grey colour with unrelated roughness in alpha, as the terrain layers pack it
+        constexpr U16 size = 64u;
+        std::vector<U8> rgba( to_size( size ) * size * 4u );
+        std::mt19937 random( 7u );
+        const auto noise = [&random]( const U32 range ) { return random() % range; };
+        for ( size_t i = 0u; i < rgba.size(); i += 4u )
+        {
+            const U32 grey = 90u + noise( 50u );
+            rgba[i + 0u] = to_U8( grey + noise( 5u ) );
+            rgba[i + 1u] = to_U8( grey + noise( 5u ) );
+            rgba[i + 2u] = to_U8( grey + noise( 5u ) );
+            rgba[i + 3u] = to_U8( 120u + noise( 80u ) );
+        }
+
+        const auto hueError = [&]( const bool alphaIsOpacity )
+        {
+            ImageTools::CompressionSettings settings{};
+            settings._srgb = true;
+            settings._alphaIsOpacity = alphaIsOpacity;
+            settings._generateMips = false;
+            vector<vector<Byte>> mips;
+            REQUIRE( ImageTools::CompressMipChain( rgba, size, size, settings, mips ) );
+            std::vector<U8> decoded( rgba.size() );
+            REQUIRE( ImageTools::DecompressBlocks( settings._format, mips.front(), size, size, decoded ) );
+
+            const auto greenMagenta = []( const U8* texel ) { return texel[1] - 0.5 * (texel[0] + texel[2]); };
+            D64 sum = 0.0;
+            for ( size_t i = 0u; i < rgba.size(); i += 4u )
+            {
+                const D64 error = greenMagenta( &decoded[i] ) - greenMagenta( &rgba[i] );
+                sum += error * error;
+            }
+            return std::sqrt( sum / (to_size( size ) * size) );
+        };
+
+        const D64 dataAlpha = hueError( false );
+        const D64 opacity = hueError( true );
+        INFO( "data alpha " << dataAlpha << ", opacity " << opacity );
+        CHECK( dataAlpha < opacity );
+    }
+
     TEST_CASE( "Concurrent compression produces the same flat-colour blocks", "[image_data][texture_compression][dds_cache]" )
     {
         // One flat 4x4 block per 8-bit value, so every entry of the encoders' single-colour tables is read
@@ -211,15 +256,8 @@ namespace Divide
             ImageTools::OnStartup( false );
         };
 
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
-                                                ( "divide-bmp-cache-" + std::to_string( suffix ) );
-        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( ResourcePath{ directory } );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-bmp-cache" };
+        const std::filesystem::path directory = temporary._path.fileSystemPath();
 
         Application app;
         PlatformContext context{ app };
@@ -235,9 +273,21 @@ namespace Divide
             REQUIRE( WriteBitmap( directory / "source.bmp", bitmap ) );
             const ResourcePath path{ directory.string() };
 
+            const auto loadAsStored = [&path]()
+            {
+                U16 width = 0u, height = 0u;
+                vector<U8> pixels;
+                REQUIRE( ImageTools::LoadRGBA8( path, "source.bmp", pixels, width, height ) );
+                return pixels;
+            };
+            const vector<U8> asStored = loadAsStored();
+
             ImageTools::ImageData source;
             REQUIRE( source.loadUncooked( false, 0u, 0u, path, "source.bmp" ) );
             CheckBitmapPixels( source, alpha, 1 );
+
+            // Loading a texture bottom row first must not turn over what the thread decodes next
+            CHECK( loadAsStored() == asStored );
 
             ImageTools::ImportOptions options{};
             options._waitForDDSConversion = true;
@@ -279,15 +329,8 @@ namespace Divide
             ImageTools::OnStartup( false );
         };
 
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
-                                                ( "divide-dds-layers-" + std::to_string( suffix ) );
-        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( ResourcePath{ directory } );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-dds-layers" };
+        const std::filesystem::path directory = temporary._path.fileSystemPath();
         REQUIRE( WriteBitmap( directory / "first.bmp", MakeBitmap( 32u, false, 16u ) ) );
         REQUIRE( WriteBitmap( directory / "second.bmp", MakeBitmap( 32u, false, 16u ) ) );
         REQUIRE( Texture::UseTextureDDSCache() );
@@ -320,6 +363,61 @@ namespace Divide
             REQUIRE( SourceIndex::ContentHash( path / name, sourceHash ) );
             return cacheDirectory / ImageTools::DDSCacheFileName( name, options, false, true, sourceHash ).c_str();
         };
+
+        SECTION( "Surface height cooks linear red separately from colour and reuses BC4 layers" )
+        {
+            options._waitForDDSConversion = true;
+            options._alphaChannelTransparency = false;
+            ImageTools::ImageData colour;
+            REQUIRE( load( colour, options, "first.bmp" ) );
+            const auto colourFile = cacheFile( "first.bmp" );
+            const TextureDescriptor height = SurfaceHeightDescriptor( 2u );
+            REQUIRE( height._packing == GFXImagePacking::NORMALIZED );
+            options = height._textureOptions;
+            options._waitForDDSConversion = true;
+            options._fastCompression = true;
+            ImageTools::ImageData cooked;
+            REQUIRE( load( cooked, options, "first.bmp" ) );
+            REQUIRE( cooked.format() == GFXImageFormat::BC4u );
+            const auto heightFile = cacheFile( "first.bmp" );
+            CHECK( heightFile != colourFile );
+            CHECK( FileSizeOf( heightFile ) < FileSizeOf( colourFile ) );
+            REQUIRE( load( cooked, options, "second.bmp" ) );
+            CHECK( cooked.layerCount() == 2u );
+            CHECK( ImageTools::HaveCompatibleMipChains( cooked.imageLayers() ) );
+            options._waitForDDSConversion = false;
+            ImageTools::ImageData warm;
+            REQUIRE( load( warm, options, "first.bmp" ) );
+            REQUIRE( warm.format() == GFXImageFormat::BC4u );
+            REQUIRE( warm.mipCount() == 4u );
+            ImageTools::ImageData source;
+            REQUIRE( source.loadUncooked( false, 0u, 0u, path, "first.bmp" ) );
+            for ( const I32 y : { 0, 7 } )
+            {
+                CHECK( warm.getColour( 0, y ).r == source.getColour( 0, y ).r );
+            }
+            // Compare against the same linear filter with opacity weighting disabled.
+            REQUIRE( source.format() == GFXImageFormat::RGBA );
+            const auto* top = source.imageLayers().front().getMip( 0u );
+            vector<vector<U8>> reference;
+            ImageTools::CompressionSettings filter{};
+            filter._alphaIsOpacity = false;
+            REQUIRE( ImageTools::GenerateLowerMips( { static_cast<const U8*>( top->data() ), top->_size },
+                                                   8u,
+                                                   8u,
+                                                   filter,
+                                                   reference ) );
+            REQUIRE( reference.size() == 3u );
+            const auto* last = warm.imageLayers().front().getMip( 3u );
+            REQUIRE( last != nullptr );
+            std::array<U8, 4> decoded{};
+            REQUIRE( ImageTools::DecompressBlocks( ImageTools::BlockFormat::BC4,
+                                                   { static_cast<const Byte*>( last->data() ), last->_size },
+                                                   1u,
+                                                   1u,
+                                                   decoded ) );
+            CHECK( decoded[0] == reference.back()[0] );
+        }
 
         SECTION( "A requested synchronous conversion loads the newly created DDS" )
         {
@@ -794,15 +892,8 @@ namespace Divide
             Attorney::TextureCacheTestAccess::UseTextureDDSCache( true );
         };
 
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
-                                                ( "divide-cache-identity-" + std::to_string( suffix ) );
-        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( ResourcePath{ directory } );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-cache-identity" };
+        const std::filesystem::path directory = temporary._path.fileSystemPath();
 
         Application app;
         PlatformContext context{ app };
@@ -1002,6 +1093,124 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Data maps keep the source texels whatever the texture cache holds", "[image_data][dds_cache][terrain][vegetation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const bool upperLeftOrigin = GENERATE( false, true );
+        INFO( "Upper left origin: " << upperLeftOrigin );
+        ImageTools::OnStartup( upperLeftOrigin );
+        SCOPE_EXIT
+        {
+            ImageTools::OnStartup( false );
+        };
+
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
+                                                ( "divide-data-map-" + std::to_string( suffix ) );
+        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
+        const ResourcePath path{ directory.string() };
+        const ResourcePath cacheDirectory = ImageTools::DDSCache::CacheDirectory( path );
+        SCOPE_EXIT
+        {
+            const FileError removeError = removeDirectory( path );
+            DIVIDE_UNUSED( removeError );
+            const FileError removeCacheError = removeDirectory( cacheDirectory );
+            DIVIDE_UNUSED( removeCacheError );
+        };
+
+        Application app;
+        PlatformContext context{ app };
+        TaskPool& pool = context.taskPool( ImageTools::DDSCache::ConversionPool() );
+        REQUIRE( pool.init( 1u ) );
+        SCOPE_EXIT
+        {
+            pool.shutdown();
+        };
+
+        // A top-down 32-bit TGA. Every channel holds unrelated noise, which block compression cannot keep
+        constexpr U16 extent = 16u;
+        constexpr size_t headerSize = 18u;
+        std::vector<U8> file( headerSize + to_size( extent ) * extent * 4u, 0u );
+        file[2]  = 2u;
+        file[12] = to_U8( extent );
+        file[14] = to_U8( extent );
+        file[16] = 32u;
+        file[17] = 0x28u;
+        std::vector<U8> expected( file.size() - headerSize, 0u );
+        std::mt19937 generator{ 7u };
+        for ( U16 y = 0u; y < extent; ++y )
+        {
+            const U16 row = upperLeftOrigin ? y : to_U16( extent - 1u - y );
+            for ( U16 x = 0u; x < extent; ++x )
+            {
+                U8* bgra = &file[headerSize + (to_size( y ) * extent + x) * 4u];
+                U8* rgba = &expected[(to_size( row ) * extent + x) * 4u];
+                for ( U8 channel = 0u; channel < 4u; ++channel )
+                {
+                    rgba[channel] = to_U8( generator() & 0xFFu );
+                }
+                bgra[0] = rgba[2];
+                bgra[1] = rgba[1];
+                bgra[2] = rgba[0];
+                bgra[3] = rgba[3];
+            }
+        }
+        REQUIRE( writeFile( path, "map.tga", file.data(), file.size(), FileType::BINARY ) == FileError::NONE );
+
+        const auto checkLoad = [&]()
+        {
+            ImageTools::ImageData map;
+            REQUIRE( map.loadDataMap( context, path, "map.tga" ) );
+            REQUIRE( map.layerCount() == 1u );
+            CHECK( map.format() == GFXImageFormat::RGBA );
+            CHECK( map.dataType() == GFXDataFormat::UNSIGNED_BYTE );
+            REQUIRE( map.dimensions( 0u ) == vec3<U16>( extent, extent, 1u ) );
+            REQUIRE( map.imageLayers().front().getMip( 0u )->_size == expected.size() );
+            CHECK( std::memcmp( map.data( 0u, 0u ), expected.data(), expected.size() ) == 0 );
+        };
+
+        SECTION( "Without an entry, then from the entry that load wrote" )
+        {
+            U64 sourceHash = 0u;
+            REQUIRE( SourceIndex::ContentHash( path / "map.tga", sourceHash ) );
+            const string entryName = ImageTools::UncompressedCacheFileName( "map.tga",            //sourceName
+                                                                            false,                //srgb
+                                                                            !upperLeftOrigin,     //flipRows
+                                                                            false,                //alphaChannelTransparency
+                                                                            GFXDataFormat::COUNT, //requestedFormat
+                                                                            0u,                   //refWidth
+                                                                            0u,                   //refHeight
+                                                                            sourceHash );         //sourceHash
+            REQUIRE_FALSE( fileExists( cacheDirectory / entryName ) );
+            checkLoad();
+            REQUIRE( fileExists( cacheDirectory / entryName ) );
+            checkLoad();
+        }
+
+        SECTION( "With the lossy entry of the same source as a texture" )
+        {
+            ImageTools::ImportOptions options{};
+            options._alphaChannelTransparency = false;
+            options._waitForDDSConversion     = true;
+            ImageTools::ImageData texture;
+            REQUIRE( texture.loadFromFile( context,     //context
+                                           false,       //srgb
+                                           0u,          //refWidth
+                                           0u,          //refHeight
+                                           path,        //path
+                                           "map.tga",   //name
+                                           options ) ); //options
+            REQUIRE( texture.format() == GFXImageFormat::BC7 );
+            const vector<U8>& lossyTexels = texture.imageLayers().front().decompressedData();
+            REQUIRE( lossyTexels.size() == expected.size() );
+            REQUIRE( std::memcmp( lossyTexels.data(), expected.data(), expected.size() ) != 0 );
+
+            checkLoad();
+            checkLoad();
+        }
+    }
+
     TEST_CASE( "Texture alpha inspection combines layers and validates cached source data", "[image_data][texture][render_smoke]" )
     {
         platformInitRunListener::PlatformInit();
@@ -1012,15 +1221,8 @@ namespace Divide
             ImageTools::OnStartup( false );
         };
 
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
-                                                ( "divide-alpha-layers-" + std::to_string( suffix ) );
-        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( ResourcePath{ directory } );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-alpha-layers" };
+        const std::filesystem::path directory = temporary._path.fileSystemPath();
         const ResourcePath path{ directory.string() };
         const std::filesystem::path cacheDirectory = ImageTools::DDSCache::CacheDirectory( path ).fileSystemPath();
         SCOPE_EXIT
@@ -1317,14 +1519,8 @@ namespace Divide
 
     TEST_CASE( "Image averages are the mean of the stored RGB values", "[image_data][materials]" )
     {
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const ResourcePath directory{ ( getTemporaryDirectory().fileSystemPath() / ( "divide-image-average-" + std::to_string( suffix ) ) ).string() };
-        REQUIRE( createDirectory( directory ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( directory );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-image-average" };
+        const ResourcePath& directory = temporary._path;
 
         constexpr std::array<Byte, 16u> texels{ {
             Byte{ 0u },   Byte{ 51u },  Byte{ 255u }, Byte{ 255u },
@@ -1357,8 +1553,7 @@ namespace Divide
                                     Case{ 64u, 64u, 4u, true },
                                     Case{ 157u, 43u, 3u, true },
                                     Case{ 257u, 129u, 4u, false } );
-        // Flat colour, a gradient and noise take different paths through a compressor
-        const U32 pattern = GENERATE( 0u, 1u, 2u );
+        const U32 pattern = GENERATE( 0u, 1u, 2u ); // flat, gradient, noise
         CAPTURE( test._width, test._height, test._components, test._isBGR, pattern );
 
         std::mt19937 random( 1234u );
@@ -1378,7 +1573,6 @@ namespace Divide
                                         pixels.data(),    //imageData
                                         png ) );          //pngOut
 
-        // Image loads in other tests leave this thread's flip setting behind
         stbi_set_flip_vertically_on_load_thread( 0 );
         I32 width = 0, height = 0, components = 0;
         U8* decoded = stbi_load_from_memory( reinterpret_cast<const U8*>( png.data() ), to_I32( png.size() ), &width, &height, &components, 0 );
@@ -1701,15 +1895,8 @@ namespace Divide
 
     TEST_CASE( "DDS writes reject chains longer than the full mip chain", "[image_data][texture_compression]" )
     {
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
-                                                ( "divide-dds-write-" + std::to_string( suffix ) );
-        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( ResourcePath{ directory } );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-dds-write" };
+        const std::filesystem::path directory = temporary._path.fileSystemPath();
         const ResourcePath path{ directory.string() };
 
         const vector<vector<Byte>> overlong( 33u, vector<Byte>( 8u, Byte{ 0u } ) );
@@ -1790,15 +1977,8 @@ namespace Divide
             ImageTools::OnStartup( false );
         };
 
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
-                                                ( "divide-dds-authored-" + std::to_string( suffix ) );
-        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( ResourcePath{ directory } );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-dds-authored" };
+        const std::filesystem::path directory = temporary._path.fileSystemPath();
 
         Application app;
         PlatformContext context{ app };
@@ -2071,6 +2251,30 @@ namespace Divide
             CHECK( data.mipCount() == 1u );
             CHECK( data.dimensions( 0u, 0u ).width == 8u );
         }
+
+        SECTION( "A colour image with one or two channels becomes RGBA" )
+        {
+            for ( const bool isGrey : { true, false } )
+            {
+                INFO( "one channel " << isGrey );
+                ImageTools::ImportOptions options{};
+                ImageTools::ImageData data;
+                REQUIRE( data.loadFromFile( context,                                          //context
+                                            true,                                             //srgb
+                                            0u,                                               //refWidth
+                                            0u,                                               //refHeight
+                                            path,                                             //path
+                                            isGrey ? "authored_BC4.dds" : "authored_BC5.dds", //name
+                                            options ) );                                      //options
+                CHECK( data.format() == GFXImageFormat::RGBA );
+                CHECK( data.mipCount() == 5u );
+                const UColour4 dark = data.getColour( 0, 0 );
+                CHECK( to_I32( dark.r ) == Catch::Approx( 16 ).margin( 12 ) );
+                CHECK( to_I32( dark.g ) == Catch::Approx( isGrey ? dark.r : 40 ).margin( isGrey ? 0 : 12 ) );
+                CHECK( dark.b == ( isGrey ? dark.r : 0u ) );
+                CHECK( dark.a == 255u );
+            }
+        }
     }
 
     TEST_CASE( "Alpha-weighted mips keep the colour of the opaque texels", "[image_data][texture_compression]" )
@@ -2153,15 +2357,8 @@ namespace Divide
     {
         using namespace ImageTools::DDSCache;
 
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
-                                                ( "divide-dds-cache-" + std::to_string( suffix ) );
-        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( ResourcePath{ directory } );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-dds-cache" };
+        const std::filesystem::path directory = temporary._path.fileSystemPath();
 
         const ResourcePath cachePath{ directory.string() };
         const string cacheName = "nested/image.jpg.dds";
@@ -2578,14 +2775,8 @@ namespace Divide
             SourceIndex::Reset();
         };
 
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const ResourcePath directory{ getTemporaryDirectory().fileSystemPath() / ("divide-source-index-flush-" + std::to_string( suffix )) };
-        REQUIRE( createDirectory( directory ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( directory );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-source-index-flush" };
+        const ResourcePath& directory = temporary._path;
 
         constexpr U32 fileCount = Config::SourceIndex::FLUSH_INTERVAL + 8u;
         std::atomic_uint failures{ 0u };
@@ -2639,14 +2830,8 @@ namespace Divide
 
     TEST_CASE( "Source hashes of recently written files are never reused", "[image_data][cooked_assets]" )
     {
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const ResourcePath directory{ getTemporaryDirectory().fileSystemPath() / ("divide-source-index-" + std::to_string( suffix )) };
-        REQUIRE( createDirectory( directory ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( directory );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-source-index" };
+        const ResourcePath& directory = temporary._path;
         const ResourcePath file = directory / "source.txt";
         // Same size, same write time: what a file system with a coarse timestamp reports for two quick edits
         const auto writeAt = [&]( const std::string_view text, const I64 timeSeconds )

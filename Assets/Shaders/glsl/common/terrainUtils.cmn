@@ -6,9 +6,10 @@
 #if defined(FRAG_SHADER) || defined(TESS_EVAL_SHADER) || defined(GEOM_SHADER)
 // VAR._normalWV is in world-space!!!!
 #define _normalW _normalWV
+#define TERRAIN_SURFACE_NORMAL
 #define USE_CUSTOM_TEXTURE_OMR
 #define HAS_TBN
-#define NO_REFLECTIONS
+#include "groundLighting.cmn"
 #endif //FRAG_SHADER || TESS_EVAL_SHADER || GEOM_SHADER
 
 #include "nodeBufferedInput.cmn"
@@ -29,7 +30,7 @@ uniform vec4 dvd_tessEye;
 #define WORLD_SCALE vec3(WORLD_SCALE_X, WORLD_SCALE_Y, WORLD_SCALE_Z)
 
 #if defined(FRAG_SHADER)
-#define GetBlend(UV) texture(texOpacityMap, UV)
+#define GetBlend(UV) (texture(texOpacityMap, UV) * TerrainChannelMask(int((UV).z)))
 #define GetCaustics(UV) texture(texSpecular, UV)
 #define GetHelpers(UV) texture(texMetalness, UV)
 #endif //FRAG_SHADER
@@ -37,11 +38,12 @@ uniform vec4 dvd_tessEye;
 #if defined(TESS_EVAL_SHADER) || defined(GEOM_SHADER) || defined(FRAG_SHADER)
 vec3 getNormal(in vec2 tex_coord, in TransformData nodeTransform)
 {
-    const vec3 UV = vec3(tex_coord, 0);
-    const float hL = textureOffset(texHeight, UV, ivec2(-1,  0)).r;
-    const float hR = textureOffset(texHeight, UV, ivec2( 1,  0)).r;
-    const float hD = textureOffset(texHeight, UV, ivec2( 0, -1)).r;
-    const float hU = textureOffset(texHeight, UV, ivec2( 0,  1)).r;
+    // The heightfield has one mip. Explicit LOD also permits sampling inside the parallax distance branch.
+    const vec3 UV = vec3( tex_coord, 0 );
+    const float hL = textureLodOffset( texHeight, UV, 0.f, ivec2( -1,  0 ) ).r;
+    const float hR = textureLodOffset( texHeight, UV, 0.f, ivec2(  1,  0 ) ).r;
+    const float hD = textureLodOffset( texHeight, UV, 0.f, ivec2(  0, -1 ) ).r;
+    const float hU = textureLodOffset( texHeight, UV, 0.f, ivec2(  0,  1 ) ).r;
 
     const vec2 texel = 1.f / vec2(textureSize(texHeight, 0).xy);
     const vec3 tangentX = vec3(2.f * UV_DIV * texel.x, WORLD_SCALE_Y * (hR - hL), 0.f);

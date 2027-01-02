@@ -193,6 +193,12 @@ namespace Divide
         CHECK( SKY_CLIP_Z_REVERSED( 3.f ) == Z_TEST_SIGMA );
         CHECK( DEPTH_BEHIND_FORWARD( 0.8f, 0.4f ) == Catch::Approx( 0.4f ) );
         CHECK( DEPTH_BEHIND_REVERSED( 0.2f, 0.6f ) == Catch::Approx( 0.4f ) );
+
+        // The names stand in for the GLSL qualifiers, valued by the direction the written depth may move
+        constexpr F32 depth_greater = 1.f;
+        constexpr F32 depth_less = -1.f;
+        CHECK( DEPTH_FARTHEST_FORWARD( 0.5f, 0.5f + 0.25f * DEPTH_RECEDING_LAYOUT_FORWARD ) == 0.75f );
+        CHECK( DEPTH_FARTHEST_REVERSED( 0.5f, 0.5f + 0.25f * DEPTH_RECEDING_LAYOUT_REVERSED ) == 0.25f );
     }
 
     TEST_CASE( "Hi-Z occlusion keeps near-plane intersections and equal-depth surfaces in both conventions", "[depth_convention][renderer][vegetation][hiz]" )
@@ -238,6 +244,75 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Hi-Z culls the same bounds behind an occluder in both conventions", "[depth_convention][renderer][vegetation][hiz]" )
+    {
+        using std::max;
+        using std::min;
+
+        const mat4<F32> forward = Camera::Perspective<true, false>( 60.f, 16.f / 9.f, 0.1f, 1000.f );
+        const mat4<F32> reversed = Camera::Perspective<true, true>( 60.f, 16.f / 9.f, 0.1f, 1000.f );
+        const auto deviceDepth = []( const mat4<F32>& projection, const F32 viewDistance )
+        {
+            const float4 clip = projection * float4{ 0.f, 0.f, -viewDistance, 1.f };
+            return clip.z / clip.w;
+        };
+
+        U32 culled = 0u;
+        for ( const F32 fartherOccluder : { 0.5f, 2.f, 10.f, 50.f, 200.f, 500.f } )
+        {
+            const F32 closerOccluder = fartherOccluder * 0.5f;
+            const F32 forwardHiZ = DEPTH_FARTHEST_FORWARD( deviceDepth( forward, closerOccluder ), deviceDepth( forward, fartherOccluder ) );
+            const F32 reversedHiZ = DEPTH_FARTHEST_REVERSED( deviceDepth( reversed, closerOccluder ), deviceDepth( reversed, fartherOccluder ) );
+            CHECK_FALSE( HIZ_OCCLUDED_FORWARD( deviceDepth( forward, 900.f ), ToDeviceDepth<false>( 1.f ) ) );
+            CHECK_FALSE( HIZ_OCCLUDED_REVERSED( deviceDepth( reversed, 900.f ), ToDeviceDepth<true>( 1.f ) ) );
+
+            for ( const F32 radius : { 0.1f, 1.f, 8.f } )
+            {
+                for ( F32 centre = 0.2f; centre < 990.f; centre *= 1.03f )
+                {
+                    CAPTURE( fartherOccluder, radius, centre );
+                    bool projectableForward = true;
+                    bool projectableReversed = true;
+                    F32 nearestForward = 1.f;
+                    F32 nearestReversed = 0.f;
+                    for ( const F32 side : { -1.f, 1.f } )
+                    {
+                        const float4 corner{ side * radius, radius, side * radius - centre, 1.f };
+                        const float4 clipForward = forward * corner;
+                        const float4 clipReversed = reversed * corner;
+                        projectableForward = projectableForward && HIZ_PROJECTABLE_CORNER_FORWARD( clipForward.w, clipForward.z );
+                        projectableReversed = projectableReversed && HIZ_PROJECTABLE_CORNER_REVERSED( clipReversed.w, clipReversed.z );
+                        nearestForward = DEPTH_NEAREST_FORWARD( nearestForward, clipForward.z / clipForward.w );
+                        nearestReversed = DEPTH_NEAREST_REVERSED( nearestReversed, clipReversed.z / clipReversed.w );
+                    }
+                    REQUIRE( projectableForward == projectableReversed );
+
+                    const F32 nearestDistance = centre - radius;
+                    if ( !projectableForward )
+                    {
+                        CHECK( nearestDistance < 0.11f );
+                        continue;
+                    }
+
+                    const bool occludedForward = HIZ_OCCLUDED_FORWARD( nearestForward, forwardHiZ );
+                    const bool occludedReversed = HIZ_OCCLUDED_REVERSED( nearestReversed, reversedHiZ );
+                    if ( nearestDistance <= fartherOccluder )
+                    {
+                        CHECK_FALSE( occludedForward );
+                        CHECK_FALSE( occludedReversed );
+                    }
+                    const bool withinRoundingOfTolerance = std::abs( ( reversedHiZ - nearestReversed ) - 0.00001f ) <= 0.0000005f;
+                    if ( !withinRoundingOfTolerance )
+                    {
+                        CHECK( occludedForward == occludedReversed );
+                    }
+                    culled += occludedReversed ? 1u : 0u;
+                }
+            }
+        }
+        CHECK( culled > 100u );
+    }
+
     TEST_CASE( "Shader depth defines match the engine depth convention", "[depth_convention][shader]" )
     {
         CHECK( DepthConventionShaderDefines<false>()[0] == "#define DEPTH_REVERSED 0" );
@@ -267,7 +342,7 @@ namespace Divide
             std::string_view _code;
             std::string_view _reason;
         };
-        static constexpr std::array<AuditedLine, 15> auditedLines{ {
+        static constexpr std::array<AuditedLine, 18> auditedLines{ {
             { "baseVertexShaders.glsl", "gl_Position.zw = vec2(0, 1)", "full-screen triangle; its pipelines do not depth test" },
             { "EdgeDetection.glsl", "gl_Position.zw = vec2(0, 1)", "full-screen triangle; its pipeline does not depth test" },
             { "SMAA.glsl", "gl_Position.zw = vec2(0, 1)", "full-screen triangle; its pipelines do not depth test" },
@@ -282,7 +357,10 @@ namespace Divide
             { "blur.glsl", ", 0.0, 1.0);", "geometry-stage full-screen quad for the shadow blur pipelines, which use the 2D state block and do not depth test" },
             { "grass.glsl", "gl_Position = vec4(2.f, 2.f, 2.f, 1.f);", "moves culled blades outside the clip volume in x and y, so depth does not matter" },
             { "display.glsl", "normalLenSq >= 0.9999f", "compares resolved normal agreement, not depth" },
-            { "fragmentatoms/shadowMapping.frag", "smoothstep(0.995f, 0.9999f, dot(n, plane.xyz))", "compares contact-plane normal agreement, not depth" }
+            { "fragmentatoms/shadowMapping.frag", "smoothstep(0.995f, 0.9999f, dot(n, plane.xyz))", "compares contact-plane normal agreement, not depth" },
+            { "material.glsl", "layout( DEPTH_RECEDING_LAYOUT ) out float gl_FragDepth;", "the write direction comes from the convention helper" },
+            { "material.glsl", "gl_FragDepth = gl_FragCoord.z;", "keeps the rasterised depth unchanged" },
+            { "material.glsl", "gl_FragDepth = DEPTH_FARTHEST( gl_FragCoord.z, computeDepth(", "relief depth projects through the camera matrix and keeps the farther depth through the convention helper" }
         } };
         static constexpr std::array<std::string_view, 6> rawDepthTokens{
             "gl_FragCoord.z", "gl_FragDepth", "gl_Position.z", "Z_TEST_SIGMA", "INV_Z_TEST_SIGMA", "0.9999"

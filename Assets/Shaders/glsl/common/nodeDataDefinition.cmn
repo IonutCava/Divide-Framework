@@ -4,6 +4,7 @@
 #define _NODE_DATA_DEFINITION_CMN_
 
 #include "nodeDataInput.cmn"
+#include "viewAttachment.cmn"
 
 #define _transformIdx x
 #define _materialIdx y
@@ -11,15 +12,10 @@
 
 #define TRANSFORM_IDX VAR._indirectionIDs._transformIdx
 #define MATERIAL_IDX VAR._indirectionIDs._materialIdx
-#define SELECTION_FLAG_NONE 0
-#define SELECTION_FLAG_HOVERED 1
-#define SELECTION_FLAG_PARENT_HOVERED 2
-#define SELECTION_FLAG_SELECTED 3
-#define SELECTION_FLAG_PARENT_SELECTED 4
 
 struct TransformData
 {
-    float4 _position; // (w - unused)
+    float4 _position; // (w - view-attached nodes only: projection scale, otherwise 0)
     float4 _scale;    // (w - unused)
     float4 _rotation;
 };
@@ -29,7 +25,7 @@ struct NodeTransformData
     TransformData _transform;
     TransformData _prevTransform;
     vec4          _boundingSphere;
-    vec4          _data; //x = animation frame, y = bone count, z = LoDLevel, w = 4x8u: occlusion cull flag, selection flag, casts local shadows, unused
+    vec4          _data; //x = skin palette offset, or -1 - first skinned vertex, y = the same for the previous frame, z = LoDLevel, w = 4x8u: occlusion cull flag, selection flag, casts local shadows, unused
 };
 
 vec4 Transform(in vec4 positionIn, in TransformData transform)
@@ -112,10 +108,15 @@ struct NodeMaterialData
 #define dvd_NodeData(transformData) unpackUnorm4x8(uint(transformData._data.w))
 #define dvd_CullNode(transformData) (uint(dvd_NodeData(transformData).x * 255) == 1u)
 #define dvd_CastsLocalShadows(transformData) (dvd_NodeData(transformData).z > 0.f)
-#define dvd_SelectionFlag(transformData) uint(dvd_NodeData(transformData).y * 255)
 #define dvd_LoDLevel(transformData) uint(transformData._data.z)
-#define dvd_AnimationFrame(transformData) uint(transformData._data.x)
-#define dvd_BoneCount(transformData) uint(transformData._data.y)
+#define dvd_SkinPaletteOffset(transformData) uint(max(transformData._data.x, 0.f))
+#define dvd_PreviousSkinPaletteOffset(transformData) uint(max(transformData._data.y, 0.f))
+// Zero and above are palette offsets. Negative values say that the compute pass has already skinned the mesh.
+#define dvd_IsSkinned(transformData) (transformData._data.x < 0.f)
+#define dvd_SkinnedVertexBase(transformData) uint(-1.f - transformData._data.x)
+#define dvd_HasSamePose(transformData) (transformData._data.x == transformData._data.y)
+#define dvd_WasSkinned(transformData) (transformData._data.y < 0.f)
+#define dvd_PreviousSkinnedVertexBase(transformData) uint(-1.f - transformData._data.y)
 #define dvd_BoundingSphere(transformData) transformData._boundingSphere
 
 #endif //_NODE_DATA_DEFINITION_CMN_

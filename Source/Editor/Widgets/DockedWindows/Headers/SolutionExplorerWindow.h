@@ -33,6 +33,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #ifndef DVD_EDITOR_SOLUTION_EXPLORER_H_
 #define DVD_EDITOR_SOLUTION_EXPLORER_H_
 
+#include "Editor/Headers/NodeCreator.h"
 #include "Editor/Widgets/Headers/DockedWindow.h"
 #include "Core/Headers/PlatformContextComponent.h"
 
@@ -49,7 +50,8 @@ class SolutionExplorerWindow final : public DockedWindow, public PlatformContext
       enum class Content : U8
       {
           Hierarchy,
-          Diagnostics
+          Diagnostics,
+          DayNight
       };
 
       struct FrameRateLimitState
@@ -97,17 +99,21 @@ class SolutionExplorerWindow final : public DockedWindow, public PlatformContext
       ~SolutionExplorerWindow() override;
 
       void drawInternal() override;
+
+      [[nodiscard]] bool treeFocused() const noexcept { return visible() && _treeFocused; }
+      [[nodiscard]] NodeCreator::Removal selectedRemoval() const;
+      /// Asks first if Undo can't bring them back. False if nothing is selected
+      bool removeSelectedNodes();
   protected:
       void backgroundUpdateInternal() override;
       void drawHierarchy(ProjectManager* projectManager, Scene* activeScene, bool sceneValid);
-      void drawDiagnostics(Scene* activeScene);
+      void drawDiagnostics();
+      void drawDayNight(Scene* activeScene);
       void drawFrameRateLimit();
       void sampleFrameTime();
       void releasePerformanceQueries();
       void drawRemoveNodeDialog();
       void drawReparentNodeDialog();
-      void drawAddNodeDialog();
-      void drawNodeParametersChildWindow();
       void drawChangeParentWindow();
       void drawContextMenu(SceneGraphNode* sgn);
 
@@ -118,8 +124,6 @@ class SolutionExplorerWindow final : public DockedWindow, public PlatformContext
       void saveNode(const SceneGraphNode* sgn) const;
       void loadNode(SceneGraphNode* sgn) const;
       [[nodiscard]] bool nodeHasChildrenInView(const SceneGraphNode* sgn) const;
-
-      [[nodiscard]] bool createNode();
   private:
       static constexpr I32 FRAME_TIME_HISTORY_SIZE = 32;
 
@@ -137,14 +141,20 @@ class SolutionExplorerWindow final : public DockedWindow, public PlatformContext
       U32 _maxLocksInFlight = 0u;
 
       ImGuiTextFilter _filter;
-      I64 _nodeToRemove = -1;
-      /// Used for adding child nodes
-      SceneGraphNode* _parentNode = nullptr;
+      NodeCreator::Removal _removalToConfirm;
+      Str<64> _lostNodeName; ///< The confirmation names it
+      I64 _lastAddedGUID = -1;
+      const SceneGraphNode* _nodeToReveal = nullptr; ///< Only while drawing the hierarchy
+      const SceneGraphNode* _nodeToSave = nullptr;   ///< Only while drawing the hierarchy
+      SceneGraphNode* _nodeToLoad = nullptr;         ///< Only while drawing the hierarchy
+      bool _removeSelection = false;                 ///< Only while drawing the hierarchy
+      bool _treeFocused = false;
       /// Used when changing parents
       bool _reparentSelectRequested = false;
       bool _reparentConfirmRequested = false;
-      SceneGraphNode* _childNode = nullptr;
-      SceneGraphNode* _tempParent = nullptr;
+      I64                           _childNodeGUID            = -1;
+      I64                           _tempParentGUID           = -1;
+      [[nodiscard]] SceneGraphNode* resolveNode( I64 guid ) const;
 };
 } //namespace Divide
 
