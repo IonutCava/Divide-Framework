@@ -2891,6 +2891,9 @@ exit $LASTEXITCODE
         throw 'There is no pending device-loss approval to apply.'
     }
 
+    $selfCheckRecord = Get-SelfCheckRecordPath $debuggerSource $vcvars
+    $selfCheckPass = Get-SelfCheckPass $selfCheckRecord (-not $PreflightOnly -and $DiagnosticPresents -gt 0)
+
     if ($PreflightOnly)
     {
         $attempt = Join-Path $script:Root ('preflight-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss-fff'))
@@ -2972,9 +2975,6 @@ int main(int argc, char** argv)
 }
 '@
     [IO.File]::WriteAllText($fixtureSource, $fixtureText, [Text.Encoding]::ASCII)
-
-    $selfCheckRecord = Get-SelfCheckRecordPath $debuggerSource $vcvars
-    $selfCheckPass = Get-SelfCheckPass $selfCheckRecord (-not $PreflightOnly -and $DiagnosticPresents -gt 0)
 
     $buildScript = Join-Path $attempt 'build.cmd'
     $probeSource = Join-Path $script:Repo 'Tools\Diagnostics\VulkanRecoveryProbe.cpp'
