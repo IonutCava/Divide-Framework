@@ -328,6 +328,8 @@ namespace Decals
     constexpr U32 MAX_ACTIVE_DECALS = 4096u;
     /// Slots at the end of the record buffer reserved for the runtime-spawned ring
     constexpr U32 MAX_TRANSIENT_DECALS = 1024u;
+    constexpr U32 MAX_SPAWN_REQUESTERS = 16u;
+    constexpr U32 MAX_SPAWNS_PER_REQUESTER = 64u;
     /// Visible-list capacity of one view
     constexpr U32 MAX_VISIBLE_DECALS_PER_VIEW = 1024u;
     /// Upper bound of the per-cluster decal slice
@@ -823,6 +825,23 @@ constexpr U32 NODE_DATA_PARTITION_SIZE = 256u;
 
 /// Maximum number of bones available per node
 constexpr U16 MAX_BONE_COUNT_PER_NODE = 1 << 7;
+
+/// Poses that a compute pass turns into skin palettes (SkinPalettePass.h)
+namespace SkinPalettes
+{
+    /// Invocations that share one pose in buildSkinPalettes.glsl
+    constexpr U32 GROUP_SIZE = 64u;
+    /// Skeletons with more joints are evaluated on the CPU. The shader holds a whole pose in shared memory, 48 bytes per joint,
+    /// and devices have to offer only 16 KiB of it.
+    constexpr U32 MAX_JOINTS = 256u;
+}
+
+/// Characters skinned in a compute pass ahead of the draws (SkinnedVertexPool.h)
+namespace SkinnedVertices
+{
+    /// Vertices per workgroup in skinVertices.glsl
+    constexpr U32 GROUP_SIZE = 64u;
+}
 
 /// Containers sized by the number of nodes in a frame start at INITIAL_NODE_CAPACITY and grow to the high-water mark of the demand
 /// they have seen (see Core/Headers/HighWaterCapacity.h). None of them limits how many nodes a frame can draw.

@@ -104,7 +104,7 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
         return result;
     }
 
-    const float nowMS = float(dvd_GameTimeMS);
+    const uint nowMS = dvd_GameClockMS;
     const float cameraDistance = distance(positionW, dvd_CameraPosition);
     vec3 normalW = normalize( mat3( dvd_InverseViewMatrix ) * normalWV );
 #if defined( PRE_PASS ) || defined( USE_SCENE_NORMALS )

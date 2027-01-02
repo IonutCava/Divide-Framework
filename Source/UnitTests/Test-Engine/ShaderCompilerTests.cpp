@@ -1896,7 +1896,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                 ray._dUVdx = dUVdx;
                 ray._dUVdy = dUVdy;
                 ray._shift = ParallaxShiftUV(viewTS, vec2(4.f, 1.f), 0.05f);
-                ray._curvature = ParallaxCurvatureToRay(vec2(1.f), vec2(1.f), 0.05f);
+                ray._curvature = vec3(ParallaxCurvatureToRay(vec2(1.f), vec2(1.f), 0.05f), 0.f);
                 const float fade = ParallaxDistanceFade(length(positionW), 15.f, 25.f);
                 ray._steps = ParallaxStepCount(abs(viewTS.z), fade, 4, 16);
                 ray._flags = PARALLAX_FLAG_CLIP_UV | PARALLAX_FLAG_CURVED;
@@ -1924,7 +1924,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                 const vec4 texel = textureGrad(decalTextures, vec3(projected._uv, positionAndLayer.w), dUVdx, dUVdy);
                 const float weight = texel.a * DecalAngleFade(normal, DecalAxis(row2), 0.8f, 0.2f) *
                                      DecalRangeFade(length(positionW), 20.f, 40.f) *
-                                     DecalLifetimeFade(normalAndTime.w, 0.f, 4000.f, 1000.f);
+                                     DecalLifetimeFade(uint(normalAndTime.w), 0u, 4000.f, 1000.f);
                 const vec3 blendedNormal = DecalBlendNormal(frame, normalize(texel.xyz * 2.f - 1.f), weight);
                 const DecalChannel3 albedo = DecalFold3(DecalChannel3Identity(), texel.rgb, weight, DECAL_BLEND_MULTIPLY);
                 const DecalChannel1 roughness = DecalFold1(DecalChannel1Identity(), texel.b, weight, DECAL_BLEND_ALPHA);
@@ -1983,6 +1983,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
             #define dvd_ParallaxSelfShadow true
             #define MESH_POM
             #define POM_CLIP_UV
+            #define POM_CURVATURE
             #define POM_DEPTH_OFFSET
             #define SURFACE_RELIEF_SHADOW
             #include "meshParallax.frag"
@@ -2005,12 +2006,12 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                 ray._dUVdx = dFdx(uvAndGradient.xy);
                 ray._dUVdy = dFdy(uvAndGradient.xy);
                 ray._shift = ParallaxShiftUV(viewTS, vec2(1.f), 0.05f);
-                ray._curvature = vec2(0.f);
+                ray._curvature = vec3(0.f);
                 ray._steps = 12;
                 ray._flags = 0u;
                 const vec2 lightShift = ParallaxShiftUV(normalize(vec3(viewAndLight.w, 0.2f, 0.9f)), vec2(1.f), 0.05f);
 
-                g_meshHitPixels = meshHitPixels( uvAndGradient.xy, viewAndLight.xyz, 0.05f );
+                g_meshHitPixels = meshHitPixels( uvAndGradient.xy, viewAndLight.xyz, viewTS, 0.05f );
                 const vec4 surface = sampleMeshSlot( heightTextures, uvAndGradient.xyz );
                 parallaxLayer = uvAndGradient.z;
                 parallaxChannel = vec4(1.f, 0.f, 0.f, 0.f);
