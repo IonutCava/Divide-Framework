@@ -22,6 +22,7 @@ namespace Divide::Animation
         , _model( skeleton.jointCount(), MAT4_IDENTITY )
         , _clips( clips )
         , _skeleton( skeleton )
+        , _id( to_U64( GUIDWrapper::generateGUID() ) )
         , _useDualQuaternions( useDualQuaternions )
     {
         for ( Palette& palette : _palettes )
@@ -369,13 +370,16 @@ namespace Divide::Animation
         return _lines;
     }
 
-    BlendedPose::Offsets BlendedPose::write( SkinPaletteTable& tableInOut )
+    BlendedPose::Written BlendedPose::write( SkinPaletteTable& tableInOut )
     {
         if ( std::exchange( _writtenFrame, tableInOut.frame() ) != tableInOut.frame() )
         {
-            _written._current  = addPalette( _palettes[_currentPalette], tableInOut );
-            _written._previous = writeLastDrawn( tableInOut );
-            _drawnPalette      = _currentPalette;
+            _written._current      = addPalette( _palettes[_currentPalette], tableInOut );
+            _written._currentPose  = { ._source = _id, ._pose = _revision };
+            _written._previous     = writeLastDrawn( tableInOut );
+            _written._previousPose = lastDrawnPose();
+            _drawnPalette          = _currentPalette;
+            _drawnRevision         = _revision;
         }
         return _written;
     }
@@ -383,6 +387,11 @@ namespace Divide::Animation
     U32 BlendedPose::writeLastDrawn( SkinPaletteTable& tableInOut ) const
     {
         return _drawnPalette == NOT_DRAWN ? SkinPaletteTable::INVALID_OFFSET : addPalette( _palettes[_drawnPalette], tableInOut );
+    }
+
+    PoseKey BlendedPose::lastDrawnPose() const noexcept
+    {
+        return _drawnPalette == NOT_DRAWN ? PoseKey{} : PoseKey{ ._source = _id, ._pose = _drawnRevision };
     }
 
     U32 BlendedPose::addPalette( const Palette& palette, SkinPaletteTable& tableInOut ) const

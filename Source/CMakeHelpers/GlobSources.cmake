@@ -457,6 +457,7 @@ set( GEOMETRY_SOURCE_HEADERS Geometry/Animations/Headers/AnimationClip.h
                              Geometry/Animations/Headers/Skeleton.h
                              Geometry/Animations/Headers/SkinBounds.h
                              Geometry/Animations/Headers/SkinPaletteTable.h
+                             Geometry/Animations/Headers/SkinnedVertexCache.h
                              Geometry/Importer/Headers/DVDConverter.h
                              Geometry/Importer/Headers/MeshImporter.h
                              Geometry/Material/Headers/Material.h
@@ -490,6 +491,7 @@ set( GEOMETRY_SOURCE Geometry/Animations/Bone.cpp
                      Geometry/Animations/Skeleton.cpp
                      Geometry/Animations/SkinBounds.cpp
                      Geometry/Animations/SkinPaletteTable.cpp
+                     Geometry/Animations/SkinnedVertexCache.cpp
                      Geometry/Importer/DVDConverter.cpp
                      Geometry/Importer/MeshImporter.cpp
                      Geometry/Material/Material.cpp
@@ -936,6 +938,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/Camera/Headers/Frustum.h
                               Rendering/Headers/ClipRegion.h
                               Rendering/Headers/Renderer.h
+                              Rendering/Headers/SkinnedVertexPool.h
                               Rendering/Lighting/Headers/CascadeGridAnchor.h
                               Rendering/Lighting/Headers/ClusteredLighting.h
                               Rendering/Decals/Headers/DecalDefinitionAsset.h
@@ -990,6 +993,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
 )
 
 set( RENDERING_SOURCE Rendering/Renderer.cpp
+                      Rendering/SkinnedVertexPool.cpp
                       Rendering/Camera/Camera.cpp
                       Rendering/Camera/CameraAnimator.cpp
                       Rendering/Camera/CameraTrack.cpp
@@ -1137,6 +1141,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/AllocationTrackerTests.cpp
                         UnitTests/Test-Engine/AnimationTests.cpp
                         UnitTests/Test-Engine/BlendedPoseTests.cpp
+                        UnitTests/Test-Engine/SkinnedVertexCacheTests.cpp
                         UnitTests/Test-Engine/SkeletalAnimationTests.cpp
                         UnitTests/Test-Engine/AudioTests.cpp
                         UnitTests/Test-Engine/BlockArrayTests.cpp
