@@ -103,6 +103,26 @@ namespace Divide
         }
     }
 
+    /// Places debug panels inside view in rows of six, from its bottom right corner to the left and then up.
+    [[nodiscard]] inline Rect<I32> ComputeDebugPanelViewport( const Rect<I32>& view,
+                                                              const I32 padding,
+                                                              const I32 panelIndex ) noexcept
+    {
+        constexpr I32 COLUMN_COUNT = 6;
+
+        const I32 width       = view.z - 2 * padding;
+        const I32 height      = view.w - 2 * padding;
+        const F32 aspectRatio = to_F32( width ) / height;
+        const I32 panelWidth  = width / COLUMN_COUNT - padding * ( COLUMN_COUNT - 1 );
+        const I32 panelHeight = to_I32( panelWidth / aspectRatio ) - padding;
+        const I32 rightmostX  = view.x + view.z - padding - panelWidth;
+
+        return { rightmostX - ( panelIndex % COLUMN_COUNT ) * ( panelWidth + padding ),
+                 view.y + padding + ( panelIndex / COLUMN_COUNT ) * ( panelHeight + padding ),
+                 panelWidth,
+                 panelHeight };
+    }
+
     /// Converts a mouse position from window units to pixels of the rendering resolution, which is what CEGUI and scene
     /// picking work in. Positions on the bars around the picture move to its nearest edge.
     [[nodiscard]] inline int2 WindowToRenderPosition( const int2 position, const vec2<U16> window, const vec2<U16> drawable, const vec2<U16> render ) noexcept

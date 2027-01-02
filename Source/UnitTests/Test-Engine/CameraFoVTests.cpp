@@ -357,4 +357,73 @@ namespace Divide
             }
         } );
     }
+
+    TEST_CASE( "Input mappings can be changed after their first use", "[scene][input]" )
+    {
+        WithProjectManager( []( ProjectManager& manager )
+        {
+            using ManagerAccess = Attorney::ProjectManagerTestAccess;
+            using Input::Joystick;
+            using Input::JoystickElementType;
+            using Input::KeyCode;
+            using Input::MouseButton;
+
+            const ProjectID projectID{ ._name = "InputMappingTest" };
+            ManagerAccess::SetProject( manager, std::make_unique<Project>( manager, projectID ) );
+            SCOPE_EXIT
+            {
+                ManagerAccess::SetProject( manager, nullptr );
+            };
+
+            PlayerScene scene{ manager.platformContext(), *manager.activeProject() };
+            ManagerAccess::SetActiveScene( manager, scene );
+            SceneInput& input = *scene.input();
+
+            constexpr JoystickElementType BUTTON = JoystickElementType::BUTTON_PRESS;
+            PressReleaseActions::Entry entry;
+            entry.pressIDs().insert( U16{ 1u } );
+
+            // One device at a time: a change to any mapping clears the cache of all of them
+            for ( size_t count = 1u; count < 3u; ++count )
+            {
+                CAPTURE( count );
+                REQUIRE( input.addKeyMapping( KeyCode::KC_A, entry ) );
+                const PressReleaseActionCbks* key = input.getKeyMapping( KeyCode::KC_A );
+                REQUIRE( key != nullptr );
+                CHECK( key->_entries.size() == count );
+            }
+            for ( size_t count = 1u; count < 3u; ++count )
+            {
+                CAPTURE( count );
+                REQUIRE( input.addMouseMapping( MouseButton::MB_Left, entry ) );
+                const PressReleaseActionCbks* mouse = input.getMouseMapping( MouseButton::MB_Left );
+                REQUIRE( mouse != nullptr );
+                CHECK( mouse->_entries.size() == count );
+            }
+            for ( size_t count = 1u; count < 3u; ++count )
+            {
+                CAPTURE( count );
+                REQUIRE( input.addJoystickMapping( Joystick::JOYSTICK_1, BUTTON, 1u, entry ) );
+                const PressReleaseActionCbks* joystick = input.getJoystickMapping( Joystick::JOYSTICK_1, BUTTON, 1u );
+                REQUIRE( joystick != nullptr );
+                CHECK( joystick->_entries.size() == count );
+            }
+
+            REQUIRE( input.getKeyMapping( KeyCode::KC_A ) != nullptr );
+            CHECK( input.removeKeyMapping( KeyCode::KC_A ) );
+            CHECK( input.getKeyMapping( KeyCode::KC_A ) == nullptr );
+            CHECK_FALSE( input.removeKeyMapping( KeyCode::KC_A ) );
+
+            REQUIRE( input.getMouseMapping( MouseButton::MB_Left ) != nullptr );
+            CHECK( input.removeMouseMapping( MouseButton::MB_Left ) );
+            CHECK( input.getMouseMapping( MouseButton::MB_Left ) == nullptr );
+            CHECK_FALSE( input.removeMouseMapping( MouseButton::MB_Left ) );
+
+            REQUIRE( input.getJoystickMapping( Joystick::JOYSTICK_1, BUTTON, 1u ) != nullptr );
+            CHECK_FALSE( input.removeJoystickMapping( Joystick::JOYSTICK_2, BUTTON, 1u ) );
+            CHECK( input.removeJoystickMapping( Joystick::JOYSTICK_1, BUTTON, 1u ) );
+            CHECK( input.getJoystickMapping( Joystick::JOYSTICK_1, BUTTON, 1u ) == nullptr );
+            CHECK_FALSE( input.removeJoystickMapping( Joystick::JOYSTICK_1, BUTTON, 1u ) );
+        } );
+    }
 } // namespace Divide
