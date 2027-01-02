@@ -59,6 +59,21 @@ namespace Divide
                 action( params );
             }
         }
+
+        void LoadKeyBindings( XML::Document& bindingsOut )
+        {
+            string error;
+            const ResourcePath path = ResourcePath{ "Config" } / "KeyBindings.xml";
+            const bool isLoaded = bindingsOut.load( path, XML::Whitespace::TRIM, &error );
+            INFO( error.c_str() );
+            REQUIRE( isLoaded );
+        }
+
+        vector<std::string> ActionIDs( const XML::Node binding, const std::string_view attribute )
+        {
+            const std::string actions{ binding.attribute( attribute ).value_or( "" ) };
+            return Util::Split<vector<std::string>, std::string>( actions.c_str(), ',' );
+        }
     }
 
     TEST_CASE( "A binding cache flushed during a dispatch keeps the running entry and resolves later lookups again", "[input]" )
@@ -163,17 +178,7 @@ namespace Divide
     TEST_CASE( "A mouse button released with a modifier also runs its plain release actions", "[input][xml]" )
     {
         XML::Document bindings;
-        string error;
-        const ResourcePath path = ResourcePath{ "Config" } / "KeyBindings.xml";
-        const bool isLoaded = bindings.load( path, XML::Whitespace::TRIM, &error );
-        INFO( error.c_str() );
-        REQUIRE( isLoaded );
-
-        const auto releaseActions = []( const XML::Node button )
-        {
-            const std::string actions{ button.attribute( "actionUp" ).value_or( "" ) };
-            return Util::Split<vector<std::string>, std::string>( actions.c_str(), ',' );
-        };
+        LoadKeyBindings( bindings );
 
         const XML::Node mouseButtons = bindings.root().child( "mouseButtons" );
         size_t comparedBindings = 0u;
@@ -192,8 +197,8 @@ namespace Divide
                 }
 
                 ++comparedBindings;
-                const auto modifiedActions = releaseActions( modified );
-                for ( const std::string& action : releaseActions( plain ) )
+                const auto modifiedActions = ActionIDs( modified, "actionUp" );
+                for ( const std::string& action : ActionIDs( plain, "actionUp" ) )
                 {
                     CAPTURE( std::string{ plain.text() }, action );
                     CHECK( std::ranges::find( modifiedActions, action ) != modifiedActions.end() );
@@ -201,5 +206,52 @@ namespace Divide
             }
         }
         CHECK( comparedBindings > 0u );
+    }
+
+    TEST_CASE( "Key bindings use known attributes and only the mouse starts a drag selection", "[input][xml]" )
+    {
+        XML::Document bindings;
+        LoadKeyBindings( bindings );
+        const XML::Node root = bindings.root();
+
+        std::string dragSelectBegin;
+        for ( const XML::Node action : root.child( "actions" ).children() )
+        {
+            if ( action.attribute( "name" ).value_or( "" ) == "drag select begin" )
+            {
+                dragSelectBegin = action.attribute( "id" ).value_or( "" );
+            }
+        }
+        REQUIRE_FALSE( dragSelectBegin.empty() );
+
+        const XML::Node mouseButtons = root.child( "mouseButtons" );
+        vector<XML::Node> devices{ root.child( "keys" ), mouseButtons };
+        for ( const XML::Node joystick : root.child( "joystickButtons" ).children() )
+        {
+            devices.push_back( joystick );
+        }
+        REQUIRE( devices.size() > 2u );
+
+        constexpr std::array<std::string_view, 3u> ATTRIBUTES{ "actionDown", "actionUp", "modifier" };
+        for ( const XML::Node& device : devices )
+        {
+            REQUIRE( device.valid() );
+            for ( const XML::Node binding : device.children() )
+            {
+                CAPTURE( std::string{ device.name() }, std::string{ binding.text() } );
+                CHECK( binding.unknownAttributes( ATTRIBUTES ).empty() );
+                if ( device == mouseButtons )
+                {
+                    continue;
+                }
+
+                // Other devices have no cursor position to start from
+                for ( const std::string_view attribute : { ATTRIBUTES[0], ATTRIBUTES[1] } )
+                {
+                    const vector<std::string> actions = ActionIDs( binding, attribute );
+                    CHECK( std::ranges::find( actions, dragSelectBegin ) == actions.end() );
+                }
+            }
+        }
     }
 }
