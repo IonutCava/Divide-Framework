@@ -51,6 +51,7 @@ namespace Divide {
             {
                 comp->applyCharacterRootSettings();
             }
+            comp->joinLivePose();
 
             if (comp->animationIndex() == U32_MAX)
             {
@@ -94,6 +95,15 @@ namespace Divide {
         }
 
         advanceBlendedPoses( dt );
+
+        ++_tick;
+        for ( AnimationComponent* const comp : _componentCache )
+        {
+            if ( comp->_livePose != nullptr )
+            {
+                comp->_livePose->advance( _tick );
+            }
+        }
 
         // The bounds system runs after this one, so the box and the drawn pose change in the same update
         for ( AnimationComponent* const comp : _componentCache )
@@ -249,9 +259,9 @@ namespace Divide {
                 comp->_simulationStart.reset();
             }
 
-            if ( comp->_blendedPose != nullptr )
+            if ( comp->_blendedPose != nullptr || comp->_livePose != nullptr )
             {
-                comp->leaveBlendedPose();
+                comp->leaveSuppliedPoses();
                 comp->markLocalChange();
             }
             // Every sibling is switched back by this loop, so a pending change must not fan out again

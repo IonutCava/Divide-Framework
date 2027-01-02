@@ -179,11 +179,16 @@ namespace Divide::Animation
     void PoseEvaluator::evaluate( const Skeleton& skeleton, const std::span<const PoseLayer> layers )
     {
         _local.resize( skeleton.jointCount() );
+        EvaluateLayers( skeleton, layers, _local );
+        evaluate( skeleton, std::span<const JointTransform>{ _local.data(), _local.size() } );
+    }
+
+    void PoseEvaluator::evaluate( const Skeleton& skeleton, const std::span<const JointTransform> localPose )
+    {
         _model.resize( skeleton.jointCount() );
         _palette.resize( skeleton.paletteSize() );
 
-        EvaluateLayers( skeleton, layers, _local );
-        LocalToModel( skeleton, _local, _model );
+        LocalToModel( skeleton, localPose, _model );
         BuildSkinPalette( skeleton, _model, _palette );
     }
 

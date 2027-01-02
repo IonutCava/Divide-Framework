@@ -15,6 +15,7 @@
 #include "Graphs/Headers/SceneGraph.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Managers/Headers/ProjectManager.h"
+#include "Platform/Video/Headers/GFXDevice.h"
 #include "Scenes/Headers/Scene.h"
 #include "Utility/Headers/Localization.h"
 
@@ -368,6 +369,13 @@ void AnimationComponent::leaveBlendedPose() noexcept
     _blendedPose.reset();
 }
 
+void AnimationComponent::leaveSuppliedPoses() noexcept
+{
+    leaveBlendedPose();
+    _livePose.reset();
+    _joinedLivePose = true;
+}
+
 void AnimationComponent::setAnimator(SceneAnimator* animator)
 {
     if ( _animator != animator )
@@ -375,7 +383,8 @@ void AnimationComponent::setAnimator(SceneAnimator* animator)
         _pose         = {};
         _observedPose = {};
         _holdingFrame = false;
-        leaveBlendedPose();
+        leaveSuppliedPoses();
+        _joinedLivePose = false;
     }
 
     if ( _simulationStart && _animator == nullptr && animator != nullptr &&
@@ -457,7 +466,7 @@ void AnimationComponent::resetTimers(const D64 parentTimeStamp) noexcept
 
 void AnimationComponent::holdAnimationAt( const F32 seconds ) noexcept
 {
-    leaveBlendedPose();
+    leaveSuppliedPoses();
     if ( !_characterSettingsApplied )
     {
         applyCharacterRootSettings();
@@ -527,6 +536,22 @@ void AnimationComponent::applyCharacterRootSettings()
     _animationSpeed = start ? start->_speed : rootComp->_animationSpeed;
     _playAnimations = start ? start->_playing : rootComp->_playAnimations;
     setPlaybackDirection( start ? start->_reverse : rootComp->_playInReverse );
+}
+
+void AnimationComponent::joinLivePose()
+{
+    if ( _animator == nullptr || std::exchange( _joinedLivePose, true ) )
+    {
+        return;
+    }
+
+    ForEachCharacterComponent( _parentSGN, [this]( const AnimationComponent& part )
+    {
+        if ( _livePose == nullptr && part._animator == _animator )
+        {
+            _livePose = part._livePose;
+        }
+    } );
 }
 
 void AnimationComponent::loadFromXML( const XML::Node& pt )
@@ -743,6 +768,48 @@ void AnimationComponent::StopCharacterLayer( SceneGraphNode* const node, const U
 {
     const PartVector parts = CharacterParts( node );
     StopLayerOnParts( { parts.data(), parts.size() }, layer, fadeSeconds );
+}
+
+bool AnimationComponent::SetCharacterPose( SceneGraphNode* const node, const std::span<const Animation::JointTransform> localPose )
+{
+    const PartVector parts = CharacterParts( node );
+    return SetPoseOnParts( { parts.data(), parts.size() }, localPose );
+}
+
+void AnimationComponent::ClearCharacterPose( SceneGraphNode* const node )
+{
+    ForEachCharacterComponent( node, []( AnimationComponent& partInOut )
+    {
+        partInOut._livePose.reset();
+    } );
+}
+
+bool AnimationComponent::SetPoseOnParts( const PartList parts, const std::span<const Animation::JointTransform> localPose )
+{
+    return ForEachAnimator( parts, [localPose]( const PartList group )
+    {
+        if ( localPose.size() != group.front()->_animator->skeleton().jointCount() )
+        {
+            return false;
+        }
+
+        const auto holder = std::find_if( group.begin(), group.end(), []( const AnimationComponent* const part )
+        {
+            return part->_livePose != nullptr;
+        } );
+        const std::shared_ptr<Animation::LivePose> live = holder != group.end()
+                                                              ? (*holder)->_livePose
+                                                              : std::make_shared<Animation::LivePose>( group.front()->_animator->skeleton() );
+        if ( !live->set( localPose ) )
+        {
+            return false;
+        }
+        for ( AnimationComponent* const part : group )
+        {
+            part->_livePose = live;
+        }
+        return true;
+    } );
 }
 
 bool AnimationComponent::CrossfadeParts( const PartList parts, const std::string_view name, const F32 seconds )
@@ -969,6 +1036,10 @@ Animation::PoseKey AnimationComponent::renderedPose() const noexcept
 {
     constexpr U64 BIND_POSE = U64_MAX;
 
+    if ( _livePose != nullptr )
+    {
+        return _livePose->key();
+    }
     if ( const Animation::BlendedPose* const blend = activeBlend() )
     {
         return blend->key();
@@ -1017,6 +1088,11 @@ size_t AnimationComponent::describePose( const std::span<Animation::PoseLayer, A
 
 const Animation::PoseEvaluator* AnimationComponent::evaluatePose() const
 {
+    if ( _livePose != nullptr )
+    {
+        return &_livePose->current();
+    }
+
     struct EvaluatedPose
     {
         Animation::PoseEvaluator _evaluator{};
@@ -1092,6 +1168,20 @@ bool AnimationComponent::takePoseBounds( BoundingBox& boundsOut ) noexcept
         return false;
     }
 
+    if ( _livePose != nullptr )
+    {
+        const Animation::PoseKey pose = _livePose->key();
+        if ( _boundsSource == LIVE_BOUNDS && _liveBounds == pose )
+        {
+            return false;
+        }
+
+        _boundsSource = LIVE_BOUNDS;
+        _liveBounds   = pose;
+        boundsOut     = _livePose->skinBounds( *_skinBounds );
+        return true;
+    }
+
     const U32 source = activeBlend() != nullptr ? BLENDED_BOUNDS : _animationIndex;
     if ( _boundsSource == source || (source != BLENDED_BOUNDS && source >= _skinBounds->_clipBounds.size()) )
     {
@@ -1120,7 +1210,8 @@ std::span<const mat4<F32>> AnimationComponent::renderedPalette() const
 
 bool AnimationComponent::hasHitVolumes() const noexcept
 {
-    return _skinBounds != nullptr && _skinBounds->hasHitVolumes() && (activeBlend() != nullptr || sampledClip() != nullptr || hasBakedFrame());
+    const bool hasPose = _livePose != nullptr || activeBlend() != nullptr || sampledClip() != nullptr || hasBakedFrame();
+    return hasPose && _skinBounds != nullptr && _skinBounds->hasHitVolumes();
 }
 
 bool AnimationComponent::intersectHitVolumes( const IntersectionRay& ray,
@@ -1157,12 +1248,19 @@ void AnimationComponent::requestSkinPalette( Animation::SkinPaletteTable& tableI
         leaveBlendedPose();
     }
 
-    const Animation::PoseKey lastPose = std::exchange( _pose, renderedPose() );
+    const F32 tickShare               = to_F32( GFXDevice::FrameInterpolationFactor() );
+    const Animation::PoseKey lastPose = std::exchange( _pose, _livePose != nullptr ? _livePose->key( tickShare ) : renderedPose() );
     _previousPose                     = lastPose.valid() ? lastPose : _pose;
     _previousSkinPaletteOffset        = _previousPose != _pose ? tableInOut.findPrevious( _previousPose ) : Animation::SkinPaletteTable::INVALID_OFFSET;
     _skinPaletteOffset                = tableInOut.find( _pose );
     if ( _skinPaletteOffset != Animation::SkinPaletteTable::INVALID_OFFSET )
     {
+        return;
+    }
+
+    if ( _livePose != nullptr )
+    {
+        _skinPaletteOffset = tableInOut.add( _pose, *_animator, _livePose->between( tickShare ).palette() );
         return;
     }
 
