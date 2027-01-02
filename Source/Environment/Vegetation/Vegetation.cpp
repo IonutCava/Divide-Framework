@@ -602,12 +602,13 @@ namespace Divide
         WAIT_FOR_CONDITION_TIMEOUT( getState() != ResourceState::RES_LOADING, Time::Milliseconds( 3000 ) );
 
         DIVIDE_ASSERT( getState() != ResourceState::RES_LOADING );
-        for ( auto& [source, material] : _treeMaterials )
+        for ( TreeMaterial& material : _treeMaterials )
         {
-            DIVIDE_UNUSED( source );
-            DestroyResource( material );
+            DestroyResource( material._variant );
         }
         _treeMaterials.clear();
+        DestroyResource( _mossMaps );
+        DestroyResource( _skyOpennessMap );
 
         for ( Handle<Mesh>& mesh : _treeMeshes )
         {
@@ -1046,6 +1047,8 @@ namespace Divide
             }
         }
 
+        loadMossMaps( loadTasks );
+
         // Where grass is too far away to be drawn, the terrain shows its colour instead
         const GrassGroundBlendSettings& groundBlend = _descriptor.grassGroundBlend;
         if ( groundBlend._tintStrength > 0.f )
@@ -1378,7 +1381,7 @@ namespace Divide
         applyDefine( _vegetationMaterial );
         for ( const auto& entry : _treeMaterials )
         {
-            applyDefine( entry.second );
+            applyDefine( entry._variant );
         }
         _appliedWindAnimation.store( windAnimation, std::memory_order_relaxed );
     }
@@ -1393,19 +1396,115 @@ namespace Divide
         return authoredMask.value_or( Config::Decals::VEGETATION_LAYER_MASK );
     }
 
-    Handle<Material> Vegetation::treeMaterialFor( const Handle<Material> source )
+    void Vegetation::loadMossMaps( std::atomic_uint& loadTasks )
     {
-        LockGuard<Mutex> w_lock( _treeMaterialLock );
-        for ( const auto& [original, variant] : _treeMaterials )
+        const TreeMossSettings& moss = _descriptor.treeMoss;
+        const bool growsMoss = std::ranges::any_of( _descriptor.treeSurfaces, []( const TreeSurfaceSettings& surface ) { return surface._moss > 0.f; } );
+        if ( !growsMoss || moss._colourMap.empty() || moss._surfaceMap.empty() )
         {
-            if ( original == source )
+            return;
+        }
+
+        ResourceDescriptor<Texture> maps( "Vegetation Moss" );
+        maps.assetLocation( ResourcePath{ GetVariable( _descriptor.parentTerrain->descriptor(), "vegetationTextureLocation" ) } );
+        maps.assetName( Util::StringFormat( "{},{}", moss._colourMap, moss._surfaceMap ) );
+        maps.waitForReady( false );
+        maps._propertyDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
+        maps._propertyDescriptor._textureOptions._alphaChannelTransparency = false;
+        _mossMaps = CreateResource( maps, loadTasks );
+    }
+
+    void Vegetation::groundTreeMaterial( Material& material, const TreeSurfaceSettings& surface ) const
+    {
+        if ( surface._groundHeight <= 0.f && surface._moss <= 0.f )
+        {
+            return;
+        }
+
+        const Terrain& terrain = *_descriptor.parentTerrain;
+        const auto canLend = [&material]( const TextureSlot slot, const Handle<Texture> texture )
+        {
+            return texture != INVALID_HANDLE<Texture> && material.getTexture( slot ) == INVALID_HANDLE<Texture>;
+        };
+        const auto lendTexture = [&material, &canLend]( const TextureSlot slot, const Handle<Texture> texture, const SamplerDescriptor& sampler )
+        {
+            if ( !canLend( slot, texture ) )
             {
-                return variant;
+                return false;
+            }
+            Handle<Texture> reference = GetResourceRef( texture );
+            if ( !material.setTexture( slot, reference, sampler, TextureOperation::NONE, true ) )
+            {
+                DestroyResource( reference );
+                return false;
+            }
+            return true;
+        };
+
+        // These three slots are free on a metallic-roughness material without maps of its own in them
+        const bool canGrowMoss = surface._moss > 0.f && canLend( TextureSlot::SPECULAR, _skyOpennessMap ) && canLend( TextureSlot::EMISSIVE, _mossMaps );
+        const bool blends      = surface._groundHeight > 0.f && lendTexture( TextureSlot::UNIT1, terrain.groundColourMap(), TerrainFieldSampler() );
+        if ( !blends && !canGrowMoss )
+        {
+            return;
+        }
+        const bool hasOpenness = lendTexture( TextureSlot::SPECULAR, _skyOpennessMap, TerrainFieldSampler() );
+        const bool growsMoss   = canGrowMoss && hasOpenness && lendTexture( TextureSlot::EMISSIVE, _mossMaps, {} );
+
+        material.addShaderDefine( "USE_ANCHORED_POSITION" );
+        if ( hasOpenness )
+        {
+            material.addShaderDefine( ShaderType::FRAGMENT, "SKY_OPENNESS_MAP texSpecular" );
+            terrain.addSkyOpennessDefines( material );
+        }
+        if ( blends )
+        {
+            const BoundingBox& bounds = terrain.getBounds();
+            const float3 size = bounds._max - bounds._min;
+            material.addShaderDefine( ShaderType::FRAGMENT, Util::StringFormat( "GROUND_BLEND_HEIGHT {:.6e}f", surface._groundHeight ) );
+            material.addShaderDefine( ShaderType::FRAGMENT,
+                                      Util::StringFormat( "TERRAIN_MAP_UV vec4({:.6f}, {:.6f}, {:.9f}, {:.9f})",
+                                                          bounds._min.x,
+                                                          bounds._min.z,
+                                                          1.f / size.x,
+                                                          1.f / size.z ) );
+            const float4 variation = terrain.descriptor()._groundVariation.shaderValue();
+            material.addShaderDefine( ShaderType::FRAGMENT,
+                                      Util::StringFormat( "GROUND_VARIATION vec4({:.6f}, {:.6f}, {:.6f}, {:.6f})",
+                                                          variation.x,
+                                                          variation.y,
+                                                          variation.z,
+                                                          variation.w ) );
+        }
+        if ( growsMoss )
+        {
+            material.addShaderDefine( ShaderType::FRAGMENT, Util::StringFormat( "SURFACE_GROWTH {:.4f}f", surface._moss ) );
+            material.addShaderDefine( ShaderType::FRAGMENT, Util::StringFormat( "SURFACE_GROWTH_TILE {:.4f}f", _descriptor.treeMoss._tileSize ) );
+        }
+    }
+
+    Handle<Material> Vegetation::treeMaterialFor( const Handle<Material> source, const TreeSurfaceSettings& meshSurface )
+    {
+        // Leaves take no part, so meshes that share them keep sharing one variant
+        const TreeSurfaceSettings surface = Get( source )->hasTransparency() ? TreeSurfaceSettings{} : meshSurface;
+
+        LockGuard<Mutex> w_lock( _treeMaterialLock );
+        for ( const TreeMaterial& material : _treeMaterials )
+        {
+            if ( material._source == source && material._surface == surface )
+            {
+                return material._variant;
             }
         }
 
         Handle<Material> variant = INVALID_HANDLE<Material>;
-        const string suffix = Util::StringFormat( "_vegetation_{}_{}", getGUID(), _maxTreeInstances );
+        // Meshes may use different materials of the same name. A clone finds an existing resource by its name, so each needs its own.
+        const string suffix = Util::StringFormat( "_vegetation_{}_{}_{}_{}_{}", //format
+                                                  getGUID(),                    //owner
+                                                  _maxTreeInstances,            //maxInstances
+                                                  Get( source )->getGUID(),     //source
+                                                  surface._groundHeight,        //groundHeight
+                                                  surface._moss );              //moss
         if ( !Material::Clone( source, variant, suffix.c_str() ) || variant == INVALID_HANDLE<Material> )
         {
             Console::errorfn( LOCALE_STR( "ERROR_VEGETATION_FAILED_CREATE_VEGETATION_TREE_MATERIAL" ), Get( source )->resourceName().c_str() );
@@ -1445,6 +1544,10 @@ namespace Divide
             // Leaves pass sunlight through. tree.glsl gives each vertex its share (vegetationCanopy.cmn).
             material->addShaderDefine( "USE_VERTEX_TRANSMISSION" );
         }
+        else
+        {
+            groundTreeMaterial( *material, surface );
+        }
         if ( !_appliedWindAnimation.load( std::memory_order_relaxed ) )
         {
             material->addShaderDefine( g_windDisabledDefine );
@@ -1461,7 +1564,7 @@ namespace Divide
         properties.decalLayerMask( decalLayers );
         const bool decalsChanged = material->setShaderDefine( ShaderType::COUNT, "NO_DECALS", decalLayers == 0u );
         DIVIDE_UNUSED( decalsChanged );
-        _treeMaterials.emplace_back( source, variant );
+        _treeMaterials.emplace_back( source, variant, surface );
         return MOV(variant);
     }
 
@@ -1531,7 +1634,7 @@ namespace Divide
             F32 cullRadius = 0.f;
             F32 height = 0.f;
             const U32 treeBase = to_U32( to_size( ID ) * _maxTreeInstances + range._offset );
-            ForEachTreeRenderingComponent( *range._parentNode, [this, ID, treeBase, countElement = to_U32( to_size( ID ) * MAX_VEGETATION_TREE_MESHES + meshID ), owner, &modelRotation, &cullRadius, &height]( RenderingComponent& rComp )
+            ForEachTreeRenderingComponent( *range._parentNode, [this, ID, treeBase, countElement = to_U32( to_size( ID ) * MAX_VEGETATION_TREE_MESHES + meshID ), meshID, owner, &modelRotation, &cullRadius, &height]( RenderingComponent& rComp )
             {
                 rComp.parentSGN()->setFlag( SceneGraphNode::Flags::VEGETATION_TREE );
                 rComp.lodCounterGroup( TreeLoDCounterGroup() );
@@ -1554,7 +1657,7 @@ namespace Divide
                         Console::errorfn( LOCALE_STR( "ERROR_VEGETATION_TREE_SUBMESH_HAS_NO_MATERIAL" ), node.resourceName().c_str() );
                         return;
                     }
-                    const Handle<Material> variant = treeMaterialFor( source );
+                    const Handle<Material> variant = treeMaterialFor( source, _descriptor.treeSurfaces[meshID] );
                     if ( variant != INVALID_HANDLE<Material> )
                     {
                         rComp.instantiateMaterial( variant );
@@ -2478,6 +2581,7 @@ namespace Divide
             Console::warnfn( LOCALE_STR( "WARN_VEGETATION_COULD_NOT_SHADE_GROUND" ), _descriptor.name.c_str() );
             return;
         }
+        _skyOpennessMap = GetResourceRef( map );
         {
             ResourcePtr<Material> grass = Get( _vegetationMaterial );
             Handle<Texture> grassMap = GetResourceRef( map );

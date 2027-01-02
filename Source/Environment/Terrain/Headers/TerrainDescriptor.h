@@ -36,6 +36,7 @@
 #include "Utility/Headers/XMLParser.h"
 #include "Core/Resources/Headers/Resource.h"
 #include "Environment/Vegetation/Headers/VegetationPlacementRules.h"
+#include "Environment/Vegetation/Headers/VegetationSurface.h"
 #include "Environment/Vegetation/Headers/VegetationWind.h"
 
 namespace Divide {
@@ -149,6 +150,8 @@ struct PropertyDescriptor<Terrain>
     VegetationPlacementRules _vegetationPlacement{};
     GrassWindSettings    _grassWind{};
     TreeWindSettings     _treeWind{};
+    std::array<TreeSurfaceSettings, MAX_VEGETATION_TREE_MESHES> _treeSurfaces{};
+    TreeMossSettings     _treeMoss{};
     TerrainCoverLayer    _coverLayer{};
     LayerReliefs         _layerReliefs{};
     LayerData            _layerDataEntries{};

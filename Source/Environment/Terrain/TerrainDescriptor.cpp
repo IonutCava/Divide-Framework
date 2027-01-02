@@ -338,6 +338,7 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
         AddVariableF( descriptor, "vegetationPlacementSeed", to_F32( ReadVegetationPlacementSeed( vegetation, terrainDescriptorPath.string() ) ) );
         descriptor._grassWind = ReadGrassWind( vegetation, terrainDescriptorPath.string() );
         descriptor._treeWind = ReadTreeWind( vegetation, terrainDescriptorPath.string() );
+        descriptor._treeMoss = ReadTreeMoss( vegetation, terrainDescriptorPath.string() );
         descriptor._vegetationPlacement = ReadVegetationPlacementRules( vegetation, terrainDescriptorPath.string() );
         descriptor._hasVegetation = !!vegetation;
         if ( descriptor._hasVegetation &&
@@ -404,6 +405,7 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
                 Console::warnfn( LOCALE_STR( "WARN_TERRAIN_TREE_MESH_WIND_NOT_A_BOOLEAN" ), terrainDescriptorPath.string().c_str(), j );
             }
             AddVariableF( descriptor, Util::StringFormat( "treeSways{}", j ), sways.value_or( true ) ? 1.f : 0.f );
+            descriptor._treeSurfaces[j - 1u] = ReadTreeSurface( treeMesh, terrainDescriptorPath.string() );
         }
 
         descriptor._groundVariation = ReadGroundVariation( descTree, terrainDescriptorPath.string() );
