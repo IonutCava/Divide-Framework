@@ -27,6 +27,8 @@ namespace Divide
         BUMP_METHOD,
         PARALLAX_FACTOR,
         PARALLAX_SELF_SHADOW,
+        PARALLAX_DEPTH_OFFSET,
+        PARALLAX_CLIP_UV,
         TRANSMISSION,
         TRANSPARENCY,
         ALPHA_DISCARD,
