@@ -428,6 +428,7 @@ set( ENVIRONMENT_SOURCE_HEADERS Environment/Sky/Headers/CloudDrift.h
                                 Environment/Vegetation/Headers/VegetationDescriptor.inl
                                 Environment/Vegetation/Headers/VegetationPlacement.h
                                 Environment/Vegetation/Headers/VegetationPlacementRules.h
+                                Environment/Vegetation/Headers/VegetationTreePlacement.h
                                 Environment/Vegetation/Headers/VegetationWind.h
                                 Environment/Water/Headers/Water.h
 )
@@ -448,6 +449,7 @@ set( ENVIRONMENT_SOURCE Environment/Sky/CloudDrift.cpp
                         Environment/Terrain/Quadtree/QuadtreeNode.cpp
                         Environment/Vegetation/Vegetation.cpp
                         Environment/Vegetation/VegetationPlacementRules.cpp
+                        Environment/Vegetation/VegetationTreePlacement.cpp
                         Environment/Water/Water.cpp
 
 )
@@ -1267,6 +1269,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/VegetationCensusTests.cpp
                         UnitTests/Test-Engine/VegetationForestTests.cpp
                         UnitTests/Test-Engine/VegetationPlacementRulesTests.cpp
+                        UnitTests/Test-Engine/VegetationTreePlacementTests.cpp
                         UnitTests/Test-Engine/ViewEffectsTests.cpp
                         UnitTests/Test-Engine/VulkanDeletionQueueTests.cpp
                         UnitTests/Test-Engine/VulkanImmediateSubmitTests.cpp

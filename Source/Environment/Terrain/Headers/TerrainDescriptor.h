@@ -170,6 +170,8 @@ struct GrassBillboardLists
 void WarnIfGrassBillboardLiesFlat( const XML::Node& billboardNode, std::string_view terrainDescriptorName );
 /// Logs once for a surface map that only some billboards or cards name
 [[nodiscard]] GrassBillboardLists BuildGrassBillboardLists( const TerrainDescriptor& descriptor );
+/// The number, counted from zero, of each `<treeMeshN>` that names a mesh
+[[nodiscard]] vector<U8> TreeMeshNumbers( const TerrainDescriptor& descriptor );
 
 void AddVariable( TerrainDescriptor& descriptor, std::string_view name, std::string_view value );
 [[nodiscard]] string GetVariable( const TerrainDescriptor& descriptor, std::string_view name );

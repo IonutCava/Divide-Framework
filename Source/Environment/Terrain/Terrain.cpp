@@ -1484,15 +1484,12 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
     vegDetails.name = resourceName() + "_vegetation";
     if ( vegDetails.placementRules._enabled )
     {
-        WarnAboutUnusedPlacementRules( vegDetails.placementRules, vegDetails.treeMeshes.size(), billboards._clutterFirstLayer, vegDetails.grassClutter.size(), resourceName().c_str() );
+        AssignTreeRules( vegDetails.placementRules, TreeMeshNumbers( _descriptor ), resourceName().c_str() );
+        WarnAboutUnusedPlacementRules( vegDetails.placementRules, billboards._clutterFirstLayer, vegDetails.grassClutter.size(), resourceName().c_str() );
         ResolveGrassSlotRules( vegDetails.placementRules, billboards._clutterFirstLayer, vegDetails.grassClutter.size() );
     }
 
     const ResourcePath terrainLocation{ Paths::g_heightmapLocation / GetVariable( _descriptor, "descriptor" ) };
-
-    vegDetails.treeMap.reset( new ImageTools::ImageData );
-
-    const auto treeMap = GetVariable( _descriptor, "treeMap" );
 
     for ( const GrassMapEntry& grassMap : _descriptor._grassMaps )
     {
@@ -1506,7 +1503,17 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
         layer._image = MOV( image );
         layer._channelMask = grassMap._channelMask;
     }
-    DIVIDE_EXPECTED_CALL( vegDetails.treeMap->loadDataMap( context, terrainLocation, treeMap ) );
+    // Placement only reads its maps, so a tree map that is also a grass, exclusion or forest map is one image
+    const string treeMap = GetVariable( _descriptor, "treeMap" );
+    if ( !treeMap.empty() )
+    {
+        vegDetails.treeMap = maps.load( context, terrainLocation, treeMap );
+    }
+    if ( vegDetails.treeMap == nullptr && ( !treeMap.empty() || !vegDetails.treeMeshes.empty() ) )
+    {
+        Console::errorfn( LOCALE_STR( "ERROR_TERRAIN_CANNOT_READ_TREE_MAP" ), resourceName().c_str(), treeMap );
+        vegDetails.treeMeshes.clear();
+    }
 
     {
         LockGuard<Mutex> lock( _vegetationLock );
