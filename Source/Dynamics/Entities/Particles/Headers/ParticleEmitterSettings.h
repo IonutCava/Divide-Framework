@@ -46,6 +46,9 @@ struct ParticleEmitterSettings
     F32 _emissionGain = 1.f;
     /// Scale of the unshadowed point and spot light the particles scatter
     F32 _localLightGain = 0.f;
+    /// Above 0, draws each particle as a ray-marched flame this tall, as wide as the particle's size. Of the other look
+    /// settings only the emission gain and the near fade apply to it
+    F32 _flameHeight = 0.f;
     bool _enabled = true;
     /// Hides particles under static cover. Needs world AO, which only knows the scene around the camera
     bool _skyMask = false;

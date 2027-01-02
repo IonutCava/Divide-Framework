@@ -772,7 +772,10 @@ namespace Divide
             s_context->taskPool(TaskPoolType::ASSET_LOADER).enqueue(
                 *CreateTask([ptr, descriptor]( const Task& )
                             {
+                                // A stolen Parallel_For partition could wait for this same resource
+                                TaskPool::PushParallelForHelperBlock();
                                 ResourceCache::Build<T>( ptr, descriptor );
+                                TaskPool::PopParallelForHelperBlock();
                             }),
                             descriptor.waitForReady() ? TaskPriority::REALTIME : TaskPriority::HIGH,
                             [ptr, ret, taskCounter, resName = descriptor.resourceName()]()
