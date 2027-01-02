@@ -1320,6 +1320,11 @@ namespace Divide
                     {
                         if ( ImGui::MenuItem( names[tier], nullptr, config.rendering.parallax.quality == tier ) )
                         {
+                            if ( (config.rendering.parallax.quality == 0u) != (tier == 0u) )
+                            {
+                                // Display shaders compile parallax out while it is off
+                                Material::RecomputeShaders();
+                            }
                             _context.config().rendering.parallax.quality = tier;
                             _context.config().changed( true );
                         }

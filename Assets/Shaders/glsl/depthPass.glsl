@@ -23,6 +23,12 @@ void main() {
 #endif //USE_ALPHA_DISCARD
 
 void main() {
+#if defined( RELIEF_FORWARD_ONLY )
+    // Reflections and ambient occlusion are off, so only the colour pass marches and derives the relief normal and
+    // roughness. Contact traces for local shadows still read this normal and accept the smooth surface.
+    const float facing = dvd_IsDoubleSided( dvd_Materials[MATERIAL_IDX] ) ? 2.f * float( gl_FrontFacing ) - 1.f : 1.f;
+    writeGBuffer( normalize( VAR._normalWV ) * facing, 1.f );
+#else //RELIEF_FORWARD_ONLY
 #if defined( MESH_POM )
     prepareMeshParallax();
 #endif
@@ -35,6 +41,7 @@ void main() {
         discard;
     }
 #endif //USE_ALPHA_DISCARD
+#endif //RELIEF_FORWARD_ONLY
 }
 
 #endif //ALPHA_TEST_DEPTH_PASS

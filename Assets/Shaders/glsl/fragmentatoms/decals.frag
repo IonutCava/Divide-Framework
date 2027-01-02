@@ -5,6 +5,8 @@
 
 // Opaque display shading shares projection and opacity between two evaluations, oldest decal first.
 // The pre-pass writes normals and roughness. Forward shading reads them and folds the remaining channels.
+// With SCENE_NORMALS_FORWARD_ONLY no screen-space pass reads the pre-pass normals, so the pre-pass skips decals
+// and forward shading evaluates every channel once. PARALLAX_OFF compiles the relief march out.
 // The decal normal blends over the receiver normal immediately. Every other channel folds into an affine pair
 // (scale, bias), result = base * scale + bias, that initMaterialProperties applies after reading the material's own
 // values and before deriving the BRDF inputs:
@@ -42,6 +44,10 @@ DecalResult DecalResultIdentity(in vec3 normalWV)
 #define HAS_DECALS
 #endif //!NO_DECALS && MAX_DECALS_PER_CLUSTER > 0
 
+#if defined( USE_SCENE_NORMALS ) && !defined( SCENE_NORMALS_FORWARD_ONLY )
+#define DECAL_NORMALS_FROM_PRE_PASS
+#endif
+
 #if defined(HAS_DECALS)
 
 #include "lightInput.cmn"
@@ -51,7 +57,9 @@ DESCRIPTOR_SET_RESOURCE(PER_FRAME, DECAL_COLOUR_ARRAY) uniform sampler2DArray de
 DESCRIPTOR_SET_RESOURCE(PER_FRAME, DECAL_NORMAL_ARRAY) uniform sampler2DArray decalNormalArray;
 DESCRIPTOR_SET_RESOURCE(PER_FRAME, DECAL_SURFACE_ARRAY) uniform sampler2DArray decalSurfaceArray;
 
+#if !defined( PARALLAX_OFF )
 #include "decalParallax.frag"
+#endif //!PARALLAX_OFF
 
 #define DECAL_HAS_HEIGHT (1u << 24u)
 #define DECAL_SELF_SHADOW (1u << 25u)
@@ -95,7 +103,16 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
         return result;
     }
 
-    const uint sliceStart = DecalSliceStart(cluster);
+    const uint sliceStart = DecalSliceStart( cluster );
+    const vec2 tileUV     = fract( ( gl_FragCoord.xy - dvd_ViewPort.xy ) / dvd_ClusterSizes );
+    const uvec2 subtile   = uvec2( tileUV * float( DECAL_SUBTILES ) );
+    uint candidates = globalLightIndexList[DecalColumns( sliceStart ) + subtile.x] &
+                      globalLightIndexList[DecalRows( sliceStart ) + subtile.y];
+    if ( candidates == 0u )
+    {
+        return result;
+    }
+
     const uint nowMS = dvd_GameClockMS;
     const float cameraDistance = distance(positionW, dvd_CameraPosition);
     vec3 normalW = normalize( mat3( dvd_InverseViewMatrix ) * normalWV );
@@ -112,12 +129,14 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
 #endif
     bool normalChanged = false;
 
-#if defined( DECAL_RELIEF_SHADOW )
+#if defined( DECAL_RELIEF_SHADOW ) && !defined( PARALLAX_OFF )
     const bool reliefShadow = dvd_ParallaxQuality > 0 && dvd_ParallaxSelfShadow && dvd_ReceivesShadows( materialData );
 #endif
-#if defined( USE_SCENE_NORMALS )
+#if defined( DECAL_NORMALS_FROM_PRE_PASS )
     // Decals that only write normals still cast relief shadows, or cover those of older decals
-#if defined( MATERIAL_DEBUG_VIEWS )
+#if defined( PARALLAX_OFF )
+    const bool keepNormalOnly = false;
+#elif defined( MATERIAL_DEBUG_VIEWS )
     const bool keepNormalOnly = dvd_ParallaxQuality > 0;
 #elif defined( DECAL_RELIEF_SHADOW )
     const bool keepNormalOnly = reliefShadow;
@@ -127,9 +146,11 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
 #endif
 
     // The slice is stored newest first; blending runs oldest first so newer decals land on top
-    for (uint i = count; i > 0u; --i)
+    while ( candidates != 0u )
     {
-        const DecalRecord record = dvd_Decals[globalLightIndexList[sliceStart + i - 1u]];
+        const uint entry = uint( findMSB( candidates ) );
+        candidates ^= 1u << entry;
+        const DecalRecord record = dvd_Decals[globalLightIndexList[sliceStart + entry]];
         if ((DecalProjectsOntoMask(record) & receiverMask) == 0u)
         {
             continue;
@@ -168,7 +189,7 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
         {
             continue;
         }
-#elif defined( USE_SCENE_NORMALS )
+#elif defined( DECAL_NORMALS_FROM_PRE_PASS )
         const bool writesNormal = normalLayer != DECAL_NO_LAYER || ( definition._layers & DECAL_PROJECTED_NORMAL ) != 0u;
         if ( colourLayer == DECAL_NO_LAYER && surfaceLayer == DECAL_NO_LAYER && !( keepNormalOnly && writesNormal ) )
         {
@@ -176,6 +197,7 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
         }
 #endif
 
+#if !defined( PARALLAX_OFF )
 #if defined( MATERIAL_DEBUG_VIEWS )
         const int previousRays = g_decalRays;
 #endif
@@ -203,6 +225,7 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
             }
             uv = hit._uv;
         }
+#endif //!PARALLAX_OFF
 
         vec4 colour = vec4(1.f);
         if (colourLayer != DECAL_NO_LAYER)
@@ -214,15 +237,15 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
         {
             continue;
         }
-#if defined( MATERIAL_DEBUG_VIEWS )
+#if defined( MATERIAL_DEBUG_VIEWS ) && !defined( PARALLAX_OFF )
         if ( g_decalRays != previousRays )
         {
-            g_visibleDecal = int( globalLightIndexList[sliceStart + i - 1u] );
+            g_visibleDecal = int( globalLightIndexList[sliceStart + entry] );
             recordReliefHit( hit._t );
         }
 #endif
 
-#if defined( DECAL_RELIEF_SHADOW )
+#if defined( DECAL_RELIEF_SHADOW ) && !defined( PARALLAX_OFF )
         if ( reliefShadow && ( normalLayer != DECAL_NO_LAYER || ( definition._layers & DECAL_PROJECTED_NORMAL ) != 0u ) )
         {
             vec2 visibility = vec2( 1.f );
@@ -247,7 +270,7 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
         }
 
 #endif
-#if !defined( USE_SCENE_NORMALS )
+#if !defined( DECAL_NORMALS_FROM_PRE_PASS )
         const float normalWeight = opacity * DecalChannelStrength(definition, DECAL_CHANNEL_NORMAL);
         vec3 tangentNormal = vec3(0.f, 0.f, 1.f);
         if (normalLayer != DECAL_NO_LAYER)
