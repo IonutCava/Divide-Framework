@@ -186,6 +186,11 @@ inline vec2<U16> GFXDevice::renderingResolution() const noexcept
     return _renderingResolution;
 }
 
+inline vec2<U16> GFXDevice::viewResolution() const noexcept
+{
+    return _viewResolution;
+}
+
 inline F32 GFXDevice::renderingAspectRatio() const noexcept
 {
     return to_F32(_renderingResolution.width) / _renderingResolution.height;

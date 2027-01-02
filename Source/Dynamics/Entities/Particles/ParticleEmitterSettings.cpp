@@ -17,6 +17,7 @@
 #include "ConcreteUpdaters/Headers/ParticleEulerUpdater.h"
 #include "ConcreteUpdaters/Headers/ParticleFloorUpdater.h"
 #include "ConcreteUpdaters/Headers/ParticleBasicColourUpdater.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -55,6 +56,13 @@ namespace
         visit("floorHeight", "Floor height", s._floorHeight);
         visit("restitution", "Restitution", s._restitution);
         visit("softDistance", "Soft fade distance (0 = off)", s._softDistance);
+        visit("spawnSpacing", LOCALE_TEXT( "EDITOR_PARTICLE_SPAWN_SPACING" ), s._spawnSpacing);
+        visit("velocityShutter", LOCALE_TEXT( "EDITOR_PARTICLE_VELOCITY_SHUTTER" ), s._velocityShutter);
+        visit("nearFade", LOCALE_TEXT( "EDITOR_PARTICLE_NEAR_FADE" ), s._nearFade);
+        visit("skyMask", LOCALE_TEXT( "EDITOR_PARTICLE_SKY_MASK" ), s._skyMask);
+        visit("emissionGain", LOCALE_TEXT( "EDITOR_PARTICLE_EMISSION_GAIN" ), s._emissionGain);
+        visit("localLightGain", LOCALE_TEXT( "EDITOR_PARTICLE_LOCAL_LIGHT_GAIN" ), s._localLightGain);
+        visit("flameHeight", LOCALE_TEXT( "EDITOR_PARTICLE_FLAME_HEIGHT" ), s._flameHeight);
         visit("texture", "Texture", s._texture);
     }
 
@@ -137,12 +145,18 @@ bool ValidateParticleEmitterSettings(const ParticleEmitterSettings& settings) no
            settings._rate >= 0.f && settings._rate <= Config::Particles::MAX_AUTHORED_RATE && settings._shape <= 1u &&
            settings._velocityMode <= 2u && settings._collision <= 1u &&
            settings._halfExtent.x >= 0.f && settings._halfExtent.y >= 0.f && settings._halfExtent.z >= 0.f &&
+           settings._spawnSpacing.x >= 0.f && settings._spawnSpacing.y >= 0.f && settings._spawnSpacing.z >= 0.f &&
            settings._radius.x >= 0.f && settings._radius.y >= 0.f &&
            settings._velocityMin.x <= settings._velocityMax.x && settings._velocityMin.y <= settings._velocityMax.y &&
            settings._velocityMin.z <= settings._velocityMax.z && validRange(settings._speed, false) &&
            validRange(settings._lifetime, true) && validRange(settings._size, true) &&
            validColour(settings._colourStart) && validColour(settings._colourEnd) &&
            settings._restitution >= 0.f && settings._restitution <= 1.f &&
+           settings._velocityShutter >= 0.f && settings._velocityShutter <= Config::Particles::MAX_VELOCITY_SHUTTER &&
+           settings._emissionGain >= 0.f && settings._emissionGain <= Config::Particles::MAX_GAIN &&
+           settings._localLightGain >= 0.f && settings._localLightGain <= Config::Particles::MAX_GAIN &&
+           settings._flameHeight >= 0.f && settings._flameHeight <= Config::Particles::MAX_FLAME_HEIGHT &&
+           validRange(settings._nearFade, false) &&
            settings._softDistance >= 0.f && settings._softDistance <= Config::Particles::MAX_SOFT_DISTANCE;
 }
 
@@ -268,7 +282,7 @@ bool ParticleEmitter::applySettings(const ParticleEmitterSettings& settings)
 {
     if (!ValidateParticleEmitterSettings(settings))
     {
-        Console::errorfn("Invalid particle settings for [{}]; keeping previous settings", resourceName());
+        Console::errorfn(LOCALE_STR( "ERROR_PARTICLE_INVALID_PARTICLE_SETTINGS_KEEPING_PREVIOUS_SETTIN" ), resourceName());
         return false;
     }
     _settings = settings;
@@ -294,7 +308,7 @@ void ParticleEmitter::loadFromXML(const XML::Node& tree)
     ParticleEmitterSettings settings;
     if (!LoadParticleEmitterSettings(tree, settings) || !applySettings(settings))
     {
-        Console::errorfn("Invalid particle XML for [{}]; keeping previous settings", resourceName());
+        Console::errorfn(LOCALE_STR( "ERROR_PARTICLE_INVALID_PARTICLE_XML_KEEPING_PREVIOUS_SETTINGS" ), resourceName());
     }
 }
 
@@ -360,6 +374,12 @@ bool ParticleEmitter::applyPendingSettings(SceneGraphNode* node)
         previous._floorHeight = candidate._floorHeight;
         previous._restitution = candidate._restitution;
         previous._softDistance = candidate._softDistance;
+        previous._velocityShutter = candidate._velocityShutter;
+        previous._nearFade = candidate._nearFade;
+        previous._skyMask = candidate._skyMask;
+        previous._emissionGain = candidate._emissionGain;
+        previous._localLightGain = candidate._localLightGain;
+        previous._flameHeight = candidate._flameHeight;
         if (previous == candidate)
         {
             _sources.front()->updateEmitRate(candidate._rate);
@@ -392,6 +412,7 @@ bool ParticleEmitter::applyPendingSettings(SceneGraphNode* node)
         auto shape = std::make_shared<ParticleBoxGenerator>();
         shape->pos(candidate._position);
         shape->halfExtent(candidate._halfExtent);
+        shape->spacing(candidate._spawnSpacing);
         source->addGenerator(shape);
     }
     else

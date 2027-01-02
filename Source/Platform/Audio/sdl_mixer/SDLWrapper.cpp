@@ -3,9 +3,12 @@
 #include "Headers/SDLWrapper.h"
 
 #include "Core/Headers/PlatformContext.h"
-#include "Utility/Headers/Localization.h"
-#include "Platform/Audio/Headers/SFXDevice.h"
+#include "Core/Headers/RenderSmokeTest.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "Platform/Audio/Headers/OfflineAudio.h"
+#include "Platform/Audio/Headers/SFXDevice.h"
+#include "Platform/File/Headers/FileManagement.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide {
 
@@ -28,6 +31,8 @@ FORCE_INLINE void SDL_CHECKED(Func&& func, Args&&... args)
     }
 }
 
+constexpr SDL_AudioSpec OFFLINE_SPEC{ SDL_AUDIO_F32, 2, 48000 };
+
 static MIX_Audio* load_audio(MIX_Mixer* mixer, const char* path, const bool predecode, const bool reportErrors)
 {
     const auto reportError = [reportErrors](const char* file, const char* error)
@@ -47,7 +52,7 @@ static MIX_Audio* load_audio(MIX_Mixer* mixer, const char* path, const bool pred
         {
             if (reportErrors)
             {
-                Console::errorfn("MIDI playback requires DIVIDE_MIDI_SOUNDFONT to name a readable SoundFont: {}", path);
+                Console::errorfn(LOCALE_STR( "ERROR_SFX_MIDI_PLAYBACK_REQUIRES_DIVIDE_MIDI_SOUNDFONT" ), path);
             }
             return nullptr;
         }
@@ -114,6 +119,27 @@ ErrorCode SDL_API::initAudioAPI()
         // with fewer channels than a surround device makes positional sounds write past the end of its mix buffer.
         // Open in the device's own format, then reopen only to bring it within the Config::Audio limits.
         _soundMixer = MIX_CreateMixerDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, nullptr);
+
+        // A machine without a sound device plays in silence. SDL's dummy driver takes as long as a real device, so sounds
+        // still end when they should. A driver that was asked for by name must work, and is not replaced.
+        // SDL reads the hint when its audio subsystem starts. MIX_Init() does not start it, but MIX_CreateMixerDevice() does,
+        // and stops it again on failure. So the second call sees the new hint, unless other code keeps the subsystem running.
+        const char* requestedDriver = SDL_GetHint(SDL_HINT_AUDIO_DRIVER);
+        const bool silent = _soundMixer == nullptr && (requestedDriver == nullptr || requestedDriver[0] == '\0');
+        SCOPE_EXIT
+        {
+            if (silent)
+            {
+                SDL_ResetHint(SDL_HINT_AUDIO_DRIVER);
+            }
+        };
+        if (silent)
+        {
+            Console::warnfn(LOCALE_STR("SDL_NO_SOUND_DEVICE"), SDL_GetError());
+            SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
+            _soundMixer = MIX_CreateMixerDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, nullptr);
+        }
+
         SDL_AudioSpec spec{};
         if (_soundMixer == nullptr || !MIX_GetMixerFormat(_soundMixer, &spec))
         {
@@ -136,7 +162,20 @@ ErrorCode SDL_API::initAudioAPI()
             Console::errorfn("{}", SDL_GetError());
             return ErrorCode::SDL_AUDIO_MIX_INIT_ERROR;
         }
-        Console::printfn("SDL mixer: {} channel(s) at {} Hz (device {} channel(s) at {} Hz)", spec.channels, spec.freq, deviceChannels, deviceFrequency);
+        Console::printfn(LOCALE_STR( "LOG_SFX_SDL_MIXER_CHANNEL_S_HZ_DEVICE" ), spec.channels, spec.freq, deviceChannels, deviceFrequency);
+        if (RenderSmokeTest::FixedCaptureStepRequested())
+        {
+            // A fixed-step capture runs slower than real time, so sounds from a device would drift from its frames
+            MIX_DestroyMixer(_soundMixer);
+            _offlineSpec = OFFLINE_SPEC;
+            _soundMixer = MIX_CreateMixer(&_offlineSpec);
+            if (_soundMixer == nullptr)
+            {
+                Console::errorfn("{}", SDL_GetError());
+                return ErrorCode::SDL_AUDIO_MIX_INIT_ERROR;
+            }
+            Console::printfn(LOCALE_STR( "LOG_SFX_SDL_MIXER_OFFLINE" ), _offlineSpec.channels, _offlineSpec.freq);
+        }
         _activeSongDetails._sfx = &_owner;
         _activeSongDetails._isMusic = true;
         _activeSongProperties = SDL_CreateProperties();
@@ -160,8 +199,63 @@ ErrorCode SDL_API::initAudioAPI()
     return ErrorCode::SDL_AUDIO_INIT_ERROR;
 }
 
+void SDL_API::advanceOfflineMix(const U64 durationUS)
+{
+    // Game time stands still while the scene loads, and how many ticks that takes varies between runs
+    if (_offlineSpec.freq == 0 || _soundMixer == nullptr || durationUS == 0u)
+    {
+        return;
+    }
+
+    const size_t frames = OfflineAudio::FramesPerTick(durationUS, to_U32(_offlineSpec.freq));
+    const size_t offset = _offlineSamples.size();
+    const size_t count = frames * to_size(_offlineSpec.channels);
+    _offlineSamples.resize(offset + count, 0.f);
+    const I32 bytes = to_I32(count * sizeof(F32));
+    // MIX_Generate fills the whole buffer and returns how much of it any track mixed into, so only < 0 is a failure
+    if (MIX_Generate(_soundMixer, _offlineSamples.data() + offset, bytes) < 0)
+    {
+        RenderSmokeTest::Fail( "audio_capture", SDL_GetError(), RenderSmokeTest::CAPTURE_FAILURE_EXIT );
+    }
+    // This tick shows in the frame that presents next
+    _offlineTickPresents.push_back(RenderSmokeTest::PresentCount() + 1u);
+}
+
+void SDL_API::writeOfflineMix()
+{
+    if (_offlineSamples.empty())
+    {
+        return;
+    }
+
+    const U16 channels = to_U16(_offlineSpec.channels);
+    const U32 frequencyHz = to_U32(_offlineSpec.freq);
+    const std::string wav = OfflineAudio::EncodeWav(_offlineSamples, channels, frequencyHz);
+    if (wav.empty())
+    {
+        RenderSmokeTest::Fail( "audio_capture", "The offline mix is too long for a WAV file",
+                               RenderSmokeTest::CAPTURE_FAILURE_EXIT );
+    }
+
+    string ticks = "# tick present\n";
+    for (size_t i = 0u; i < _offlineTickPresents.size(); ++i)
+    {
+        ticks.append(Util::StringFormat("{} {}\n", i, _offlineTickPresents[i]));
+    }
+
+    const std::string& output = RenderSmokeTest::OutputDirectory();
+    const ResourcePath directory{ output };
+    if (writeFile(directory, "audio.wav", wav.data(), wav.size(), FileType::BINARY) != FileError::NONE ||
+        writeFile(directory, "audio-ticks.txt", ticks.data(), ticks.size(), FileType::TEXT) != FileError::NONE)
+    {
+        RenderSmokeTest::Fail( "audio_capture", "Unable to save the offline mix", RenderSmokeTest::CAPTURE_FAILURE_EXIT );
+    }
+    Console::printfn(LOCALE_STR( "LOG_SFX_SDL_OFFLINE_MIX_WRITTEN" ), _offlineTickPresents.size(), output);
+}
+
 void SDL_API::closeAudioAPI()
 {
+    writeOfflineMix();
     stopMusic();
     stopAllSounds();
 
@@ -380,13 +474,80 @@ SDL_API::SoundEntry* SDL_API::acquireSoundEntry(const Handle<AudioDescriptor> so
     return loaded ? &soundEntry : nullptr;
 }
 
-void SDL_API::preloadSound(const Handle<AudioDescriptor> sound)
+bool SDL_API::preloadSound(const Handle<AudioDescriptor> sound)
 {
-    auto ret = acquireSoundEntry( sound );
-    DIVIDE_UNUSED( ret );
+    return acquireSoundEntry( sound ) != nullptr;
 }
 
-void SDL_API::playSound(const Handle<AudioDescriptor> sound)
+MIX_Point3D SDL_API::listenerSpace(const float3& worldPosition) const noexcept
+{
+    // Scaling by the reference distance keeps directions, and so the panning, unchanged
+    const float3 position = _listenerView.transform( worldPosition ) / Config::Audio::REFERENCE_DISTANCE_M;
+    // The mixer turns the direction into an index, which a non-finite value would send out of range
+    if ( !std::isfinite( position.x ) || !std::isfinite( position.y ) || !std::isfinite( position.z ) )
+    {
+        return {};
+    }
+    return { position.x, position.y, position.z };
+}
+
+void SDL_API::updateSound(const Handle<AudioDescriptor> sound)
+{
+    const SoundMap::iterator it = _soundMap.find( to_U32( sound ) );
+    if ( it == std::end( _soundMap ) || !(MIX_TrackPlaying( it->second._track ) || MIX_TrackPaused( it->second._track )) )
+    {
+        return;
+    }
+
+    SoundEntry& entry = it->second;
+    ResourcePtr<AudioDescriptor> soundPtr = Get( sound );
+    SDL_CHECKED( MIX_SetTrackGain, entry._track, soundPtr->volume() / 100.f );
+    if ( entry._positional )
+    {
+        entry._worldPosition = soundPtr->position();
+        const MIX_Point3D position = listenerSpace( entry._worldPosition );
+        SDL_CHECKED( MIX_SetTrack3DPosition, entry._track, &position );
+    }
+}
+
+void SDL_API::releaseSound(const Handle<AudioDescriptor> sound)
+{
+    const SoundMap::iterator it = _soundMap.find( to_U32( sound ) );
+    if ( it == std::end( _soundMap ) )
+    {
+        return;
+    }
+
+    SoundEntry& entry = it->second;
+    std::replace( std::begin( _activeSoundChannels ), std::end( _activeSoundChannels ), &entry, static_cast<SoundEntry*>( nullptr ) );
+    MIX_DestroyTrack( entry._track );
+    if ( entry._audio != nullptr )
+    {
+        MIX_DestroyAudio( entry._audio );
+    }
+    SDL_DestroyProperties( entry._properties );
+    _soundMap.erase( it );
+}
+
+void SDL_API::setListener(const mat4<F32>& viewMatrix)
+{
+    if ( _listenerView == viewMatrix )
+    {
+        return;
+    }
+
+    _listenerView = viewMatrix;
+    for ( const SoundEntry* entry : _activeSoundChannels )
+    {
+        if ( entry != nullptr && entry->_positional && (MIX_TrackPlaying( entry->_track ) || MIX_TrackPaused( entry->_track )) )
+        {
+            const MIX_Point3D position = listenerSpace( entry->_worldPosition );
+            SDL_CHECKED( MIX_SetTrack3DPosition, entry->_track, &position );
+        }
+    }
+}
+
+bool SDL_API::playSound(const Handle<AudioDescriptor> sound)
 {
     if (sound == INVALID_HANDLE<AudioDescriptor> )
     {
@@ -396,7 +557,7 @@ void SDL_API::playSound(const Handle<AudioDescriptor> sound)
     SoundEntry* soundEntryPtr = acquireSoundEntry( sound );
     if ( soundEntryPtr == nullptr )
     {
-        return;
+        return false;
     }
 
     // Restart in place: each entry has one track, so reuse its channel slot.
@@ -423,7 +584,7 @@ void SDL_API::playSound(const Handle<AudioDescriptor> sound)
     if ( channel < 0 )
     {
         Console::warnfn(LOCALE_STR("WARNING_SDL_MAX_SOUND_CHANNELS"));
-        return;
+        return false;
     }
 
     SoundEntry& soundEntry = *soundEntryPtr;
@@ -438,11 +599,7 @@ void SDL_API::playSound(const Handle<AudioDescriptor> sound)
         ._mixer = _soundMixer,
         ._audio = soundEntry._audio,
         ._track = soundEntry._track,
-        ._position = {
-            soundPtr->position().x,
-            soundPtr->position().y,
-            soundPtr->position().z
-        },
+        ._position = listenerSpace( soundPtr->position() ),
         ._stereoGains = {
             .left = left,
             .right = right
@@ -450,14 +607,19 @@ void SDL_API::playSound(const Handle<AudioDescriptor> sound)
         ._properties = soundEntry._properties,
         ._volume = soundPtr->volume() / 100.f,
         ._loop = soundPtr->isLooping(),
-        ._is3D = !soundPtr->position().compare( VECTOR3_ZERO )
+        ._is3D = soundPtr->is3D()
     };
 
-    if ( playAudio( playbackProps ) )
+    if ( !playAudio( playbackProps ) )
     {
-        _activeSoundChannels[to_U32( channel )] = &soundEntry;
-        soundEntry._looping = soundPtr->isLooping();
+        return false;
     }
+
+    _activeSoundChannels[to_U32( channel )] = &soundEntry;
+    soundEntry._looping = soundPtr->isLooping();
+    soundEntry._positional = soundPtr->is3D();
+    soundEntry._worldPosition = soundPtr->position();
+    return true;
 }
 
 void SDL_API::pauseMusic() noexcept

@@ -332,6 +332,19 @@ TEST_CASE( "Decal and cluster overlap separates on either box's axes", "[decals]
     }
 }
 
+TEST_CASE( "Decal projection follows the visible face across framebuffer conventions", "[decals][math]" )
+{
+    const float3 dx( 2.f, 0.f, 0.f );
+    const float3 dy( 0.f, 2.f, 2.f );
+    const float3 eye( 1.f, -2.f, 1.f );
+    const float3 front = Normalized( float3( 0.f, -1.f, 1.f ) );
+
+    CheckVec( decalReceiverNormal( dx, dy, eye ), front );
+    CheckVec( decalReceiverNormal( dx, -dy, eye ), front );
+    CheckVec( decalReceiverNormal( dx, dy, -eye ), -front );
+    CheckVec( decalReceiverNormal( dx, dx, eye ), float3( 0.f ) );
+}
+
 TEST_CASE( "Decal fades reach their end points", "[decals][math]" )
 {
     const float3 decalAxisZ( 0.f, 0.f, 1.f );
@@ -414,6 +427,38 @@ TEST_CASE( "Decal tangent frames follow the receiver and keep the decal's orient
         // A tangent-space tilt towards +X leans the normal towards the decal's +X.
         CHECK( Dot( DecalBlendNormal( frame, tilted, 1.f ), decalX ) > Dot( receiver, decalX ) );
     }
+}
+
+TEST_CASE( "Projected decal normals stay flat across receiver detail", "[decals][math]" )
+{
+    const float3 decalX( 1.f, 0.f, 0.f );
+    const float3 decalY( 0.f, 1.f, 0.f );
+    const float3 decalZ( 0.f, 0.f, 1.f );
+    const float3 flat( 0.f, 0.f, 1.f );
+    const float3 tilted = Normalized( float3( 0.5f, 0.f, 0.8f ) );
+
+    // The walls of a mortar joint
+    for ( const float3 receiver : { Normalized( float3( 0.6f, 0.f, 0.8f ) ), Normalized( float3( -0.6f, 0.2f, 0.7f ) ), decalZ } )
+    {
+        CAPTURE( receiver.x, receiver.y, receiver.z );
+        CheckVec( DecalProjectedNormal( receiver, receiver, decalX, decalY, decalZ, flat, 1.f ), decalZ );
+        CheckVec( DecalProjectedNormal( receiver, receiver, decalX, decalY, decalZ, tilted, 1.f ), tilted );
+        CheckVec( DecalProjectedNormal( receiver, receiver, decalX, decalY, decalZ, flat, 0.f ), receiver );
+    }
+
+    // The back of a thin receiver keeps its own side, and halfway weights stay finite
+    const float3 back( 0.f, 0.f, -1.f );
+    CheckVec( DecalProjectedNormal( back, back, decalX, decalY, decalZ, flat, 1.f ), back );
+    CheckVec( DecalProjectedNormal( back, back, decalX, decalY, decalZ, flat, 0.5f ), back );
+    CheckVec( DecalProjectedNormal( decalZ, back, decalX, decalY, decalZ, flat, 0.5f ), back );
+
+    // An older decal bent the normal past the sheet's plane; the sheet still faces the receiver's side
+    const float3 receiver = Normalized( float3( 0.95f, 0.f, 0.3f ) );
+    const float3 bent = Normalized( float3( 0.95f, 0.f, -0.3f ) );
+    CheckVec( DecalProjectedNormal( receiver, bent, decalX, decalY, decalZ, flat, 1.f ), decalZ );
+
+    // A mirrored decal keeps its texture's lean along its own axes
+    CheckVec( DecalProjectedNormal( decalZ, decalZ, decalX * -1.f, decalY, decalZ, tilted, 1.f ), float3( -tilted.x, 0.f, tilted.z ) );
 }
 
 TEST_CASE( "Folded decal channels match blending the decals one after another", "[decals][math]" )

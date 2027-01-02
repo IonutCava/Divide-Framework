@@ -16,6 +16,7 @@
 #include "ECS/Components/Headers/RigidBodyComponent.h"
 #include "AI/PathFinding/NavMeshes/Headers/NavMesh.h"
 #include "Core/Headers/Application.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide {
 
@@ -53,23 +54,23 @@ namespace {
 }
 
 void WarScene::printMessage(const U8 eventId, const string& unitName) const {
-    string eventName;
+    const char* eventName = nullptr;
     switch (eventId) {
         case 0:
-          eventName = "Captured flag";
+          eventName = LOCALE_TEXT("WAR_EVENT_CAPTURED_FLAG");
           break;
         case 1:
-          eventName = "Recovered flag";
+          eventName = LOCALE_TEXT("WAR_EVENT_RECOVERED_FLAG");
           break;
         default: 
-          eventName = "Unknown!";
+          eventName = LOCALE_TEXT("WAR_EVENT_UNKNOWN");
           break;
     }
 
     U32 elapsedTimeMinutes = Time::MicrosecondsToSeconds<U32>(_elapsedGameTime) / 60 % 60;
     U32 elapsedTimeSeconds = Time::MicrosecondsToSeconds<U32>(_elapsedGameTime) % 60;
 
-    Console::d_printfn("[GAME TIME: {}:{}][{}]: {}", elapsedTimeMinutes, elapsedTimeSeconds, eventName.c_str(), unitName.c_str());
+    Console::d_printfn(LOCALE_STR("WAR_LOG_GAME_EVENT"), elapsedTimeMinutes, elapsedTimeSeconds, eventName, unitName.c_str());
 }
 
 void WarScene::checkGameCompletion() {
@@ -123,7 +124,7 @@ void WarScene::checkGameCompletion() {
 
     if (restartGame) {
         _elapsedGameTime = 0;
-        Console::d_printfn("\n\nRESTARTING GAME!. Reason: {} \n\n", timeReason ? "TIME" : "SCORE");
+        Console::d_printfn(LOCALE_STR("WAR_LOG_RESTARTING_GAME"), timeReason ? LOCALE_TEXT("WAR_RESTART_REASON_TIME") : LOCALE_TEXT("WAR_RESTART_REASON_SCORE"));
         AI::WarSceneAIProcessor::resetScore(0);
         AI::WarSceneAIProcessor::resetScore(1);
         if (timeReason) {
@@ -133,6 +134,7 @@ void WarScene::checkGameCompletion() {
                 flagtComp->popTransforms();
                 _flag[i]->setParent(_sceneGraph->getRoot());
                 flagtComp->setPosition(float3(25.0f, 0.1f, i == 0 ? -206.0f : 206.0f));
+                flagtComp->snap();
             }
             AI::WarSceneAIProcessor::reset();
             AI::WarSceneAIProcessor::registerFlags(_flag[0], _flag[1]);
@@ -152,6 +154,7 @@ void WarScene::registerPoint(const U16 teamID, const string& unitName) {
                 WAIT_FOR_CONDITION(!flagtComp->popTransforms());
                 _flag[i]->setParent(_sceneGraph->getRoot());
                 flagtComp->setPosition(float3(25.0f, 0.1f, i == 0 ? -206.0f : 206.0f));
+                flagtComp->snap();
             }
         }
         AI::WarSceneAIProcessor::reset();
@@ -160,7 +163,7 @@ void WarScene::registerPoint(const U16 teamID, const string& unitName) {
 
         U32 elapsedTimeMinutes = Time::MicrosecondsToSeconds<U32>(_elapsedGameTime) / 60 % 60;
         U32 elapsedTimeSeconds = Time::MicrosecondsToSeconds<U32>(_elapsedGameTime) % 60;
-        Console::d_printfn("[GAME TIME: {}:{}][TEAM {} REGISTER POINT]: {}", elapsedTimeMinutes, elapsedTimeSeconds, teamID == 0 ? "A" : "B", unitName.c_str());
+        Console::d_printfn(LOCALE_STR("WAR_LOG_TEAM_REGISTER_POINT"), elapsedTimeMinutes, elapsedTimeSeconds, teamID == 0 ? "A" : "B", unitName.c_str());
         checkGameCompletion();
     }
 }
@@ -172,9 +175,6 @@ bool WarScene::initializeAI(bool /*continueOnErrors*/) {
     {
         _faction[i] = _aiManager->registerTeam(i);
     }
-    // Make the teams fight each other
-    _faction[0]->addEnemyTeam(_faction[1]->teamID());
-    _faction[1]->addEnemyTeam(_faction[0]->teamID());
 
     _aiManager->setSceneCallback([this]()
     {
@@ -278,23 +278,23 @@ bool WarScene::addUnits() {
     attackAction.setPrecondition(GOAPFact(Fact::ENEMY_DEAD), GOAPValue(false));
     attackAction.setEffect(GOAPFact(Fact::ENEMY_DEAD), GOAPValue(true));
 
-    GOAPGoal recoverOwnFlag("Recover flag", to_base(WarSceneOrder::WarOrder::RECOVER_FLAG));
+    GOAPGoal recoverOwnFlag("Recover flag", to_base(WarSceneOrder::RECOVER_FLAG));
     recoverOwnFlag.setVariable(GOAPFact(Fact::ENEMY_HAS_FLAG), GOAPValue(false));
     
-    GOAPGoal captureFlag("Capture enemy flag", to_base(WarSceneOrder::WarOrder::CAPTURE_ENEMY_FLAG));
+    GOAPGoal captureFlag("Capture enemy flag", to_base(WarSceneOrder::CAPTURE_ENEMY_FLAG));
     captureFlag.setVariable(GOAPFact(Fact::HAS_ENEMY_FLAG), GOAPValue(true));
     captureFlag.setVariable(GOAPFact(Fact::AT_HOME_BASE), GOAPValue(true));
 
-    GOAPGoal scoreFlag("Score", to_base(WarSceneOrder::WarOrder::SCORE_ENEMY_FLAG));
+    GOAPGoal scoreFlag("Score", to_base(WarSceneOrder::SCORE_ENEMY_FLAG));
     scoreFlag.setVariable(GOAPFact(Fact::HAS_ENEMY_FLAG), GOAPValue(false));
 
-    GOAPGoal idle("Idle", to_base(WarSceneOrder::WarOrder::IDLE));
+    GOAPGoal idle("Idle", to_base(WarSceneOrder::IDLE));
     idle.setVariable(GOAPFact(Fact::IDLING), GOAPValue(true));
 
-    GOAPGoal killEnemy("Kill", to_base(WarSceneOrder::WarOrder::KILL_ENEMY));
+    GOAPGoal killEnemy("Kill", to_base(WarSceneOrder::KILL_ENEMY));
     killEnemy.setVariable(GOAPFact(Fact::ENEMY_DEAD), GOAPValue(true));
 
-    GOAPGoal protectFlagCarrier("Protect Flag Carrier", to_base(WarSceneOrder::WarOrder::PROTECT_FLAG_CARRIER));
+    GOAPGoal protectFlagCarrier("Protect Flag Carrier", to_base(WarSceneOrder::PROTECT_FLAG_CARRIER));
     protectFlagCarrier.setVariable(GOAPFact(Fact::NEAR_ENEMY_FLAG), GOAPValue(true));
 
     std::array<GOAPPackage,  to_base(WarSceneAIProcessor::AIType::COUNT)> goapPackages;
@@ -438,7 +438,7 @@ bool WarScene::addUnits() {
             aiSoldier = soldier->getAIEntity();
             DIVIDE_EXPECTED_CALL( aiSoldier->addSensor( AI::SensorType::VISUAL_SENSOR ) );
 
-            AI::WarSceneAIProcessor* brain = new AI::WarSceneAIProcessor( type, *_aiManager );
+            AI::WarSceneAIProcessor* brain = new AI::WarSceneAIProcessor( type, *_aiManager, _orders[k] );
             // GOAP
             brain->registerGOAPPackage( goapPackages[to_U32( type )] );
             DIVIDE_EXPECTED_CALL( aiSoldier->setAndSurrenderAIProcessor( brain ) );
@@ -491,6 +491,7 @@ bool WarScene::deinitializeAI(bool /*continueOnErrors*/) {
             if (_aiManager->unregisterTeam(i))
             {
                 _faction[i] = nullptr;
+                _orders[i].clear();
             }
             else
             {
@@ -510,7 +511,7 @@ void WarScene::startSimulation(I64 /*btnGUID*/)
     }
 
     _aiManager->pauseUpdate(true);
-    _infoBox->setTitle("NavMesh state");
+    _infoBox->setTitle(LOCALE_TEXT("WAR_INFOBOX_NAVMESH_TITLE"));
     _infoBox->setMessageType(GUIMessageBox::MessageType::MESSAGE_INFO);
     bool previousMesh = false;
     // Only a successfully started asynchronous build keeps the AI paused past this function
@@ -547,35 +548,24 @@ void WarScene::startSimulation(I64 /*btnGUID*/)
         });
 
         if (previousMesh) {
-            _infoBox->setMessage(
-                "Re-building the navigation mesh in a background thread!");
+            _infoBox->setMessage(LOCALE_TEXT("WAR_INFOBOX_NAVMESH_REBUILDING"));
         }
         else {
-            _infoBox->setMessage(
-                "Navigation mesh building in a background thread!");
+            _infoBox->setMessage(LOCALE_TEXT("WAR_INFOBOX_NAVMESH_BUILDING"));
         }
         _lastNavMeshBuildTime = currentTime;
-        for (U8 i = 0; i < 2; ++i) {
-            _faction[i]->clearOrders();
-            _faction[i]->addOrder(std::make_shared<AI::WarSceneOrder>(
-                AI::WarSceneOrder::WarOrder::CAPTURE_ENEMY_FLAG));
-            _faction[i]->addOrder(std::make_shared<AI::WarSceneOrder>(
-                AI::WarSceneOrder::WarOrder::SCORE_ENEMY_FLAG));
-            _faction[i]->addOrder(std::make_shared<AI::WarSceneOrder>(
-                AI::WarSceneOrder::WarOrder::IDLE));
-            _faction[i]->addOrder(std::make_shared<AI::WarSceneOrder>(
-                AI::WarSceneOrder::WarOrder::KILL_ENEMY));
-            _faction[i]->addOrder(std::make_shared<AI::WarSceneOrder>(
-                AI::WarSceneOrder::WarOrder::PROTECT_FLAG_CARRIER));
-            _faction[i]->addOrder(std::make_shared<AI::WarSceneOrder>(
-                AI::WarSceneOrder::WarOrder::RECOVER_FLAG));
+        for ( vector<AI::WarSceneOrder>& orders : _orders )
+        {
+            orders = { AI::WarSceneOrder::CAPTURE_ENEMY_FLAG,
+                       AI::WarSceneOrder::SCORE_ENEMY_FLAG,
+                       AI::WarSceneOrder::IDLE,
+                       AI::WarSceneOrder::KILL_ENEMY,
+                       AI::WarSceneOrder::PROTECT_FLAG_CARRIER,
+                       AI::WarSceneOrder::RECOVER_FLAG };
         }
     } else {
-        string info(
-            "Can't reload the navigation mesh this soon.\n Please wait \\[ ");
-        info.append(
-            Util::to_string(Time::MicrosecondsToSeconds<I32>(diffTime)));
-        info.append(" ] seconds more!");
+        const string info = Util::StringFormat(LOCALE_TEXT("WAR_INFOBOX_NAVMESH_COOLDOWN"),
+                                               Time::MicrosecondsToSeconds<I32>(diffTime));
 
         _infoBox->setMessage(info);
         _infoBox->setMessageType(GUIMessageBox::MessageType::MESSAGE_WARNING);

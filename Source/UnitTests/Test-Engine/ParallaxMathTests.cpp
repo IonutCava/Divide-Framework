@@ -40,6 +40,23 @@ namespace ParallaxMathFixture
         return a * ( 1.f - t ) + b * t;
     }
 
+    inline F32 length( const vec3& v ) noexcept
+    {
+        return v.length();
+    }
+
+    inline F32 dot( const vec3& a, const vec3& b ) noexcept
+    {
+        return a.dot( b );
+    }
+
+    inline vec3 cross( const vec3& a, const vec3& b ) noexcept
+    {
+        vec3 result;
+        result.cross( a, b );
+        return result;
+    }
+
     using HeightFunction = F32 ( * )( const vec2& uv );
 
     inline HeightFunction g_heightFunction = nullptr;
@@ -56,6 +73,7 @@ namespace ParallaxMathFixture
     }
 
 #include "../../../Assets/Shaders/glsl/common/parallaxMath.cmn"
+#include "../../../Assets/Shaders/glsl/common/terrainHeightBlend.cmn"
 
 #define PARALLAX_MARCH_NAME FieldMarch
 #define PARALLAX_SHADOW_NAME FieldShadow
@@ -71,6 +89,70 @@ namespace ParallaxMathFixture
 namespace ParallaxMathTests
 {
 using namespace Divide;
+
+TEST_CASE( "Decal relief in box units is independent of atlas layout", "[decals][parallax]" )
+{
+    using namespace ParallaxMathFixture;
+    const auto shift = []( const float2 cell )
+    {
+        const float3 view = decalParallaxView( { 0.5f * cell.x, 0.f },   //dx
+                                               { 0.f, cell.y },          //dy
+                                               cell,                     //cellSize
+                                               { 1.f, 0.f, 0.f },        //px
+                                               { 0.f, 1.f, 0.f },        //py
+                                               { 0.36f, 0.48f, 0.8f } ); //eye
+        return ParallaxShiftUV( view, { 1.f, 1.f }, 0.04f );
+    };
+    const float2 full = shift( { 1.f, 1.f } );
+    CHECK( full.x == Catch::Approx( -0.009f ) );
+    CHECK( full.y == Catch::Approx( -0.024f ) );
+    CHECK( shift( { 0.25f, 0.25f } ) == full * 0.25f );
+    CHECK( shift( { 0.5f, 0.25f } ) == float2{ full.x * 0.5f, full.y * 0.25f } );
+}
+
+TEST_CASE( "Decal relief reserves the filter footprint at shared sheet edges", "[decals][parallax]" )
+{
+    using namespace ParallaxMathFixture;
+    const F32 inset = decalParallaxInset( 1024.f, 512.f, 0.f );
+    CHECK( inset == 0.5f / 512.f );
+    CHECK( decalParallaxInset( 1024.f, 512.f, 0.01f ) > inset );
+    const float4 left = decalParallaxBounds( { 0.5f, 1.f, 0.f, 0.f }, inset );
+    CHECK( ParallaxInsideUVBounds( { 0.f, 1.f }, left ) );
+    CHECK( ParallaxInsideUVBounds( { 0.5f - inset, 0.5f }, left ) );
+    CHECK_FALSE( ParallaxInsideUVBounds( { 0.5f, 0.5f }, left ) );
+    const float4 upper = decalParallaxBounds( { 0.5f, 0.5f, 0.5f, 0.5f }, inset );
+    CHECK_FALSE( ParallaxInsideUVBounds( { 0.5f, 0.75f }, upper ) );
+    CHECK_FALSE( ParallaxInsideUVBounds( { 0.75f, 0.5f }, upper ) );
+    CHECK( ParallaxInsideUVBounds( { 1.f, 1.f }, upper ) );
+}
+
+TEST_CASE( "Mesh relief follows world direction through UV transforms", "[parallax][render_smoke]" )
+{
+    using namespace ParallaxMathFixture;
+    const auto check = []( const float2 dx, const float2 dy, const float2 expected )
+    {
+        const float3 view = surfaceParallaxView( dx, dy, { 1.f, 0.f, 0.f }, { 0.f, 1.f, 0.f }, { 0.6f, 0.f, 0.8f } );
+        const float2 shift = ParallaxShiftUV( view, { 1.f, 1.f }, 1.f );
+        CHECK( shift == expected );
+        const float2 pixels = meshParallaxPixels( shift, dx, dy, dx.x * dy.y - dx.y * dy.x );
+        CHECK( pixels == float2{ -0.75f, 0.f } );
+    };
+    check( { 1.f, 0.f }, { 0.f, 1.f }, { -0.75f, 0.f } );
+    check( { -1.f, 0.f }, { 0.f, 1.f }, { 0.75f, 0.f } );
+    check( { 0.f, 1.f }, { -1.f, 0.f }, { 0.f, -0.75f } );
+    check( { 0.0625f, 0.f }, { 0.f, 1.f }, { -0.046875f, 0.f } );
+}
+
+TEST_CASE( "Terrain raises the higher material without painting new coverage", "[terrain][parallax][render_smoke]" )
+{
+    using ParallaxMathFixture::terrainHeightCoverage;
+    CHECK( terrainHeightCoverage( 0.f, 1.f ) == 0.f );
+    CHECK( terrainHeightCoverage( 1.f, -1.f ) == 1.f );
+    CHECK( terrainHeightCoverage( 0.3f, 0.f ) == 0.3f );
+    CHECK( terrainHeightCoverage( 0.35f, 0.1f ) > 0.5f );
+    CHECK( terrainHeightCoverage( 0.65f, -0.1f ) < 0.5f );
+}
+
 using ParallaxMathFixture::ParallaxRay;
 using ParallaxMathFixture::ParallaxHit;
 using ParallaxMathFixture::HeightFunction;
@@ -284,6 +366,20 @@ namespace
     [[nodiscard]] bool BitEqual( const F32 a, const F32 b ) noexcept
     {
         return std::memcmp( &a, &b, sizeof( F32 ) ) == 0;
+    }
+}
+
+TEST_CASE( "Refining a coarse parallax hit narrows the bracket on either side of a wall", "[parallax][math]" )
+{
+    for ( const F32 start : { 0.f, 0.2f } )
+    {
+        const float2 uv{ start, 0.f };
+        const float2 shift{ 1.f, 0.f };
+        const ParallaxHit coarse  = March( &WallField, MakeRay( uv, shift, 2 ) );
+        const ParallaxHit refined = March( &WallField, MakeRay( uv, shift, 2, PARALLAX_FLAG_REFINE ) );
+        CHECK( std::abs( refined._uv.x - 0.35f ) < std::abs( coarse._uv.x - 0.35f ) );
+        CHECK( refined._uv.x == Catch::Approx( start + refined._t ) );
+        CHECK_FALSE( refined._clipped );
     }
 }
 
@@ -532,6 +628,12 @@ TEST_CASE( "The UV shift follows the per-axis UV rate, so a 4:1 decal marches co
 
 TEST_CASE( "Depth offset, curvature conversion and UV bounds follow their formulas", "[parallax][math]" )
 {
+    const float3 px( 0.04f, 0.f, 0.f );
+    const float3 py( 0.f, 0.02f, 0.f );
+    const float2 dx( -0.01f, 0.f );
+    const float2 dy( 0.f, 0.01f );
+    CHECK( ParallaxMathFixture::parallaxDepthMetres( dx, dy, px, py, 0.1f ) == Catch::Approx( 0.2f ) );
+    CHECK( ParallaxMathFixture::parallaxDepthMetres( dx, dy, px, px, 0.1f ) == 0.f );
     CHECK( ParallaxDepthOffsetView( 0.5f, 0.2f, float3( 0.f, 0.f, 1.f ) ) == Catch::Approx( 0.1f ) );
     CHECK( ParallaxDepthOffsetView( 0.5f, 0.2f, float3( 0.6f, 0.f, 0.8f ) ) == Catch::Approx( 0.125f ) );
     CHECK( ParallaxDepthOffsetView( 1.f, 0.2f, float3( 1.f, 0.f, 0.f ) ) == Catch::Approx( 4.f ) );

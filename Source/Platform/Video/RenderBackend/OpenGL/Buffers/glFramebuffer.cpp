@@ -593,8 +593,15 @@ namespace Divide
     void glFramebuffer::clear( const RTClearDescriptor& descriptor )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+
+        // Clears honour the colour, depth and stencil write masks; Vulkan load-op clears do not, so match Vulkan.
+        // Restore the masks afterwards: rebinding the active pipeline is skipped, so it would not reapply them.
+        GLStateTracker& stateTracker = GL_API::GetStateTracker();
         {
             PROFILE_SCOPE( "Clear Colour Attachments", Profiler::Category::Graphics );
+
+            const P32 previousColourWrite = stateTracker.getActiveState()._colourWrite;
+            stateTracker.setColourWrite( P32_FLAGS_TRUE );
             for ( U8 i = 0u; i < to_base( RTColourAttachmentSlot::COUNT ); ++i )
             {
                 if ( !_attachmentsUsed[i] || !descriptor[i]._enabled )
@@ -630,7 +637,7 @@ namespace Divide
                             case GFXDataFormat::SIGNED_SHORT:
                             case GFXDataFormat::SIGNED_INT:
                             {
-                                thread_local int4 clearColour {
+                                const int4 clearColour {
                                     FLOAT_TO_CHAR_SNORM( colour.r ),
                                     FLOAT_TO_CHAR_SNORM( colour.g ),
                                     FLOAT_TO_CHAR_SNORM( colour.b ),
@@ -642,7 +649,7 @@ namespace Divide
 
                             default:
                             {
-                                thread_local uint4 clearColour {
+                                const uint4 clearColour {
                                      FLOAT_TO_CHAR_UNORM( colour.r ),
                                      FLOAT_TO_CHAR_UNORM( colour.g ),
                                      FLOAT_TO_CHAR_UNORM( colour.b ),
@@ -655,15 +662,13 @@ namespace Divide
                     _context.registerDrawCall();
                 }
             }
+            stateTracker.setColourWrite( previousColourWrite );
         }
 
         if ( _attachmentsUsed[RT_DEPTH_ATTACHMENT_IDX] && descriptor[RT_DEPTH_ATTACHMENT_IDX]._enabled )
         {
             PROFILE_SCOPE( "Clear Depth", Profiler::Category::Graphics );
 
-            GLStateTracker& stateTracker = GL_API::GetStateTracker();
-            // Clears honour the depth and stencil write masks; Vulkan load-op clears do not, so match Vulkan.
-            // Restore the masks afterwards: rebinding the active pipeline is skipped, so it would not reapply them.
             const bool previousDepthWrite = stateTracker.getActiveState()._depthWriteEnabled;
             stateTracker.setDepthWrite( true );
             const FColour4& clearColour = descriptor[RT_DEPTH_ATTACHMENT_IDX]._colour;
@@ -701,26 +706,10 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-        bool changedMip = false;
-        bool needsAttachmentDisabled = false;
-
-        changedMip = setMipLevelInternal( RT_DEPTH_ATTACHMENT_IDX, writeLevel ) || changedMip;
+        setMipLevelInternal( RT_DEPTH_ATTACHMENT_IDX, writeLevel );
         for ( U8 i = 0u; i < to_base( RTColourAttachmentSlot::COUNT ); ++i )
         {
-            changedMip = setMipLevelInternal( i, writeLevel ) || changedMip;
-        }
-
-        if ( changedMip && needsAttachmentDisabled )
-        {
-            for ( U8 i = 0u; i < RT_MAX_ATTACHMENT_COUNT; ++i )
-            {
-                const BindingState& state = _attachmentState[i];
-
-                if ( state._levelOffset != writeLevel )
-                {
-                    toggleAttachment( i, AttachmentState::STATE_DISABLED, state._levelOffset, state._layers );
-                }
-            }
+            setMipLevelInternal( i, writeLevel );
         }
     }
 

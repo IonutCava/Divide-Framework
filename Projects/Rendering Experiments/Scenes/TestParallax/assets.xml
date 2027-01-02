@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<version>1</version>
+<entities>
+    <node name="ROOT" type="TRANSFORM">
+        <node name="DefaultSky" type="SKY" />
+        <node name="DefaultLight" type="TRANSFORM" />
+        <node name="Floor" type="BOX_3D" />
+        <node name="Slab" type="BOX_3D" />
+        <node name="Relief" type="BOX_3D" />
+        <node name="Inlay" type="BOX_3D" />
+        <node name="Paving" type="TRANSFORM" />
+    </node>
+</entities>
