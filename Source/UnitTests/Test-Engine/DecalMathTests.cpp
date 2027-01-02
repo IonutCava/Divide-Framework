@@ -332,6 +332,27 @@ TEST_CASE( "Decal and cluster overlap separates on either box's axes", "[decals]
     }
 }
 
+TEST_CASE( "Decal subtile masks retain boundary hits and the highest list bit", "[decals][math]" )
+{
+    constexpr U32 LAST = 1u << 31u;
+    // The oldest entry spans the grid. The newest touches the boundary between columns 2 and 3.
+    for ( U32 x = 0u; x < Config::Decals::SUBTILES_PER_AXIS; ++x )
+    {
+        for ( U32 y = 0u; y < Config::Decals::SUBTILES_PER_AXIS; ++y )
+        {
+            CAPTURE( x, y );
+            const U32 columns = decalCandidateBit( -1.f, 9.f, to_F32( x ), LAST ) |
+                                decalCandidateBit( 2.5f, 3.f, to_F32( x ), 1u );
+            const U32 rows    = decalCandidateBit( -1.f, 9.f, to_F32( y ), LAST ) |
+                                decalCandidateBit( 4.1f, 4.9f, to_F32( y ), 1u );
+            const U32 mask    = columns & rows;
+            CHECK( mask == ( ( x == 2u || x == 3u ) && y == 4u ? LAST | 1u : LAST ) );
+        }
+    }
+    CHECK( decalCandidateBit( -3.f, -0.1f, 0.f, 1u ) == 0u );
+    CHECK( decalCandidateBit( 8.1f, 9.f, 7.f, LAST ) == 0u );
+}
+
 TEST_CASE( "Decal projection follows the visible face across framebuffer conventions", "[decals][math]" )
 {
     const float3 dx( 2.f, 0.f, 0.f );
@@ -367,16 +388,19 @@ TEST_CASE( "Decal fades reach their end points", "[decals][math]" )
     CHECK( DecalRangeFade( 20.f, 20.f, 20.f ) == Catch::Approx( 0.f ) );
     CHECK( DecalRangeFade( 25.f, 20.f, 20.f ) == Catch::Approx( 0.f ) );
 
-    CHECK( DecalLifetimeFade( 1.0e6f, 0.f, 0.f, 500.f ) == Catch::Approx( 1.f ) );
-    CHECK( DecalLifetimeFade( 1000.f, 1000.f, 4000.f, 1000.f ) == Catch::Approx( 1.f ) );
-    CHECK( DecalLifetimeFade( 4500.f, 1000.f, 4000.f, 1000.f ) == Catch::Approx( 0.5f ) );
-    CHECK( DecalLifetimeFade( 5000.f, 1000.f, 4000.f, 1000.f ) == Catch::Approx( 0.f ) );
-    CHECK( DecalLifetimeFade( 9000.f, 1000.f, 4000.f, 1000.f ) == Catch::Approx( 0.f ) );
-    CHECK( DecalLifetimeFade( 4900.f, 1000.f, 4000.f, 0.f ) == Catch::Approx( 1.f ) );
-    CHECK( DecalLifetimeFade( 5000.f, 1000.f, 4000.f, 0.f ) == Catch::Approx( 0.f ) );
+    CHECK( DecalLifetimeFade( 2147483785u, 2147483768u, 50.f, 50.f ) == Catch::Approx( 0.66f ) );
+    CHECK( DecalLifetimeFade( 33554432u, 33554432u, 1.f, 0.f ) == Catch::Approx( 1.f ) );
+    CHECK( DecalLifetimeFade( 0u, 4294967040u, 512.f, 512.f ) == Catch::Approx( 0.5f ) );
+    CHECK( DecalLifetimeFade( 1000000u, 0u, 0.f, 500.f ) == Catch::Approx( 1.f ) );
+    CHECK( DecalLifetimeFade( 1000u, 1000u, 4000.f, 1000.f ) == Catch::Approx( 1.f ) );
+    CHECK( DecalLifetimeFade( 4500u, 1000u, 4000.f, 1000.f ) == Catch::Approx( 0.5f ) );
+    CHECK( DecalLifetimeFade( 5000u, 1000u, 4000.f, 1000.f ) == Catch::Approx( 0.f ) );
+    CHECK( DecalLifetimeFade( 9000u, 1000u, 4000.f, 1000.f ) == Catch::Approx( 0.f ) );
+    CHECK( DecalLifetimeFade( 4900u, 1000u, 4000.f, 0.f ) == Catch::Approx( 1.f ) );
+    CHECK( DecalLifetimeFade( 5000u, 1000u, 4000.f, 0.f ) == Catch::Approx( 0.f ) );
     // A fade longer than the lifetime starts at spawn.
-    CHECK( DecalLifetimeFade( 1000.f, 1000.f, 4000.f, 8000.f ) == Catch::Approx( 1.f ) );
-    CHECK( DecalLifetimeFade( 3000.f, 1000.f, 4000.f, 8000.f ) == Catch::Approx( 0.5f ) );
+    CHECK( DecalLifetimeFade( 1000u, 1000u, 4000.f, 8000.f ) == Catch::Approx( 1.f ) );
+    CHECK( DecalLifetimeFade( 3000u, 1000u, 4000.f, 8000.f ) == Catch::Approx( 0.5f ) );
 }
 
 TEST_CASE( "Decal tangent frames follow the receiver and keep the decal's orientation", "[decals][math]" )

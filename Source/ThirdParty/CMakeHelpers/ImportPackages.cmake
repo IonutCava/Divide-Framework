@@ -32,6 +32,8 @@ if(ENABLE_OPTICK_PROFILER)
     endif()
 
     FetchContent_MakeAvailable(optick)
+    # GCC keeps the comma before an empty __VA_ARGS__ in strict ISO mode, which breaks OPTICK_EVENT()
+    set_target_properties(OptickCore PROPERTIES CXX_EXTENSIONS ON)
 
     if(CLANG_COMPILER)
         set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS_OLD}")

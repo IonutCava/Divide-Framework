@@ -359,6 +359,21 @@ namespace
                     Util::PopNarrowLabelWidth();
                 }
             }
+            {
+                F32 rain = activeSceneState->renderState().rainIntensity();
+                // Ctrl+click text entry accepts "nan", which AlwaysClamp passes through unchanged.
+                const bool changed = ImGui::SliderFloat( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_RAIN" ), "Rain" ).c_str(), //label
+                                                         &rain,                                                                   //v
+                                                         0.f,                                                                     //v_min
+                                                         1.f,                                                                     //v_max
+                                                         "%.2f",                                                                  //format
+                                                         ImGuiSliderFlags_AlwaysClamp );                                          //flags
+                if ( changed && std::isfinite( rain ) )
+                {
+                    activeSceneState->renderState().rainIntensity( rain );
+                    sceneChanged = true;
+                }
+            }
 
             if (sceneChanged)
             {

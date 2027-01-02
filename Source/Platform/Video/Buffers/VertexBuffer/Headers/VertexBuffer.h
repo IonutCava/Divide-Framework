@@ -87,6 +87,7 @@ class VertexBuffer final : public GUIDWrapper, public GraphicsResource
     inline void resizeVertexCount(const size_t size ) { resizeVertexCount( size, {} ); }
 
     [[nodiscard]] size_t getVertexCount() const noexcept;
+    [[nodiscard]] bool allowsDynamicUpdates() const noexcept { return _descriptor._allowDynamicUpdates; }
 
     [[nodiscard]] const vector<Vertex>& getVertices() const noexcept;
 

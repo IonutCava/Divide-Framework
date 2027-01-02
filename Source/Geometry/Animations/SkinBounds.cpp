@@ -29,6 +29,82 @@ namespace Divide::Animation
             }
             return ret;
         }
+
+        void Inflate( BoundingBox& boxInOut, const F32 distance ) noexcept
+        {
+            boxInOut._min -= distance;
+            boxInOut._max += distance;
+        }
+
+        /// Where one joint can be in model space
+        struct JointReach
+        {
+            mat4<F32> _model{ MAT4_IDENTITY }; ///< Model transform for a fixed joint
+            BoundingBox _positions{};          ///< All possible positions of the joint
+            F32 _scale{ 1.f };                 ///< Maximum scale through the parent chain
+            bool _isFixed{ false };
+        };
+
+        [[nodiscard]] F32 LargestComponent( const float3& value ) noexcept
+        {
+            return std::max( { std::abs( value.x ), std::abs( value.y ), std::abs( value.z ) } );
+        }
+
+        /// Distance from the origin to the farthest corner
+        [[nodiscard]] F32 FarthestDistance( const BoundingBox& box ) noexcept
+        {
+            return float3{ std::max( std::abs( box._min.x ), std::abs( box._max.x ) ),
+                           std::max( std::abs( box._min.y ), std::abs( box._max.y ) ),
+                           std::max( std::abs( box._min.z ), std::abs( box._max.z ) ) }.length();
+        }
+
+        /// Blends keep a translation inside the box around the blended ones and never scale more than the largest of them, but they
+        /// can turn a joint any way
+        [[nodiscard]] vector<JointReach> MeasureReach( const Skeleton& skeleton, const std::span<const AnimationClip> clips )
+        {
+            const std::span<const JointTransform> bindPose = skeleton.bindPose();
+            const std::span<const JointIndex> parents      = skeleton.parents();
+
+            vector<JointReach> ret( skeleton.jointCount() );
+            for ( size_t joint = 0u; joint < ret.size(); ++joint )
+            {
+                const JointTransform& bind = bindPose[joint];
+                BoundingBox translations;
+                translations.reset();
+                translations.add( bind._translation );
+                F32 scale     = LargestComponent( bind._scale );
+                bool turns    = false;
+                bool isScaled = false;
+                for ( const AnimationClip& clip : clips )
+                {
+                    for ( U32 sample = 0u; sample < clip.sampleCount(); ++sample )
+                    {
+                        const JointTransform& transform = clip.sample( sample )[joint];
+                        translations.add( transform._translation );
+                        scale    = std::max( scale, LargestComponent( transform._scale ) );
+                        turns    = turns || transform._rotation._elements != bind._rotation._elements;
+                        isScaled = isScaled || transform._scale != bind._scale;
+                    }
+                }
+
+                JointReach& reach              = ret[joint];
+                const JointReach* const parent = parents[joint] != INVALID_JOINT ? &ret[parents[joint]] : nullptr;
+                const bool isParentFixed       = parent == nullptr || parent->_isFixed;
+                reach._scale   = parent != nullptr ? parent->_scale * scale : scale;
+                reach._isFixed = isParentFixed && !turns && !isScaled && translations._min == translations._max;
+                reach._model   = parent != nullptr ? ToMatrix( bind ) * parent->_model : ToMatrix( bind );
+                if ( isParentFixed )
+                {
+                    reach._positions.transform( translations, parent != nullptr ? parent->_model : MAT4_IDENTITY );
+                }
+                else
+                {
+                    reach._positions = parent->_positions;
+                    Inflate( reach._positions, parent->_scale * FarthestDistance( translations ) );
+                }
+            }
+            return ret;
+        }
     } // namespace
 
     bool SkinBounds::hasHitVolumes() const noexcept
@@ -39,11 +115,10 @@ namespace Divide::Animation
         } );
     }
 
-    SkinBoundsBuilder::SkinBoundsBuilder( const std::span<const mat4<F32>> inverseBind, const bool useDualQuaternions )
+    SkinBoundsBuilder::SkinBoundsBuilder( const std::span<const mat4<F32>> inverseBind )
         : _inverseBind( InvertibleOrIdentity( inverseBind ) )
         , _bind( Inverses( _inverseBind ) )
         , _joints( std::span<const mat4<F32>>{ _inverseBind.data(), _inverseBind.size() } )
-        , _useDualQuaternions( useDualQuaternions )
     {
         _unskinned.reset();
     }
@@ -62,8 +137,7 @@ namespace Divide::Animation
             return;
         }
 
-        // With no weights the shader's dual quaternion is the identity, but its blended matrix is zero
-        _unskinned.add( _useDualQuaternions ? position : VECTOR3_ZERO );
+        _unskinned.add( position );
     }
 
     void SkinBoundsBuilder::finish( const F32 padding, const std::span<const U64> hitTags, SkinBounds& boundsOut )
@@ -88,6 +162,8 @@ namespace Divide::Animation
         boundsOut._entries.shrink_to_fit();
         boundsOut._unskinned = _unskinned;
         boundsOut._padding   = padding;
+        boundsOut._clipBounds.clear();
+        boundsOut._blendBounds.reset();
 
         _unskinned.reset();
     }
@@ -104,8 +180,45 @@ namespace Divide::Animation
             ret.add( posed );
         }
 
-        ret._min -= bounds._padding;
-        ret._max += bounds._padding;
+        Inflate( ret, bounds._padding );
+        return ret;
+    }
+
+    BoundingBox ClipSkinBounds( const SkinBounds& bounds, const Skeleton& skeleton, const AnimationClip& clip )
+    {
+        // Rotating limbs can reach an extreme anywhere between consecutive samples.
+        return BlendSkinBounds( bounds, skeleton, { &clip, 1u } );
+    }
+
+    BoundingBox BlendSkinBounds( const SkinBounds& bounds, const Skeleton& skeleton, const std::span<const AnimationClip> clips )
+    {
+        const vector<JointReach> joints               = MeasureReach( skeleton, clips );
+        const std::span<const JointIndex> paletteJoints = skeleton.paletteJoints();
+        const std::span<const mat4<F32>> inverseBind    = skeleton.inverseBind();
+
+        BoundingBox ret = bounds._unskinned;
+        for ( const SkinBounds::Entry& entry : bounds._entries )
+        {
+            const JointIndex joint = paletteJoints[entry._paletteIndex];
+            BoundingBox box;
+            if ( joint == INVALID_JOINT )
+            {
+                box.transform( entry._box, entry._bind );
+            }
+            else if ( joints[joint]._isFixed )
+            {
+                box.transform( entry._box, entry._bind * inverseBind[entry._paletteIndex] * joints[joint]._model );
+            }
+            else
+            {
+                BoundingBox inJoint;
+                inJoint.transform( entry._box, entry._bind * inverseBind[entry._paletteIndex] );
+                box = joints[joint]._positions;
+                Inflate( box, joints[joint]._scale * FarthestDistance( inJoint ) );
+            }
+            ret.add( box );
+        }
+        Inflate( ret, bounds._padding );
         return ret;
     }
 

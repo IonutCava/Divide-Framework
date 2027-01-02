@@ -138,6 +138,35 @@ namespace Divide
         }
     }
 
+    F32 LoadSceneRain( const XML::Node& sceneTree )
+    {
+        const XML::Node node = sceneTree.child( "weather" ).child( "rain" );
+        if ( !node )
+        {
+            return 0.f;
+        }
+
+        const std::optional<F32> intensity = node.tryValue<F32>();
+        if ( !intensity || !std::isfinite( *intensity ) )
+        {
+            Console::warnfn( LOCALE_STR( "WARN_SCENE_INVALID_RAIN" ) );
+            return 0.f;
+        }
+        return CLAMPED_01( *intensity );
+    }
+
+    void SaveSceneRain( const XML::Node& sceneTree, const F32 intensity )
+    {
+        if ( intensity > 0.f )
+        {
+            sceneTree.ensureChild( "weather" ).ensureChild( "rain" ).setValue( intensity );
+        }
+        else if ( const XML::Node previous = sceneTree.child( "weather" ).child( "rain" ) )
+        {
+            sceneTree.child( "weather" ).removeChild( previous );
+        }
+    }
+
     void SceneStatePerPlayer::resetMoveDirections() noexcept
     {
         _moveFB.reset();

@@ -576,30 +576,36 @@ namespace Divide
             MaterialTestAccess::SetTexturePresence( *material, TextureSlot::HEIGHTMAP, true );
             for ( const bool offset : { false, true } )
             {
-                for ( const bool clip : { false, true } )
+                for ( const bool curved : { false, true } )
                 {
-                    material->properties().parallaxDepthOffset( offset );
-                    material->properties().parallaxClipUV( clip );
-                    for ( const U8 quality : std::array<U8, 4>{ 0u, 1u, 2u, 0u } )
+                    for ( const bool clip : { false, true } )
                     {
-                        context.config().rendering.parallax.quality = quality;
-                        static_cast<void>( material->update( 0u ) );
-                        const bool active = quality != 0u && ( offset || clip );
-                        CHECK( material->writesReliefDepth( RenderStage::DISPLAY ) == active );
-                        CHECK_FALSE( material->writesReliefDepth( RenderStage::REFLECTION ) );
-                        const RenderStateBlock state = material->pipelineRenderState( colourPass );
-                        CHECK_FALSE( material->getOrCreateRenderStateBlock( colourPass )._depthWriteEnabled );
-                        CHECK( state._depthWriteEnabled == active );
-                        CHECK( state._zFunc == ( active ? ComparisonFunction::LEQUAL : ComparisonFunction::EQUAL ) );
-                        CHECK( state._cullMode == CullMode::BACK );
-                        auto descriptor = InputProgram( false, "material.glsl", "" );
-                        MaterialTestAccess::ComputeShaderDefines( *material, descriptor, colourPass );
-                        CHECK( hasGlobalDefine( descriptor, "ALPHA_TEST_PASS" ) == active );
-                        CHECK( hasGlobalDefine( descriptor, "POM_DEPTH_OFFSET" ) == ( active && offset ) );
-                        CHECK( hasGlobalDefine( descriptor, "POM_CLIP_UV" ) == ( active && clip ) );
+                        material->properties().parallaxDepthOffset( offset );
+                        material->properties().parallaxClipUV( clip );
+                        material->properties().parallaxCurvature( curved );
+                        for ( const U8 quality : std::array<U8, 4>{ { 0u, 1u, 2u, 0u } } )
+                        {
+                            context.config().rendering.parallax.quality = quality;
+                            static_cast<void>( material->update( 0u ) );
+                            const bool active = quality != 0u && ( offset || clip || curved );
+                            CHECK( material->writesReliefDepth( RenderStage::DISPLAY ) == active );
+                            CHECK_FALSE( material->writesReliefDepth( RenderStage::REFLECTION ) );
+                            const RenderStateBlock state = material->pipelineRenderState( colourPass );
+                            CHECK_FALSE( material->getOrCreateRenderStateBlock( colourPass )._depthWriteEnabled );
+                            CHECK( state._depthWriteEnabled == active );
+                            CHECK( state._zFunc == ( active ? ComparisonFunction::LEQUAL : ComparisonFunction::EQUAL ) );
+                            CHECK( state._cullMode == CullMode::BACK );
+                            auto descriptor = InputProgram( false, "material.glsl", "" );
+                            MaterialTestAccess::ComputeShaderDefines( *material, descriptor, colourPass );
+                            CHECK( hasGlobalDefine( descriptor, "ALPHA_TEST_PASS" ) == active );
+                            CHECK( hasGlobalDefine( descriptor, "POM_DEPTH_OFFSET" ) == ( active && offset ) );
+                            CHECK( hasGlobalDefine( descriptor, "POM_CLIP_UV" ) == ( active && clip ) );
+                            CHECK( hasGlobalDefine( descriptor, "POM_CURVATURE" ) == ( active && curved ) );
+                        }
                     }
                 }
             }
+            material->properties().parallaxCurvature( false );
             context.config().rendering.parallax.quality = 2u;
             auto stages = material->baseShaderData();
             stages._colourShaderVertSource = "customVertex";
@@ -1480,6 +1486,7 @@ namespace Divide
             node.appendChild( "parallaxSelfShadow" ).setValue( true );
             node.appendChild( "parallaxDepthOffset" ).setValue( true );
             node.appendChild( "parallaxClipUV" ).setValue( true );
+            node.appendChild( "parallaxCurvature" ).setValue( true );
             const XML::Node height = node.appendChild( "texture" ).appendChild( "HEIGHTMAP" );
             height.appendChild( "path" ).setText( directory.fileSystemPath().string() );
             height.appendChild( "name" ).setText( "large.pgm" );
@@ -1503,6 +1510,7 @@ namespace Divide
                 CHECK( output.child( "parallaxSelfShadow" ).value<bool>( false ) );
                 CHECK( output.child( "parallaxDepthOffset" ).value<bool>( false ) );
                 CHECK( output.child( "parallaxClipUV" ).value<bool>( false ) );
+                CHECK( output.child( "parallaxCurvature" ).value<bool>( false ) );
                 const TextureDescriptor& desc = Get( loaded.getTexture( slot ) )->descriptor();
                 CHECK( desc._packing == GFXImagePacking::NORMALIZED );
                 CHECK( desc._textureOptions._outputFormat == ImageTools::ImageOutputFormat::BC4 );
@@ -3119,6 +3127,28 @@ namespace Divide
         CHECK( justFinished );
         CHECK( material.canDraw( pass, justFinished ) );
         CHECK_FALSE( justFinished );
+    }
+
+    TEST_CASE( "Material XML saves wet puddles, a patch keeps them and a restore clears them", "[materials][weather]" )
+    {
+        Material wet{ ResourceDescriptor<Material>{ "wet-puddles-source-test" } };
+        Material dry{ ResourceDescriptor<Material>{ "wet-puddles-dry-test" } };
+        wet.wetPuddles( true );
+        CHECK( wet.wetPuddles() );
+        XML::Document tree;
+        const XML::Node wetState = tree.root().appendChild( "Material" );
+        const XML::Node dryState = tree.root().appendChild( "Material" );
+        wet.saveToXML( wetState );
+        dry.saveToXML( dryState );
+        CHECK_FALSE( dryState.child( "wetPuddles" ).valid() );
+
+        Material target{ ResourceDescriptor<Material>{ "wet-puddles-target-test" } };
+        target.loadFromXML( wetState );
+        CHECK( target.wetPuddles() );
+        target.loadFromXML( dryState );
+        CHECK( target.wetPuddles() );
+        target.restoreFromXML( dryState );
+        CHECK_FALSE( target.wetPuddles() );
     }
 
     TEST_CASE( "A global shader rebuild stops every material drawing its old program until its own update", "[materials][startup]" )
