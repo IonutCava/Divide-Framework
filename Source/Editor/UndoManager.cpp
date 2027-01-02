@@ -40,16 +40,26 @@ bool UndoManager::CanApplyLast( const UndoStack& stack )
     }
 
     const std::shared_ptr<IUndoEntry>& entry = stack.back();
-    return entry == nullptr || !entry->_canApply || entry->_canApply();
+    return entry == nullptr || ( ( !entry->_canApply || entry->_canApply() ) && BlockedReason( stack ).empty() );
+}
+
+string UndoManager::BlockedReason( const UndoStack& stack )
+{
+    return !stack.empty() && stack.back() != nullptr && stack.back()->_blockedReason ? stack.back()->_blockedReason() : string{};
 }
 
 string UndoManager::undoBlockedReason() const
 {
-    return !_undoStack.empty() && _undoStack.back()->_undoBlockedReason ? _undoStack.back()->_undoBlockedReason() : string{};
+    return BlockedReason( _undoStack );
+}
+
+string UndoManager::redoBlockedReason() const
+{
+    return BlockedReason( _redoStack );
 }
 
 bool UndoManager::Undo() {
-    if (CanApplyLast(_undoStack) && undoBlockedReason().empty()) {
+    if (CanApplyLast(_undoStack)) {
         auto entry = _undoStack.back();
         const bool ret = apply(entry);
         _undoStack.pop_back();
