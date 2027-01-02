@@ -42,7 +42,15 @@ namespace Divide {
 
 class ShaderBuffer;
 class AnimEvaluator;
+class BoundingBox;
 class SceneGraphNode;
+struct IntersectionRay;
+struct SGNRayResult;
+
+namespace Animation
+{
+    struct SkinBounds;
+}
 
 FWD_DECLARE_MANAGED_CLASS(SceneAnimator);
 namespace Attorney
@@ -115,6 +123,17 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
 
     [[nodiscard]] AnimEvaluator& getCurrentAnimation() const { return getAnimationByIndex(animationIndex()); }
 
+    /// The boxes that bound this node's geometry in any pose. Owned by the scene node; null leaves the node's bounds alone.
+    void setSkinBounds( const Animation::SkinBounds* bounds ) noexcept;
+    /// Writes the local-space bounds of the rendered frame. Returns false if they have not changed since the last call.
+    [[nodiscard]] bool takePoseBounds( BoundingBox& boundsOut ) noexcept;
+    /// Makes the next takePoseBounds call write the bounds even if the frame has not changed
+    void resetPoseBounds() noexcept;
+    /// True if ray queries can test the rendered pose instead of this node's bounds
+    [[nodiscard]] bool hasHitVolumes() const noexcept;
+    /// Tests a world-space ray against the hit volumes of the rendered pose. Fills everything but the node's identity.
+    [[nodiscard]] bool intersectHitVolumes( const IntersectionRay& ray, const mat4<F32>& worldMatrix, float2 range, SGNRayResult& hitOut ) const noexcept;
+
     /// Seconds added to the clip time, so that copies of one character need not move in step.
     /// Must be finite and non-negative.
     PROPERTY_R( F32, timeOffset, 0.f );
@@ -168,6 +187,9 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     [[nodiscard]] static bool GlobalAnimationState() noexcept { return s_globalAnimationState; }
 
    protected:
+    /// The skin palette of the rendered frame, or an empty span if there is none
+    [[nodiscard]] std::span<const mat4<F32>> renderedPalette() const noexcept;
+
     void applyCharacterRootSettings();
     template<typename SelectClip>
     static bool ChangeCharacterClips( SceneGraphNode* node, const SelectClip& selectClip );
@@ -196,7 +218,11 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     }
 
     AnimEvaluator::FrameIndex _frameIndex = {};
+    const Animation::SkinBounds* _skinBounds = nullptr;
     U32 _lastObservedFrameIndex = 0u;
+    /// Clip and frame of the last pose bounds
+    U32 _boundsClipIndex  = U32_MAX;
+    U32 _boundsFrameIndex = U32_MAX;
     DrawnPoseHistory _drawnPose = {};
     /// Current animation timestamp for the current SGN
     D64 _currentTimeStamp = -1.0;

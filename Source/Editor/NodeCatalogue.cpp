@@ -177,4 +177,10 @@ namespace Divide
         }
         return name;
     }
+
+    Str<64> RenamedPart( const std::string_view partName, const std::string_view oldModelName, const std::string_view newModelName )
+    {
+        const std::string_view end = partName.starts_with( oldModelName ) ? partName.substr( oldModelName.size() ) : std::string_view{};
+        return end.starts_with( '_' ) ? Util::StringFormat<Str<64>>( "{}{}", newModelName, end ) : Str<64>( partName.data(), partName.size() );
+    }
 }
