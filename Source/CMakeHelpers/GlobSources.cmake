@@ -339,6 +339,7 @@ set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
                            Editor/Headers/GizmoSelectionRefresh.h
                            Editor/Headers/NodeCatalogue.h
                            Editor/Headers/NodeCreator.h
+                           Editor/Headers/NodeNames.h
                            Editor/Headers/NodeRequestQueue.h
                            Editor/Headers/TerrainEditor.h
                            Editor/Headers/OutputLogQueue.h
@@ -376,6 +377,7 @@ set( EDITOR_SOURCE Editor/Editor.cpp
                    Editor/EditorCameraControl.cpp
                    Editor/NodeCatalogue.cpp
                    Editor/NodeCreator.cpp
+                   Editor/NodeNames.cpp
                    Editor/TerrainEditor.cpp
                    Editor/UndoManager.cpp
                    Editor/Utils.cpp
