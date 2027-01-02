@@ -2692,11 +2692,30 @@ namespace Divide
         }
     }
 
+    bool Material::wetPuddles() const noexcept
+    {
+        return HasDefine( _extraShaderDefines[to_base( ShaderType::FRAGMENT )], "WET_PUDDLES" );
+    }
+
+    void Material::wetPuddles( const bool state )
+    {
+        const bool changed = setShaderDefine( ShaderType::FRAGMENT, "WET_PUDDLES", state );
+        DIVIDE_UNUSED( changed );
+    }
+
     void Material::saveToXML( const XML::Node& node ) const
     {
         node.ensureChild( "version" ).setValue( g_materialXMLVersion );
 
         properties().saveToXML( node );
+        if ( wetPuddles() )
+        {
+            node.ensureChild( "wetPuddles" ).setValue( true );
+        }
+        else if ( const XML::Node previous = node.child( "wetPuddles" ) )
+        {
+            node.removeChild( previous );
+        }
         saveRenderStatesToXML( node );
         saveTextureDataToXML( node );
         if ( unique() )
@@ -2734,6 +2753,10 @@ namespace Divide
         {
             properties().inheritDecalLayerMask();
         }
+        if ( !node.child( "wetPuddles" ) )
+        {
+            wetPuddles( false );
+        }
 
         for ( U8 i = 0u; i < to_U8( TextureSlot::COUNT ); ++i )
         {
@@ -2758,6 +2781,7 @@ namespace Divide
     {
 
         properties().loadFromXML( node );
+        wetPuddles( node.child( "wetPuddles" ).value<bool>( wetPuddles() ) );
         loadRenderStatesFromXML( node );
         loadTextureDataFromXML( node );
         unique( node.child( "unique" ).value<bool>( false ) );

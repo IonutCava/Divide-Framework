@@ -772,6 +772,7 @@ namespace Divide
 
             pt.ensureChild("options").ensureChild("visibility").setValue(state()->renderState().generalVisibility());
             SaveSceneWorldAOCeiling( pt, state()->renderState().worldAOCeiling() );
+            SaveSceneRain( pt, state()->renderState().rainIntensity() );
 
             const bool isDefaultScene = getGUID() == DEFAULT_SCENE_GUID; // its code turns saving off, which is not for its copies
             SaveSavedStateEnabled( pt, isDefaultScene || !state()->saveLoadDisabled() );
@@ -901,6 +902,7 @@ namespace Divide
             state()->renderState().worldAOCeiling( F32_MAX );
             state()->renderState().screenSpaceShadowSettings( SceneScreenSpaceShadowSettings{} );
             state()->renderState().reflectionSettings( SceneReflectionSettings{} );
+            state()->renderState().rainIntensity( 0.f );
             sceneGraph()->loadFromXML( ResourcePath{ "assets.xml" });
             loadMusicPlaylist( sceneLocation, "musicPlaylist.xml", this, config );
             return true;
@@ -928,6 +930,7 @@ namespace Divide
         state()->renderState().worldAOCeiling( LoadSceneWorldAOCeiling( pt ) );
         state()->renderState().screenSpaceShadowSettings( ScreenSpaceShadows::LoadSceneScreenSpaceShadowSettings( pt ) );
         state()->renderState().reflectionSettings( LoadSceneReflectionSettings( pt ) );
+        state()->renderState().rainIntensity( LoadSceneRain( pt ) );
         state()->lightBleedBias( pt.child("shadowing").attribute("lightBleedBias", state()->lightBleedBias()) );
         state()->minShadowVariance( pt.child("shadowing").attribute("minShadowVariance", state()->minShadowVariance()) );
 

@@ -41,7 +41,9 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, SCENE_DATA, std140) uniform dvd_SceneD
     vec4 dvd_sunDetails;
     // x - exact game time (ms, wraps), y,z,w - unused
     uvec4 dvd_gameClockMS;
-    vec4 _padding[10];
+    // x - rain intensity
+    vec4 dvd_weatherData;
+    vec4 _padding[9];
 };
 
 #define GetSunFWDDirection() normalize(dvd_sunDirection.xyz)
@@ -55,6 +57,7 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, SCENE_DATA, std140) uniform dvd_SceneD
 #define dvd_ParallaxSelfShadow ( ( int( dvd_sunDetails.y ) & 4 ) != 0 )
 #define dvd_MaterialDebugFlag int(dvd_appData.z)
 #define dvd_sunIntensity dvd_sunDetails.x
+#define dvd_RainIntensity dvd_weatherData.x
 // -1 to 1. -1 = night, 1 = noon
 #define dvd_sunAltitude dvd_sunDirection.w
 #define dvd_sunAzimuth dvd_sunColour.w
