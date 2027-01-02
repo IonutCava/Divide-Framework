@@ -104,7 +104,7 @@ namespace Divide
         NODE_MATERIAL_EXTENSIONS,
         SKIN_PALETTES,
         SKINNED_VERTICES,
-        SKIN_SOURCE_VERTICES,
+        SKIN_SOURCE_DATA,
         COUNT
     };
 
@@ -145,7 +145,7 @@ namespace Divide
 
         static constexpr const char* perBatchSlot[] = {
             "CMD_BUFFER", "CAM_BLOCK", "GPU_COMMANDS", "NODE_TRANSFORM_DATA", "NODE_INDIRECTION_DATA", "NODE_MATERIAL_DATA",
-            "NODE_MATERIAL_EXTENSIONS", "SKIN_PALETTES", "SKINNED_VERTICES", "SKIN_SOURCE_VERTICES"
+            "NODE_MATERIAL_EXTENSIONS", "SKIN_PALETTES", "SKINNED_VERTICES", "SKIN_SOURCE_DATA"
         };
 
         static constexpr const char* perDrawSlot[] = {

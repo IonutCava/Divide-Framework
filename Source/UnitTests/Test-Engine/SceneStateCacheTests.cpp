@@ -22,6 +22,7 @@
 #include "Editor/Headers/UndoManager.h"
 #include "Environment/Sky/Headers/Sky.h"
 #include "Geometry/Animations/Headers/GreyboxCharacter.h"
+#include "Geometry/Animations/Headers/SkinBounds.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Geometry/Shapes/Headers/Mesh.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
@@ -432,7 +433,7 @@ namespace Divide
             SceneGraphNodeDescriptor child{};
             child._name           = name;
             child._nodeHandle     = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
-            child._componentMask  = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::ANIMATION );
+            child._componentMask  = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::ANIMATION ) | to_base( ComponentType::BOUNDS );
             child._persistOnReset = true;
             SceneGraphNode* const added = nodeInOut.addChildNode( child );
             REQUIRE( added != nullptr );
@@ -2820,12 +2821,14 @@ namespace Divide
             )" );
             REQUIRE( bindings.registerWith( script ) );
             REQUIRE( bindings.evaluateBody( script ) );
+            const U64 clipSource = part->animator()->poseSourceID();
             CHECK( part->animationIndex() == 0u );
-            CHECK( Access::BlendRevision( *part ) == 0u );
+            CHECK( Access::RenderedPose( *part )._source == clipSource );
             REQUIRE( script.call( script.findFunction( "animate" ) ) );
             REQUIRE( part->animationIndex() == 1u );
-            REQUIRE( Access::BlendRevision( *part ) != 0u );
-            REQUIRE( Access::BlendRevision( *other ) != 0u );
+            const Animation::PoseKey blend = Access::RenderedPose( *part );
+            REQUIRE( blend._source != clipSource );
+            REQUIRE( Access::RenderedPose( *other ) == blend );
 
             // A hold selects the clip for that part alone.
             const bool holdPart = GENERATE( false, true );
@@ -2833,15 +2836,15 @@ namespace Divide
             if ( holdPart )
             {
                 part->holdAnimationAt( 0.f );
-                CHECK( Access::BlendRevision( *part ) == 0u );
-                CHECK( Access::BlendRevision( *other ) != 0u );
+                CHECK( Access::RenderedPose( *part )._source == clipSource );
+                CHECK( Access::RenderedPose( *other ) == blend );
             }
 
             scene.stop();
             for ( const AnimationComponent* component : { part, other } )
             {
                 CHECK( component->animationIndex() == 0u );
-                CHECK( Access::BlendRevision( *component ) == 0u );
+                CHECK( Access::RenderedPose( *component )._source == clipSource );
             }
         } );
     }
@@ -2878,6 +2881,32 @@ namespace Divide
                 CHECK( part->animationIndex() == 0u );
                 CHECK( other->animationIndex() == 0u );
             };
+
+            SECTION( "Stop restores the first clip's bounds before another animation tick" )
+            {
+                Animation::SkinBounds skin;
+                skin._entries.emplace_back();
+                skin._clipBounds = { CasterBounds( 4.f ), CasterBounds( 1.f ) };
+                part->setSkinBounds( &skin );
+                SCOPE_EXIT
+                {
+                    part->setSkinBounds( nullptr );
+                };
+
+                const BoundsComponent* const bounds = part->parentSGN()->get<BoundsComponent>();
+                REQUIRE( bounds != nullptr );
+                AnimationSystem* const animation = ecs.ecsEngine().GetSystemManager()->GetSystem<AnimationSystem>();
+                REQUIRE( animation != nullptr );
+                animation->PreUpdate( 16.f );
+                REQUIRE( part->playAnimation( 1u ) );
+                animation->Update( 16.f );
+                ecs.resolveTransformsNow();
+                REQUIRE( bounds->getBoundingBox() == skin._clipBounds[1] );
+
+                scene.stop();
+                CHECK( part->animationIndex() == 0u );
+                CHECK( bounds->getBoundingBox() == skin._clipBounds[0] );
+            }
 
             SECTION( "The first tick respects the saved overrides of each part" )
             {
