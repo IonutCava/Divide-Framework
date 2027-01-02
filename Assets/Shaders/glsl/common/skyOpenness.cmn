@@ -14,4 +14,9 @@
 #define SKY_LIGHT_OPENNESS(P) 1.f
 #endif //SKY_OPENNESS_UV
 
+// At dusk and by night neither sun nor moon reaches under the crowns, and eyes get used to their shade
+#define CROWN_SHADE_NOW(SHADE) ((SHADE) * (1.f - max(dvd_dusk, dvd_darkness)))
+// How far the sky fills in for a sun or moon that does not reach a point: anywhere at dusk, under the crowns by night
+#define SKY_FILL(SHADE) max(dvd_dusk, (SHADE) * dvd_darkness)
+
 #endif //_SKY_OPENNESS_CMN_

@@ -70,6 +70,7 @@
    "name": "birch_bark",
    "doubleSided": true,
    "pbrMetallicRoughness": {
+    "baseColorFactor": [0.5, 0.5, 0.5, 1.0],
     "baseColorTexture": {
      "index": 0
     },
@@ -109,6 +110,7 @@
    "name": "birch_foot",
    "doubleSided": true,
    "pbrMetallicRoughness": {
+    "baseColorFactor": [0.5, 0.5, 0.5, 1.0],
     "baseColorTexture": {
      "index": 5
     },

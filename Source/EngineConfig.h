@@ -426,6 +426,7 @@ namespace Terrain
     constexpr U16 TEXTURE_TILE_REPEATS = 512u;
     /// Smallest patch of a terrain's ground variation, in metres
     constexpr F32 GROUND_VARIATION_MIN_PATCH_SIZE = 1.f;
+    constexpr F32 MAX_GROUND_COLOUR_SCALE = 8.f; ///< Most a colour channel of a ground material is scaled. More would show the steps of 8-bit colours
     /// Upward part of the ground's normal below which it is too steep for loose cover to lie on (35 degrees)
     constexpr F32 GROUND_DECAL_MIN_NORMAL_Y = 0.82f;
     /// Fewest height samples along each side of a terrain made in the editor
@@ -584,6 +585,10 @@ namespace Camera
 
 namespace ColourGrading
 {
+    /// Limits of the darkest light adaptive exposure tells apart, as powers of two
+    constexpr F32 LOWEST_MIN_LOG_LUMINANCE = -16.f;
+    constexpr F32 HIGHEST_MIN_LOG_LUMINANCE = 0.f;
+    constexpr F32 LEAST_LOG_LUMINANCE_RANGE = 1.f;
     /// Limits of the colour grading controls. Resolved values are clamped to them and the editor sliders stop at them.
     constexpr F32 MIN_LIFT = -0.5f;
     constexpr F32 MAX_LIFT = 0.5f;

@@ -422,20 +422,43 @@ FColour4 TerrainLayerAverage( const std::span<const U8> rgba8 ) noexcept
         return FColour4{ 0.f, 0.f, 0.f, 0.f };
     }
 
-    std::array<U64, 4> sums{};
+    std::array<std::array<U32, 256>, 3> counts{};
+    U64 alpha = 0u;
     for ( size_t i = 0u; i < texelCount * 4u; i += 4u )
     {
-        sums[0] += rgba8[i + 0u];
-        sums[1] += rgba8[i + 1u];
-        sums[2] += rgba8[i + 2u];
-        sums[3] += rgba8[i + 3u];
+        ++counts[0][rgba8[i + 0u]];
+        ++counts[1][rgba8[i + 1u]];
+        ++counts[2][rgba8[i + 2u]];
+        alpha += rgba8[i + 3u];
     }
 
-    const D64 scale = 1.0 / (255.0 * to_D64( texelCount ));
-    return FColour4{ to_F32( to_D64( sums[0] ) * scale ),
-                     to_F32( to_D64( sums[1] ) * scale ),
-                     to_F32( to_D64( sums[2] ) * scale ),
-                     to_F32( to_D64( sums[3] ) * scale ) };
+    std::array<D64, 3> sums{};
+    for ( size_t value = 0u; value < 256u; ++value )
+    {
+        const D64 linear = Util::SRGBToLinear( to_F32( value ) / 255.f );
+        for ( size_t channel = 0u; channel < 3u; ++channel )
+        {
+            sums[channel] += linear * counts[channel][value];
+        }
+    }
+
+    const D64 scale = 1.0 / to_D64( texelCount );
+    return FColour4{ to_F32( sums[0] * scale ),
+                     to_F32( sums[1] * scale ),
+                     to_F32( sums[2] * scale ),
+                     to_F32( to_D64( alpha ) * scale / 255.0 ) };
+}
+
+FColour3 GroundColourScale( const FColour3& average, const FColour3& wanted ) noexcept
+{
+    FColour3 scale;
+    for ( U8 channel = 0u; channel < 3u; ++channel )
+    {
+        // Also covers a channel that is black everywhere, which no scale can change
+        const bool withinLimit = wanted[channel] < average[channel] * Config::Terrain::MAX_GROUND_COLOUR_SCALE;
+        scale[channel] = withinLimit ? wanted[channel] / average[channel] : Config::Terrain::MAX_GROUND_COLOUR_SCALE;
+    }
+    return scale;
 }
 
 UColour4 TerrainGroundColourTexel( const std::span<const FColour4> blendWeights, const std::span<const FColour4> layerAverages ) noexcept
@@ -460,6 +483,8 @@ UColour4 TerrainGroundColourTexel( const std::span<const FColour4> blendWeights,
     {
         colour /= totalWeight;
     }
+
+    colour = Util::LinearToSRGB( colour );
 
     UColour4 texel{};
     for ( U8 channel = 0u; channel < 4u; ++channel )
@@ -645,6 +670,7 @@ bool Terrain::load( PlatformContext& context )
 
     TextureDescriptor& albedoDescriptor = textureAlbedoMaps._propertyDescriptor;
     albedoDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
+    albedoDescriptor._packing = GFXImagePacking::NORMALIZED_SRGB;
     albedoDescriptor._layerCount = to_U16(textures[to_base( TextureUsageType::ALBEDO_ROUGHNESS)].size());
     albedoDescriptor._textureOptions._alphaChannelTransparency = false; //roughness
     albedoDescriptor._textureOptions._isNormalMap = false;
@@ -814,6 +840,7 @@ bool Terrain::load( PlatformContext& context )
         terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, BuildTerrainLayerReliefLookup( layerReliefs, shaderLayerCount ), false );
     }
     terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, BuildTerrainChannelLookup( _descriptor ), false );
+    terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, Util::StringFormat( "TERRAIN_SLICE_COUNT {}", std::max( albedoDescriptor._layerCount, U16_ONE ) ) );
 
     if (!terrainMaterial->properties().receivesShadows())
     {
@@ -996,9 +1023,10 @@ bool Terrain::load( PlatformContext& context )
 
     TerrainMapImages maps{};
     const vector<string> channelMaterials = TerrainChannelMaterials( _descriptor );
+    const vector<FColour4> sliceAverages = scaleGroundColours( textureQuality );
     if ( _descriptor._hasVegetation )
     {
-        bakeGroundColourMap( context, maps, splatTextures, channelMaterials );
+        bakeGroundColourMap( context, maps, splatTextures, channelMaterials, sliceAverages );
     }
     if ( _descriptor._layerLookup )
     {
@@ -1057,10 +1085,49 @@ bool Terrain::unload()
     return Object3D::unload();
 }
 
+vector<FColour4> Terrain::scaleGroundColours( const U8 textureQuality )
+{
+    // The smallest copy of a map gives the same average as the one the terrain draws
+    const ResourcePath locations[] = { Paths::g_climatesLowResLocation, ClimatesLocation( textureQuality ) };
+    const vector<string> materials = TerrainSliceMaterials( _descriptor );
+    _sliceColourScale.assign( std::max<size_t>( materials.size(), 1u ), FColour4{ 1.f, 1.f, 1.f, 1.f } );
+
+    vector<FColour4> averages( materials.size() );
+    vector<U8> pixels;
+    bool allRead = true;
+    for ( size_t i = 0u; i < materials.size(); ++i )
+    {
+        const ResourcePath albedoMap = GroundImage( ClimatesLocation( textureQuality ), materials[i], "Albedo_roughness", "png" );
+        U16 width                    = 0u;
+        U16 height                   = 0u;
+        const bool read              = std::ranges::any_of( locations, [&albedoMap, &pixels, &width, &height]( const ResourcePath& location )
+        {
+            return fileExists( location / albedoMap ) && ImageTools::LoadRGBA8( location, albedoMap.string(), pixels, width, height );
+        } );
+        if ( !read )
+        {
+            Console::warnfn( LOCALE_STR( "WARN_TERRAIN_CANNOT_READ_ALBEDO_MAP" ), resourceName().c_str(), albedoMap.string() );
+            allRead = false;
+            continue;
+        }
+
+        averages[i]       = TerrainLayerAverage( pixels );
+        const auto wanted = std::ranges::find( _descriptor._materialColours, materials[i], &GroundMaterialColour::_material );
+        // The map that stands in for a missing one keeps its own colours
+        if ( wanted != _descriptor._materialColours.end() && albedoMap.fileSystemPath().parent_path() == materials[i] )
+        {
+            _sliceColourScale[i].rgb = GroundColourScale( averages[i].rgb, wanted->_average );
+            averages[i]              = averages[i] * _sliceColourScale[i];
+        }
+    }
+    return allRead ? averages : vector<FColour4>{};
+}
+
 void Terrain::bakeGroundColourMap( PlatformContext& context,
                                    TerrainMapImages& maps,
                                    const std::span<const string> blendMaps,
-                                   const std::span<const string> channelMaterials )
+                                   const std::span<const string> channelMaterials,
+                                   const std::span<const FColour4> sliceAverages )
 {
     const auto fail = [this]( const char* message, const std::string_view file )
     {
@@ -1081,33 +1148,11 @@ void Terrain::bakeGroundColourMap( PlatformContext& context,
         blendImages.push_back( MOV( image ) );
     }
 
-    // The smallest copy of a layer gives the same average as the one the terrain draws
-    const U8 textureQuality = context.config().terrain.textureQuality;
-    const ResourcePath layerLocations[] = { Paths::g_climatesLowResLocation, ClimatesLocation( textureQuality ) };
     const vector<string> materials = TerrainSliceMaterials( _descriptor );
-    vector<FColour4> materialAverages;
-    materialAverages.reserve( materials.size() );
-    vector<U8> pixels;
-    for ( const string& material : materials )
+    if ( sliceAverages.size() != materials.size() )
     {
-        const ResourcePath layer = GroundImage( ClimatesLocation( textureQuality ), material, "Albedo_roughness", "png" );
-        U16 width = 0u;
-        U16 height = 0u;
-        bool loaded = false;
-        for ( const ResourcePath& location : layerLocations )
-        {
-            if ( fileExists( location / layer ) && ImageTools::LoadRGBA8( location, layer.string(), pixels, width, height ) )
-            {
-                loaded = true;
-                break;
-            }
-        }
-        if ( !loaded )
-        {
-            fail( LOCALE_STR( "WARN_TERRAIN_GROUND_COLOUR_CANNOT_READ_ALBEDO_LAYER" ), layer.string() );
-            return;
-        }
-        materialAverages.push_back( TerrainLayerAverage( pixels ) );
+        fail( LOCALE_STR( "WARN_TERRAIN_GROUND_COLOUR_CANNOT_READ_ALBEDO_MAPS" ), terrainLocation.string() );
+        return;
     }
 
     vector<FColour4> layerAverages( channelMaterials.size() );
@@ -1117,7 +1162,7 @@ void Terrain::bakeGroundColourMap( PlatformContext& context,
         const auto it = std::ranges::find( materials, channelMaterials[i] );
         if ( it != materials.end() )
         {
-            layerAverages[i] = materialAverages[to_size( it - materials.begin() )];
+            layerAverages[i] = sliceAverages[to_size( it - materials.begin() )];
             channelMask[i]   = 1.f;
         }
     }
@@ -1128,7 +1173,7 @@ void Terrain::bakeGroundColourMap( PlatformContext& context,
     vector<FColour4> coveredAverages;
     if ( hasCover )
     {
-        const FColour4& coverAverage = materialAverages[to_size( coverMaterial - materials.begin() )];
+        const FColour4& coverAverage = sliceAverages[to_size( coverMaterial - materials.begin() )];
         coveredAverages.resize( layerAverages.size() );
         for ( size_t i = 0u; i < layerAverages.size(); ++i )
         {
@@ -1167,6 +1212,7 @@ void Terrain::bakeGroundColourMap( PlatformContext& context,
 
     TextureDescriptor mapDescriptor{};
     mapDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
+    mapDescriptor._packing = GFXImagePacking::NORMALIZED_SRGB;
     mapDescriptor._layerCount = sliceCount;
     mapDescriptor._mipMappingState = MipMappingState::OFF;
     mapDescriptor._textureOptions._alphaChannelTransparency = false; //roughness
@@ -2212,6 +2258,7 @@ void Terrain::prepareRender(SceneGraphNode* sgn,
     uniforms->set(_ID("dvd_groundVariation"), PushConstantType::VEC4, groundVariation.shaderValue());
     uniforms->set(_ID("dvd_groundLayerDryness"), PushConstantType::VEC4, groundVariation._layerDryness.data(), _descriptor._textureLayers);
     uniforms->set(_ID("dvd_groundLayerBrightness"), PushConstantType::VEC4, groundVariation._layerBrightness.data(), _descriptor._textureLayers);
+    uniforms->set(_ID("dvd_groundSliceScale"), PushConstantType::VEC4, _sliceColourScale.data(), _sliceColourScale.size());
     if ( _coverageTint.a > 0.f )
     {
         // Past any distance a scene draws, so an unset fade leaves the ground untinted without overflowing in the shader

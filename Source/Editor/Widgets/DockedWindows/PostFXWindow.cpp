@@ -203,6 +203,7 @@ namespace
             overrideColour( LOCALE_TEXT( "EDITOR_POSTFX_GAIN" ), grading._gain, fallback._gain, MIN_GAIN, MAX_GAIN );
             ImGui::PopID();
         };
+        overrideValue( LOCALE_TEXT( "EDITOR_POSTFX_DAY_MIN_LOG_LUMINANCE" ), settings._minLogLuminance, global.minLogLuminance, LOWEST_MIN_LOG_LUMINANCE, HIGHEST_MIN_LOG_LUMINANCE );
         overrideGrading( "day", settings._grading, inherited._grading );
         if ( ImGui::TreeNode( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_NIGHT_GRADING" ), "Night" ).c_str() ) )
         {
@@ -948,7 +949,7 @@ namespace
                 }
                 dirty |= Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_MANUAL_EXPOSURE" ), &global.manualExposureFactor, 0.01f, 100.f );
                 dirty |= ImGui::Checkbox( LOCALE_TEXT( "EDITOR_POSTFX_ADAPTIVE_EXPOSURE" ), &global.adaptive );
-                dirty |= Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_MIN_LOG_LUMINANCE" ), &global.minLogLuminance, -16.f, 0.f );
+                dirty |= Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_MIN_LOG_LUMINANCE" ), &global.minLogLuminance, Config::ColourGrading::LOWEST_MIN_LOG_LUMINANCE, Config::ColourGrading::HIGHEST_MIN_LOG_LUMINANCE );
                 dirty |= Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_MAX_LOG_LUMINANCE" ), &global.maxLogLuminance, 0.f, 16.f );
                 dirty |= Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_TAU" ), &global.tau, 0.1f, 2.f );
 

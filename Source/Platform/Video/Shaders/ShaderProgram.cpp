@@ -876,6 +876,7 @@ namespace Divide
 
             passData.append( "#if defined(ENABLE_VERTEX_OCCLUSION)\n" );
             passData.append( Util::StringFormat( baseString, "_vertexOcclusion", "_vertexOcclusion" ) );
+            passData.append( Util::StringFormat( baseString, "_vertexSkyShare", "_vertexSkyShare" ) );
             passData.append( "\n#endif //ENABLE_VERTEX_OCCLUSION\n" );
 
             passData.append( "#if defined(ENABLE_VERTEX_TRANSMISSION)\n" );
@@ -919,6 +920,7 @@ namespace Divide
 
             AppendToShaderHeader( type, "#if defined(ENABLE_VERTEX_OCCLUSION)" );
             AppendToShaderHeader( type, "    float _vertexOcclusion;" );
+            AppendToShaderHeader( type, "    float _vertexSkyShare;" );
             AppendToShaderHeader( type, "#endif //ENABLE_VERTEX_OCCLUSION" );
 
             AppendToShaderHeader( type, "#if defined(ENABLE_VERTEX_TRANSMISSION)" );

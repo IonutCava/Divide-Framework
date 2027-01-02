@@ -1,0 +1,322 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Divide tree pack extractor",
+  "copyright": "LOLIPOP (https://sketchfab.com/lolipop_1707), CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+  "extras": {
+   "author": "LOLIPOP (https://sketchfab.com/lolipop_1707)",
+   "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+   "source": "https://sketchfab.com/3d-models/oak-trees-pack-17var-lods-seasons-gameready-a5e4e64f9f1d4089bdcc6170a9333393",
+   "title": "Oak trees pack (17var, LODs, seasons, gameready)",
+   "changes": "Single tree 'Medium_oak_tree__003' (bark from Medium_oak_tree__003_LOD0, leaf cards from Medium_oak_tree__003_LOD1) extracted from the pack; node transforms baked into the vertices, second UV set dropped, leaf cards alpha-tested; reshaped as a tree grown in a dense forest: crown narrowed by moving branches and leaf cards towards the trunk, lowest branches moved up the trunk and their lowest leaf cards removed, short dead snags added, the bends of the trunk halved, bare branch ends cut; bark rebuilt from the pack's rings with fewer sides, new bark UVs and tangents, trunk base given a root flare that runs under the ground; materials and textures as for oak_big_01.gltf."
+  }
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "oak_medium_03",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "oak_medium_03",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 1,
+      "NORMAL": 2,
+      "TANGENT": 3,
+      "TEXCOORD_0": 4
+     },
+     "indices": 0,
+     "material": 0,
+     "mode": 4
+    },
+    {
+     "attributes": {
+      "POSITION": 6,
+      "NORMAL": 7,
+      "TANGENT": 8,
+      "TEXCOORD_0": 9
+     },
+     "indices": 5,
+     "material": 1,
+     "mode": 4
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "oak_bark",
+   "doubleSided": true,
+   "pbrMetallicRoughness": {
+    "baseColorFactor": [0.8, 0.8, 0.8, 1.0],
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0.0,
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "occlusionTexture": {
+    "index": 1
+   },
+   "normalTexture": {
+    "index": 2
+   },
+   "extensions": {
+    "KHR_materials_specular": {
+     "specularFactor": 0.3
+    }
+   }
+  },
+  {
+   "name": "oak_leaves",
+   "doubleSided": true,
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 3
+    },
+    "metallicFactor": 0.0,
+    "metallicRoughnessTexture": {
+     "index": 4
+    }
+   },
+   "occlusionTexture": {
+    "index": 4
+   },
+   "normalTexture": {
+    "index": 5
+   },
+   "alphaMode": "MASK",
+   "alphaCutoff": 0.5,
+   "extensions": {
+    "KHR_materials_specular": {
+     "specularColorFactor": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "specularFactor": 0.016028723472462654
+    }
+   }
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  },
+  {
+   "sampler": 0,
+   "source": 3
+  },
+  {
+   "sampler": 0,
+   "source": 4
+  },
+  {
+   "sampler": 0,
+   "source": 5
+  }
+ ],
+ "images": [
+  {
+   "uri": "oak_bark_baseColor.jpg"
+  },
+  {
+   "uri": "oak_bark_occlusionRoughnessMetallic.jpg"
+  },
+  {
+   "uri": "oak_bark_normal.jpg"
+  },
+  {
+   "uri": "oak_leaves_baseColor.png"
+  },
+  {
+   "uri": "oak_leaves_occlusionRoughnessMetallic.jpg"
+  },
+  {
+   "uri": "oak_leaves_normal.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5123,
+   "count": 4509,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1020,
+   "type": "VEC3",
+   "min": [
+    -1.9654606580734253,
+    -0.5,
+    -1.7575442790985107
+   ],
+   "max": [
+    1.5889443159103394,
+    11.390276908874512,
+    1.5292125940322876
+   ]
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1020,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 1020,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 1020,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5123,
+   "count": 4752,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 1848,
+   "type": "VEC3",
+   "min": [
+    -3.5571649074554443,
+    5.29497766494751,
+    -3.668631076812744
+   ],
+   "max": [
+    2.89257550239563,
+    12.495116233825684,
+    3.1132922172546387
+   ]
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5126,
+   "count": 1848,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 1848,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 1848,
+   "type": "VEC2"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 9018,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 9020,
+   "byteLength": 12240,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 21260,
+   "byteLength": 12240,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 33500,
+   "byteLength": 16320,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 49820,
+   "byteLength": 8160,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 57980,
+   "byteLength": 9504,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 67484,
+   "byteLength": 22176,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 89660,
+   "byteLength": 22176,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 111836,
+   "byteLength": 29568,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 141404,
+   "byteLength": 14784,
+   "target": 34962
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 156188,
+   "uri": "oak_medium_03.bin"
+  }
+ ],
+ "extensionsUsed": [
+  "KHR_materials_specular"
+ ]
+}

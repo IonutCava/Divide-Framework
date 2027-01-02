@@ -376,7 +376,7 @@ void RenderPassManager::render(const RenderParams& params)
             PROFILE_SCOPE("PostFX: CommandBuffer build", Profiler::Category::Scene);
             Time::ScopedTimer time(*_postFxRenderTimer);
             const auto& renderState = Attorney::ProjectManagerRenderPass::renderState( projectManager );
-            const F32 darkness = projectManager->activeProject()->getActiveScene()->getDarkness();
+            const F32 darkness = projectManager->activeProject()->getActiveScene()->getMoonlightVisibility();
             const SceneStatePerPlayer& playerState = Attorney::ProjectManagerRenderPass::playerState( projectManager );
 
             CameraViewEffects cameraEffects{ ._isUnderwater = playerState.cameraUnderwater() };

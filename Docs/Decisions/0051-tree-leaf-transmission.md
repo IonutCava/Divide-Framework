@@ -10,7 +10,7 @@ A leaf is thin. Part of the sunlight on one face leaves through the other, which
 
 ## Decision
 
-A sunlit tree leaf gives off a share of the sunlight that reaches it, on top of what it reflects. The share leaves in every direction and grows towards a viewer who faces the sun. It takes the leaf's colour and the sun's shadow, and it ignores the normal, because a leaf is lit from either side.
+A sunlit tree leaf gives off a share of the sunlight that reaches it, on top of what it reflects. The share leaves in every direction and grows towards a viewer who faces the sun. It takes the leaf's colour and the sun's shadow, and it ignores the normal, because a leaf is lit from either side. A viewer below a leaf sees the sky light that came through it, in place of the sky light it reflects.
 
 The [tree vertex shader](../../Assets/Shaders/glsl/tree.glsl) gives each vertex its share from the [canopy constants](../../Assets/Shaders/glsl/common/vegetationCanopy.cmn). Next to the trunk under the core the share is zero, because some meshes put trunk geometry in the leaf material.
 

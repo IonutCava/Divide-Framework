@@ -114,11 +114,17 @@ alpha-tested. The other variants, seasons, billboards and reference props are le
 Leaf textures are downscaled to 2048 pixels, and maps without an alpha channel are stored
 as JPEG. The leaves in the birch leaf texture are darkened to two thirds and desaturated
 by a fifth, in linear light, so they sit with the oak and maple leaves. The bark and twigs
-in the same texture are unchanged.
+in the same texture are unchanged. The oak and maple leaves are drawn towards one leaf green
+at the same brightness, which removes their emerald and yellow outliers.
 
 The young maple, the young oak and the bush of the terrain's undergrowth come from the same oak and maple packs. The bush
 is ten copies of the oak pack's saplings grouped into one mesh, with the trunks cut below the leaves and the leaf cards
 enlarged.
+
+The slim forest trees (`maple_medium_02`, `maple_medium_03`, `maple_small_01` and `oak_medium_03`) come from the same
+packs. Their leaf cards are the packs' second level of detail. Their bark is rebuilt with fewer sides from the first.
+Branches and leaf cards are moved towards the trunk to narrow the crowns, and bare branch ends are cut. On the three
+medium trees the lowest branches are moved up the trunk and short dead snags are added.
 
 The packs' bark textures are replaced by maps made from these scans, all
 [CC0](https://creativecommons.org/publicdomain/zero/1.0/):
@@ -132,7 +138,8 @@ The packs' bark textures are replaced by maps made from these scans, all
 
 Each set is 1024 pixels square, with OpenGL normals and with occlusion in red, roughness
 in green and no metalness in blue. The 1:2 scans are joined with a mirrored copy of
-themselves to fill the square. `birch_foot` wraps the lowest two metres of a birch: rough
+themselves to fill the square. The materials darken the birch bark to half and the oak bark
+to four fifths, so sunlit trunks do not look white. `birch_foot` wraps the lowest two metres of a birch: rough
 dark bark at the ground that breaks up into the white bark above.
 
 On the meshes, the bark UVs are rescaled to the scans' proportions and turned so the scans
@@ -173,13 +180,22 @@ These models in `Assets/Models/Undergrowth/` are all [CC0](https://creativecommo
 | `fallen_log_02` | [Dead Tree Trunk](https://polyhaven.com/a/dead_tree_trunk) | Rob Tuytel |
 | `fallen_branch_01` | [Dry Branches Medium 01](https://polyhaven.com/a/dry_branches_medium_01) | Rico Cilliers |
 | `reed_stand_01`, `reed_stand_02`, `sedge_tufts_01` | [Foliage 001](https://ambientcg.com/a/Foliage001), [Foliage 002](https://ambientcg.com/a/Foliage002) | ambientCG |
+| `hazel_shrub_01`, `hazel_thicket_01` | [Vegetation base texture pack](https://opengameart.org/content/paramecijs-vegetation-base-texture-pack), [Leaf Set 005](https://ambientcg.com/a/LeafSet005), [Leaf Set 014](https://ambientcg.com/a/LeafSet014) | para (paramecij), ambientCG |
+| `ivy_carpet_01` | [Leaf Set 017](https://ambientcg.com/a/LeafSet017), [Leaf Set 029](https://ambientcg.com/a/LeafSet029), [Tiny weeds 3](https://opengameart.org/content/tiny-weeds-3) | ambientCG, Yughues (Nobiax) |
+| `bramble_mound_01`, `fern_crown_01` | [Vegetation base texture pack](https://opengameart.org/content/paramecijs-vegetation-base-texture-pack) | para (paramecij) |
 
 The shrubs are scaled to metres and named by their look. Their roughness is made from the specular maps, and the
 laurel's flowers are removed. The nettles, stump, log and branch are simplified, the soil round `tree_stump_01` is cut
 down, `fallen_log_02` is lightened, and `tree_stump_mossy_01` is scaled, darkened and desaturated. The leaves of the
-shrubs and nettles are recoloured in linear light, by one factor per channel, to the brightness of the ferns and oak
-leaves around them. The reeds and sedge share one atlas of straightened, darkened blades and seed heads, which a script
+shrubs and nettles are recoloured in linear light to the brightness and the green of the ferns and oak leaves around
+them. The reeds and sedge share one atlas of straightened, darkened blades and seed heads, which a script
 arranges into plants and stands.
+
+A script also assembles the hazel, ivy, bramble and fern from leaf photographs and scans. The hazel's sprays combine two
+twig photographs with single leaves. The ivy's mats are leaf scans laid over the ivy sheet of Tiny weeds 3. The bramble's
+leaves are strawberry leaves narrowed and set in threes and fives. The fern has two whole fronds with slightly widened
+leaflets. Baked light and shade are evened out, and every leaf is recoloured in linear light to one mean green. The
+normal and roughness maps are made from the photographs, and the stem and cane bark is generated.
 
 ## Grass card textures
 
@@ -191,7 +207,7 @@ arranges into plants and stands.
   skyline that falls towards the card's ends. Each canvas was narrowed to 1024x512 with alpha-weighted colour, and
   alpha was scaled so as many texels pass the alpha test as before. The blades were then darkened towards the root
   and to two thirds of their brightness in linear light, and their colour was spread into transparent texels.
-  Last, the alpha was cut at the foot so neighbouring blades start at uneven heights: up to 15 percent of the card's
+  Their green was drawn towards that of the tree leaves. Last, the alpha was cut at the foot so neighbouring blades start at uneven heights: up to 15 percent of the card's
   height, and up to 25 percent at its ends.
 - `Assets/MiscImages/grass_knee_*_normal.png` and `grass_knee_*_orm.png` place the same blades from that
   atlas's 1k OpenGL normal, roughness and ambient occlusion maps. The normals follow each blade's mirror and
@@ -218,9 +234,9 @@ arranges into plants and stands.
   and greyed ochres from their own shading. The litter card is seen from above, because it lies flat: its leaves,
   browned fronds and moss lie in a pile that thins out to a ragged edge, each darker the deeper it lies. The sticks
   are drawn. The fern card is darkened as the grass cards are, so the floor in the trees' shade reads no brighter than
-  the meadow. On the litter card only the moss and fronds are: a flat card faces the sky as the ground does, so its
-  leaves keep their colour. Its roughness `r` is raised to `0.5 + 0.5 * r`, so lamps at a low angle do not make it
-  glint.
+  the meadow. On the litter card the moss and fronds were too, and then the whole card was greyed and darkened to the
+  brown of the forest floor under it. Its roughness `r` is raised to `0.5 + 0.5 * r`, so lamps at a low angle do not
+  make it glint.
 
   | Card | Atlas | Authors | Pieces used |
   |---|---|---|---|
@@ -234,6 +250,7 @@ arranges into plants and stands.
   way from [Shrub Sorrel 01](https://polyhaven.com/a/shrub_sorrel_01) by Rico Cilliers and [Moss
   01](https://polyhaven.com/a/moss_01) by Rob Tuytel, both [CC0](https://polyhaven.com/license), with the stalks drawn
   in. The moss lies flat, is recoloured towards the green of the ferns and is broken into ragged pieces by noise.
+  The greens of the fern, sorrel and moss cards are then drawn towards the tree leaves' green at the same brightness.
 
 ## Moss on trees and rocks
 
@@ -277,11 +294,13 @@ by [Poly Haven](https://polyhaven.com/license) and [ambientCG](https://docs.ambi
 | `std_pebbles` | [Ganges River Pebbles](https://polyhaven.com/a/ganges_river_pebbles) by Amal Kumar (Poly Haven) |
 | `std_sand_yellow` | [Ground080](https://ambientcg.com/view?id=Ground080) (ambientCG) |
 | `std_mud` | [Brown Mud Dry](https://polyhaven.com/a/brown_mud_dry) by Rob Tuytel (Poly Haven) |
-| `std_forest_floor` | [Leaves Forest Ground](https://polyhaven.com/a/leaves_forest_ground) by Dario Barresi and Dimitrios Savva (Poly Haven), darkened and warmed |
+| `std_forest_floor` | [Mud Forest](https://polyhaven.com/a/mud_forest) by eye-candy.xyz and [Forest Leaves 03](https://polyhaven.com/a/forest_leaves_03) by Rob Tuytel and Dimitrios Savva (both Poly Haven): the second scan's highest leaves laid on the first, darkened |
 | `std_default` | Generated: flat, neutral grey |
 
 Changes from the scans: colours are toned and desaturated, broad light and dark patches are evened out, part of
 the ambient occlusion is multiplied into the colour, and roughness is remapped and stored in its alpha channel.
+Terrains scale each layer to its average colour in [ground_colours.xml](../Assets/Terrain/ground_colours.xml).
 Heights are rescaled around a shared middle, with rock slightly lower, ready for the height blending planned in
 [decision 0009](Decisions/0009-parallax-occlusion-mapping.md). The normals of `std_cliffs_grey` are strengthened.
-The 512 and 1024 pixel sets come from the 1K scans and the 4096 pixel set from the 4K scans.
+The 512 and 1024 pixel sets come from the 1K scans and the 4096 pixel set from the 4K scans. All three
+`std_forest_floor` sets come from the 4K scans.

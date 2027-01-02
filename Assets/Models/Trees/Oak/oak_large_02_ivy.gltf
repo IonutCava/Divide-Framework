@@ -69,6 +69,7 @@
       "name": "oak_bark",
       "doubleSided": true,
       "pbrMetallicRoughness": {
+        "baseColorFactor": [0.8, 0.8, 0.8, 1.0],
         "baseColorTexture": {
           "index": 0
         },

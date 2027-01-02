@@ -86,8 +86,8 @@ struct VegetationData
     // x - grass layer/tree species (source) or tree wind flag (draw),
     // y - grass chunk ID (source) or packed LoD/tint (draw)/tree cull radius,
     // z - tree water test height (source)/visibility/fade, w - grass camera distance (draw)/tree height
-    // Undergrowth: the fraction of x is the shade of the crowns overhead. Rocks and logs hold minus the height of the
-    // ground in w.
+    // The fraction of x is the shade of the crowns over undergrowth, or around a tree. Rocks and logs hold minus the
+    // height of the ground in w.
     float4 _data = { 1.0f, 1.0f, 1.0f, 0.0f };
 };
 

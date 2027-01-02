@@ -207,9 +207,12 @@ namespace Divide
         const auto& global = config.rendering.postFX.toneMap;
         const ToneMapFunction function = scene._function ? *scene._function
             : ParseFunction( global.mappingFunction.c_str() ).value_or( ToneMapFunction::NONE );
+        using namespace Config::ColourGrading;
+        const F32 dayLimit = Sanitise( scene._minLogLuminance.value_or( global.minLogLuminance ), LOWEST_MIN_LOG_LUMINANCE, HIGHEST_MIN_LOG_LUMINANCE, global.minLogLuminance );
         return {
             ResolveGrading( config, scene, darkness ),
             scene._manualExposureFactor.value_or( global.manualExposureFactor ),
+            std::min( Lerp( dayLimit, global.minLogLuminance, CLAMPED_01( darkness ) ), global.maxLogLuminance - LEAST_LOG_LUMINANCE_RANGE ),
             function,
             function != ToneMapFunction::NONE && scene._adaptive.value_or( global.adaptive )
         };
@@ -226,6 +229,7 @@ namespace Divide
 
         const XML::Node function = toneMap.child( "mappingFunction" );
         const XML::Node manual = toneMap.child( "manualExposureFactor" );
+        const XML::Node minLogLuminance = toneMap.child( "minLogLuminance" );
         const XML::Node adaptive = toneMap.child( "adaptive" );
         const std::string_view name = function.text();
         const size_t first = name.find_first_not_of( " \t\r\n" );
@@ -235,6 +239,7 @@ namespace Divide
             settings._function = ParseFunction( name.substr( first, last - first + 1u ) );
         }
         settings._manualExposureFactor = manual.tryValue<F32>();
+        settings._minLogLuminance = minLogLuminance ? ReadFinite( minLogLuminance ) : std::nullopt;
         settings._adaptive = adaptive.tryValue<bool>();
         if ( settings._manualExposureFactor && ( !std::isfinite( *settings._manualExposureFactor ) || *settings._manualExposureFactor <= 0.f ) )
         {
@@ -244,7 +249,7 @@ namespace Divide
         const bool isNightGradingValid = LoadSceneColourGrading( toneMap.child( "nightGrading" ), settings._nightGrading );
         const bool isGradingValid = isDayGradingValid && isNightGradingValid;
         if ( ( function && !settings._function ) || ( manual && !settings._manualExposureFactor ) || ( adaptive && !settings._adaptive ) ||
-             !isGradingValid )
+             ( minLogLuminance && !settings._minLogLuminance ) || !isGradingValid )
         {
             Console::warnfn( LOCALE_STR( "WARN_POSTFX_INVALID_SCENE_POSTFX_TONEMAP_FIELDS_WILL" ) );
         }
@@ -275,6 +280,10 @@ namespace Divide
         if ( settings._manualExposureFactor )
         {
             toneMap.ensureChild( "manualExposureFactor" ).setValue( *settings._manualExposureFactor );
+        }
+        if ( settings._minLogLuminance )
+        {
+            toneMap.ensureChild( "minLogLuminance" ).setValue( *settings._minLogLuminance );
         }
         if ( settings._adaptive.has_value() )
         {

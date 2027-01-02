@@ -151,13 +151,16 @@ struct TerrainCollisionRawUpdate
 /// two running workers; the output is identical to the serial path. The calling thread must not hold locks that task work needs.
 [[nodiscard]] vector<uint3> GenerateTerrainTriangles( U16 width, U16 height, TaskPool* pool );
 
-/// The mean of tightly packed RGBA8 texels, per channel and as stored: the splat shader reads the albedo maps without
-/// decoding sRGB, with roughness in alpha.
+/// The mean of tightly packed RGBA8 texels in linear light. The colours are stored as sRGB, the roughness in alpha is linear.
 [[nodiscard]] FColour4 TerrainLayerAverage( std::span<const U8> rgba8 ) noexcept;
+
+/// What an albedo map of this average is multiplied with to average wanted instead, up to Config::Terrain::MAX_GROUND_COLOUR_SCALE
+[[nodiscard]] FColour3 GroundColourScale( const FColour3& average, const FColour3& wanted ) noexcept;
 
 /// One texel of a terrain's ground colour map: the average of every splat layer, weighted by its blend map channel the way
 /// terrainSplatting.frag weights the layers. blendWeights holds one colour per blend map; layerAverages holds the layers in
 /// blend map channel order, four per blend map. Layers without an average count as black and no weight at all gives black.
+/// The averages are linear, the texel is sRGB with linear roughness in alpha.
 [[nodiscard]] UColour4 TerrainGroundColourTexel( std::span<const FColour4> blendWeights, std::span<const FColour4> layerAverages ) noexcept;
 
 /// For textures that hold one value per texel across a terrain
@@ -308,12 +311,16 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
      void createVegetation( PlatformContext& context, TerrainMapImages& maps );
      /// Works out where the ground decals of the terrain's descriptor lie. Call once every chunk is placed.
      void layGroundDecals( PlatformContext& context, TerrainMapImages& maps );
-     /// Bakes the ground colour map from the blend maps and the average of each layer's albedo. Logs and leaves the map
+     /// Scales every slice of the albedo array to the colour its material has in the descriptor. Returns the averages the slices
+     /// then have, or none when an albedo map cannot be read.
+     [[nodiscard]] vector<FColour4> scaleGroundColours( U8 textureQuality );
+     /// Bakes the ground colour map from the blend maps and the average of each albedo slice. Logs and leaves the map
      /// invalid on failure.
      void bakeGroundColourMap( PlatformContext& context,
                                TerrainMapImages& maps,
                                std::span<const string> blendMaps,
-                               std::span<const string> channelMaterials );
+                               std::span<const string> channelMaterials,
+                               std::span<const FColour4> sliceAverages );
      void bakeLayerMap( PlatformContext& context, TerrainMapImages& maps, std::span<const string> blendMaps );
      void addVegetationNodes( SceneGraphNode* sgn );
 
@@ -367,6 +374,7 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
     /// Vegetation settings from the node XML, applied when the vegetation is created. See VegetationSavedSettings().
     XML::Document _savedVegetationSettings;
     vector<string> _layerNames;
+    vector<FColour4> _sliceColourScale; ///< What the shader multiplies each slice of the albedo array with
     TerrainLayerMap _layerMap;
 };
 

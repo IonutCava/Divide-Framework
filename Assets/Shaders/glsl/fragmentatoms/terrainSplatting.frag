@@ -17,6 +17,8 @@ uniform float dvd_underwaterTileScale;
 // How much of the ground variation's dry and lush colour, and of its brightness, each layer takes
 uniform vec4 dvd_groundLayerDryness[MAX_TEXTURE_LAYERS];
 uniform vec4 dvd_groundLayerBrightness[MAX_TEXTURE_LAYERS];
+// Takes each albedo slice to its material's own average colour. The alpha is one and leaves the roughness alone.
+uniform vec4 dvd_groundSliceScale[TERRAIN_SLICE_COUNT];
 
 // The painted layers' shares of the ground variation, set where the layers are blended (see groundVariationTint)
 vec2 _groundVariationShare = vec2(0.f);
@@ -200,10 +202,12 @@ void buildBlendedSurface( vec2 uv, out vec4 albedoOut, out vec3 normalOut )
 #endif //HAS_GROUND_COVER
         for ( int j = 0; j < 4 && i * 4 + j < TERRAIN_LAYERS; ++j )
         {
-            const int   layer  = i * 4 + j;
-            const float weight = weights[j];
-            const vec2  factor = CURRENT_TILE_FACTORS[layer];
-            const vec3  coords = vec3( uv * factor, TerrainSlice( layer ) );
+            const int   layer        = i * 4 + j;
+            const float weight       = weights[j];
+            const vec2  factor       = CURRENT_TILE_FACTORS[layer];
+            const uint  slice        = TerrainSlice( layer );
+            const vec3  coords       = vec3( uv * factor, slice );
+            const vec4  albedoWeight = dvd_groundSliceScale[slice] * weight;
             totalWeight += weight;
 
 #if defined( MAIN_DISPLAY_PASS )
@@ -213,7 +217,7 @@ void buildBlendedSurface( vec2 uv, out vec4 albedoOut, out vec3 normalOut )
                 {
                     const vec2 dx = uvDx * factor;
                     const vec2 dy = uvDy * factor;
-                    albedoOut += sampleNearTerrain( texDiffuse0, coords, false, dx, dy ) * weight;
+                    albedoOut += sampleNearTerrain( texDiffuse0, coords, false, dx, dy ) * albedoWeight;
 #if defined( PRE_PASS ) || defined( SHADE_RELIEF_NORMALS )
                     normalOut += sampleNearTerrain( texNormalMap, coords, true, dx, dy ).rgb * weight;
 #endif
@@ -221,7 +225,7 @@ void buildBlendedSurface( vec2 uv, out vec4 albedoOut, out vec3 normalOut )
                 continue;
             }
 #endif
-            albedoOut += SampleTextureNoTile( texDiffuse0, coords ) * weight;
+            albedoOut += SampleTextureNoTile( texDiffuse0, coords ) * albedoWeight;
 #if defined( PRE_PASS ) || defined( SHADE_RELIEF_NORMALS ) || !defined( MAIN_DISPLAY_PASS )
             normalOut += SampleNormalTextureNoTile( texNormalMap, coords ).rgb * weight;
 #endif

@@ -457,6 +457,13 @@ namespace Divide
             return points;
         }
 
+        /// Takes a tree's own crown out of closure, the share of neighbourhood square metres that lie under crowns
+        [[nodiscard]] F32 NeighbourShade( const F32 closure, const F32 crownRadius, const F32 neighbourhood ) noexcept
+        {
+            const F32 own = std::min( M_PI_f * crownRadius * crownRadius / neighbourhood, 1.f );
+            return CLAMPED_01( ( closure - own ) / std::max( 1.f - own, EPSILON_F32 ) );
+        }
+
         [[nodiscard]] ShaderBuffer_uptr CreateInstanceBuffer( GFXDevice& gfx, const std::string_view name, const U32 instanceCount )
         {
             ShaderBufferDescriptor descriptor = {};
@@ -2599,6 +2606,7 @@ namespace Divide
     void Vegetation::shadeGround()
     {
         constexpr U16 FIELD_SIZE = Config::Terrain::ENVIRONMENT_FIELD_SIZE;
+        constexpr U16 NEIGHBOUR_TEXELS = 3u;
 
         // Sky light also comes in from the side, so the shade fades out past the crowns
         ScalarField shade = measureCanopy();
@@ -2634,20 +2642,28 @@ namespace Divide
             }
         }
 
+        ScalarField closure = shade;
+        BlurField( closure, NEIGHBOUR_TEXELS );
+        BlurField( closure, NEIGHBOUR_TEXELS );
+
         // Species are whole numbers, so the shade fits in the fraction
         constexpr F32 LARGEST_FRACTION = 0.99f;
         const BoundingBox& bounds = _descriptor.parentTerrain->getBounds();
         const float2 origin{ bounds._min.x, bounds._min.z };
         const float2 size{ bounds._max.x - bounds._min.x, bounds._max.z - bounds._min.z };
+        const VegetationPlacementRules& rules = _descriptor.placementRules;
+        constexpr F32 NEIGHBOUR_WIDTH = ( 2.f * NEIGHBOUR_TEXELS + 1.f ) / FIELD_SIZE;
+        const F32 neighbourhood = NEIGHBOUR_WIDTH * size.x * NEIGHBOUR_WIDTH * size.y;
         LockGuard<SharedMutex> w_lock( _instanceLock );
         for ( const auto& [chunkID, instance] : _instances )
         {
             for ( VegetationData& plant : instance->_treeCandidates )
             {
-                if ( _descriptor.placementRules.layer( to_U32( plant._data.x ) ) == TreeLayer::UNDERGROWTH )
-                {
-                    plant._data.x += LARGEST_FRACTION * shade.sample( ( plant._positionAndScale.xz() - origin ) / size );
-                }
+                const U32 mesh = to_U32( plant._data.x );
+                const float2 uv = ( plant._positionAndScale.xz() - origin ) / size;
+                const bool isUndergrowth = rules.layer( mesh ) == TreeLayer::UNDERGROWTH;
+                const F32 crownRadius = rules.crownRadius( mesh ) * plant._positionAndScale.w / std::max( _descriptor.treeScales[mesh], EPSILON_F32 );
+                plant._data.x += LARGEST_FRACTION * ( isUndergrowth ? shade.sample( uv ) : NeighbourShade( closure.sample( uv ), crownRadius, neighbourhood ) );
             }
         }
     }

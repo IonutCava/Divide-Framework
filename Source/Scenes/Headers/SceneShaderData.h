@@ -72,7 +72,7 @@ class SceneShaderData
         float4 _cloudShadow = VECTOR4_ZERO;
         // Material preview: rgb - light of the sun, w - 1: lit by the scene, 0: by the studio
         float4 _previewLight = VECTOR4_ZERO;
-        // x - intensity of the light of the sun, or of the moon at night, y - parallax quality in bits 0-1, self-shadow enable in bit 2, z - dusk (see Sun::Dusk), w - unused
+        // x - intensity of the light of the sun, or of the moon at night, y - parallax quality in bits 0-1, self-shadow enable in bit 2, z - dusk (see Sun::Dusk), w - darkness (see Sun::Darkness)
         float4 _sunDetails = VECTOR4_ZERO;
         FColour4 _groundAlbedo = VECTOR4_ZERO; // Of the sky light's ground, w - unused
         float4 _hazeGlow = VECTOR4_ZERO; // x - distance at which it starts (m), y - its anisotropy, z,w - unused
@@ -138,11 +138,12 @@ class SceneShaderData
         }
     }
 
-    void dusk( const F32 dusk ) noexcept
+    void nightfall( const F32 dusk, const F32 darkness ) noexcept
     {
-        if ( !COMPARE( _sceneBufferData._sunDetails.z, dusk ) )
+        if ( !COMPARE( _sceneBufferData._sunDetails.z, dusk ) || !COMPARE( _sceneBufferData._sunDetails.w, darkness ) )
         {
             _sceneBufferData._sunDetails.z = dusk;
+            _sceneBufferData._sunDetails.w = darkness;
             _sceneDataDirty = true;
         }
     }

@@ -10,6 +10,7 @@
 #include "vegetationWind.cmn"
 #include "windGust.cmn"
 #include "vegetationCanopy.cmn"
+#include "skyOpenness.cmn"
 #include "valueNoise.cmn"
 
 VegetationData TreeData(in uint instanceID) {
@@ -92,8 +93,9 @@ vec3 treeWindOffset(in vec3 vertex, in vec3 rootW, in float treeHeight) {
 // vertex is upright and relative to the root, in the mesh units of the recorded cull radius and height.
 float treeCanopyVisibility(in vec3 vertex, in float cullRadius, in float treeHeight)
 {
-    const float axisRatio = length(vertex.xz) / TREE_CANOPY_RADIUS(cullRadius, treeHeight);
-    const float heightRatio = vertex.y / treeHeight;
+    const float radius = TREE_CANOPY_RADIUS(cullRadius, treeHeight);
+    const float axisRatio = length(vertex.xz) / radius;
+    const float heightRatio = TREE_CANOPY_HEIGHT_RATIO(vertex.y, radius, treeHeight);
     const float coreDistance = TREE_CANOPY_CORE_DISTANCE(axisRatio, TREE_CANOPY_RISE(heightRatio));
 #if defined(TREE_CANOPY_LEAVES)
     return TREE_CANOPY_VISIBILITY(coreDistance);
@@ -136,8 +138,9 @@ vec3 instanceTint(in vec3 vertex, in vec3 rootW, in float treeHeight, in bool is
 // vertex is upright and relative to the root, in the mesh units of the recorded cull radius and height.
 float treeLeafTransmission(in vec3 vertex, in float cullRadius, in float treeHeight)
 {
-    const float axisRatio = length(vertex.xz) / TREE_CANOPY_RADIUS(cullRadius, treeHeight);
-    return TREE_LEAF_TRANSMISSION(TREE_CANOPY_CORE_DISTANCE(axisRatio, TREE_CANOPY_RISE(vertex.y / treeHeight)));
+    const float radius = TREE_CANOPY_RADIUS(cullRadius, treeHeight);
+    const float heightRatio = TREE_CANOPY_HEIGHT_RATIO(vertex.y, radius, treeHeight);
+    return TREE_LEAF_TRANSMISSION(TREE_CANOPY_CORE_DISTANCE(length(vertex.xz) / radius, TREE_CANOPY_RISE(heightRatio)));
 }
 #endif //ENABLE_VERTEX_TRANSMISSION
 
@@ -145,8 +148,9 @@ float treeLeafTransmission(in vec3 vertex, in float cullRadius, in float treeHei
 // Turns the leaf's normal towards the canopy's direction. vertex is upright and relative to the root, in mesh units.
 void bendNormalToCanopy(in vec3 vertex, in float cullRadius, in float treeHeight)
 {
-    const vec2 axisOffset = vertex.xz / TREE_CANOPY_RADIUS(cullRadius, treeHeight);
-    const float heightRatio = vertex.y / treeHeight;
+    const float radius = TREE_CANOPY_RADIUS(cullRadius, treeHeight);
+    const vec2 axisOffset = vertex.xz / radius;
+    const float heightRatio = TREE_CANOPY_HEIGHT_RATIO(vertex.y, radius, treeHeight);
     const vec2 outward = TREE_CANOPY_DIRECTION_OUT(axisOffset);
     const vec3 direction = vec3(outward.x, TREE_CANOPY_DIRECTION_UP(heightRatio), outward.y);
     const float ownShare = TREE_CANOPY_NORMAL_OWN_SHARE(TREE_CANOPY_CORE_DISTANCE(length(axisOffset), TREE_CANOPY_RISE(heightRatio)));
@@ -210,13 +214,21 @@ void main(void){
     const vec3 canopyVertex = dvd_Vertex.xyz;
 #endif //TREE_CANOPY_LEAVES && !SHADOW_PASS
 #if defined(ENABLE_VERTEX_OCCLUSION)
+    const float crownCover = fract(data.data.x);
+    const float crownShade = CROWN_SHADE_NOW(crownCover);
     // Taken where the leaf grows: before the scale that hides a culled instance and before the wind carries it off.
     if (isSolid) {
         VAR._vertexOcclusion = GROUND_CONTACT_OPENNESS(heightAboveGround(data, scale));
     } else {
         VAR._vertexOcclusion = treeCanopyVisibility(dvd_Vertex.xyz, data.data.y, data.data.w);
     }
-    VAR._vertexOcclusion = DUSK_OPENNESS(VAR._vertexOcclusion, dvd_dusk) * CANOPY_SHADE_OPENNESS(fract(data.data.x));
+    VAR._vertexOcclusion = DUSK_OPENNESS(VAR._vertexOcclusion, SKY_FILL(crownCover)) *
+                           CANOPY_SHADE_OPENNESS(crownShade * CANOPY_SHADE_AT_HEIGHT(heightAboveGround(data, scale)));
+#if defined(TREE_CANOPY_LEAVES)
+    VAR._vertexSkyShare = mix(1.f, CANOPY_LEAF_SKY_SHARE, crownShade);
+#else //TREE_CANOPY_LEAVES
+    VAR._vertexSkyShare = mix(1.f, CANOPY_WOOD_SKY_SHARE, crownShade);
+#endif //TREE_CANOPY_LEAVES
 #endif //ENABLE_VERTEX_OCCLUSION
 #if defined(ENABLE_VERTEX_TINT)
     VAR._vertexTint = instanceTint(dvd_Vertex.xyz, data.positionAndScale.xyz, data.data.w, isSolid);
