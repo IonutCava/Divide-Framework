@@ -96,7 +96,7 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
     }
 
     const uint sliceStart = DecalSliceStart(cluster);
-    const float nowMS = float(dvd_GameTimeMS);
+    const uint nowMS = dvd_GameClockMS;
     const float cameraDistance = distance(positionW, dvd_CameraPosition);
     vec3 normalW = normalize( mat3( dvd_InverseViewMatrix ) * normalWV );
 #if defined( PRE_PASS ) || defined( USE_SCENE_NORMALS )
@@ -112,10 +112,13 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
 #endif
     bool normalChanged = false;
 
+#if defined( DECAL_RELIEF_SHADOW )
+    const bool reliefShadow = dvd_ParallaxQuality > 0 && dvd_ParallaxSelfShadow && dvd_ReceivesShadows( materialData );
+#endif
 #if defined( USE_SCENE_NORMALS )
     // Decals that only write normals still cast relief shadows, or cover those of older decals
 #if defined( DECAL_RELIEF_SHADOW )
-    const bool keepNormalOnly = dvd_ParallaxQuality > 0 && dvd_ParallaxSelfShadow && dvd_ReceivesShadows( materialData );
+    const bool keepNormalOnly = reliefShadow;
 #else
     const bool keepNormalOnly = false;
 #endif
@@ -208,7 +211,7 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
         }
 
 #if defined( DECAL_RELIEF_SHADOW )
-        if ( ( normalLayer != DECAL_NO_LAYER || ( definition._layers & DECAL_PROJECTED_NORMAL ) != 0u ) && dvd_ParallaxSelfShadow && dvd_ReceivesShadows( materialData ) )
+        if ( reliefShadow && ( normalLayer != DECAL_NO_LAYER || ( definition._layers & DECAL_PROJECTED_NORMAL ) != 0u ) )
         {
             vec2 visibility = vec2( 1.f );
             if ( hit._t > 0.f && ( definition._layers & DECAL_SELF_SHADOW ) != 0u )

@@ -5,6 +5,7 @@
 #define DVD_ANIMATION_SKIN_BOUNDS_H_
 
 #include "JointBounds.h"
+#include "PoseEvaluation.h"
 #include "Core/Math/Headers/Ray.h"
 
 namespace Divide
@@ -35,6 +36,10 @@ namespace Divide::Animation
         vector<Entry> _entries;
         /// Vertices without an influence, where the skinning shader leaves them. Empty when every vertex has one.
         BoundingBox _unskinned{};
+        /// Around the whole of each clip, by clip index. Empty until they are measured.
+        vector<BoundingBox> _clipBounds;
+        /// Around every pose that any mix of the clips can produce
+        BoundingBox _blendBounds{};
         /// Mesh-space distance added on every side, for skinning that can move a vertex outside the posed boxes
         F32 _padding{ 0.f };
     };
@@ -43,7 +48,7 @@ namespace Divide::Animation
     class SkinBoundsBuilder
     {
     public:
-        SkinBoundsBuilder( std::span<const mat4<F32>> inverseBind, bool useDualQuaternions );
+        explicit SkinBoundsBuilder( std::span<const mat4<F32>> inverseBind );
 
         void add( const float3& position, const vec4<U8>& boneIndices, const vec4<U8>& packedWeights ) noexcept;
         /// hitTags holds one tag per palette entry, or nothing to leave every hit volume untagged
@@ -55,11 +60,16 @@ namespace Divide::Animation
         vector<mat4<F32>> _bind;
         JointBoundsBuilder _joints;
         BoundingBox _unskinned{};
-        bool _useDualQuaternions{ false };
     };
 
     /// Mesh-space bounds of the pose in a skin palette, padding included
     [[nodiscard]] BoundingBox PoseSkinBounds( const SkinBounds& bounds, std::span<const mat4<F32>> palette ) noexcept;
+
+    /// Mesh-space bounds from the reach of each joint throughout a clip, including between samples.
+    [[nodiscard]] BoundingBox ClipSkinBounds( const SkinBounds& bounds, const Skeleton& skeleton, const AnimationClip& clip );
+    /// Mesh-space bounds of every pose that crossfades and layers can make from these clips and the bind pose. A blended joint can
+    /// turn any way, so everything below the first joint that turns gets a box as wide as its reach.
+    [[nodiscard]] BoundingBox BlendSkinBounds( const SkinBounds& bounds, const Skeleton& skeleton, std::span<const AnimationClip> clips );
 
     struct HitVolumeHit
     {
