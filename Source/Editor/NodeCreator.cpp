@@ -448,7 +448,7 @@ namespace Divide
         {
             XML::SceneNode _captured; ///< Only while the node is out of the scene
             Str<64>        _name;
-            vector<I64>    _addedGUIDs; ///< The node and those below it when it was added
+            vector<I64>    _addedGUIDs; ///< The node and those below it when it was added, for Undo to compare
             I64            _nodeGUID   = -1;
             I64            _parentGUID = -1;
             bool           _inScene    = true;
@@ -457,7 +457,6 @@ namespace Divide
         vector<Entry> _entries;
         vector<I64>   _lostGUIDs; ///< What Undo can't bring back, as the user knows
         bool          _inHistory = false;
-        bool          _added     = false; ///< Undo takes the nodes out, and not Redo
     };
 
     NodeCreator::NodeCreator( Editor& parent ) noexcept
@@ -788,7 +787,18 @@ namespace Divide
         if ( ret._blockedReason == nullptr && !ret._nodeGUIDs.empty() )
         {
             const SceneGraph& sceneGraph = *Attorney::EditorNodeCreator::activeScene( _parent )->sceneGraph();
-            ret._blockedReason = CopyLimitReason( sceneGraph, ret._nodeGUIDs, addContext( *sceneGraph.getRoot() ) );
+            // A copy of a node above it would leave it out
+            const bool leavesNodeOut = std::ranges::any_of( nodeGUIDs, [&sceneGraph]( const I64 guid )
+            {
+                const SceneGraphNode* node = sceneGraph.findNodeByGUID( guid );
+                while ( node != nullptr && IsOwnPart( *node ) )
+                {
+                    node = node->parent();
+                }
+                return node != nullptr && !node->savedWithScene();
+            } );
+            ret._blockedReason = leavesNodeOut ? LOCALE_TEXT( "EDITOR_SE_TIP_DUPLICATE_UNSAVED" )
+                                               : CopyLimitReason( sceneGraph, ret._nodeGUIDs, addContext( *sceneGraph.getRoot() ) );
         }
         return ret;
     }
@@ -1120,7 +1130,6 @@ namespace Divide
     void NodeCreator::registerUndo( const Scene& scene, const std::shared_ptr<NodeGroup>& group, string name, const bool added )
     {
         group->_inHistory = true;
-        group->_added     = added;
 
         UndoEntry<bool> undo = {};
         undo._name = MOV( name );
@@ -1194,7 +1203,7 @@ namespace Divide
             {
                 return Util::StringFormat( LOCALE_TEXT( "EDITOR_REMOVE_NODE_NOT_SAVED" ), lostNodes.front()->name() );
             }
-            if ( !group._added )
+            if ( entry._addedGUIDs.empty() )
             {
                 continue;
             }
@@ -1204,6 +1213,8 @@ namespace Divide
             {
                 addedGUID = currentGUID( addedGUID );
             }
+            // Redo couldn't bring these back, for example a model without its file
+            dvd_erase_if( addedGUIDs, [&sceneGraph]( const I64 addedGUID ) { return sceneGraph.findAuthoredNode( addedGUID ) == nullptr; } );
             vector<I64> guids;
             CollectGUIDs( *node, guids );
             if ( !std::ranges::is_permutation( guids, addedGUIDs ) )

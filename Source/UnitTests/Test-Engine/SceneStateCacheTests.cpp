@@ -47,6 +47,7 @@
 #include "UnitTests/Test-Engine/LightPoolTestAccess.h"
 #include "UnitTests/Test-Engine/SceneGraphTestAccess.h"
 #include "UnitTests/Test-Engine/TransformTestHelpers.h"
+#include "UnitTests/Test-Platform/TemporaryDirectory.h"
 #include "Utility/Headers/XMLNode.h"
 
 namespace Divide
@@ -125,6 +126,16 @@ namespace Divide
             [[nodiscard]] static size_t UndoStackSize( const Editor& editor )
             {
                 return editor._undoManager->UndoStackSize();
+            }
+
+            [[nodiscard]] static bool Undo( Editor& editorInOut )
+            {
+                return editorInOut._undoManager->Undo();
+            }
+
+            [[nodiscard]] static bool Redo( Editor& editorInOut )
+            {
+                return editorInOut._undoManager->Redo();
             }
         };
     }
@@ -1993,6 +2004,118 @@ namespace Divide
             const SceneGraphNode* copy = scene.sceneGraph()->findNode( "Box 2" );
             REQUIRE( copy != nullptr );
             CHECK( copy->parent() == box.parent() );
+        } );
+    }
+
+    TEST_CASE( "A copy leaves no selected node out", "[scene_graph][editor]" )
+    {
+        if constexpr ( !Config::Build::ENABLE_EDITOR )
+        {
+            SKIP( "Requires an editor build" );
+        }
+        WithEditedScene( []( const NodeCreator& nodeCreator, const Editor&, EditedScene& scene )
+        {
+            SceneGraphNode& box   = scene.addNode( "Box", true );
+            SceneGraphNode& below = scene.addNode( "Below", GENERATE( true, false ) );
+            below.setParent( &box );
+
+            const bool allowed = below.serialize();
+            CHECK( ( nodeCreator.checkDuplication( std::array{ box.getGUID(), below.getGUID() } )._blockedReason == nullptr ) == allowed );
+            CHECK( ( nodeCreator.checkDuplication( std::array{ below.getGUID(), box.getGUID() } )._blockedReason == nullptr ) == allowed );
+            CHECK( nodeCreator.checkDuplication( std::array{ box.getGUID() } )._blockedReason == nullptr );
+        } );
+    }
+
+    TEST_CASE( "Undo takes back a copy that Redo restored only in part", "[scene_graph][editor][undo]" )
+    {
+        if constexpr ( !Config::Build::ENABLE_EDITOR )
+        {
+            SKIP( "Requires an editor build" );
+        }
+        WithEditedScene( []( NodeCreator& nodeCreator, Editor& editor, EditedScene& scene )
+        {
+            static constexpr const char* MODEL_FILE = "triangle.obj";
+
+            PlatformContext& context = editor.context();
+            context.config().debug.cache.geometry = false;
+            REQUIRE( Attorney::GFXDeviceTestAccess::CreateNoneAPI( context.gfx() ) == ErrorCode::NO_ERR );
+            Attorney::GFXDeviceTestAccess::InitializeShaderQueue( context.gfx() );
+            SCOPE_EXIT
+            {
+                Attorney::GFXDeviceTestAccess::DestroyNoneAPIIfUninitialized( context.gfx() );
+            };
+            const TemporaryDirectory models{ "divide-copied-model" };
+            const ResourcePath previousModels = Paths::g_modelsLocation;
+            Paths::g_modelsLocation = models._path;
+            SCOPE_EXIT
+            {
+                Paths::g_modelsLocation = previousModels;
+            };
+            const auto writeModel = [&models]()
+            {
+                WriteBinary( models._path, MODEL_FILE, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n" );
+            };
+
+            SceneGraph& sceneGraph = *scene.sceneGraph();
+            TaskPool&   loader     = context.taskPool( TaskPoolType::ASSET_LOADER );
+            const auto finishRequests = [&nodeCreator, &sceneGraph, &loader]()
+            {
+                while ( nodeCreator.busy() )
+                {
+                    nodeCreator.processRequests();
+                    loader.waitForAllTasks( true );
+                }
+                REQUIRE( Attorney::SceneGraphTestAccess::FrameEnded( sceneGraph ) );
+                ResourceCache::OnFrameStart();
+            };
+            const auto countModels = [&sceneGraph]()
+            {
+                return sceneGraph.getNodesByType( SceneNodeType::TYPE_MESH ).size();
+            };
+            const auto hasCopy = [&sceneGraph]()
+            {
+                return sceneGraph.findNode( "Group 2" ) != nullptr;
+            };
+
+            writeModel();
+            const SceneGraphNode& group = scene.addNode( "Group", true );
+            nodeCreator.addModel( MODEL_FILE, group.getGUID() );
+            finishRequests();
+            REQUIRE( countModels() == 1u );
+            nodeCreator.duplicate( nodeCreator.checkDuplication( std::array{ group.getGUID() } ) );
+            finishRequests();
+            REQUIRE( hasCopy() );
+            REQUIRE( countModels() == 2u );
+
+            REQUIRE( EditorTestAccess::Undo( editor ) );
+            finishRequests();
+            REQUIRE( EditorTestAccess::Undo( editor ) );
+            finishRequests();
+            REQUIRE_FALSE( hasCopy() );
+            REQUIRE( countModels() == 0u );
+
+            REQUIRE( deleteFile( models._path, MODEL_FILE ) == FileError::NONE );
+            REQUIRE( EditorTestAccess::Redo( editor ) );
+            finishRequests();
+            REQUIRE( EditorTestAccess::Redo( editor ) );
+            finishRequests();
+            CHECK( hasCopy() );
+            CHECK( countModels() == 0u );
+
+            REQUIRE( EditorTestAccess::Undo( editor ) );
+            finishRequests();
+            CHECK_FALSE( hasCopy() );
+
+            writeModel();
+            REQUIRE( EditorTestAccess::Redo( editor ) );
+            finishRequests();
+            CHECK( hasCopy() );
+            CHECK( countModels() == 1u );
+
+            REQUIRE( EditorTestAccess::Undo( editor ) );
+            finishRequests();
+            CHECK_FALSE( hasCopy() );
+            CHECK( countModels() == 0u );
         } );
     }
 
