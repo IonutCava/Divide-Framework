@@ -332,6 +332,27 @@ TEST_CASE( "Decal and cluster overlap separates on either box's axes", "[decals]
     }
 }
 
+TEST_CASE( "Decal subtile masks retain boundary hits and the highest list bit", "[decals][math]" )
+{
+    constexpr U32 LAST = 1u << 31u;
+    // The oldest entry spans the grid. The newest touches the boundary between columns 2 and 3.
+    for ( U32 x = 0u; x < Config::Decals::SUBTILES_PER_AXIS; ++x )
+    {
+        for ( U32 y = 0u; y < Config::Decals::SUBTILES_PER_AXIS; ++y )
+        {
+            CAPTURE( x, y );
+            const U32 columns = decalCandidateBit( -1.f, 9.f, to_F32( x ), LAST ) |
+                                decalCandidateBit( 2.5f, 3.f, to_F32( x ), 1u );
+            const U32 rows    = decalCandidateBit( -1.f, 9.f, to_F32( y ), LAST ) |
+                                decalCandidateBit( 4.1f, 4.9f, to_F32( y ), 1u );
+            const U32 mask    = columns & rows;
+            CHECK( mask == ( ( x == 2u || x == 3u ) && y == 4u ? LAST | 1u : LAST ) );
+        }
+    }
+    CHECK( decalCandidateBit( -3.f, -0.1f, 0.f, 1u ) == 0u );
+    CHECK( decalCandidateBit( 8.1f, 9.f, 7.f, LAST ) == 0u );
+}
+
 TEST_CASE( "Decal projection follows the visible face across framebuffer conventions", "[decals][math]" )
 {
     const float3 dx( 2.f, 0.f, 0.f );

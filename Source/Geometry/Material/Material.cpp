@@ -16,6 +16,7 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "Graphs/Headers/SceneGraphNode.h"
+#include "Rendering/PostFX/Headers/PostFX.h"
 #include "Rendering/RenderPass/Headers/NodeBufferedData.h"
 
 namespace Divide
@@ -1423,6 +1424,7 @@ namespace Divide
         const bool isPrePass = renderStagePass._passType == RenderPassType::PRE_PASS;
         const bool isShadowPass = renderStagePass._stage == RenderStage::SHADOW;
         const bool isWorldAOPass = ShadowMap::IsWorldAOPass( renderStagePass );
+        const Configuration& config = _context->context().config();
 
         DIVIDE_ASSERT( properties().shadingMode() != ShadingMode::COUNT, "Material computeShader error: Invalid shading mode specified!" );
         std::array<ModuleDefines, to_base( ShaderType::COUNT )> moduleDefines = {};
@@ -1453,7 +1455,16 @@ namespace Divide
         if ( renderStagePass._stage == RenderStage::DISPLAY )
         {
             shaderDescriptor._globalDefines.emplace_back( "MAIN_DISPLAY_PASS", true );
-            if ( _context->context().config().rendering.MSAASamples > 0u )
+            // PostFX::persistFilterState and the editor's parallax menu recompute the shaders when these change
+            if ( !PostFX::ReadsSceneNormals( config ) )
+            {
+                shaderDescriptor._globalDefines.emplace_back( "SCENE_NORMALS_FORWARD_ONLY", true );
+            }
+            if ( config.rendering.parallax.quality == 0u )
+            {
+                shaderDescriptor._globalDefines.emplace_back( "PARALLAX_OFF", true );
+            }
+            if ( config.rendering.MSAASamples > 0u )
             {
                 shaderDescriptor._globalDefines.emplace_back( "SCENE_NORMALS_MSAA", true );
             }
@@ -1604,7 +1615,6 @@ namespace Divide
             }
         }
 
-        const Configuration& config = _context->context().config();
         if ( !config.rendering.shadowMapping.enabled )
         {
             moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "DISABLE_SHADOW_MAPPING", true );
@@ -2692,11 +2702,30 @@ namespace Divide
         }
     }
 
+    bool Material::wetPuddles() const noexcept
+    {
+        return HasDefine( _extraShaderDefines[to_base( ShaderType::FRAGMENT )], "WET_PUDDLES" );
+    }
+
+    void Material::wetPuddles( const bool state )
+    {
+        const bool changed = setShaderDefine( ShaderType::FRAGMENT, "WET_PUDDLES", state );
+        DIVIDE_UNUSED( changed );
+    }
+
     void Material::saveToXML( const XML::Node& node ) const
     {
         node.ensureChild( "version" ).setValue( g_materialXMLVersion );
 
         properties().saveToXML( node );
+        if ( wetPuddles() )
+        {
+            node.ensureChild( "wetPuddles" ).setValue( true );
+        }
+        else if ( const XML::Node previous = node.child( "wetPuddles" ) )
+        {
+            node.removeChild( previous );
+        }
         saveRenderStatesToXML( node );
         saveTextureDataToXML( node );
         if ( unique() )
@@ -2734,6 +2763,10 @@ namespace Divide
         {
             properties().inheritDecalLayerMask();
         }
+        if ( !node.child( "wetPuddles" ) )
+        {
+            wetPuddles( false );
+        }
 
         for ( U8 i = 0u; i < to_U8( TextureSlot::COUNT ); ++i )
         {
@@ -2758,6 +2791,7 @@ namespace Divide
     {
 
         properties().loadFromXML( node );
+        wetPuddles( node.child( "wetPuddles" ).value<bool>( wetPuddles() ) );
         loadRenderStatesFromXML( node );
         loadTextureDataFromXML( node );
         unique( node.child( "unique" ).value<bool>( false ) );

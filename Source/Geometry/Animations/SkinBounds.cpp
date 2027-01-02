@@ -105,6 +105,36 @@ namespace Divide::Animation
             }
             return ret;
         }
+
+        /// Upper limits for a point while a blend weight goes from 0 to 1. The rates are per unit of weight.
+        struct PointMotion
+        {
+            F32 _distance{ 0.f }; ///< From the origin
+            F32 _speed{ 0.f };
+            F32 _acceleration{ 0.f };
+        };
+
+        /// From a joint's space to its parent's, while the joint blends between two transforms
+        [[nodiscard]] PointMotion ThroughJoint( const PointMotion& point, const JointTransform& from, const JointTransform& to ) noexcept
+        {
+            const F32 scale        = std::max( LargestComponent( from._scale ), LargestComponent( to._scale ) );
+            const F32 scaleSpeed   = LargestComponent( to._scale - from._scale );
+            const F32 distance     = scale * point._distance;
+            const F32 speed        = scale * point._speed + scaleSpeed * point._distance;
+            const F32 acceleration = scale * point._acceleration + 2.f * scaleSpeed * point._speed;
+
+            // A normalised lerp turns fastest halfway, at four times the tangent of a quarter of the whole angle
+            const float4 start  = from._rotation._elements;
+            const float4 end    = to._rotation._elements * (from._rotation.dot( to._rotation ) < 0.f ? -1.f : 1.f);
+            const F32 turnSpeed = 4.f * (end - start).length() / (end + start).length();
+
+            return
+            {
+                ._distance     = distance + std::max( from._translation.length(), to._translation.length() ),
+                ._speed        = speed + turnSpeed * distance + (to._translation - from._translation).length(),
+                ._acceleration = acceleration + 2.f * turnSpeed * speed + turnSpeed * turnSpeed * distance
+            };
+        }
     } // namespace
 
     bool SkinBounds::hasHitVolumes() const noexcept
@@ -178,6 +208,42 @@ namespace Divide::Animation
             BoundingBox posed;
             posed.transform( entry._box, entry._bind * palette[entry._paletteIndex] );
             ret.add( posed );
+        }
+
+        Inflate( ret, bounds._padding );
+        return ret;
+    }
+
+    BoundingBox TweenSkinBounds( const SkinBounds& bounds,
+                                 const Skeleton& skeleton,
+                                 const SkinnedPose& from,
+                                 const SkinnedPose& to ) noexcept
+    {
+        const std::span<const JointIndex> parents       = skeleton.parents();
+        const std::span<const JointIndex> paletteJoints = skeleton.paletteJoints();
+        const std::span<const mat4<F32>> inverseBind    = skeleton.inverseBind();
+        DIVIDE_ASSERT( from._local.size() == parents.size() && to._local.size() == parents.size() );
+
+        BoundingBox ret = bounds._unskinned;
+        for ( const SkinBounds::Entry& entry : bounds._entries )
+        {
+            const U32 palette = entry._paletteIndex;
+            DIVIDE_ASSERT( palette < from._palette.size() && palette < to._palette.size() );
+
+            BoundingBox inJoint, box, last;
+            inJoint.transform( entry._box, entry._bind * inverseBind[palette] );
+            box.transform( entry._box, entry._bind * from._palette[palette] );
+            last.transform( entry._box, entry._bind * to._palette[palette] );
+            box.add( last );
+
+            PointMotion motion{ ._distance = FarthestDistance( inJoint ) };
+            for ( JointIndex joint = paletteJoints[palette]; joint != INVALID_JOINT; joint = parents[joint] )
+            {
+                motion = ThroughJoint( motion, from._local[joint], to._local[joint] );
+            }
+            // A path strays from the straight line between its ends by at most an eighth of its largest acceleration
+            Inflate( box, motion._acceleration / 8.f );
+            ret.add( box );
         }
 
         Inflate( ret, bounds._padding );
