@@ -2,13 +2,13 @@
 
 # 0012. Skeletal animation pipeline
 
-Status: in progress. The flat skeleton, sampled clips, the CPU pose evaluator, per-joint bounds, posed culling bounds on the CPU, ray queries against tagged hit volumes and the greybox character are implemented in [`Source/Geometry/Animations`](../../Source/Geometry/Animations/), with tests in [`SkeletalAnimationTests.cpp`](../../Source/UnitTests/Test-Engine/SkeletalAnimationTests.cpp). The shared palette and layers, compute skinning, the GPU pose source, IK and ragdoll, and morph targets are planned.
+Status: in progress. The flat skeleton, sampled clips, the CPU pose evaluator, per-joint bounds, posed culling bounds on the CPU, ray queries against tagged hit volumes, the shared palette buffer and the greybox character are implemented in [`Source/Geometry/Animations`](../../Source/Geometry/Animations/), with tests in [`SkeletalAnimationTests.cpp`](../../Source/UnitTests/Test-Engine/SkeletalAnimationTests.cpp). Layers and crossfades, compute skinning, the GPU pose source, IK and ragdoll, and morph targets are planned.
 
 ## Context
 
-- `SceneAnimator::init` (`Source/Geometry/Animations/SceneAnimator.cpp`) bakes every clip at load into final skinning matrices, one palette per 1/20 s (`ANIMATION_TICKS_PER_SECOND` in `AnimationUtils.h`), and `AnimEvaluator::initBuffers` uploads one GPU buffer per clip.
-- The vertex shader skins with one baked frame (`vbInputData.vert`, `boneTransforms.vert`). Nothing interpolates between frames or blends clips. Velocity skins a second time with the previous baked frame.
-- `SceneGraphNode::prepareRender` binds the clip's buffer per draw, so characters playing different clips cannot share a batch.
+- `SceneAnimator::init` (`Source/Geometry/Animations/SceneAnimator.cpp`) bakes every clip at load into final skinning matrices, one palette per 1/20 s (`ANIMATION_TICKS_PER_SECOND` in `AnimationUtils.h`). Each clip used to have its own GPU buffer.
+- The vertex shader skins with one baked frame (`vbInputData.vert`, `boneTransforms.vert`). Nothing interpolates between frames or blends clips. Velocity skins a second time with the pose of the previous frame.
+- `SceneGraphNode::prepareRender` used to bind the clip's buffer per draw, so characters playing different clips could not share a batch.
 - Animation state lives in one `AnimationComponent` per skinned submesh. `SubMesh::onAnimationChange` and `SubMesh::onAnimationSync` keep siblings in step through events.
 - Each submesh used to hold one box per clip, shared by every character drawn with it, so characters on different clips could be culled by each other's bounds.
 - `IKComponent` and `RagdollComponent` exist with stub systems (`STUB_SYSTEM` in `Source/ECS/Systems/ECSManager.cpp`). IK and ragdoll are the next animation features, so the pose data must support them.
@@ -16,7 +16,7 @@ Status: in progress. The flat skeleton, sampled clips, the CPU pose evaluator, p
 
 ## Decision
 
-- **D1. One palette interface.** Skinning, drawing and motion vectors read only a skin palette: one transform per skinned joint, computed from the current pose. Nothing downstream reads clip data or knows how the pose was produced.
+- **D1. One palette interface.** Skinning, drawing and motion vectors read only a skin palette: one transform per skinned joint, computed from the current pose. Nothing downstream reads clip data or knows how the pose was produced. All palettes of a frame share one GPU buffer, [`SkinPaletteTable`](../../Source/Geometry/Animations/Headers/SkinPaletteTable.h), written once per frame. Each distinct baked pose is stored once, so submeshes and characters that show the same pose share it. A character's node data holds the offsets of its current and previous pose. Uploading poses costs some bus traffic every frame. In return, clips need no GPU buffers of their own, no draw needs its own binding, and a pose blended on the CPU is drawn exactly like a baked one.
 - **D2. Two pose sources.** A character's pose comes from one of two sources, chosen per character and switchable at runtime:
   - *Baked*: the pose is a function of clips, times and blend weights only. A GPU pass samples, blends and builds the palette.
   - *Live*: the CPU samples and blends the same clips each fixed step, runs the live stages (IK, then ragdoll), and uploads the palette.
@@ -34,8 +34,7 @@ Status: in progress. The flat skeleton, sampled clips, the CPU pose evaluator, p
 
 ## Consequences
 
-- The baked 20 Hz palettes, their per-clip GPU buffers and the per-submesh animation bounds are replaced. Playback interpolates between samples and can cross-fade clips.
-- The per-draw bone buffer binding goes away, so characters on different clips can batch.
+- The baked 20 Hz palettes and the per-submesh animation bounds are replaced. Playback interpolates between samples and can cross-fade clips.
 - Clip memory grows with joints times samples rather than palette entries times baked frames.
 - A pose that depends on anything other than clips, times and weights needs the live source, which costs CPU time per character per fixed step.
 - The vertex shader skinning path stays as the overflow path, so both paths need tests.
