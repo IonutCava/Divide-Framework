@@ -18,6 +18,7 @@ namespace Divide::RenderSmokeTest
             CameraTrack_ptr _track{};
             U64 _durationUS{ 0u };
             CameraPlaybackID _playback{ INVALID_CAMERA_PLAYBACK };
+            U32 _startPresents{ 0u };
             bool _started{ false };
             bool _ended{ false };
         };
@@ -608,22 +609,24 @@ namespace Divide::RenderSmokeTest
         return true;
     }
 
-    void UpdateCameraScript( const Camera* playerCamera )
+    bool UpdateCameraScript( const Camera* playerCamera )
     {
         if ( !CameraScriptRequested() || playerCamera == nullptr || !SceneReady() )
         {
-            return;
+            return false;
         }
 
         ScriptState& state = ScriptRuntime();
+        const U32 presentsBefore = PresentCount();
         if ( state._ended )
         {
-            return;
+            return presentsBefore == state._startPresents;
         }
 
         if ( !state._started )
         {
             state._started = true;
+            state._startPresents = presentsBefore;
             state._track = std::make_shared<CameraTrack>();
             BuildCameraTrack( state._script, CaptureCameraPose( *playerCamera ), *state._track );
             state._durationUS = to_U64( std::llround( to_D64( state._track->duration() ) * 1'000'000.0 ) );
@@ -639,7 +642,6 @@ namespace Divide::RenderSmokeTest
             ReportCameraScriptStart( state._script._keys.size(), state._durationUS );
         }
 
-        const U32 presentsBefore = PresentCount();
         const U64 timeUS = std::min( CameraScriptTimeUS( presentsBefore, CameraStepUS() ), state._durationUS );
         if ( timeUS < state._durationUS )
         {
@@ -652,5 +654,7 @@ namespace Divide::RenderSmokeTest
             state._ended = true;
             ReportCameraScriptEnd( presentsBefore + 1u );
         }
+
+        return presentsBefore == state._startPresents;
     }
 } // namespace Divide::RenderSmokeTest

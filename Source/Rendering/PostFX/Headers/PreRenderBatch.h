@@ -89,6 +89,8 @@ class PreRenderBatch {
 
     void onFilterToggle(FilterType filter, bool state);
     void onCameraCut(PlayerIndex idx);
+    /// The next frame takes its exposure as measured instead of adapting to it
+    void restartExposure(PlayerIndex idx) noexcept;
 
     [[nodiscard]] RenderTargetHandle getInput(bool hdr) const;
     [[nodiscard]] RenderTargetHandle getOutput(bool hdr) const;
