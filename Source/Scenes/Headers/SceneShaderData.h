@@ -75,8 +75,9 @@ class SceneShaderData
         // x - intensity of the light of the sun, or of the moon at night, y - parallax quality in bits 0-1, self-shadow enable in bit 2, z - dusk (see Sun::Dusk), w - unused
         float4 _sunDetails = VECTOR4_ZERO;
         FColour4 _groundAlbedo = VECTOR4_ZERO; // Of the sky light's ground, w - unused
+        float4 _hazeGlow = VECTOR4_ZERO; // x - distance at which it starts (m), y - its anisotropy, z,w - unused
         // Must match dvd_SceneData in sceneData.cmn
-        float4 _padding[10];
+        float4 _padding[9];
     };
     static_assert(sizeof(SceneShaderBufferData) % Config::Shaders::MAX_UNIFORM_BUFFER_OFFSET_ALIGNMENT == 0u,
                   "SceneShaderBufferData must be padded to the largest uniform buffer offset alignment");
@@ -143,6 +144,16 @@ class SceneShaderData
         {
             _sceneBufferData._sunDetails.z = dusk;
             _sceneDataDirty = true;
+        }
+    }
+
+    void hazeGlow( const F32 startDistance, const F32 anisotropy ) noexcept
+    {
+        const float4 glow{ startDistance, anisotropy, 0.f, 0.f };
+        if ( _sceneBufferData._hazeGlow != glow )
+        {
+            _sceneBufferData._hazeGlow = glow;
+            _sceneDataDirty            = true;
         }
     }
 

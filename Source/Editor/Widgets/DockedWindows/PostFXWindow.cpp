@@ -330,6 +330,21 @@ namespace
                 Util::PopNarrowLabelWidth();
             }
             {
+                F32 sunGlow = activeSceneState->renderState().fogSunGlow();
+                // Ctrl+click text entry accepts "nan" here too
+                if ( Util::SliderFloat( LOCALE_TEXT( "EDITOR_POSTFX_FOG_SUN_GLOW" ), //label
+                                        &sunGlow,                                    //value
+                                        0.f,                                         //min
+                                        2.f,                                         //max
+                                        "%.2f",                                      //format
+                                        ImGuiSliderFlags_AlwaysClamp )               //flags
+                     && std::isfinite( sunGlow ) )
+                {
+                    activeSceneState->renderState().fogSunGlow( sunGlow );
+                    sceneChanged = true;
+                }
+            }
+            {
                 SceneRenderState& renderState = activeSceneState->renderState();
                 bool hasNightColour = renderState.nightFogColour().has_value();
                 if ( ImGui::Checkbox( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_NIGHT_FOG_OWN_COLOUR" ), "Own colour at night" ).c_str(), &hasNightColour ) )

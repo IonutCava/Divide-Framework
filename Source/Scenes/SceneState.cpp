@@ -55,6 +55,17 @@ namespace Divide
         }
     }
 
+    F32 LoadSceneFogSunGlow( const XML::Node& sceneTree )
+    {
+        const F32 strength = sceneTree.child( "fog" ).child( "fogSunGlow" ).value( DEFAULT_FOG_SUN_GLOW );
+        return std::isfinite( strength ) ? std::max( strength, 0.f ) : DEFAULT_FOG_SUN_GLOW;
+    }
+
+    void SaveSceneFogSunGlow( const XML::Node& sceneTree, const F32 strength )
+    {
+        sceneTree.ensureChild( "fog" ).ensureChild( "fogSunGlow" ).setValue( strength );
+    }
+
     FColour3 FogColourInDarkness( const FColour3& day, const std::optional<FColour3>& night, const F32 darkness ) noexcept
     {
         return night.has_value() ? Lerp( day, *night, darkness ) : day;
