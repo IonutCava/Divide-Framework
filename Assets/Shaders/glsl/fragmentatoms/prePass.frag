@@ -14,6 +14,7 @@
 #define NO_OCCLUSION_TEX
 #define NO_METALNESS_TEX
 #include "materialData.frag"
+#include "rain.frag"
 #if defined( MAIN_DISPLAY_PASS ) && defined( DECAL_RECEIVER )
 #include "decals.frag"
 #endif
@@ -34,7 +35,8 @@ void writeGBuffer(in vec3 normalWV, in float roughness) {
 }
 
 #if defined( MAIN_DISPLAY_PASS )
-void writeGBuffer( NodeMaterialData data, vec3 normalWV, float roughness )
+// Blends the decals' normals over the surface and returns their roughness
+DecalChannel1 applyDecals( NodeMaterialData data, inout vec3 normalWV )
 {
 #if defined( HAS_DECALS )
     const DecalResult decals = evaluateDecals( data,
@@ -42,20 +44,38 @@ void writeGBuffer( NodeMaterialData data, vec3 normalWV, float roughness )
                                                normalWV,
                                                dFdx( VAR._vertexW.xyz ),
                                                dFdy( VAR._vertexW.xyz ) );
-    normalWV  = decals._normalWV;
-    roughness = Saturate( DecalApply1( decals._roughness, roughness ) );
+    normalWV = decals._normalWV;
+    return decals._roughness;
+#else
+    return DecalChannel1Identity();
 #endif
-    writeGBuffer( normalWV, roughness );
+}
+
+void writeGBuffer( NodeMaterialData data, vec3 normalWV, float roughness )
+{
+    const DecalChannel1 decalRoughness = applyDecals( data, normalWV );
+    writeGBuffer( normalWV, Saturate( DecalApply1( decalRoughness, roughness ) ) );
 }
 #endif
 
 void writeGBuffer(in NodeMaterialData data, in float normalDerivativesSq) {
 #if defined(MAIN_DISPLAY_PASS)
     float normalVariation = 0.f;
-    const vec3 normalWV = getNormalWV(data, vec3(VAR._texCoord, 0), normalVariation);
-    const float roughness = getRoughness(data, VAR._texCoord, normalVariation, normalDerivativesSq);
+    vec3 normalWV = getNormalWV(data, vec3(VAR._texCoord, 0), normalVariation);
+    const float unfiltered = getUnfilteredRoughness( data, VAR._texCoord, normalVariation );
+    const DecalChannel1 decalRoughness = applyDecals( data, normalWV );
+    float roughness = Saturate( DecalApply1( decalRoughness, applySpecularAA( unfiltered, normalDerivativesSq ) ) );
+    if ( RAIN_ENABLED() )
+    {
+        // Decals get wet too. Add only what the water changes, so sheltered surfaces look the same in the rain
+        const float dry = Saturate( DecalApply1( decalRoughness, unfiltered ) );
+        float wet = dry;
+        applyRainGBuffer( data, normalWV, wet, rainPixelXZ() );
+        roughness += applySpecularAA( wet, normalDerivativesSq ) - applySpecularAA( dry, normalDerivativesSq );
+        roughness = clamp( roughness, wet, 1.f );
+    }
 
-    writeGBuffer( data, normalWV, roughness );
+    writeGBuffer( normalWV, roughness );
 #endif //MAIN_DISPLAY_PASS
 }
 

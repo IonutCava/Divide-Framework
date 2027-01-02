@@ -193,6 +193,7 @@ class Material final : public CachedResource {
         PROPERTY_R( bool, parallaxSelfShadow, false );
         PROPERTY_R( bool, parallaxDepthOffset, false );
         PROPERTY_R( bool, parallaxClipUV, false );
+        PROPERTY_R( bool, parallaxCurvature, false );
         /// glTF normalTexture.scale: multiplies the X and Y of the sampled tangent-space normal
         PROPERTY_RW(F32, normalScale, 1.0f);
         /// glTF occlusionTexture.strength: occlusion = 1 + strength * (texture - 1)
@@ -281,6 +282,7 @@ class Material final : public CachedResource {
         void parallaxSelfShadow( bool state ) noexcept;
         void parallaxDepthOffset( bool state ) noexcept;
         void parallaxClipUV( bool state ) noexcept;
+        void parallaxCurvature( bool state ) noexcept;
         void specularAntiAliasing(bool state) noexcept;
         void roughReflections(bool state) noexcept;
         void multipliesByVertexColour(bool state) noexcept;
@@ -464,6 +466,9 @@ class Material final : public CachedResource {
     void addShaderDefine(const string& define, bool addPrefix = true);
     /// Adds or removes an extra define (ShaderType::COUNT = all stages). Requests new shaders only if the set changed.
     bool setShaderDefine(ShaderType type, const string& define, bool enabled, bool addPrefix = true);
+    /// True when smooth areas of the material stand under water in the rain and get an uneven, natural edge
+    [[nodiscard]] bool wetPuddles() const noexcept;
+    void wetPuddles( bool state );
     void saveToXML( const XML::Node& node ) const;
     /// Applies the node as a patch: absent elements keep their current values
     void loadFromXML( const XML::Node& node );

@@ -546,6 +546,7 @@ namespace Divide
         }
 
         _physicsPlayTools->onSimulationReset();
+        _decalPool->resetTransients();
         _sceneGraph->restoreSimulationNodes();
 
         // Scripts can cache the restored pose, so restore before their hook and again after it
@@ -771,6 +772,7 @@ namespace Divide
 
             pt.ensureChild("options").ensureChild("visibility").setValue(state()->renderState().generalVisibility());
             SaveSceneWorldAOCeiling( pt, state()->renderState().worldAOCeiling() );
+            SaveSceneRain( pt, state()->renderState().rainIntensity() );
 
             const bool isDefaultScene = getGUID() == DEFAULT_SCENE_GUID; // its code turns saving off, which is not for its copies
             SaveSavedStateEnabled( pt, isDefaultScene || !state()->saveLoadDisabled() );
@@ -900,6 +902,7 @@ namespace Divide
             state()->renderState().worldAOCeiling( F32_MAX );
             state()->renderState().screenSpaceShadowSettings( SceneScreenSpaceShadowSettings{} );
             state()->renderState().reflectionSettings( SceneReflectionSettings{} );
+            state()->renderState().rainIntensity( 0.f );
             sceneGraph()->loadFromXML( ResourcePath{ "assets.xml" });
             loadMusicPlaylist( sceneLocation, "musicPlaylist.xml", this, config );
             return true;
@@ -927,6 +930,7 @@ namespace Divide
         state()->renderState().worldAOCeiling( LoadSceneWorldAOCeiling( pt ) );
         state()->renderState().screenSpaceShadowSettings( ScreenSpaceShadows::LoadSceneScreenSpaceShadowSettings( pt ) );
         state()->renderState().reflectionSettings( LoadSceneReflectionSettings( pt ) );
+        state()->renderState().rainIntensity( LoadSceneRain( pt ) );
         state()->lightBleedBias( pt.child("shadowing").attribute("lightBleedBias", state()->lightBleedBias()) );
         state()->minShadowVariance( pt.child("shadowing").attribute("minShadowVariance", state()->minShadowVariance()) );
 
@@ -1432,12 +1436,13 @@ namespace Divide
         }
 
         Handle<Terrain> terrain = CreateResource( *descriptor, _loadingTasks );
-        Terrain* terrainResource = Get( terrain );
-        if ( terrainResource == nullptr )
+        // The editor may still be loading the same terrain in the background
+        if ( !WaitForLoad( terrain, _context.taskPool( TaskPoolType::ASSET_LOADER ) ) )
         {
+            DestroyResource( terrain );
             return nullptr;
         }
-        terrainResource->loadFromXML( pt );
+        Get( terrain )->loadFromXML( pt );
 
         SceneGraphNodeDescriptor terrainNodeDescriptor;
         terrainNodeDescriptor._name = nodeName;
@@ -2098,6 +2103,7 @@ namespace Divide
         {
             vector<Str<64>> definitionNames;
             decals->collectDefinitionNames( definitionNames );
+            collectRuntimeDecalDefinitions( definitionNames );
             _decalPool->loadDefinitions( definitionNames );
             if constexpr ( Config::Build::ENABLE_EDITOR )
             {
@@ -2224,6 +2230,7 @@ namespace Divide
 
     void Scene::onRemoveActive()
     {
+        _decalPool->resetTransients();
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
 
         _simulationBeginPending = false;
@@ -2618,12 +2625,13 @@ namespace Divide
         }
     }
 
-    void Scene::updateSceneState( const U64 deltaTimeUS )
+    void Scene::updateSceneState( const U64 deltaTimeUS, const U32 gameTimeMS )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
 
         sceneRuntimeUS( sceneRuntimeUS() + deltaTimeUS );
 
+        _decalPool->beginStep( gameTimeMS );
         _lightPool->onSimulationTick();
         // Before game logic, so the sounds it starts are placed around the current view
         if ( const Camera* camera = playerCamera( to_U8( 0u ) ) )
@@ -2660,6 +2668,7 @@ namespace Divide
 
         _sceneGraph->updateStaticGeometryBounds();
         _aiManager->update( deltaTimeUS );
+        _decalPool->finishStep( gameTimeMS );
     }
 
     void Scene::updateSceneStateInternal( [[maybe_unused]] const U64 deltaTimeUS )
@@ -3739,7 +3748,12 @@ namespace Divide
             }
         }
 
-        return _sceneGraph->loadCache( inputBuffer );
+        if ( !_sceneGraph->loadCache( inputBuffer ) )
+        {
+            return false;
+        }
+        _decalPool->resetTransients();
+        return true;
     }
 
     bool Scene::dropSavedTransformEdits( ByteBuffer& bufferInOut ) const

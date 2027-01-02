@@ -1041,9 +1041,9 @@ namespace Divide
         Scene* activeScene = activeProject()->getActiveScene();
         DIVIDE_ASSERT( activeScene->getState() == ResourceState::RES_LOADED );
         _elapsedGameTime += deltaGameTimeUS;
-        _elapsedGameTimeMS = Time::MicrosecondsToMilliseconds<U32>( _elapsedGameTime );
+        _elapsedGameTimeMS = to_U32( ( _elapsedGameTime / 1000u ) & U32_MAX );
         _elapsedAppTime += deltaAppTimeUS;
-        _elapsedAppTimeMS = Time::MicrosecondsToMilliseconds<U32>( _elapsedAppTime );
+        _elapsedAppTimeMS = to_U32( ( _elapsedAppTime / 1000u ) & U32_MAX );
 
         const Scene::DayNightData& dayNightData = activeScene->dayNightData();
 
@@ -1081,6 +1081,7 @@ namespace Divide
         sceneData->fogDetails( fog );
 
         const auto& activeSceneState = activeScene->state();
+        sceneData->rainIntensity( activeSceneState->renderState().rainIntensity() );
         sceneData->windDetails( activeSceneState->windDirX(),
                                0.0f,
                                activeSceneState->windDirZ(),
@@ -1089,7 +1090,7 @@ namespace Divide
 
         Attorney::GFXDeviceProjectManager::shadowingSettings( _parent.platformContext().gfx(), activeSceneState->lightBleedBias(), activeSceneState->minShadowVariance() );
 
-        activeScene->updateSceneState( deltaGameTimeUS );
+        activeScene->updateSceneState( deltaGameTimeUS, _elapsedGameTimeMS );
 
         // After the update, which moves the clouds and the light
         sceneData->cloudShadow( dayNightData._skyInstance != nullptr ? dayNightData._skyInstance->cloudShadowDetails( dayNightData._sunLight ) : float4{ VECTOR4_ZERO } );

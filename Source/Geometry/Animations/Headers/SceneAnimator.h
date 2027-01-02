@@ -138,7 +138,7 @@ class SceneAnimator
     /// The bind transform of the skeleton's root bone. Every skinned pose already includes it.
     [[nodiscard]] const mat4<F32>& rootBindTransform() const noexcept;
 
-    /// The flat skeleton and sampled clips of decision 0012. Not used for rendering yet.
+    /// The flat skeleton and sampled clips of decision 0012
     [[nodiscard]] const Animation::Skeleton& skeleton() const noexcept { return _flatSkeleton; }
     [[nodiscard]] const vector<Animation::AnimationClip>& clips() const noexcept { return _clips; }
     [[nodiscard]] const Animation::JointBounds& jointBounds() const noexcept { return _jointBounds; }
@@ -148,10 +148,11 @@ class SceneAnimator
     /// frame. Zero for matrix skinning.
     PROPERTY_R_IW( F32, skinBoundsPadding, 0.f );
     PROPERTY_R(bool, useDualQuaternion, true);
+    /// Identifies the baked poses. Changes whenever they do, and no other pose source ever has the same one.
+    PROPERTY_R( U64, poseSourceID, 0u );
 
    private:
     bool init(PlatformContext& context);
-    void buildBuffers(GFXDevice& gfxDevice);
 
     /// I/O operations
     void  saveSkeleton(ByteBuffer& dataOut, const Bone& parentIn) const;
@@ -193,11 +194,6 @@ namespace Attorney
                 insert(animator._animationNameToID, _ID(animator._animations[i]->name().c_str()), to_U32(i));
             }
             animations.clear();
-        }
-
-        static void buildBuffers(Divide::SceneAnimator& animator, GFXDevice& gfxDevice)
-        {
-            animator.buildBuffers(gfxDevice);
         }
 
         static void jointBounds(Divide::SceneAnimator& animator, Animation::JointBounds&& bounds)

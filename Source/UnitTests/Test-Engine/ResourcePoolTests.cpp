@@ -283,6 +283,40 @@ namespace Divide
         CHECK( pool._liveCount.load() == 0u );
     }
 
+    TEST_CASE( "Resource pool distinguishes slot reuse across a handle generation wrap", "[resource][resource_pool]" )
+    {
+        TestPool& pool = SharedPool();
+        REQUIRE( pool._liveCount.load() == 0u );
+
+        PoolTestResource first{ "pool-test-first" };
+        PoolTestResource replacement{ "pool-test-replacement" };
+
+        const Handle<PoolTestResource> original = AddResource( pool, first );
+        Handle<PoolTestResource>       handle   = original;
+
+        // Save what a reader saw before it was preempted. Slots remain at a stable address across reuse.
+        const TestPool::Slot* slot = nullptr;
+        {
+            SharedLock<SharedMutex> lock( pool._lock );
+            slot = pool.findLiveSlotLocked( handle );
+        }
+        REQUIRE( slot != nullptr );
+        const U32 initialState = slot->_state.load( std::memory_order_acquire );
+
+        constexpr U32 GENERATION_COUNT = 256u;
+        for ( U32 i = 0u; i < GENERATION_COUNT; ++i )
+        {
+            ReleaseHandle( pool, handle );
+            handle = AddResource( pool, replacement );
+        }
+
+        // A fresh lookup can use the same handle bits again, but the in-flight lookup must detect the change.
+        CHECK( handle == original );
+        CHECK( pool.get( handle ) == &replacement );
+        CHECK( slot->_state.load( std::memory_order_relaxed ) != initialState );
+        ReleaseHandle( pool, handle );
+    }
+
     TEST_CASE( "Resource pool never returns a reused slot's resource for a stale handle", "[resource][resource_pool]" )
     {
         constexpr U32 reuseCount = 200'000u;

@@ -10,6 +10,7 @@
 #include "Editor/Headers/Editor.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
 #include "Geometry/Animations/Headers/SkinBounds.h"
+#include "Geometry/Animations/Headers/SkinPaletteTable.h"
 #include "Geometry/Shapes/Headers/Object3D.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Graphs/Headers/SceneGraphNode.h"
@@ -52,6 +53,52 @@ namespace
         {
             ForEachAnimationComponent( AnimationComponent::CharacterRoot( node ), func );
         }
+    }
+
+    /// Scripts can ask for a clip in every update, so most characters should need no allocation
+    using PartVector = fixed_vector<AnimationComponent*, 32, true>;
+
+    /// Parts with the same animator are next to each other, otherwise in the order of the scene graph
+    [[nodiscard]] PartVector CharacterParts( SceneGraphNode* const node )
+    {
+        PartVector ret;
+        ForEachCharacterComponent( node, [&ret]( AnimationComponent& part )
+        {
+            if ( part.animator() == nullptr )
+            {
+                return;
+            }
+
+            size_t position = ret.size();
+            for ( size_t i = ret.size(); i > 0u; --i )
+            {
+                if ( ret[i - 1u]->animator() == part.animator() )
+                {
+                    position = i;
+                    break;
+                }
+            }
+            ret.insert( ret.begin() + position, &part );
+        } );
+        return ret;
+    }
+
+    /// Calls func once for each group of neighbours that share an animator. Returns true if any call did.
+    template<typename Func>
+    bool ForEachAnimator( const std::span<AnimationComponent* const> parts, Func&& func )
+    {
+        bool ret = false;
+        for ( size_t begin = 0u; begin < parts.size(); )
+        {
+            size_t end = begin + 1u;
+            while ( end < parts.size() && parts[end]->animator() == parts[begin]->animator() )
+            {
+                ++end;
+            }
+            ret   = func( parts.subspan( begin, end - begin ) ) || ret;
+            begin = end;
+        }
+        return ret;
     }
 
     [[nodiscard]] const AnimationComponent* InheritedPlaybackSource( SceneGraphNode* const node )
@@ -202,22 +249,6 @@ void AnimationComponent::bindPlaybackField( EditorComponentField& fieldInOut,
 
 bool AnimationComponent::s_globalAnimationState = true;
 
-U32 DrawnPoseHistory::advance( const U32 clip, const U32 frame, const U64 renderFrame ) noexcept
-{
-    const bool isSameClip = _renderFrame != NEVER_DRAWN && _clip == clip;
-    if ( isSameClip && _renderFrame == renderFrame )
-    {
-        return _previousFrame;
-    }
-
-    _previousFrame = isSameClip && _renderFrame + 1u == renderFrame ? _frame : frame;
-    _renderFrame   = renderFrame;
-    _clip          = clip;
-    _frame         = frame;
-
-    return _previousFrame;
-}
-
 AnimationComponent::AnimationComponent(SceneGraphNode* parentSGN, PlatformContext& context)
     : BaseComponentType<AnimationComponent, ComponentType::ANIMATION>(parentSGN, context)
 {
@@ -323,8 +354,30 @@ AnimationComponent::AnimationComponent(SceneGraphNode* parentSGN, PlatformContex
     enabled(false);
 }
 
+AnimationComponent::~AnimationComponent()
+{
+    leaveBlendedPose();
+}
+
+void AnimationComponent::leaveBlendedPose() noexcept
+{
+    if ( _blendedPose != nullptr && _blendedPose->leader() == this )
+    {
+        _blendedPose->leader( nullptr );
+    }
+    _blendedPose.reset();
+}
+
 void AnimationComponent::setAnimator(SceneAnimator* animator)
 {
+    if ( _animator != animator )
+    {
+        _pose         = {};
+        _observedPose = {};
+        _holdingFrame = false;
+        leaveBlendedPose();
+    }
+
     if ( _simulationStart && _animator == nullptr && animator != nullptr &&
          !_characterSettingsApplied && InheritedPlaybackSource( _parentSGN ) != nullptr )
     {
@@ -381,7 +434,7 @@ void AnimationComponent::setAnimator(SceneAnimator* animator)
 
     }
 
-    // Skinning shaders expect a bone buffer from the first draw, which can come before the first fixed tick
+    // Skinning shaders expect a pose from the first draw, which can come before the first fixed tick
     if ( _animator != nullptr && _animationIndex == U32_MAX )
     {
         if ( playAnimation( 0u ) )
@@ -395,6 +448,7 @@ void AnimationComponent::setAnimator(SceneAnimator* animator)
 
 void AnimationComponent::resetTimers(const D64 parentTimeStamp) noexcept
 {
+    _holdingFrame = false;
     _currentTimeStamp = -1.0;
     _parentTimeStamp = parentTimeStamp;
     _frameIndex = {};
@@ -403,6 +457,7 @@ void AnimationComponent::resetTimers(const D64 parentTimeStamp) noexcept
 
 void AnimationComponent::holdAnimationAt( const F32 seconds ) noexcept
 {
+    leaveBlendedPose();
     if ( !_characterSettingsApplied )
     {
         applyCharacterRootSettings();
@@ -418,6 +473,7 @@ void AnimationComponent::holdAnimationAt( const F32 seconds ) noexcept
     }
 
     const I32 frame = to_I32( _animator->bakedFrameNear( _animationIndex, seconds ) );
+    _holdingFrame   = true;
     _frameIndex     = { ._curr = frame, ._prev = frame, ._next = frame };
 }
 
@@ -668,6 +724,176 @@ void AnimationComponent::PlayCharacterPreviousAnimation( SceneGraphNode* const n
     } );
 }
 
+bool AnimationComponent::CrossfadeCharacterAnimation( SceneGraphNode* const node, const std::string_view name, const F32 seconds )
+{
+    const PartVector parts = CharacterParts( node );
+    return CrossfadeParts( { parts.data(), parts.size() }, name, seconds );
+}
+
+bool AnimationComponent::PlayCharacterLayer( SceneGraphNode* const node,
+                                             const U8 layer,
+                                             const std::string_view name,
+                                             const LayerSettings& settings )
+{
+    const PartVector parts = CharacterParts( node );
+    return PlayLayerOnParts( { parts.data(), parts.size() }, layer, name, settings );
+}
+
+void AnimationComponent::StopCharacterLayer( SceneGraphNode* const node, const U8 layer, const F32 fadeSeconds )
+{
+    const PartVector parts = CharacterParts( node );
+    StopLayerOnParts( { parts.data(), parts.size() }, layer, fadeSeconds );
+}
+
+bool AnimationComponent::CrossfadeParts( const PartList parts, const std::string_view name, const F32 seconds )
+{
+    return ForEachAnimator( parts, [name, seconds]( const PartList group )
+    {
+        AnimationComponent& first = *group.front();
+        const U32 target          = first._animator->animationID( name );
+        if ( target == U32_MAX )
+        {
+            return false;
+        }
+
+        for ( AnimationComponent* const part : group )
+        {
+            part->preparePlaybackWrite();
+        }
+        const bool fades                   = seconds > 0.f && first._animationIndex != U32_MAX && first._animationIndex != target;
+        Animation::BlendedPose* const pose = fades ? ShareBlendedPose( group ) : nullptr;
+        D64 startMilliseconds              = 0.0;
+        if ( pose != nullptr )
+        {
+            const Animation::BlendedPose::Playback from
+            {
+                ._baseSeconds = first.clipSeconds(),
+                ._baseClip    = first._animationIndex,
+                ._reverse     = first._playInReverse
+            };
+            const D64 startSeconds = pose->crossfadeBase( from, target, first._timeOffset, seconds );
+            startMilliseconds      = Time::SecondsToMilliseconds<D64>( std::max( startSeconds - first._timeOffset, 0.0 ) );
+        }
+
+        bool changed = false;
+        for ( AnimationComponent* const part : group )
+        {
+            if ( part->playAnimation( target ) )
+            {
+                part->resetTimers( startMilliseconds );
+                part->markLocalChange();
+                changed = true;
+            }
+        }
+        return changed;
+    } );
+}
+
+bool AnimationComponent::PlayLayerOnParts( const PartList parts,
+                                           const U8 layer,
+                                           const std::string_view name,
+                                           const LayerSettings& settings )
+{
+    return ForEachAnimator( parts, [layer, name, &settings]( const PartList group )
+    {
+        AnimationComponent& first = *group.front();
+        const U32 clip            = first._animator->animationID( name );
+        if ( clip == U32_MAX )
+        {
+            return false;
+        }
+
+        const Animation::BlendedPose::LayerClip request
+        {
+            ._maskID      = settings._joint.empty() ? 0u : _ID( settings._joint ),
+            ._clip        = clip,
+            ._fadeSeconds = settings._fadeSeconds,
+            ._loop        = settings._loop
+        };
+        // Scripts can ask for the same layer in every update
+        const bool playsAlready = std::all_of( group.begin(), group.end(), [&first]( const AnimationComponent* const part )
+        {
+            return part->_blendedPose != nullptr && part->_blendedPose == first._blendedPose;
+        } ) && first._blendedPose->playsRequest( layer, request );
+        if ( playsAlready )
+        {
+            return true;
+        }
+
+        vector<F32> jointWeights;
+        if ( (!settings._loop && (clip >= first._animator->clips().size() || first._animator->clips()[clip].duration() <= 0.0)) ||
+             (!settings._joint.empty() &&
+              !Animation::MaskFromJoint( first._animator->skeleton(), request._maskID, jointWeights )) )
+        {
+            return false;
+        }
+
+        Animation::BlendedPose* const pose = ShareBlendedPose( group );
+        if ( pose == nullptr )
+        {
+            return false;
+        }
+
+        pose->playLayer( layer, request, { jointWeights.data(), jointWeights.size() } );
+        pose->advance
+        ( {
+            ._baseSeconds = first.clipSeconds(),
+            ._speed       = first._animationSpeed,
+            ._baseClip    = first._animationIndex,
+            ._reverse     = first._playInReverse
+        } );
+        return true;
+    } );
+}
+
+void AnimationComponent::StopLayerOnParts( const PartList parts, const U8 layer, const F32 fadeSeconds )
+{
+    for ( AnimationComponent* const part : parts )
+    {
+        if ( part->_blendedPose != nullptr )
+        {
+            part->_blendedPose->stopLayer( layer, fadeSeconds );
+        }
+    }
+}
+
+Animation::BlendedPose* AnimationComponent::ShareBlendedPose( const PartList parts )
+{
+    const SceneAnimator& animator                   = *parts.front()->_animator;
+    const vector<Animation::AnimationClip>& clips   = animator.clips();
+    std::shared_ptr<Animation::BlendedPose> pose    = parts.front()->_blendedPose;
+    if ( pose == nullptr )
+    {
+        if ( animator.skeleton().empty() || clips.size() != animator.animations().size() )
+        {
+            return nullptr;
+        }
+        pose = std::make_shared<Animation::BlendedPose>( animator.skeleton(),
+                                                         std::span<const Animation::AnimationClip>{ clips.data(), clips.size() } );
+    }
+
+    for ( AnimationComponent* const part : parts )
+    {
+        if ( part->_blendedPose != pose )
+        {
+            part->leaveBlendedPose();
+            part->_blendedPose = pose;
+        }
+    }
+    pose->leader( parts.front() );
+    return pose.get();
+}
+
+Animation::BlendedPose* AnimationComponent::activeBlend() const noexcept
+{
+    return _blendedPose != nullptr && _blendedPose->active() ? _blendedPose.get() : nullptr;
+}
+
+D64 AnimationComponent::clipSeconds() const noexcept
+{
+    return Time::MillisecondsToSeconds<D64>( _parentTimeStamp ) + _timeOffset;
+}
+
 bool AnimationComponent::playAnimation(U32 pAnimIndex)
 {
     if (!_animator || _animator->animations().empty())
@@ -718,15 +944,134 @@ bool AnimationComponent::playPreviousAnimation() noexcept
     return playAnimation( oldIndex - 1u );
 }
 
-const vector<Line>& AnimationComponent::skeletonLines() const
+const Animation::AnimationClip* AnimationComponent::sampledClip() const noexcept
 {
-    if ( _animator == nullptr || _animationIndex >= _animator->animations().size() )
+    if ( _holdingFrame || _animator == nullptr || _animationIndex >= _animator->animations().size() )
     {
-        static const vector<Line> s_noLines{};
-        return s_noLines;
+        return nullptr;
     }
 
-    return _animator->skeletonLines( _animationIndex, renderedFrameIndex() );
+    const vector<Animation::AnimationClip>& clips = _animator->clips();
+    return !_animator->skeleton().empty() && clips.size() == _animator->animations().size() ? &clips[_animationIndex] : nullptr;
+}
+
+F32 AnimationComponent::secondsInClip( const Animation::AnimationClip& clip ) const noexcept
+{
+    return to_F32( Animation::TimeInClip( clip, _playInReverse ? clip.duration() - clipSeconds() : clipSeconds(), true ) );
+}
+
+bool AnimationComponent::hasBakedFrame() const noexcept
+{
+    return _animator != nullptr && _animationIndex < _animator->animations().size() && renderedFrameIndex() < _animator->frameCount( _animationIndex );
+}
+
+Animation::PoseKey AnimationComponent::renderedPose() const noexcept
+{
+    constexpr U64 BIND_POSE = U64_MAX;
+
+    if ( const Animation::BlendedPose* const blend = activeBlend() )
+    {
+        return blend->key();
+    }
+    if ( _animator == nullptr )
+    {
+        return {};
+    }
+
+    const U64 clipBits = to_U64( _animationIndex ) << 32u;
+    if ( const Animation::AnimationClip* const clip = sampledClip() )
+    {
+        return { ._source = _animator->poseSourceID(), ._pose = clipBits | std::bit_cast<U32>( secondsInClip( *clip ) ) };
+    }
+    // A held frame and a sampled time can share the same bits, in particular frame zero and time zero.
+    constexpr U64 BAKED_FRAME = U64{ 1 } << 63u;
+    return { ._source = _animator->poseSourceID(), ._pose = hasBakedFrame() ? BAKED_FRAME | clipBits | renderedFrameIndex() : BIND_POSE };
+}
+
+size_t AnimationComponent::describePose( const std::span<Animation::PoseLayer, Animation::BlendedPose::MAX_LAYERS> layersOut ) const noexcept
+{
+    if ( const Animation::BlendedPose* const blend = activeBlend() )
+    {
+        return blend->describe( layersOut );
+    }
+
+    const Animation::AnimationClip* const clip = sampledClip();
+    if ( clip == nullptr )
+    {
+        return 0u;
+    }
+
+    // Located from the time in the key, so that characters with the same key show exactly the same pose. It is already inside the
+    // clip, and rounding must not wrap its end around to the start.
+    layersOut[0] =
+    {
+        ._current =
+        {
+            ._clip   = clip,
+            ._cursor = Animation::LocateTime( *clip, secondsInClip( *clip ), false ),
+            ._weight = 1.f
+        }
+    };
+    return 1u;
+}
+
+const Animation::PoseEvaluator* AnimationComponent::evaluatePose() const
+{
+    struct EvaluatedPose
+    {
+        Animation::PoseEvaluator _evaluator{};
+        Animation::PoseKey _pose{};
+    };
+    // Ray queries can come from any thread, and often ask for the same pose several times
+    static thread_local EvaluatedPose s_evaluated{};
+
+    std::array<Animation::PoseLayer, Animation::BlendedPose::MAX_LAYERS> layers{};
+    const size_t layerCount = describePose( layers );
+    if ( layerCount == 0u )
+    {
+        return nullptr;
+    }
+
+    const Animation::PoseKey pose = renderedPose();
+    if ( s_evaluated._pose != pose )
+    {
+        s_evaluated._evaluator.evaluate( _animator->skeleton(), { layers.data(), layerCount } );
+        s_evaluated._pose = pose;
+    }
+    return &s_evaluated._evaluator;
+}
+
+void AnimationComponent::skeletonLines( vector<Line>& linesOut ) const
+{
+    linesOut.clear();
+
+    const Animation::PoseEvaluator* const pose = evaluatePose();
+    if ( pose == nullptr )
+    {
+        if ( hasBakedFrame() )
+        {
+            linesOut = _animator->skeletonLines( _animationIndex, renderedFrameIndex() );
+        }
+        return;
+    }
+
+    const std::span<const mat4<F32>> model               = pose->model();
+    const std::span<const Animation::JointIndex> parents = _animator->skeleton().parents();
+    for ( size_t joint = 0u; joint < parents.size(); ++joint )
+    {
+        if ( parents[joint] != Animation::INVALID_JOINT )
+        {
+            linesOut.push_back
+            ( {
+                ._positionStart = model[parents[joint]].getRow( 3 ).xyz,
+                ._positionEnd   = model[joint].getRow( 3 ).xyz,
+                ._colourStart   = DefaultColours::RED_U8,
+                ._colourEnd     = DefaultColours::RED_U8,
+                ._widthStart    = 2.f,
+                ._widthEnd      = 2.f
+            } );
+        }
+    }
 }
 
 void AnimationComponent::setSkinBounds( const Animation::SkinBounds* const bounds ) noexcept
@@ -737,8 +1082,7 @@ void AnimationComponent::setSkinBounds( const Animation::SkinBounds* const bound
 
 void AnimationComponent::resetPoseBounds() noexcept
 {
-    _boundsClipIndex  = U32_MAX;
-    _boundsFrameIndex = U32_MAX;
+    _boundsSource = NO_BOUNDS;
 }
 
 bool AnimationComponent::takePoseBounds( BoundingBox& boundsOut ) noexcept
@@ -748,45 +1092,41 @@ bool AnimationComponent::takePoseBounds( BoundingBox& boundsOut ) noexcept
         return false;
     }
 
-    const U32 frameIndex = renderedFrameIndex();
-    if ( _boundsClipIndex == _animationIndex && _boundsFrameIndex == frameIndex )
+    const U32 source = activeBlend() != nullptr ? BLENDED_BOUNDS : _animationIndex;
+    if ( _boundsSource == source || (source != BLENDED_BOUNDS && source >= _skinBounds->_clipBounds.size()) )
     {
         return false;
     }
 
-    const std::span<const mat4<F32>> palette = renderedPalette();
-    if ( palette.empty() )
-    {
-        return false;
-    }
-
-    boundsOut         = Animation::PoseSkinBounds( *_skinBounds, palette );
-    _boundsClipIndex  = _animationIndex;
-    _boundsFrameIndex = frameIndex;
+    boundsOut     = source == BLENDED_BOUNDS ? _skinBounds->_blendBounds : _skinBounds->_clipBounds[source];
+    _boundsSource = source;
     return true;
 }
 
-std::span<const mat4<F32>> AnimationComponent::renderedPalette() const noexcept
+std::span<const mat4<F32>> AnimationComponent::renderedPalette() const
 {
-    const U32 frameIndex = renderedFrameIndex();
-    if ( _animator == nullptr || _animationIndex >= _animator->animations().size() || frameIndex >= _animator->frameCount( _animationIndex ) )
+    if ( const Animation::PoseEvaluator* const pose = evaluatePose() )
+    {
+        return pose->palette();
+    }
+    if ( !hasBakedFrame() )
     {
         return {};
     }
 
-    const BoneMatrices& palette = _animator->transformMatrices( _animationIndex, frameIndex );
+    const BoneMatrices& palette = _animator->transformMatrices( _animationIndex, renderedFrameIndex() );
     return { palette.data(), palette.size() };
 }
 
 bool AnimationComponent::hasHitVolumes() const noexcept
 {
-    return _skinBounds != nullptr && _skinBounds->hasHitVolumes() && !renderedPalette().empty();
+    return _skinBounds != nullptr && _skinBounds->hasHitVolumes() && (activeBlend() != nullptr || sampledClip() != nullptr || hasBakedFrame());
 }
 
 bool AnimationComponent::intersectHitVolumes( const IntersectionRay& ray,
                                               const mat4<F32>& worldMatrix,
                                               const float2 range,
-                                              SGNRayResult& hitOut ) const noexcept
+                                              SGNRayResult& hitOut ) const
 {
     IntersectionRay meshRay{};
     if ( !hasHitVolumes() || !Animation::ToLocalRay( ray, worldMatrix, meshRay ) )
@@ -807,14 +1147,48 @@ bool AnimationComponent::intersectHitVolumes( const IntersectionRay& ray,
     return true;
 }
 
-ShaderBuffer* AnimationComponent::getBoneBuffer() const
+void AnimationComponent::requestSkinPalette( Animation::SkinPaletteTable& tableInOut )
 {
-    if ( _animator == nullptr || _animationIndex >= _animator->animations().size() )
+    DIVIDE_ASSERT( _animator != nullptr );
+
+    _poseReported = false;
+    if ( activeBlend() == nullptr )
     {
-        return nullptr;
+        leaveBlendedPose();
     }
 
-    return _animator->animationByIndex( _animationIndex ).boneBuffer();
+    const Animation::PoseKey lastPose = std::exchange( _pose, renderedPose() );
+    _previousPose                     = lastPose.valid() ? lastPose : _pose;
+    _previousSkinPaletteOffset        = _previousPose != _pose ? tableInOut.findPrevious( _previousPose ) : Animation::SkinPaletteTable::INVALID_OFFSET;
+    _skinPaletteOffset                = tableInOut.find( _pose );
+    if ( _skinPaletteOffset != Animation::SkinPaletteTable::INVALID_OFFSET )
+    {
+        return;
+    }
+
+    std::array<Animation::PoseLayer, Animation::BlendedPose::MAX_LAYERS> layers{};
+    if ( const size_t layerCount = describePose( layers ); layerCount > 0u )
+    {
+        _skinPaletteOffset = tableInOut.add( _pose, *_animator, std::span<const Animation::PoseLayer>{ layers.data(), layerCount } );
+    }
+    else if ( hasBakedFrame() )
+    {
+        const BoneMatrices& palette = _animator->transformMatrices( _animationIndex, renderedFrameIndex() );
+        _skinPaletteOffset          = tableInOut.add( _pose, *_animator, std::span<const mat4<F32>>{ palette.data(), palette.size() } );
+    }
+    else
+    {
+        _skinPaletteOffset = tableInOut.addBindPose( _pose, *_animator );
+    }
+}
+
+void AnimationComponent::placeSkinPalettes( const U32 currentBase, const U32 previousBase ) noexcept
+{
+    constexpr U32 INVALID_OFFSET = Animation::SkinPaletteTable::INVALID_OFFSET;
+
+    _skinPaletteOffset        += currentBase;
+    _previousSkinPaletteOffset = _previousSkinPaletteOffset == INVALID_OFFSET || previousBase == INVALID_OFFSET ? _skinPaletteOffset
+                                                                                                                : _previousSkinPaletteOffset + previousBase;
 }
 
 I32 AnimationComponent::frameCount(const U32 animationID) const

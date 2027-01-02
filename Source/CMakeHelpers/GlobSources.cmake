@@ -456,6 +456,7 @@ set( GEOMETRY_SOURCE_HEADERS Geometry/Animations/Headers/AnimationClip.h
                              Geometry/Animations/Headers/AnimationEvaluator.h
                              Geometry/Animations/Headers/AnimationEvaluator.inl
                              Geometry/Animations/Headers/AnimationUtils.h
+                             Geometry/Animations/Headers/BlendedPose.h
                              Geometry/Animations/Headers/Bone.h
                              Geometry/Animations/Headers/GreyboxCharacter.h
                              Geometry/Animations/Headers/JointBounds.h
@@ -464,6 +465,8 @@ set( GEOMETRY_SOURCE_HEADERS Geometry/Animations/Headers/AnimationClip.h
                              Geometry/Animations/Headers/SceneAnimator.inl
                              Geometry/Animations/Headers/Skeleton.h
                              Geometry/Animations/Headers/SkinBounds.h
+                             Geometry/Animations/Headers/SkinPaletteTable.h
+                             Geometry/Animations/Headers/SkinnedVertexCache.h
                              Geometry/Importer/Headers/DVDConverter.h
                              Geometry/Importer/Headers/MeshImporter.h
                              Geometry/Material/Headers/Material.h
@@ -489,12 +492,15 @@ set( GEOMETRY_SOURCE Geometry/Animations/Bone.cpp
                      Geometry/Animations/AnimationClip.cpp
                      Geometry/Animations/AnimationEvaluator.cpp
                      Geometry/Animations/AnimationUtils.cpp
+                     Geometry/Animations/BlendedPose.cpp
                      Geometry/Animations/GreyboxCharacter.cpp
                      Geometry/Animations/JointBounds.cpp
                      Geometry/Animations/PoseEvaluation.cpp
                      Geometry/Animations/SceneAnimator.cpp
                      Geometry/Animations/Skeleton.cpp
                      Geometry/Animations/SkinBounds.cpp
+                     Geometry/Animations/SkinPaletteTable.cpp
+                     Geometry/Animations/SkinnedVertexCache.cpp
                      Geometry/Importer/DVDConverter.cpp
                      Geometry/Importer/MeshImporter.cpp
                      Geometry/Material/Material.cpp
@@ -941,6 +947,8 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/Camera/Headers/Frustum.h
                               Rendering/Headers/ClipRegion.h
                               Rendering/Headers/Renderer.h
+                              Rendering/Headers/SkinPalettePass.h
+                              Rendering/Headers/SkinnedVertexPool.h
                               Rendering/Lighting/Headers/CascadeGridAnchor.h
                               Rendering/Lighting/Headers/ClusteredLighting.h
                               Rendering/Decals/Headers/DecalDefinitionAsset.h
@@ -995,6 +1003,8 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
 )
 
 set( RENDERING_SOURCE Rendering/Renderer.cpp
+                      Rendering/SkinPalettePass.cpp
+                      Rendering/SkinnedVertexPool.cpp
                       Rendering/Camera/Camera.cpp
                       Rendering/Camera/CameraAnimator.cpp
                       Rendering/Camera/CameraTrack.cpp
@@ -1143,6 +1153,8 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/AITeamTests.cpp
                         UnitTests/Test-Engine/AllocationTrackerTests.cpp
                         UnitTests/Test-Engine/AnimationTests.cpp
+                        UnitTests/Test-Engine/BlendedPoseTests.cpp
+                        UnitTests/Test-Engine/SkinnedVertexCacheTests.cpp
                         UnitTests/Test-Engine/SkeletalAnimationTests.cpp
                         UnitTests/Test-Engine/AudioTests.cpp
                         UnitTests/Test-Engine/BlockArrayTests.cpp

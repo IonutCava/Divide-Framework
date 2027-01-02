@@ -130,6 +130,11 @@ struct SceneReflectionSettings
 /// Writes only the fields the scene sets, and removes `<reflection>` when it sets none.
 void SaveSceneReflectionSettings( const XML::Node& sceneTree, const SceneReflectionSettings& settings );
 
+/// Reads `<weather><rain>`, clamped to [0, 1]. 0, meaning dry, when the scene leaves it out or gets it wrong.
+[[nodiscard]] F32 LoadSceneRain( const XML::Node& sceneTree );
+/// Writes the rain intensity, or removes it when the scene is dry.
+void SaveSceneRain( const XML::Node& sceneTree, F32 intensity );
+
 class Scene;
 class LightPool;
 class RenderPass;
@@ -175,6 +180,8 @@ class SceneRenderState : public SceneComponent {
     /// World AO leaves out static geometry above this world height, so a roof over the whole scene does not cover the ground below it.
     /// Surfaces above it count as open to the sky.
     PROPERTY_RW(F32, worldAOCeiling, F32_MAX);
+    /// In [0, 1]. Wets the surfaces that world AO leaves open to the sky. Falling drops are particle emitters.
+    PROPERTY_RW(F32, rainIntensity, 0.f);
     PROPERTY_RW(U8, renderPass, 0u);
     PROPERTY_RW(FogDetails, fogDetails);
     PROPERTY_RW(std::optional<FColour3>, nightFogColour);
