@@ -71,7 +71,8 @@ void writeGBuffer(in NodeMaterialData data, in float normalDerivativesSq) {
         const float dry = Saturate( DecalApply1( decalRoughness, unfiltered ) );
         float wet = dry;
         applyRainGBuffer( data, normalWV, wet, rainPixelXZ() );
-        roughness = Saturate( roughness + ( applySpecularAA( wet, normalDerivativesSq ) - applySpecularAA( dry, normalDerivativesSq ) ) );
+        roughness += applySpecularAA( wet, normalDerivativesSq ) - applySpecularAA( dry, normalDerivativesSq );
+        roughness = clamp( roughness, wet, 1.f );
     }
 
     writeGBuffer( normalWV, roughness );
