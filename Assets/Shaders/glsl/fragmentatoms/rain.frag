@@ -5,7 +5,8 @@
 
 // Scene rain. Surfaces that world AO leaves open to the sky get wet: porous materials darken, roughness drops, flat ground
 // ripples and water runs down walls. The prepass writes the wet normal and roughness, so lighting and screen-space
-// reflections both see them. The main pass only darkens the diffuse colour.
+// reflections both see them. The main pass only darkens the diffuse colour. Where it also evaluates the decals
+// (RAIN_AFTER_DECALS), the prepass leaves the surface dry and the main pass wets it on top of them.
 
 #include "sceneData.cmn"
 
@@ -14,6 +15,11 @@
 #include "worldAO.frag"
 
 #define RAIN_ENABLED() (dvd_RainIntensity > 0.f)
+
+// depthPass.glsl and material.glsl must agree on this
+#if defined(SCENE_NORMALS_FORWARD_ONLY) && !defined(NO_DECALS) && MAX_DECALS_PER_CLUSTER > 0
+#define RAIN_AFTER_DECALS
+#endif //SCENE_NORMALS_FORWARD_ONLY && !NO_DECALS && MAX_DECALS_PER_CLUSTER > 0
 
 // Hashes whole cells, so neighbouring cells agree at their shared corners on every compiler.
 vec3 rainHash3(in vec2 cell)
@@ -200,5 +206,23 @@ float rainDiffuseScale(in NodeMaterialData data)
 #define rainDiffuseScale(DATA) 1.f
 
 #endif //!DISABLE_WORLD_AO && MAIN_DISPLAY_PASS
+
+#if defined(MAIN_DISPLAY_PASS)
+// Folds the decals and then the water into the material's unfiltered roughness. Returns it filtered for specular AA.
+float applyDecalAndRainRoughness(in NodeMaterialData data, inout vec3 normalWV, in DecalChannel1 decalRoughness, in float unfiltered, in float normalDerivativesSq)
+{
+    float roughness = Saturate(DecalApply1(decalRoughness, applySpecularAA(unfiltered, normalDerivativesSq)));
+    if (RAIN_ENABLED())
+    {
+        // Decals get wet too. Add only what the water changes, so sheltered surfaces look the same in the rain
+        const float dry = Saturate(DecalApply1(decalRoughness, unfiltered));
+        float wet = dry;
+        applyRainGBuffer(data, normalWV, wet, rainPixelXZ());
+        roughness += applySpecularAA(wet, normalDerivativesSq) - applySpecularAA(dry, normalDerivativesSq);
+        roughness = clamp(roughness, wet, 1.f);
+    }
+    return roughness;
+}
+#endif //MAIN_DISPLAY_PASS
 
 #endif //_RAIN_FRAG_

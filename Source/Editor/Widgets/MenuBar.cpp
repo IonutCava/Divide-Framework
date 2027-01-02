@@ -1320,6 +1320,11 @@ namespace Divide
                     {
                         if ( ImGui::MenuItem( names[tier], nullptr, config.rendering.parallax.quality == tier ) )
                         {
+                            if ( (config.rendering.parallax.quality == 0u) != (tier == 0u) )
+                            {
+                                // Display shaders compile parallax out while it is off
+                                Material::RecomputeShaders();
+                            }
                             _context.config().rendering.parallax.quality = tier;
                             _context.config().changed( true );
                         }
@@ -1500,17 +1505,7 @@ namespace Divide
 
             ImGui::Separator();
 
-            SolutionExplorerWindow& solutionExplorer = Attorney::EditorMenuBar::solutionExplorer( _context.editor() );
-            const NodeCreator::Removal removal = solutionExplorer.selectedRemoval();
-            const bool canRemove = !removal._nodeGUIDs.empty() && removal._blockedReason == nullptr;
-            if ( ImGui::MenuItem( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_SE_REMOVE" ), "Remove" ).c_str(), "Del", false, canRemove ) )
-            {
-                solutionExplorer.removeSelectedNodes();
-            }
-            if ( removal._blockedReason != nullptr && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
-            {
-                ImGui::SetTooltip( "%s", removal._blockedReason );
-            }
+            Attorney::EditorMenuBar::solutionExplorer( _context.editor() ).drawSelectionActions( false );
 
             ImGui::Separator();
 

@@ -113,7 +113,6 @@ bool RenderingComponent::worldAOContributor() const
 {
     const SceneNodeType type = _nodeType;
     if (_parentSGN->isDetached() ||
-        _parentSGN->hasFlag(SceneGraphNode::Flags::LOADING) ||
         !_parentSGN->hasFlag(SceneGraphNode::Flags::ACTIVE) ||
         !renderOptionEnabled(RenderOptions::IS_VISIBLE) ||
         _viewAttachment.attached() ||

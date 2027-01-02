@@ -27,9 +27,12 @@ namespace Divide
 
         /// For a node that is about to be added with everything below it. Each one whose file is taken gets a new name
         void take( XML::SceneNode& nodeInOut, const NodeSaveLocation& parentLocation );
+        /// The same, but each one gets a new name
+        void takeForCopy( XML::SceneNode& copyInOut, const NodeSaveLocation& parentLocation );
 
     private:
         void add( const SceneGraphNode& node, const NodeSaveLocation& location );
+        void take( XML::SceneNode& nodeInOut, const NodeSaveLocation& parentLocation, bool isCopy );
         [[nodiscard]] bool isNameTaken( const XML::SceneNode& node ) const;
         [[nodiscard]] bool isFileTaken( const XML::SceneNode& node, const NodeSaveLocation& parentLocation ) const;
 

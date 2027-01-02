@@ -553,10 +553,6 @@ SceneGraphNode* SceneGraphNode::addChildNode( SceneGraphNode* sgn)
     {
         PostLoad( sgn->_node, sgn );
     }
-    else if ( sgn->_node->getState() == ResourceState::RES_LOADING)
-    {
-        setFlag(Flags::LOADING);
-    }
 
     return sgn;
 }
@@ -1117,14 +1113,6 @@ void SceneGraphNode::sceneUpdate(const U64 deltaTimeUS, SceneState& sceneState)
         PROFILE_SCOPE_AUTO(Profiler::Category::GameLogic);
         Attorney::SceneNodeSceneGraph::sceneUpdate(_node, deltaTimeUS, this, sceneState);
     }
-    else if (hasFlag(Flags::LOADING))
-    {
-        if (_node->getState() == ResourceState::RES_LOADED)
-        {
-            PostLoad( _node, this );
-            clearFlag( Flags::LOADING );
-        }
-    }
 }
 
 void SceneGraphNode::processEvents()
@@ -1150,12 +1138,8 @@ void SceneGraphNode::processEvents()
             {
                 PROFILE_SCOPE("EntityFlagChanged", Profiler::Category::Scene );
                 if ( static_cast<Flags>(evt._flag) == Flags::VEGETATION_TREE ||
-                     static_cast<Flags>(evt._flag) == Flags::IS_CONTAINER )
-                {
-                    invalidateWorldAO();
-                }
-                else if ( static_cast<Flags>(evt._flag) == Flags::ACTIVE ||
-                          static_cast<Flags>(evt._flag) == Flags::LOADING )
+                     static_cast<Flags>(evt._flag) == Flags::IS_CONTAINER ||
+                     static_cast<Flags>(evt._flag) == Flags::ACTIVE )
                 {
                     invalidateWorldAO();
                 }
@@ -1231,7 +1215,7 @@ void SceneGraphNode::processEvents()
     else if ( notifications.has( NodeNotification::POSED ) )
     {
         // A spatial change already refreshes the shadows
-        Attorney::SceneGraphSGN::onNodePosed( graph, *this );
+        Attorney::SceneGraphSGN::onNodePosed( graph, *this, notifications.has( NodeNotification::POSE_INTERPOLATES ) );
     }
 }
 
@@ -1380,12 +1364,6 @@ FrustumCollision SceneGraphNode::stateCullNode(const NodeCullParams& params,
     PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
     if ( simulationRemoved() || !hasFlag( SceneGraphNode::Flags::ACTIVE ) )
-    {
-        return FrustumCollision::FRUSTUM_OUT;
-    }
-
-    // If the node is still loading, DO NOT RENDER IT. Bad things happen :D
-    if (hasFlag(Flags::LOADING))
     {
         return FrustumCollision::FRUSTUM_OUT;
     }

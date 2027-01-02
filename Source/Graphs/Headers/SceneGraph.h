@@ -112,6 +112,8 @@ class SceneGraph final : NonCopyable,
     [[nodiscard]] SceneGraphNode* findNodeByGUID(I64 guid) const;
     /// Also finds a node that gameplay removed: Stop brings it back
     [[nodiscard]] SceneGraphNode* findAuthoredNode(I64 guid) const;
+    /// All nodes, with those that gameplay removed
+    [[nodiscard]] vector<const SceneGraphNode*> authoredNodes() const;
 
     /// Update all nodes. Called from "updateSceneState" from class Scene
     void sceneUpdate(U64 deltaTimeUS, SceneState& sceneState);
@@ -231,8 +233,8 @@ class SceneGraph final : NonCopyable,
     /// A shader finished compiling: probes, world AO and shadow maps may need to redraw the node. Nothing moved, so no collision or spatial work.
     void onNodeShaderReady(const SceneGraphNode& node);
     /// An animated node shows another pose. Its bounds hold every pose, so only what draws its shape again has to know.
-    void onNodePosed(const SceneGraphNode& node);
-    /// poseInterpolates: the change moves the rendered pose on every frame until the next simulation tick
+    /// poseInterpolates, here and below: the change moves the rendered pose on every frame until the next simulation tick
+    void onNodePosed(const SceneGraphNode& node, bool poseInterpolates);
     void onNodeSpatialChange(const SceneGraphNode& node, bool poseInterpolates = false);
 
     bool frameStarted(const FrameEvent& evt) override;
@@ -329,9 +331,9 @@ class SceneGraphSGN
         sceneGraph->onNodeShaderReady(node);
     }
 
-    static void onNodePosed(Divide::SceneGraph* sceneGraph, const SceneGraphNode& node)
+    static void onNodePosed(Divide::SceneGraph* sceneGraph, const SceneGraphNode& node, const bool poseInterpolates)
     {
-        sceneGraph->onNodePosed(node);
+        sceneGraph->onNodePosed(node, poseInterpolates);
     }
 
     static void onNodeSpatialChange(Divide::SceneGraph* sceneGraph, const SceneGraphNode& node, const bool poseInterpolates = false)

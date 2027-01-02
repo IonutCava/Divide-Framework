@@ -762,7 +762,7 @@ namespace Divide
 
     bool WaterPlane::extractWaterBodyData( const SceneGraphNode* sgn, WaterBodyData& dataOut ) const
     {
-        if ( sgn == nullptr || !sgn->hasFlag( SceneGraphNode::Flags::ACTIVE ) || sgn->hasFlag( SceneGraphNode::Flags::LOADING ) )
+        if ( sgn == nullptr || !sgn->hasFlag( SceneGraphNode::Flags::ACTIVE ) )
         {
             return false;
         }

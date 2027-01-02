@@ -949,7 +949,8 @@ namespace Divide
             const U32 presentCount = RenderSmokeTest::PresentCount();
             if ( presented && RenderSmokeTest::FrameCaptureDue( presentCount ) )
             {
-                RenderSmokeTest::SaveFrameCapture( presentCount, CaptureSmokeScene( _context, "frame_capture" ) );
+                ImageReadbackData frame = CaptureSmokeScene( _context, "frame_capture" );
+                RenderSmokeTest::SaveFrameCapture( presentCount, frame );
             }
         }
         if ( capture )

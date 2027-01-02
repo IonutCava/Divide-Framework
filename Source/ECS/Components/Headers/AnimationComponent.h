@@ -38,6 +38,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "Core/Math/Headers/Line.h"
 #include "Geometry/Animations/Headers/AnimationEvaluator.h"
 #include "Geometry/Animations/Headers/BlendedPose.h"
+#include "Geometry/Animations/Headers/LivePose.h"
 
 namespace Divide {
 
@@ -76,7 +77,7 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     ~AnimationComponent() override;
 
     void setAnimator(SceneAnimator* animator);
-    void onSimulationRemoved() noexcept { leaveBlendedPose(); }
+    void onSimulationRemoved() noexcept { leaveSuppliedPoses(); }
     void loadFromXML( const XML::Node& pt ) override;
 
     /// Returns false, leaving the current clip playing, if no clip has this name
@@ -161,6 +162,12 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     /// clip or the joint, or if the clip has no length and does not loop.
     static bool PlayCharacterLayer( SceneGraphNode* node, U8 layer, std::string_view name, const LayerSettings& settings );
     static void StopCharacterLayer( SceneGraphNode* node, U8 layer, F32 fadeSeconds );
+    /// Shows this pose instead of the character's clips, which keep playing unseen. Call it from the scene's update, in every tick
+    /// that moves the pose: frames blend from one tick to the next. Holds one parent-relative transform per joint of the animator's
+    /// skeleton. Returns false if no part has a skeleton with that many joints. Vertices skinned with dual quaternions can stick out
+    /// of the culling bounds, so use matrix skinning. Lasts until ClearCharacterPose, holdAnimationAt or the end of the simulation.
+    static bool SetCharacterPose( SceneGraphNode* node, std::span<const Animation::JointTransform> localPose );
+    static void ClearCharacterPose( SceneGraphNode* node );
 
     /// Collect clip selections during a synchronous load. The graph and its animators
     /// must stay alive and unchanged until apply() or destruction.
@@ -227,10 +234,12 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     static bool CrossfadeParts( PartList parts, std::string_view name, F32 seconds );
     static bool PlayLayerOnParts( PartList parts, U8 layer, std::string_view name, const LayerSettings& settings );
     static void StopLayerOnParts( PartList parts, U8 layer, F32 fadeSeconds );
+    static bool SetPoseOnParts( PartList parts, std::span<const Animation::JointTransform> localPose );
     /// The pose that parts with the animator of the first one share from now on. Null if the animator's clips cannot be blended.
     [[nodiscard]] static Animation::BlendedPose* ShareBlendedPose( PartList parts );
     /// Another part leads the pose if this one did
     void leaveBlendedPose() noexcept;
+    void leaveSuppliedPoses() noexcept; ///< Back to the current clip, from blends and live poses
     /// The pose to draw instead of the current clip, or null while the character is not blending
     [[nodiscard]] Animation::BlendedPose* activeBlend() const noexcept;
     [[nodiscard]] D64 clipSeconds() const noexcept;
@@ -242,6 +251,7 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     [[nodiscard]] bool hasBakedFrame() const noexcept;
 
     void applyCharacterRootSettings();
+    void joinLivePose(); ///< A part added later takes the other parts' live pose. Visits them, so never call it from such a visit.
     template<typename SelectClip>
     static bool ChangeCharacterClips( SceneGraphNode* node, const SelectClip& selectClip );
 
@@ -252,13 +262,15 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     template<typename Emit>
     void emitAnimationEvents( const Emit& emit )
     {
-        // Once per drawn frame, however many updates there were before it
-        if ( _frameTicked && !std::exchange( _poseReported, true ) )
+        // Once per drawn frame, however many updates there were before it. Shadows forget in every tick which poses still move.
+        const bool interpolates = _livePose != nullptr && _livePose->movesBetweenTicks();
+        if ( (_frameTicked && !std::exchange( _poseReported, true )) || interpolates )
         {
             emit( ECS::CustomEvent
             {
                 ._type      = ECS::CustomEvent::Type::AnimationUpdated,
-                ._sourceCmp = this
+                ._sourceCmp = this,
+                ._flag      = interpolates ? 1u : 0u
             } );
         }
         if ( std::optional<ECS::CustomEvent> change = takeAnimationChange() )
@@ -281,11 +293,14 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     const Animation::SkinBounds* _skinBounds = nullptr;
     /// Shared by every part of the character that has the same animator. Kept for one frame after blending ends, for motion vectors.
     std::shared_ptr<Animation::BlendedPose> _blendedPose;
+    std::shared_ptr<Animation::LivePose> _livePose; ///< Shared in the same way. Null while the character shows its clips.
+    Animation::PoseKey _liveBounds{};               ///< The live pose of the last pose bounds
     /// The pose in the last update, to find out if it moved
     Animation::PoseKey _observedPose{};
     static constexpr U32 NO_BOUNDS      = U32_MAX;
     static constexpr U32 BLENDED_BOUNDS = U32_MAX - 1u;
-    /// The clip of the last pose bounds, or one of the two values above
+    static constexpr U32 LIVE_BOUNDS    = U32_MAX - 2u;
+    /// The clip of the last pose bounds, or one of the values above
     U32 _boundsSource = NO_BOUNDS;
     /// Current animation timestamp for the current SGN
     D64 _currentTimeStamp = -1.0;
@@ -331,6 +346,7 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     bool _localPoseChanged         = false;
     bool _resyncAllSiblings        = false;
     bool _characterSettingsApplied = false;
+    bool _joinedLivePose           = false;
 
     static bool s_globalAnimationState;
 END_COMPONENT(Animation)
