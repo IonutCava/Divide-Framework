@@ -1980,6 +1980,11 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
             layout(binding = 1) uniform sampler2D blendTexture;
             #define texHeight heightTextures
             #define dvd_ParallaxQuality 2
+            #define dvd_ParallaxSelfShadow true
+            #define MESH_POM
+            #define POM_CLIP_UV
+            #define POM_DEPTH_OFFSET
+            #define SURFACE_RELIEF_SHADOW
             #include "meshParallax.frag"
 
             float blendWeight = 0.5f;
@@ -2010,7 +2015,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                 parallaxLayer = uvAndGradient.z;
                 parallaxChannel = vec4(1.f, 0.f, 0.f, 0.f);
                 const ParallaxHit meshHit = ParallaxMarch(ray);
-                const float meshShadow = ParallaxShadow(ray, meshHit, lightShift, 4);
+                const float meshShadow = ParallaxShadow(ray, meshHit, lightShift, 4) * surfaceShadow( viewTS );
 
                 blendWeight = uvAndGradient.w;
                 const ParallaxHit blendedHit = BlendedMarch(ray);
@@ -2056,6 +2061,11 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         constexpr char HOST[] = R"(
             #define _NODE_BUFFERED_INPUT_CMN_
             #define dvd_ParallaxQuality 2
+            #define dvd_ParallaxSelfShadow true
+            #define MAIN_DISPLAY_PASS
+            #if defined( TERRAIN_POM )
+                #define SURFACE_RELIEF_SHADOW
+            #endif
             #define TERRAIN_FINE_RADIUS 6.000000000e+00
             #define MAX_TEXTURE_LAYERS 2
             const vec2 CURRENT_TILE_FACTORS[8] = vec2[8](
@@ -2080,6 +2090,10 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                                              0.f,                        //submerged
                                              length( eyeTS ),            //distanceToEye
                                              0u );                       //ring
+            #if defined( TERRAIN_POM )
+                g_terrainFrameWV = mat3( 1.f );
+                _detailUV *= surfaceShadow( normalize( eyeTS ) );
+            #endif
             }
         )";
 

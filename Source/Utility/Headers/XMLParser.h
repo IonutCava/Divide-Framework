@@ -238,6 +238,7 @@ namespace XML
         U64 typeHash = 0u;
 
         vector<SceneNode> children;
+        std::shared_ptr<const FileSnapshot> snapshot; ///< Load from here instead of from the node's file
         /// How many earlier siblings have the same name and the same generated mark
         U32 sameNameIndex = 0u;
         /// Saved from a node its parent's scene node generates (a model's transform hierarchy): it restores that node

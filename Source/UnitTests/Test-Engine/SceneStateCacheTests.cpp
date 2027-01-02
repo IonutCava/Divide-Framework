@@ -45,6 +45,7 @@
 #include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
 #include "UnitTests/Test-Engine/LightPoolTestAccess.h"
+#include "UnitTests/Test-Engine/SceneGraphTestAccess.h"
 #include "UnitTests/Test-Engine/TransformTestHelpers.h"
 #include "Utility/Headers/XMLNode.h"
 
@@ -108,6 +109,22 @@ namespace Divide
             [[nodiscard]] static bool CamerasLinked( const Editor& editor )
             {
                 return editor._cameraLinkEnabled;
+            }
+
+            /// Opening the editor needs a renderer
+            static void SetRunning( Editor& editorInOut, const bool running )
+            {
+                editorInOut.running( running );
+            }
+
+            [[nodiscard]] static NodeCreator& GetNodeCreator( Editor& editorInOut )
+            {
+                return *editorInOut._nodeCreator;
+            }
+
+            [[nodiscard]] static size_t UndoStackSize( const Editor& editor )
+            {
+                return editor._undoManager->UndoStackSize();
             }
         };
     }
@@ -306,6 +323,33 @@ namespace Divide
                 }
                 const TransformComponent& transform = *node->get<TransformComponent>();
                 return to_I32( TransformComponentTestAccess::PendingLocalValues( transform )._translation.x );
+            }
+        };
+
+        /// The editor only changes the nodes of a loaded scene
+        class EditedScene final : public Scene
+        {
+          public:
+            EditedScene( PlatformContext& context, Project& project )
+                : Scene( context, project, SceneEntry{ ._name = "SceneStateCacheTest" } )
+            {
+                setState( ResourceState::RES_LOADED );
+                sceneGraph()->load();
+            }
+
+            ~EditedScene() override
+            {
+                sceneGraph()->unload();
+            }
+
+            [[nodiscard]] SceneGraphNode& addNode( const char* name, const bool saved )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = name;
+                descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM );
+                descriptor._serialize     = saved;
+                return *sceneGraph()->getRoot()->addChildNode( descriptor );
             }
         };
 
@@ -1840,6 +1884,82 @@ namespace Divide
             CHECK( loaded.state( { "A", "B_C 2", "Child" } ) == 5 );
             CHECK( loaded.state( { "B_C" } ) == -1 );
             CHECK( loaded.sceneGraph()->getTotalNodeCount() == 6u );
+        } );
+    }
+
+    TEST_CASE( "A removal that had to wait takes no more than the user agreed to lose", "[scene_graph][editor][undo]" )
+    {
+        if constexpr ( !Config::Build::ENABLE_EDITOR )
+        {
+            SKIP( "Requires an editor build" );
+        }
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            context.networking()._client = std::make_unique<Networking::Client>();
+            EditedScene scene{ context, project };
+            Attorney::ProjectManagerTestAccess::SetActiveScene( *context.kernel().projectManager(), scene );
+            SceneGraphNode& box    = scene.addNode( "Box", true );
+            SceneGraphNode& player = scene.addNode( "Player", false );
+            SceneGraphNode& guest  = scene.addNode( "Guest", false );
+            const I64 boxGUID = box.getGUID();
+
+            Editor& editor = context.editor();
+            EditorTestAccess::SetRunning( editor, true );
+            SCOPE_EXIT
+            {
+                EditorTestAccess::SetRunning( editor, false );
+            };
+            NodeCreator& nodeCreator = EditorTestAccess::GetNodeCreator( editor );
+            NodeCreator::Removal removal = nodeCreator.checkRemoval( std::array{ boxGUID } );
+            REQUIRE( removal._blockedReason == nullptr );
+
+            bool leaves = true;
+            DELEGATE<void> changeScene = []() {};
+            SECTION( "Nothing changed" )
+            {
+            }
+
+            SECTION( "A node that isn't saved moved below it" )
+            {
+                changeScene = [&]() { player.setParent( &box ); };
+                leaves = false;
+            }
+
+            SECTION( "It moved below a node that isn't saved" )
+            {
+                changeScene = [&]() { box.setParent( &player ); };
+                leaves = false;
+            }
+
+            SECTION( "The selection was locked" )
+            {
+                changeScene = [&]() { box.setFlag( SceneGraphNode::Flags::SELECTION_LOCKED ); };
+                leaves = false;
+            }
+
+            SECTION( "The user agreed to lose a node below it" )
+            {
+                player.setParent( &box );
+                removal._lostGUIDs.push_back( player.getGUID() );
+
+                SECTION( "Nothing changed since" )
+                {
+                }
+
+                SECTION( "Another one followed" )
+                {
+                    changeScene = [&]() { guest.setParent( &player ); };
+                    leaves = false;
+                }
+            }
+
+            nodeCreator.remove( removal );
+            changeScene();
+            nodeCreator.processRequests();
+            CHECK_FALSE( nodeCreator.busy() );
+            REQUIRE( Attorney::SceneGraphTestAccess::FrameEnded( *scene.sceneGraph() ) );
+            CHECK( ( scene.sceneGraph()->findNodeByGUID( boxGUID ) == nullptr ) == leaves );
+            CHECK( EditorTestAccess::UndoStackSize( editor ) == ( leaves ? 1u : 0u ) );
         } );
     }
 
