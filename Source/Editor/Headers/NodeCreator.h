@@ -26,11 +26,12 @@ namespace Divide
     class NodeCreator final : NonCopyable, NonMovable
     {
     public:
-        struct Removal
+        /// For a change to several nodes at once
+        struct NodeSet
         {
             vector<I64> _nodeGUIDs;               ///< Without nodes that go with one above them
             vector<I64> _lostGUIDs;               ///< What Undo can't bring back, as the user knows
-            const char* _blockedReason = nullptr; ///< Set if one of them has to stay
+            const char* _blockedReason = nullptr; ///< Set if the change isn't possible for one of them
         };
 
         explicit NodeCreator( Editor& parent ) noexcept;
@@ -46,11 +47,14 @@ namespace Divide
         /// folder is a name in Paths::g_heightmapLocation
         void addTerrain( std::string_view folder, std::string_view name, I64 parentGUID );
         [[nodiscard]] I64 lastAddedGUID() const noexcept { return _lastAddedGUID; }
-        [[nodiscard]] Removal checkRemoval( std::span<const I64> nodeGUIDs ) const;
+        [[nodiscard]] NodeSet checkRemoval( std::span<const I64> nodeGUIDs ) const;
         /// What Undo couldn't bring back of the node and everything below it. Locks the children, as drawing the hierarchy does
         [[nodiscard]] static vector<const SceneGraphNode*> FindLostNodes( const SceneGraphNode& node );
         /// Takes the nodes and everything below them out of the scene as one step for Undo
-        void remove( const Removal& removal );
+        void remove( const NodeSet& nodes );
+        [[nodiscard]] NodeSet checkDuplication( std::span<const I64> nodeGUIDs ) const;
+        /// Copies the nodes and everything below them, each next to its original, as one step for Undo
+        void duplicate( const NodeSet& nodes );
         /// Undo and Redo give a node a new GUID. Takes any GUID the node had
         [[nodiscard]] I64 currentGUID( I64 nodeGUID ) const noexcept;
         /// Two nodes can share neither their name nor the file that saves them
@@ -69,11 +73,12 @@ namespace Divide
     private:
         struct NewNode;
         struct NodeGroup;
-        /// One of the two is set
+        /// One of them is set
         struct Change
         {
             std::shared_ptr<NewNode>   _newNode;
             std::shared_ptr<NodeGroup> _group; ///< Nodes that leave the scene or come back
+            vector<I64>                _copiedGUIDs;
         };
         using RequestQueue = NodeRequestQueue<Change>;
 
@@ -83,14 +88,18 @@ namespace Divide
         void applyRequest( Scene& scene, const RequestQueue::Request& request );
         void addNode( Scene& scene, NewNode& newNode );
         void removeNodes( Scene& scene, const std::shared_ptr<NodeGroup>& group );
+        void copyNodes( Scene& scene, const vector<I64>& nodeGUIDs );
+        /// A group without a step in the history holds new copies
         void restoreNodes( Scene& scene, NodeGroup& group );
         /// False if a node below wasn't restored
-        [[nodiscard]] bool onRestored( const XML::SceneNode& captured, const SceneGraphNode& node, NodeGroup& missingOut );
+        [[nodiscard]] bool onRestored( const XML::SceneNode& captured, const SceneGraphNode& node, bool isCopy, NodeGroup& missingOut );
         void registerUndo( const Scene& scene, const std::shared_ptr<NodeGroup>& group, string name, bool added );
         /// Empty if the nodes can still leave without losing more than the user knows
         [[nodiscard]] string newRemovalBlockedReason( const SceneGraph& sceneGraph, std::span<const I64> nodeGUIDs, std::span<const I64> knownLostGUIDs ) const;
         /// Empty if Undo and Redo can take the nodes out again
         [[nodiscard]] string removalBlockedReason( const NodeGroup& group ) const;
+        [[nodiscard]] NodeSet collectNodes( std::span<const I64> nodeGUIDs,
+                                            const DELEGATE<const char*, const SceneGraphNode&>& blockedReason ) const;
         static void AddGeometryBounds( const SceneGraphNode& node, const mat4<F32>& nodeMatrix, BoundingBox& boundsInOut );
         static void PlaceNode( const SceneGraphNode& node, NodePlacement placement, const float3& position );
         void selectNodes( const vector<SceneGraphNode*>& nodes ) const;

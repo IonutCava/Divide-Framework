@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/RenderSmokeTest.h"
+#include "Headers/FrameCaptureWriter.h"
 #include "Headers/LoopTimingData.h"
 #include "Headers/Profiler.h"
 #include "Headers/SmokeCameraScript.h"
@@ -99,9 +100,10 @@ namespace Divide::RenderSmokeTest
             FirstFailureLatch _materialViewFailure{};
             std::mutex _eventMutex{};
             std::FILE* _events{ nullptr };
-            // Camera script and frame capture state is written on the main thread and read by Complete() after the loop
+            // Main thread only
             U64 _cameraTrackDurationUS{ 0u };
             U64 _sceneRuntimeUS{ 0u };
+            // Written by the frame writer, read by Complete() once it has stopped
             U64 _frameCaptureBytes{ 0u };
             std::atomic<U32> _pendingSceneChecks{ 0u };
             U32 _frameCaptures{ 0u };
@@ -109,9 +111,11 @@ namespace Divide::RenderSmokeTest
             U32 _frameLast{ 0u };
             bool _cameraScriptStarted{ false };
             bool _skipCaptureFrame{ false };
-            bool _frameCaptureTruncated{ false };
+            std::atomic<bool> _frameCaptureTruncated{ false };
+            bool _frameWriterStarted{ false };
             bool _normalStop{ false };
             bool _userQuit{ false };
+            FrameCaptureWriter _frameWriter{};
         };
 
         [[nodiscard]] U32 ProgressCount( const Runtime& state ) noexcept
@@ -2245,7 +2249,7 @@ namespace Divide::RenderSmokeTest
     bool FrameCaptureDue( const U32 present ) noexcept
     {
         const Runtime& state = State();
-        return FrameCaptureRequested() && !state._frameCaptureTruncated && ShouldCaptureFrame( present, state._options._frameCapture );
+        return FrameCaptureRequested() && !state._frameCaptureTruncated.load( std::memory_order_relaxed ) && ShouldCaptureFrame( present, state._options._frameCapture );
     }
 
     void FrameCaptureRelativePath( const U32 present, const std::span<char> buffer ) noexcept
@@ -2256,62 +2260,101 @@ namespace Divide::RenderSmokeTest
         }
     }
 
-    void RecordFrameCapture( const U32 present, const U64 bytes ) noexcept
+    namespace
+    {
+        /// Runs on one writer thread at a time, in present order
+        [[nodiscard]] FrameCaptureWriter::CommitResult CommitFrameCapture( const FrameCaptureInfo& info, const std::span<const Byte> png )
+        {
+            std::array<char, 64> file{};
+            FrameCaptureRelativePath( info._present, file );
+            if ( writeFile( ResourcePath{ OutputDirectory() },                //filePath
+                            file.data(),                                      //fileName
+                            reinterpret_cast<const char*>( png.data() ),      //content
+                            png.size(),                                       //length
+                            FileType::BINARY ) != FileError::NONE )           //fileType
+            {
+                return FrameCaptureWriter::CommitResult::FAILED;
+            }
+
+            Runtime& state = State();
+            if ( state._frameCaptures == 0u )
+            {
+                state._frameFirst = info._present;
+            }
+            state._frameLast = info._present;
+            ++state._frameCaptures;
+            const bool isWithinLimit = CheckedAddU64( state._frameCaptureBytes, png.size() ) &&
+                                       state._frameCaptureBytes < Config::SmokeCapture::MAX_BYTES;
+
+            if ( state._options._fixedCaptureStep )
+            {
+                Emit( "CAPTURE_TIMING present=%u scene_us=%" PRIu64, info._present, info._sceneTimeUS );
+            }
+            if ( info._hasTrackTime )
+            {
+                Emit( "FRAME_CAPTURE present=%u file=%s bytes=%zu track_us=%" PRIu64, info._present, file.data(), png.size(), info._trackTimeUS );
+            }
+            else
+            {
+                Emit( "FRAME_CAPTURE present=%u file=%s bytes=%zu track_us=none", info._present, file.data(), png.size() );
+            }
+            if ( isWithinLimit )
+            {
+                return FrameCaptureWriter::CommitResult::CONTINUE;
+            }
+
+            state._frameCaptureTruncated.store( true, std::memory_order_relaxed );
+            Emit( "FRAME_CAPTURE_LIMIT present=%u bytes=%" PRIu64, info._present, state._frameCaptureBytes );
+            return FrameCaptureWriter::CommitResult::STOP;
+        }
+
+        void StartFrameWriter()
+        {
+            FrameCaptureWriter::Callbacks callbacks{};
+            callbacks._encode = []( const ImageReadbackData& image, vector<Byte>& pngOut )
+            {
+                return ImageTools::EncodePNG( image._width,         //width
+                                              image._height,        //height
+                                              image._numComponents, //numberOfComponents
+                                              image._bpp,           //bytesPerPixel
+                                              image._sourceIsBGR,   //sourceIsBGR
+                                              image._data.data(),   //imageData
+                                              pngOut );             //pngOut
+            };
+            callbacks._commit    = CommitFrameCapture;
+            callbacks._onFailure = []()
+            {
+                Fail( "frame_capture", "Unable to save frame image", CAPTURE_FAILURE_EXIT );
+            };
+            const size_t threadCount = std::clamp<size_t>( std::thread::hardware_concurrency() / 2u, 1u, Config::SmokeCapture::MAX_WRITER_THREADS );
+            State()._frameWriter.start( MOV( callbacks ), threadCount );
+        }
+    }
+
+    void SaveFrameCapture( const U32 present, ImageReadbackData& imageInOut )
     {
         if ( !FrameCaptureRequested() )
         {
             return;
         }
+        if ( imageInOut._data.empty() )
+        {
+            Fail( "frame_capture", "The captured frame has no pixels", CAPTURE_FAILURE_EXIT );
+        }
 
         Runtime& state = State();
-        if ( state._frameCaptures == 0u )
+        if ( !state._frameWriterStarted )
         {
-            state._frameFirst = present;
-        }
-        state._frameLast = present;
-        ++state._frameCaptures;
-        if ( !CheckedAddU64( state._frameCaptureBytes, bytes ) || state._frameCaptureBytes >= Config::SmokeCapture::MAX_BYTES )
-        {
-            state._frameCaptureTruncated = true;
+            StartFrameWriter();
+            state._frameWriterStarted = true;
         }
 
-        std::array<char, 64> file{};
-        FrameCaptureRelativePath( present, file );
-        if ( state._options._fixedCaptureStep )
-        {
-            Emit( "CAPTURE_TIMING present=%u scene_us=%" PRIu64, present, state._sceneRuntimeUS );
-        }
-        if ( state._cameraScriptStarted )
-        {
-            const U64 trackUS = std::min( CameraScriptTimeUS( present - 1u, state._options._cameraStepUS ), state._cameraTrackDurationUS );
-            Emit( "FRAME_CAPTURE present=%u file=%s bytes=%" PRIu64 " track_us=%" PRIu64, present, file.data(), bytes, trackUS );
-        }
-        else
-        {
-            Emit( "FRAME_CAPTURE present=%u file=%s bytes=%" PRIu64 " track_us=none", present, file.data(), bytes );
-        }
-        if ( state._frameCaptureTruncated )
-        {
-            Emit( "FRAME_CAPTURE_LIMIT present=%u bytes=%" PRIu64, present, state._frameCaptureBytes );
-        }
-    }
-
-    void SaveFrameCapture( const U32 present, const ImageReadbackData& image )
-    {
-        std::array<char, 64> relativePath{};
-        FrameCaptureRelativePath( present, relativePath );
-        const ResourcePath path = ResourcePath{ OutputDirectory() } / relativePath.data();
-        if ( !SaveReadback( path, image ) )
-        {
-            Fail( "frame_capture", "Unable to save frame image", CAPTURE_FAILURE_EXIT );
-        }
-
-        U64 bytes = 0u;
-        if ( fileSize( path, bytes ) != FileError::NONE )
-        {
-            Fail( "frame_capture", "Unable to inspect the saved frame image", CAPTURE_FAILURE_EXIT );
-        }
-        RecordFrameCapture( present, bytes );
+        FrameCaptureInfo info{};
+        info._sceneTimeUS  = state._sceneRuntimeUS;
+        info._trackTimeUS  = std::min( CameraScriptTimeUS( present - 1u, state._options._cameraStepUS ), state._cameraTrackDurationUS );
+        info._present      = present;
+        info._hasTrackTime = state._cameraScriptStarted;
+        state._frameWriter.submit( info, imageInOut );
     }
 
     void RecordAppStop( const bool normalStop ) noexcept
@@ -2354,6 +2397,8 @@ namespace Divide::RenderSmokeTest
         {
             return engineClean;
         }
+
+        state._frameWriter.stop();
 
         const RunOutcome outcome = ClassifyResult( engineClean, state._normalStop, state._progress.readyToStop(), state._userQuit );
         const bool renderSuccess = outcome == RunOutcome::SUCCESS;
@@ -2426,7 +2471,7 @@ namespace Divide::RenderSmokeTest
                                               state._options._fixedCaptureStep ? 1u : 0u,
                                               state._frameCaptures,
                                               state._frameCaptureBytes,
-                                              state._frameCaptureTruncated ? 1u : 0u,
+                                              state._frameCaptureTruncated.load( std::memory_order_relaxed ) ? 1u : 0u,
                                               state._frameFirst,
                                               state._frameLast );
             if ( length > 0 && to_size( length ) < line.size() )
@@ -2478,6 +2523,9 @@ namespace Divide::RenderSmokeTest
         {
             FailOutput();
         }
+
+        const bool framesSaved = State()._frameWriter.drain( std::chrono::milliseconds( Config::SmokeCapture::FAILURE_DRAIN_TIMEOUT_MS ) );
+        DIVIDE_UNUSED( framesSaved );
 
 #if defined(IS_WINDOWS_BUILD)
         if ( State()._options._debugger )

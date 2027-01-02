@@ -683,6 +683,9 @@ namespace SmokeCapture
     constexpr U32 MAX_FRAMES = 1000u;
     /// PNG bytes a smoke run may write for frame captures before skipping the rest
     constexpr U64 MAX_BYTES = 4ull * 1024u * 1024u * 1024u;
+    constexpr size_t MAX_PENDING_FRAMES = 8u;
+    constexpr size_t MAX_WRITER_THREADS = 8u;
+    constexpr U32 FAILURE_DRAIN_TIMEOUT_MS = 4000u; ///< Must stay below the supervisor's 10 s limit for failure evidence
     /// Camera track time per counted present, in microseconds (1/60 s)
     constexpr U64 DEFAULT_CAMERA_STEP_US = 16667u;
     constexpr U64 MAX_CAMERA_STEP_US = 1000000u;

@@ -17,6 +17,7 @@ Each section says whether it describes implemented behaviour or planned work. [I
 | Sampled clips | `Animation::AnimationClip` in `Source/Geometry/Animations/Headers/AnimationClip.h` | Implemented |
 | CPU pose evaluator | `Source/Geometry/Animations/Headers/PoseEvaluation.h` | Implemented, the reference for the GPU pose source |
 | Layers and crossfades | `BlendedPose` in `Source/Geometry/Animations/` | Implemented |
+| Poses supplied by a game | `LivePose` in `Source/Geometry/Animations/` | Implemented |
 | GPU pose source | `SkinPalettePass` in `Source/Rendering/`, `SkinPaletteTable` in `Source/Geometry/Animations/`, `buildSkinPalettes.glsl` | Implemented |
 | Per-joint bounds and hit volume tags | `Source/Geometry/Animations/Headers/JointBounds.h` | Implemented |
 | Greybox test character | `Source/Geometry/Animations/Headers/GreyboxCharacter.h` | Implemented |
@@ -24,7 +25,7 @@ Each section says whether it describes implemented behaviour or planned work. [I
 | IK and ragdoll | `IKComponent`, `RagdollComponent` in `Source/ECS/Components/Headers/` | Stub systems |
 | Skinning in the vertex shader | `vbInputData.vert`, `boneTransforms.vert` in `Assets/Shaders/glsl/vertexatoms/` | Implemented, reads the shared palettes. Fallback for characters without a place in the pool |
 | Skinning in a compute pass | `SkinnedVertexPool` in `Source/Rendering/`, `SkinnedVertexCache` in `Source/Geometry/Animations/`, `skinVertices.glsl` | Implemented |
-| Tests | `SkeletalAnimationTests.cpp`, `BlendedPoseTests.cpp`, `SkinnedVertexCacheTests.cpp` in `Source/UnitTests/Test-Engine/` | Implemented |
+| Tests | `SkeletalAnimationTests.cpp`, `BlendedPoseTests.cpp`, `LivePoseTests.cpp`, `SkinnedVertexCacheTests.cpp` in `Source/UnitTests/Test-Engine/` | Implemented |
 
 ## The current system
 
@@ -69,7 +70,7 @@ Implemented, so IK and ragdoll can be added as stage 3 without changing the data
 ### Pose sources
 
 - **Baked.** Implemented. The pose is a function of clips, times and blend weights. `SkinPalettePass` runs stages 1, 2, 4 and 5 for every distinct pose at frame start.
-- **Live.** Planned. The CPU runs stages 1 to 5 in the fixed simulation step and uploads the palette. IK and ragdoll characters use this source. A character switches source at runtime, for example when it becomes a ragdoll.
+- **Live.** Partly implemented: a game can supply the pose of each simulation step through `AnimationComponent::SetCharacterPose` (`LivePose`). Planned: the CPU runs stages 1 to 5 in the fixed simulation step and uploads the palette. IK and ragdoll characters use this source. A character switches source at runtime, for example when it becomes a ragdoll.
 
 The CPU evaluator is the reference for both. Keep `EvaluateLayers` and `buildSkinPalettes.glsl` the same: a change to one needs the same change in the other.
 

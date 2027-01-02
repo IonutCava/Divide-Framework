@@ -77,6 +77,30 @@ namespace Divide
             { ._label = "Environment", ._labelKey = _ID( "EDITOR_NODE_GROUP_ENVIRONMENT" ),     ._icon = ICON_FK_CLOUD },
             { ._label = "Gameplay",    ._labelKey = _ID( "EDITOR_NODE_GROUP_GAMEPLAY" ),        ._icon = ICON_FK_GAMEPAD }
         } };
+
+        /// Leaves room for a number, and doesn't cut a UTF-8 character
+        [[nodiscard]] std::string_view ShortName( const std::string_view name ) noexcept
+        {
+            constexpr size_t MAX_NUMBER_LENGTH = 11u;
+
+            size_t length = std::min<size_t>( name.size(), Str<64>::kMaxSize - MAX_NUMBER_LENGTH );
+            while ( length > 0u && length < name.size() && ( static_cast<U8>( name[length] ) & 0xC0u ) == 0x80u )
+            {
+                --length;
+            }
+            return name.substr( 0u, length );
+        }
+
+        [[nodiscard]] Str<64> NumberedName( const std::string_view base, U32 number, const DELEGATE<bool, std::string_view>& isTaken )
+        {
+            Str<64> name;
+            do
+            {
+                name.clear();
+                Util::StringFormatTo( name, "{} {}", base, number++ );
+            } while ( isTaken( std::string_view{ name.c_str(), name.size() } ) );
+            return name;
+        }
     }
 
     const NodeKindInfo& GetNodeKindInfo( const NodeKind kind ) noexcept
@@ -156,26 +180,36 @@ namespace Divide
 
     Str<64> UniqueNodeName( const std::string_view base, const DELEGATE<bool, std::string_view>& isTaken )
     {
-        if ( base.size() < Str<64>::kMaxSize && !isTaken( base ) )
+        const std::string_view shortName = ShortName( base );
+        for ( const std::string_view name : { base, shortName } )
         {
-            return Str<64>( base.data(), base.size() );
+            if ( name.size() < Str<64>::kMaxSize && !isTaken( name ) )
+            {
+                return Str<64>( name.data(), name.size() );
+            }
         }
+        return NumberedName( shortName, 2u, isTaken );
+    }
 
-        constexpr size_t MAX_NUMBER_LENGTH = 11u;
-        size_t length = std::min<size_t>( base.size(), Str<64>::kMaxSize - MAX_NUMBER_LENGTH );
-        while ( length > 0u && length < base.size() && ( static_cast<U8>( base[length] ) & 0xC0u ) == 0x80u )
-        {
-            --length; // Don't cut a UTF-8 character
-        }
-        const std::string_view trimmed = base.substr( 0u, length );
+    Str<64> UniqueCopyName( const std::string_view copiedName, const DELEGATE<bool, std::string_view>& isTaken )
+    {
+        constexpr size_t MAX_DIGITS = 4u; // Longer ones are rather a date or an ID
 
-        Str<64> name( trimmed.data(), trimmed.size() );
-        for ( U32 index = 2u; isTaken( std::string_view{ name.c_str(), name.size() } ); ++index )
+        std::string_view base = copiedName;
+        U32 number = 1u;
+        const size_t space = copiedName.find_last_of( ' ' );
+        if ( space != std::string_view::npos && space > 0u )
         {
-            name.clear();
-            Util::StringFormatTo( name, "{} {}", trimmed, index );
+            const std::string_view digits = copiedName.substr( space + 1u );
+            const bool isNumber = !digits.empty() && digits.size() <= MAX_DIGITS && digits.find_first_not_of( "0123456789" ) == std::string_view::npos;
+            if ( isNumber )
+            {
+                base = copiedName.substr( 0u, space );
+                std::from_chars( digits.data(), digits.data() + digits.size(), number );
+                number = std::max( number, 1u );
+            }
         }
-        return name;
+        return NumberedName( ShortName( base ), number + 1u, isTaken );
     }
 
     Str<64> RenamedPart( const std::string_view partName, const std::string_view oldModelName, const std::string_view newModelName )
