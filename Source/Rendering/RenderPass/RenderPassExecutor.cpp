@@ -2377,6 +2377,19 @@ namespace Divide
         const bool hasAlphaTestedNodes = !preparedQueue.getBin( RenderBinType::ALPHA_TESTED ).empty();
         const bool hasTranslucentNodes = !preparedQueue.getBin( RenderBinType::TRANSLUCENT ).empty();
 
+#   pragma region LIGHT_PASS
+        // Display normals and roughness consume the same clustered decal lists as forward shading.
+        if ( FeaturesForStage( _stage )._sceneLighting )
+        {
+            _context.getRenderer().prepareLighting( _stage,                      //stage
+                                                    PassArea( params, *target ), //viewport
+                                                    camSnapshot,                 //cameraSnapshot
+                                                    _lightDataBinding,           //lightData
+                                                    bufferInOut,                 //bufferInOut
+                                                    independentView );           //independentView
+        }
+#   pragma endregion
+
 #   pragma region PRE_PASS
         // We need the pass to be PRE_PASS even if we skip the prePass draw stage as it is the default state subsequent operations expect
         params._stagePass._passType = RenderPassType::PRE_PASS;
@@ -2397,18 +2410,6 @@ namespace Divide
 
             // This also renders into our HiZ texture that we may want to use later in PostFX
             occlusionPass( *prepared._commandBuffer, camSnapshot, prepared._visibleNodeCount, params._target, params._targetHIZ, bufferInOut );
-        }
-#   pragma endregion
-
-#   pragma region LIGHT_PASS
-        if ( FeaturesForStage( _stage )._sceneLighting )
-        {
-            _context.getRenderer().prepareLighting( _stage,                      //stage
-                                                    PassArea( params, *target ), //viewport
-                                                    camSnapshot,                 //cameraSnapshot
-                                                    _lightDataBinding,           //lightData
-                                                    bufferInOut,                 //bufferInOut
-                                                    independentView );           //independentView
         }
 #   pragma endregion
 
