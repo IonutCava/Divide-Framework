@@ -63,18 +63,15 @@ void writeGBuffer(in NodeMaterialData data, in float normalDerivativesSq) {
     float normalVariation = 0.f;
     vec3 normalWV = getNormalWV(data, vec3(VAR._texCoord, 0), normalVariation);
     const float unfiltered = getUnfilteredRoughness( data, VAR._texCoord, normalVariation );
-    const DecalChannel1 decalRoughness = applyDecals( data, normalWV );
-    float roughness = Saturate( DecalApply1( decalRoughness, applySpecularAA( unfiltered, normalDerivativesSq ) ) );
+#if defined( RAIN_AFTER_DECALS )
     if ( RAIN_ENABLED() )
     {
-        // Decals get wet too. Add only what the water changes, so sheltered surfaces look the same in the rain
-        const float dry = Saturate( DecalApply1( decalRoughness, unfiltered ) );
-        float wet = dry;
-        applyRainGBuffer( data, normalWV, wet, rainPixelXZ() );
-        roughness += applySpecularAA( wet, normalDerivativesSq ) - applySpecularAA( dry, normalDerivativesSq );
-        roughness = clamp( roughness, wet, 1.f );
+        writeGBuffer( normalWV, unfiltered );
+        return;
     }
-
+#endif //RAIN_AFTER_DECALS
+    const DecalChannel1 decalRoughness = applyDecals( data, normalWV );
+    const float roughness = applyDecalAndRainRoughness( data, normalWV, decalRoughness, unfiltered, normalDerivativesSq );
     writeGBuffer( normalWV, roughness );
 #endif //MAIN_DISPLAY_PASS
 }
