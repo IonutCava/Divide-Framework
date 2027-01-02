@@ -339,6 +339,7 @@ set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
                            Editor/Headers/GizmoSelectionRefresh.h
                            Editor/Headers/NodeCatalogue.h
                            Editor/Headers/NodeCreator.h
+                           Editor/Headers/NodeNames.h
                            Editor/Headers/NodeRequestQueue.h
                            Editor/Headers/TerrainEditor.h
                            Editor/Headers/OutputLogQueue.h
@@ -376,6 +377,7 @@ set( EDITOR_SOURCE Editor/Editor.cpp
                    Editor/EditorCameraControl.cpp
                    Editor/NodeCatalogue.cpp
                    Editor/NodeCreator.cpp
+                   Editor/NodeNames.cpp
                    Editor/TerrainEditor.cpp
                    Editor/UndoManager.cpp
                    Editor/Utils.cpp
@@ -452,6 +454,7 @@ set( GEOMETRY_SOURCE_HEADERS Geometry/Animations/Headers/AnimationClip.h
                              Geometry/Animations/Headers/SceneAnimator.h
                              Geometry/Animations/Headers/SceneAnimator.inl
                              Geometry/Animations/Headers/Skeleton.h
+                             Geometry/Animations/Headers/SkinBounds.h
                              Geometry/Importer/Headers/DVDConverter.h
                              Geometry/Importer/Headers/MeshImporter.h
                              Geometry/Material/Headers/Material.h
@@ -482,6 +485,7 @@ set( GEOMETRY_SOURCE Geometry/Animations/Bone.cpp
                      Geometry/Animations/PoseEvaluation.cpp
                      Geometry/Animations/SceneAnimator.cpp
                      Geometry/Animations/Skeleton.cpp
+                     Geometry/Animations/SkinBounds.cpp
                      Geometry/Importer/DVDConverter.cpp
                      Geometry/Importer/MeshImporter.cpp
                      Geometry/Material/Material.cpp
@@ -611,6 +615,7 @@ set( PHYSICS_SOURCE_HEADERS Physics/Headers/CollisionGeometry.h
                             Physics/Headers/PhysicsCharacter.h
                             Physics/Headers/PhysicsCharacterSettings.h
                             Physics/Headers/PhysicsCharacterState.h
+                            Physics/Headers/PhysicsRagdoll.h
                             Physics/Headers/PhysicsSceneSettings.h
                             Physics/Headers/PhysicsFluidSettings.h
                             Physics/Headers/PXDevice.h
@@ -620,6 +625,7 @@ set( PHYSICS_SOURCE Physics/PhysicsAPIWrapper.cpp
                     Physics/PhysicsAsset.cpp
                     Physics/PhysicsCharacter.cpp
                     Physics/PhysicsCharacterSettings.cpp
+                    Physics/PhysicsRagdoll.cpp
                     Physics/PhysicsSceneSettings.cpp
                     Physics/PhysicsFluidSettings.cpp
                     Physics/PXDevice.cpp
@@ -634,12 +640,14 @@ set ( PHYSICS_NONE_SOURCE_HEADERS Physics/None/Headers/None.h
 
 set ( JOLT_SOURCE Physics/Jolt/Jolt.cpp
                   Physics/Jolt/JoltFluidVolumes.cpp
+                  Physics/Jolt/JoltRagdoll.cpp
                   Physics/Jolt/JoltTestBodies.cpp
 )
 
 set ( JOLT_SOURCE_HEADERS Physics/Jolt/Headers/Jolt.h
                           Physics/Jolt/Headers/JoltFluidVolumes.h
                           Physics/Jolt/Headers/JoltLayers.h
+                          Physics/Jolt/Headers/JoltRagdoll.h
                           Physics/Jolt/Headers/JoltTestBodies.h
 )
 
@@ -1070,12 +1078,14 @@ set ( SCRIPTING_SOURCE_HEADERS Scripting/Headers/GameScript.h
                                Scripting/Headers/Script.inl
                                Scripting/Headers/SceneScript.h
                                Scripting/Headers/SceneScriptBindings.h
+                               Scripting/Headers/SceneSounds.h
 )
 
 set( SCRIPTING_SOURCE Scripting/GameScript.cpp
                       Scripting/Script.cpp
                       Scripting/SceneScript.cpp
                       Scripting/SceneScriptBindings.cpp
+                      Scripting/SceneSounds.cpp
 )
 
 set ( UTILITY_SOURCE_HEADERS Utility/Headers/Colours.h
@@ -1192,6 +1202,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ParticleTests.cpp
                         UnitTests/Test-Engine/ParticleAuthoringTests.cpp
                         UnitTests/Test-Engine/PhysicsNonBlockingTests.cpp
+                        UnitTests/Test-Engine/PhysicsRagdollTests.cpp
                         UnitTests/Test-Engine/PhysicsTests.cpp
                         UnitTests/Test-Engine/PlanarTargetsTests.cpp
                         UnitTests/Test-Engine/SelectionPickingTests.cpp

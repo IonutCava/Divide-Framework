@@ -1,5 +1,6 @@
 #include "Headers/Jolt.h"
 #include "Headers/JoltLayers.h"
+#include "Headers/JoltRagdoll.h"
 #include "Headers/JoltRayTest.h"
 #include "ECS/Components/Headers/BoundsComponent.h"
 
@@ -3508,6 +3509,13 @@ namespace Divide
 
     ErrorCode PhysicsJolt::initPhysicsAPI( [[maybe_unused]] const F32 simSpeed )
     {
+        if ( _physicsSystem != nullptr )
+        {
+            // Live ragdolls must let go of the old world before a new one replaces it
+            const bool closed = closePhysicsAPI();
+            DIVIDE_UNUSED( closed );
+        }
+
         JPH::Trace = TraceImpl;
         JPH_IF_ENABLE_ASSERTS(JPH::AssertFailed = AssertFailedImpl);
 
@@ -3570,6 +3578,10 @@ namespace Divide
     bool PhysicsJolt::closePhysicsAPI()
     {
         _drags.fill({});
+        while ( !_ragdolls.empty() )
+        {
+            _ragdolls.back()->detach();
+        }
         _debugRenderer.reset();
         _shapeCache.reset();
         _physicsSystem.reset();
@@ -4225,14 +4237,14 @@ namespace Divide
         return asset;
     }
 
-    bool PhysicsJolt::hasBodyCapacity(const char* nodeName)
+    bool PhysicsJolt::hasBodyCapacity( const char* ownerName, const U32 bodyCount )
     {
-        if (_physicsSystem->GetNumBodies() >= _physicsSystem->GetMaxBodies())
+        if ( _physicsSystem->GetNumBodies() + bodyCount > _physicsSystem->GetMaxBodies() )
         {
             if (!_capacityWarned)
             {
-                Console::warnfn(LOCALE_STR( "WARN_PHYSICS_PHYSICSJOLT_BODY_CAPACITY_REACHED_AND_FURTHER" ),
-                                _physicsSystem->GetMaxBodies(), nodeName);
+                Console::warnfn( LOCALE_STR( "WARN_PHYSICS_PHYSICSJOLT_NOT_ENOUGH_FREE_BODIES" ),
+                                 ownerName, bodyCount, _physicsSystem->GetNumBodies(), _physicsSystem->GetMaxBodies() );
                 _capacityWarned = true;
             }
             return false;
@@ -4289,6 +4301,20 @@ namespace Divide
         }
 
         return new PhysicsCharacterJolt(parentComp, *this, settings, corrected, world._translation, world._orientation);
+    }
+
+    PhysicsRagdoll_uptr PhysicsJolt::createRagdoll( const PhysicsRagdollDescription& description )
+    {
+        if ( const char* error = FindRagdollError( description ); error != nullptr )
+        {
+            Console::errorfn( LOCALE_STR( "ERROR_PHYSICS_PHYSICSJOLT_CANNOT_CREATE_RAGDOLL" ), error );
+            return nullptr;
+        }
+        if ( _physicsSystem == nullptr || !hasBodyCapacity( LOCALE_TEXT( "PHYSICS_RAGDOLL" ), to_U32( description._parts.size() ) ) )
+        {
+            return nullptr;
+        }
+        return JoltRagdoll::Create( description, *_physicsSystem, _ragdolls );
     }
 
     PhysicsQueryStatus PhysicsJolt::intersect( const Ray& intersectionRay,
