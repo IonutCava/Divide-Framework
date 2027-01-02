@@ -62,6 +62,7 @@ namespace
         visit("skyMask", LOCALE_TEXT( "EDITOR_PARTICLE_SKY_MASK" ), s._skyMask);
         visit("emissionGain", LOCALE_TEXT( "EDITOR_PARTICLE_EMISSION_GAIN" ), s._emissionGain);
         visit("localLightGain", LOCALE_TEXT( "EDITOR_PARTICLE_LOCAL_LIGHT_GAIN" ), s._localLightGain);
+        visit("flameHeight", LOCALE_TEXT( "EDITOR_PARTICLE_FLAME_HEIGHT" ), s._flameHeight);
         visit("texture", "Texture", s._texture);
     }
 
@@ -154,6 +155,7 @@ bool ValidateParticleEmitterSettings(const ParticleEmitterSettings& settings) no
            settings._velocityShutter >= 0.f && settings._velocityShutter <= Config::Particles::MAX_VELOCITY_SHUTTER &&
            settings._emissionGain >= 0.f && settings._emissionGain <= Config::Particles::MAX_GAIN &&
            settings._localLightGain >= 0.f && settings._localLightGain <= Config::Particles::MAX_GAIN &&
+           settings._flameHeight >= 0.f && settings._flameHeight <= Config::Particles::MAX_FLAME_HEIGHT &&
            validRange(settings._nearFade, false) &&
            settings._softDistance >= 0.f && settings._softDistance <= Config::Particles::MAX_SOFT_DISTANCE;
 }
@@ -377,6 +379,7 @@ bool ParticleEmitter::applyPendingSettings(SceneGraphNode* node)
         previous._skyMask = candidate._skyMask;
         previous._emissionGain = candidate._emissionGain;
         previous._localLightGain = candidate._localLightGain;
+        previous._flameHeight = candidate._flameHeight;
         if (previous == candidate)
         {
             _sources.front()->updateEmitRate(candidate._rate);

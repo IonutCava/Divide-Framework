@@ -3144,14 +3144,7 @@ namespace Divide
         {
             GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "Render Debug Views";
 
-            renderDebugViews(
-                Rect<I32>( targetViewport.x + padding,
-                           targetViewport.y + padding,
-                           targetViewport.z - padding,
-                           targetViewport.w - padding ),
-                padding,
-                bufferInOut,
-                memCmdInOut);
+            renderDebugViews( targetViewport, padding, bufferInOut, memCmdInOut );
 
             GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
         }
@@ -3330,7 +3323,6 @@ namespace Divide
 
         LockGuard<Mutex> lock( _debugViews._lock );
         const auto& views = _debugViews._active;
-        constexpr I32 columnCount = 6u;
         I32 viewCount = to_I32( views.size() );
         for ( const auto& view : views )
         {
@@ -3347,16 +3339,6 @@ namespace Divide
 
         labelStack.resize( 0 );
 
-        const I32 screenWidth = targetViewport.z - targetViewport.x;
-        const I32 screenHeight = targetViewport.w - targetViewport.y;
-        const F32 aspectRatio = to_F32( screenWidth ) / screenHeight;
-
-        const I32 viewportWidth = (screenWidth / columnCount) - (padding * (columnCount - 1u));
-        const I32 viewportHeight = to_I32( viewportWidth / aspectRatio ) - padding;
-        Rect<I32> viewport( targetViewport.z - viewportWidth, targetViewport.y, viewportWidth, viewportHeight );
-
-        const I32 initialOffsetX = viewport.x;
-
         PipelineDescriptor pipelineDesc{};
         pipelineDesc._stateBlock = _state2DRendering;
         pipelineDesc._shaderProgramHandle = INVALID_HANDLE<ShaderProgram>;
@@ -3365,7 +3347,7 @@ namespace Divide
         const Rect<I32> previousViewport = activeViewport();
 
         Pipeline* crtPipeline = nullptr;
-        U16 idx = 0u;
+        I32 panelIndex = 0;
         const I32 mipTimer = to_I32( std::ceil( Time::App::ElapsedMilliseconds() / 750.0f ) );
         for ( U16 i = 0; i < to_U16( views.size() ); ++i )
         {
@@ -3388,6 +3370,8 @@ namespace Divide
             {
                 continue;
             }
+
+            const Rect<I32> viewport = ComputeDebugPanelViewport( targetViewport, padding, panelIndex++ );
 
             if ( view->_cycleMips )
             {
@@ -3417,17 +3401,6 @@ namespace Divide
             if ( !view->_name.empty() )
             {
                 labelStack.emplace_back( view->_name, viewport.sizeY, viewport );
-            }
-            if ( idx > 0 && idx % (columnCount - 1) == 0 )
-            {
-                viewport.y += viewportHeight + targetViewport.y;
-                viewport.x = initialOffsetX;
-                idx = 0u;
-            }
-            else
-            {
-                viewport.x -= viewportWidth + targetViewport.x;
-                ++idx;
             }
         }
 
