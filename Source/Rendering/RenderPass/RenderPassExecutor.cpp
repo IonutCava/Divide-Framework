@@ -1412,7 +1412,7 @@ namespace Divide
                              return Attorney::RenderingCompRenderPass::prepareDrawPackage( *rComp, cameraSnapshot, sceneRenderState, stagePass, postDrawMemCmd, true );
                          } ) )
                     {
-                        node._binType = RenderQueue::getBinForNode( node._node, rComp->getMaterialInstance() );
+                        node._binType = RenderQueue::getBinForNode( node._node, rComp->getMaterialInstance(), stagePass._stage );
                         if ( drawsHighlights && SupportsOutline( *node._node ) )
                         {
                             node._highlightChannel = SelectionComponent::ActiveHighlightChannel( *node._node );
@@ -2155,7 +2155,7 @@ namespace Divide
                 const RenderingComponent* rComp = node._node->get<RenderingComponent>();
                 if ( rComp != nullptr )
                 {
-                    const RenderBinType binType = RenderQueue::getBinForNode( node._node, rComp->getMaterialInstance() );
+                    const RenderBinType binType = RenderQueue::getBinForNode( node._node, rComp->getMaterialInstance(), stagePass._stage );
                     DIVIDE_ASSERT( binType != RenderBinType::COUNT );
                     if ( !RenderQueue::PopulateQueueParams::RequiresMaterialForPreparation(
                              stagePass, binType, rComp->drawState( stagePass ) && !SkipsPrePass( *rComp, binType, stagePass ) ) )
@@ -2409,6 +2409,19 @@ namespace Divide
         const bool hasAlphaTestedNodes = !preparedQueue.getBin( RenderBinType::ALPHA_TESTED ).empty();
         const bool hasTranslucentNodes = !preparedQueue.getBin( RenderBinType::TRANSLUCENT ).empty();
 
+#   pragma region LIGHT_PASS
+        // Display normals and roughness consume the same clustered decal lists as forward shading.
+        if ( FeaturesForStage( _stage )._sceneLighting )
+        {
+            _context.getRenderer().prepareLighting( _stage,                      //stage
+                                                    PassArea( params, *target ), //viewport
+                                                    camSnapshot,                 //cameraSnapshot
+                                                    _lightDataBinding,           //lightData
+                                                    bufferInOut,                 //bufferInOut
+                                                    independentView );           //independentView
+        }
+#   pragma endregion
+
 #   pragma region PRE_PASS
         // We need the pass to be PRE_PASS even if we skip the prePass draw stage as it is the default state subsequent operations expect
         params._stagePass._passType = RenderPassType::PRE_PASS;
@@ -2429,18 +2442,6 @@ namespace Divide
 
             // This also renders into our HiZ texture that we may want to use later in PostFX
             occlusionPass( *prepared._commandBuffer, camSnapshot, prepared._visibleNodeCount, params._target, params._targetHIZ, bufferInOut );
-        }
-#   pragma endregion
-
-#   pragma region LIGHT_PASS
-        if ( FeaturesForStage( _stage )._sceneLighting )
-        {
-            _context.getRenderer().prepareLighting( _stage,                      //stage
-                                                    PassArea( params, *target ), //viewport
-                                                    camSnapshot,                 //cameraSnapshot
-                                                    _lightDataBinding,           //lightData
-                                                    bufferInOut,                 //bufferInOut
-                                                    independentView );           //independentView
         }
 #   pragma endregion
 

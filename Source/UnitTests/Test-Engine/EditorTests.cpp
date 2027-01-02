@@ -922,19 +922,19 @@ namespace Divide
     {
         using Queue = NodeRequestQueue<string>;
         using AssetState = Queue::AssetState;
-        static constexpr NodeAsset PENDING_MODEL{ ._model = { ._generation = 1u, ._index = 7u } };
+        const NodeAssets pendingModel{ ._models = { { ._generation = 1u, ._index = 7u } } };
 
         Queue queue;
         AssetState state = AssetState::LOADING;
         U32 loads = 0u, releases = 0u;
         vector<AssetState> applied;
-        const auto process = [&queue, &state, &loads, &releases, &applied]( const bool canApply = true )
+        const auto process = [&queue, &state, &loads, &releases, &applied, &pendingModel]( const bool canApply = true )
         {
             queue.process( canApply,
-                           [&loads]( const string& ) { ++loads; return PENDING_MODEL; },
-                           [&state]( const NodeAsset& model ) { CHECK( model == PENDING_MODEL ); return state; },
+                           [&loads, &pendingModel]( const string& ) { ++loads; return pendingModel; },
+                           [&state, &pendingModel]( const NodeAssets& assets ) { CHECK( assets == pendingModel ); return state; },
                            [&releases, &applied]( const Queue::Request& request ) { CHECK( releases == 0u ); applied.push_back( request._assetState ); },
-                           [&releases]( NodeAsset& model ) { CHECK( model == PENDING_MODEL ); ++releases; } );
+                           [&releases, &pendingModel]( NodeAssets& assets ) { CHECK( assets == pendingModel ); ++releases; } );
         };
 
         queue.push( { ._node = "large.gltf", ._assetState = AssetState::NOT_REQUESTED } );
@@ -989,39 +989,63 @@ namespace Divide
     {
         using Queue = NodeRequestQueue<string>;
         using AssetState = Queue::AssetState;
-        static constexpr NodeAsset MODEL{ ._model = { ._generation = 1u, ._index = 7u } };
+        const NodeAssets model{ ._models = { { ._generation = 1u, ._index = 7u } } };
 
         Queue queue;
         AssetState modelState = AssetState::LOADING;
-        vector<string> applied;
-        const auto process = [&queue, &modelState, &applied]()
+        vector<string> applied, requested;
+        const auto process = [&queue, &modelState, &applied, &requested, &model]( const bool canApply = true )
         {
             applied.clear();
-            queue.process( true,
-                           []( const string& ) { return MODEL; },
-                           [&modelState]( const NodeAsset& ) { return modelState; },
+            requested.clear();
+            queue.process( canApply,
+                           [&requested, &model]( const string& node ) { requested.push_back( node ); return model; },
+                           [&modelState]( const NodeAssets& ) { return modelState; },
                            [&applied]( const Queue::Request& request ) { applied.push_back( request._node ); },
-                           []( NodeAsset& ) {} );
+                           []( NodeAssets& ) {} );
         };
 
         // A removed node only leaves the scene when the frame ends
-        queue.push( { ._node = "undo child", ._add = false, ._fromHistory = true } );
-        queue.push( { ._node = "undo parent", ._add = false, ._fromHistory = true } );
+        queue.push( { ._node = "undo child", ._add = false, ._inOrder = true } );
+        queue.push( { ._node = "undo parent", ._add = false, ._inOrder = true } );
         queue.push( { ._node = "new box" } );
         process();
-        CHECK( applied == vector<string>{ "undo child", "new box" } );
+        CHECK( applied == vector<string>{ "undo child" } );
+        CHECK( queue.waitsInOrder() );
         process();
         CHECK( applied == vector<string>{ "undo parent" } );
+        CHECK_FALSE( queue.waitsInOrder() );
+        CHECK_FALSE( queue.empty() );
+        process();
+        CHECK( applied == vector<string>{ "new box" } );
 
         // A child can't come back before its parent has loaded
-        queue.push( { ._node = "redo parent", ._assetState = AssetState::NOT_REQUESTED, ._fromHistory = true } );
-        queue.push( { ._node = "redo child", ._fromHistory = true } );
+        queue.push( { ._node = "redo parent", ._assetState = AssetState::NOT_REQUESTED, ._inOrder = true } );
+        queue.push( { ._node = "redo child", ._inOrder = true } );
+        queue.push( { ._node = "new sky" } );
         process();
         CHECK( applied.empty() );
+        CHECK( queue.waitsInOrder() );
         modelState = AssetState::READY;
         process();
-        CHECK( applied == vector<string>{ "redo parent", "redo child" } );
+        CHECK( applied == vector<string>{ "redo parent", "redo child", "new sky" } );
         CHECK( queue.empty() );
+        CHECK_FALSE( queue.waitsInOrder() );
+
+        // Until Undo has taken a node out, nobody knows what Redo has to load
+        queue.push( { ._node = "undo model", ._add = false, ._inOrder = true } );
+        queue.push( { ._node = "redo model", ._assetState = AssetState::NOT_REQUESTED, ._inOrder = true } );
+        process( false );
+        process();
+        CHECK( applied == vector<string>{ "undo model" } );
+        CHECK( requested.empty() );
+        process();
+        CHECK( requested == vector<string>{ "redo model" } );
+        CHECK( applied == vector<string>{ "redo model" } );
+
+        queue.push( { ._node = "undo box", ._add = false, ._inOrder = true } );
+        queue.cancel();
+        CHECK_FALSE( queue.waitsInOrder() );
     }
 
     TEST_CASE( "Node Preview orbit and wheel zoom drive the preview camera on their own", "[editor][input][camera]" )
@@ -1437,6 +1461,47 @@ namespace Divide
         CHECK( floatingSize.x == 230.f );
         CHECK_THAT( tooltip, lists( "Floating", floatingSize ) );
         CHECK( tooltip.find( "Top" ) == std::string::npos );
+    }
+
+    TEST_CASE( "A collapsed window that asks for the focus shows its contents", "[editor]" )
+    {
+        if constexpr ( !Config::Build::ENABLE_EDITOR )
+        {
+            SKIP( "Requires an editor build" );
+        }
+        ImGuiContext* previousContext = ImGui::GetCurrentContext();
+        ImGuiContext* context = ImGui::CreateContext();
+        ImGui::SetCurrentContext( context );
+        SCOPE_EXIT
+        {
+            ImGui::DestroyContext( context );
+            ImGui::SetCurrentContext( previousContext );
+        };
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename  = nullptr;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        io.ConfigFlags  |= ImGuiConfigFlags_DockingEnable;
+        io.DisplaySize  = ImVec2( 1000.f, 600.f );
+
+        bool pending = false;
+        const auto showsContents = [&pending]()
+        {
+            ImGui::NewFrame();
+            const bool open = ImGui::Begin( "Floating" );
+            DockedWindow::FocusOnFirstDraw( pending );
+            ImGui::End();
+            ImGui::EndFrame();
+            return open;
+        };
+        showsContents();
+        ImGui::SetWindowCollapsed( "Floating", true );
+        showsContents();
+        REQUIRE_FALSE( showsContents() );
+
+        pending = true;
+        showsContents();
+        CHECK( showsContents() );
+        CHECK_FALSE( pending );
     }
 
     TEST_CASE( "Undo and redo shortcuts follow the editing state, not keyboard focus", "[editor][input]" )
