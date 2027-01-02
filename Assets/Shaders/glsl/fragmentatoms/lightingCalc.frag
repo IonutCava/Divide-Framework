@@ -166,6 +166,10 @@ float getShadowMultiplier(in vec3 normalWV, in vec4 positionDx, in vec4 position
 }
 #endif
 
+#if defined( SURFACE_RELIEF_SHADOW )
+float surfaceShadow( vec3 lightWV );
+#endif
+
 vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool receivesShadows,
                           in vec4 positionDx, in vec4 positionDy, vec3 radianceIn)
 {
@@ -237,6 +241,12 @@ vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool
         const float ndl = GetNdotL(N, lightVec);
         float shadowMultiplier = light._options.y >= 0 && receivesShadows ? directionalVisibility(light, TanAcosNdL(ndl), N, positionDx, positionDy) : 1.f;
         shadowMultiplier *= receivesShadows && IsShadedByClouds(light) ? getCloudShadow(VAR._vertexW.xyz, lightVec) : 1.f;
+#if defined( SURFACE_RELIEF_SHADOW )
+        if ( receivesShadows && shadowMultiplier > 0.f && ndl > M_EPSILON )
+        {
+            shadowMultiplier *= surfaceShadow( lightVec );
+        }
+#endif
         radianceIn += GetBRDF(lightVec, V, N, light._colour.rgb, shadowMultiplier, ndl, ndv, material);
 #if defined(ENABLE_VERTEX_TRANSMISSION)
         // Sunlight only: the local lights do not pass through

@@ -110,6 +110,9 @@ namespace Divide
 
     /// "Box", then "Box 2", "Box 3"...
     [[nodiscard]] Str<64> UniqueNodeName( std::string_view base, const DELEGATE<bool, std::string_view>& isTaken );
+
+    /// The name that Mesh::addSubMeshNode gives a part once its model has the new name
+    [[nodiscard]] Str<64> RenamedPart( std::string_view partName, std::string_view oldModelName, std::string_view newModelName );
 }
 
 #endif //DVD_EDITOR_NODE_CATALOGUE_H_

@@ -125,10 +125,9 @@ namespace Divide {
     }
 
     void SolutionExplorerWindow::drawContextMenu(SceneGraphNode* sgn) {
-        if (ImGui::BeginPopupContextItem("Context menu")) {
+        if (ImGui::BeginPopupContextItem()) {
             const SceneNode& node = sgn->getNode();
             const bool isSubMesh = node.type() == SceneNodeType::TYPE_SUBMESH;
-            const bool isRoot = sgn->parent() == nullptr;
 
             ImGui::TextUnformatted(Util::StringFormat("{} [{}]", getIconForNode(sgn), sgn->name()).c_str());
             ImGui::Separator();
@@ -174,22 +173,20 @@ namespace Divide {
             }
             ImGui::NewLine();
             ImGui::Separator();
-            const bool removeBlocked = isRoot || isGenerated || simulationPlaying;
-            if ( removeBlocked )
+            // The menu only opens on a selected node
+            const NodeCreator::Removal removal = selectedRemoval();
+            const size_t removeCount = removal._nodeGUIDs.size();
+            const string removeText  = removeCount > 1u ? Util::StringFormat( LOCALE_TEXT( "EDITOR_SE_REMOVE_COUNT" ), removeCount )
+                                                        : LOCALE_TEXT( "EDITOR_SE_REMOVE" );
+            ImGui::BeginDisabled( removal._blockedReason != nullptr );
+            if ( ImGui::Selectable( ImGui::LocalisedIconLabel( ICON_FK_TRASH, removeText.c_str(), "Remove" ).c_str() ) )
             {
-                ImGui::BeginDisabled();
+                _removeSelection = true;
             }
-            if (ImGui::Selectable(ImGui::LocalisedIconLabel(ICON_FK_TRASH, LOCALE_TEXT("EDITOR_SE_REMOVE")).c_str())) {
-                _nodeToRemove = sgn->getGUID();
-            }
-            if ( removeBlocked )
+            ImGui::EndDisabled();
+            if ( removal._blockedReason != nullptr && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
             {
-                ImGui::EndDisabled();
-                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-                    ImGui::SetTooltip( "%s", isRoot        ? LOCALE_TEXT( "EDITOR_SE_TIP_REMOVE_ROOT" )
-                                             : isGenerated ? LOCALE_TEXT( "EDITOR_SE_TIP_REMOVE_GENERATED" )
-                                                           : LOCALE_TEXT( "EDITOR_SE_TIP_REMOVE_SIM_PLAYING" ) );
-                }
+                ImGui::SetTooltip( "%s", removal._blockedReason );
             }
             ImGui::EndPopup();
         }
@@ -419,6 +416,7 @@ namespace Divide {
             ImGui::SetTooltip("%s", LOCALE_TEXT("EDITOR_SE_ONLY_VISIBLE_TIP"));
         }
         ImGui::BeginChild("SceneGraph", ImVec2(0.f, 0.f), true, ImGuiWindowFlags_HorizontalScrollbar);
+        _treeFocused = ImGui::IsWindowFocused();
 
         if (ImGui::TreeNodeEx(activeScene->resourceName().c_str(), ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth, "%s%s", ICON_FK_HOME, activeScene->resourceName().c_str()))
         {
@@ -464,7 +462,7 @@ namespace Divide {
                     }
                     printSceneGraphNode(projectManager, root, 0, true, false, modifierPressed);
                     _nodeToReveal = nullptr;
-                    // Both lock lists of children, which stay locked while the nodes are drawn
+                    // These lock lists of children, which stay locked while the nodes are drawn
                     if (const SceneGraphNode* savedNode = std::exchange(_nodeToSave, nullptr))
                     {
                         saveNode(savedNode);
@@ -472,6 +470,10 @@ namespace Divide {
                     if (SceneGraphNode* loadedNode = std::exchange(_nodeToLoad, nullptr))
                     {
                         loadNode(loadedNode);
+                    }
+                    if (std::exchange(_removeSelection, false))
+                    {
+                        removeSelectedNodes();
                     }
                 }
             }
@@ -985,9 +987,52 @@ namespace Divide {
         }
     }
 
+    NodeCreator::Removal SolutionExplorerWindow::selectedRemoval() const
+    {
+        const Selections& selections = context().kernel().projectManager()->activeProject()->getActiveScene()->getCurrentSelection();
+        return Attorney::EditorGeneralWidget::nodeCreator( _parent ).checkRemoval( { selections._selections.data(), selections._selectionCount } );
+    }
+
+    bool SolutionExplorerWindow::removeSelectedNodes()
+    {
+        NodeCreator::Removal removal = selectedRemoval();
+        if ( removal._nodeGUIDs.empty() )
+        {
+            return false;
+        }
+
+        _removalToConfirm = {};
+        if ( removal._blockedReason != nullptr )
+        {
+            Attorney::EditorGeneralWidget::showStatusMessage( _parent, removal._blockedReason, Time::SecondsToMilliseconds<F32>( 3 ), true );
+            return true;
+        }
+
+        for ( const I64 guid : removal._nodeGUIDs )
+        {
+            for ( const SceneGraphNode* lostNode : NodeCreator::FindLostNodes( *resolveNode( guid ) ) )
+            {
+                if ( removal._lostGUIDs.empty() )
+                {
+                    _lostNodeName = lostNode->name();
+                }
+                removal._lostGUIDs.push_back( lostNode->getGUID() );
+            }
+        }
+        if ( !removal._lostGUIDs.empty() )
+        {
+            _removalToConfirm = MOV( removal );
+            _descriptor.focusOnFirstDraw = true; // This window draws the dialog
+            return true;
+        }
+        Attorney::EditorGeneralWidget::nodeCreator( _parent ).remove( removal );
+        return true;
+    }
+
     void SolutionExplorerWindow::drawRemoveNodeDialog()
     {
-        if (_nodeToRemove == -1)
+        const size_t removeCount = _removalToConfirm._nodeGUIDs.size();
+        if ( removeCount == 0u )
         {
             return;
         }
@@ -997,14 +1042,17 @@ namespace Divide {
 
         if (ImGui::BeginPopupModal(popupTitle.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
         {
-            const SceneGraphNode* node = context().kernel().projectManager()->activeProject()->getActiveScene()->sceneGraph()->findNodeByGUID( _nodeToRemove );
-            ImGui::Text( LOCALE_TEXT( "EDITOR_SE_REMOVE_PROMPT" ), node != nullptr ? node->name().c_str() : "" );
+            const SceneGraphNode* node = resolveNode( _removalToConfirm._nodeGUIDs.front() );
+            const string removedName   = removeCount > 1u     ? Util::StringFormat( LOCALE_TEXT( "EDITOR_SE_NODE_COUNT" ), removeCount )
+                                         : node != nullptr ? string{ node->name().c_str() }
+                                                           : string{};
+            ImGui::Text( LOCALE_TEXT( "EDITOR_SE_REMOVE_PROMPT" ), removedName.c_str(), _lostNodeName.c_str() );
             ImGui::Separator();
 
             if (Util::CancelButton(LOCALE_TEXT("EDITOR_COMMON_CANCEL"), ImVec2(120, 0)))
             {
                 ImGui::CloseCurrentPopup();
-                _nodeToRemove = -1;
+                _removalToConfirm = {};
             }
             ImGui::SetItemDefaultFocus();
             ImGui::SameLine();
@@ -1019,8 +1067,8 @@ namespace Divide {
             if ( confirmed )
             {
                 ImGui::CloseCurrentPopup();
-                Attorney::EditorSolutionExplorerWindow::queueRemoveNode(_parent, _nodeToRemove);
-                _nodeToRemove = -1;
+                Attorney::EditorGeneralWidget::nodeCreator( _parent ).remove( _removalToConfirm );
+                _removalToConfirm = {};
             }
             ImGui::EndPopup();
         }
