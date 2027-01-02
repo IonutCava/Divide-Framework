@@ -3315,9 +3315,13 @@ namespace Divide
 
     void GFXDevice::renderDebugViews( const Rect<I32> targetViewport, const I32 padding, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
     {
-        static size_t labelStyleHash = TextLabelStyle( Font::DROID_SERIF_BOLD, UColour4( 196 ), 96 ).getHash();
+        // Pixels from the panel's lower edge up to the text
+        constexpr F32 NAME_OFFSET      = 6.f;
+        constexpr F32 MIP_LEVEL_OFFSET = 24.f;
 
-        thread_local vector<std::tuple<string, I32, Rect<I32>>> labelStack;
+        static size_t labelStyleHash = TextLabelStyle( Font::DROID_SERIF_BOLD, UColour4( 196 ), 16 ).getHash();
+
+        thread_local vector<std::tuple<string, F32, Rect<I32>>> labelStack;
 
         initDebugViews();
 
@@ -3377,7 +3381,7 @@ namespace Divide
             {
                 const F32 lodLevel = to_F32( mipTimer % Get(view->_texture)->mipCount() );
                 view->_shaderData.set( _ID( "lodLevel" ), PushConstantType::FLOAT, lodLevel );
-                labelStack.emplace_back( Util::StringFormat( "Mip level: {}", to_U8( lodLevel ) ), viewport.sizeY * 4, viewport );
+                labelStack.emplace_back( Util::StringFormat( "Mip level: {}", to_U8( lodLevel ) ), MIP_LEVEL_OFFSET, viewport );
             }
             const Handle<ShaderProgram> crtShader = pipelineDesc._shaderProgramHandle;
             const Handle<ShaderProgram> newShader = view->_shader;
@@ -3400,20 +3404,22 @@ namespace Divide
 
             if ( !view->_name.empty() )
             {
-                labelStack.emplace_back( view->_name, viewport.sizeY, viewport );
+                labelStack.emplace_back( view->_name, NAME_OFFSET, viewport );
             }
         }
 
         GFX::EnqueueCommand<GFX::PushCameraCommand>( bufferInOut )->_cameraSnapshot = Camera::GetUtilityCamera( Camera::UtilityCamera::_2D )->snapshot();
+        // The 2D camera covers the whole rendering area
+        const vec2<U16> resolution = renderingResolution();
+        GFX::EnqueueCommand<GFX::SetViewportCommand>( bufferInOut )->_viewport.set( 0, 0, to_I32( resolution.width ), to_I32( resolution.height ) );
         // Draw labels at the end to reduce number of state changes
-        TextElement text( labelStyleHash, RelativePosition2D{ ._x = RelativeValue{ ._scale = 0.1f, ._offset = 0.0f }, ._y = RelativeValue{ ._scale = 0.1f, ._offset = 0.0f } } );
-        for ( const auto& [labelText, viewportOffsetY, viewportIn] : labelStack )
+        TextElement text( labelStyleHash, RelativePosition2D{ ._x = RelativeValue{ ._scale = 0.1f, ._offset = 0.0f }, ._y = RelativeValue{ ._scale = 1.0f, ._offset = 0.0f } } );
+        text.backgroundColour( UColour4( 12, 16, 22, 210 ) );
+        for ( const auto& [labelText, offsetY, panel] : labelStack )
         {
-            GFX::EnqueueCommand<GFX::SetViewportCommand>( bufferInOut )->_viewport.set( viewportIn );
-
-            text.position()._y._offset = to_F32( viewportOffsetY );
+            text.position()._y._offset = -offsetY;
             text.text( labelText.c_str(), false );
-            _context.gui().drawText( TextElementBatch{ text }, viewportIn, bufferInOut, memCmdInOut, false );
+            _context.gui().drawText( TextElementBatch{ text }, panel, bufferInOut, memCmdInOut, false );
         }
         GFX::EnqueueCommand<GFX::PopCameraCommand>( bufferInOut );
         GFX::EnqueueCommand<GFX::SetViewportCommand>( bufferInOut )->_viewport.set( previousViewport );

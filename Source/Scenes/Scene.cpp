@@ -1432,12 +1432,13 @@ namespace Divide
         }
 
         Handle<Terrain> terrain = CreateResource( *descriptor, _loadingTasks );
-        Terrain* terrainResource = Get( terrain );
-        if ( terrainResource == nullptr )
+        // The editor may still be loading the same terrain in the background
+        if ( !WaitForLoad( terrain, _context.taskPool( TaskPoolType::ASSET_LOADER ) ) )
         {
+            DestroyResource( terrain );
             return nullptr;
         }
-        terrainResource->loadFromXML( pt );
+        Get( terrain )->loadFromXML( pt );
 
         SceneGraphNodeDescriptor terrainNodeDescriptor;
         terrainNodeDescriptor._name = nodeName;
