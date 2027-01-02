@@ -13,6 +13,7 @@
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "ECS/Systems/Headers/ECSManager.h"
 #include "Editor/Headers/NodeCreator.h"
+#include "Editor/Headers/NodeNames.h"
 #include "Editor/Widgets/DockedWindows/Headers/PropertyWindowEdits.h"
 #include "Environment/Sky/Headers/Sky.h"
 #include "Geometry/Material/Headers/Material.h"
@@ -42,6 +43,8 @@
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 #include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
+#include "UnitTests/Test-Engine/SceneGraphTestAccess.h"
+#include "UnitTests/Test-Engine/TransformTestHelpers.h"
 
 #include <array>
 #include <limits>
@@ -51,27 +54,6 @@ namespace Divide
 {
     namespace Attorney
     {
-        class SceneGraphTestAccess
-        {
-          public:
-            /// Other frame listeners, such as the graphics device, need more than these tests set up
-            [[nodiscard]] static bool FrameEnded( Divide::SceneGraph& graph ) { return graph.frameEnded( FrameEvent{} ); }
-
-            /// Nodes whose events the next update delivers
-            [[nodiscard]] static vector<const SceneGraphNode*> NodesWithEvents( const Divide::SceneGraph& graph )
-            {
-                return { graph._nodeEventQueue.begin(), graph._nodeEventQueue.end() };
-            }
-
-            /// Collisions found for a spatial change of the node
-            [[nodiscard]] static size_t CollisionsAfterMove( Divide::SceneGraph& graph, const SceneGraphNode& node )
-            {
-                graph._intersectionsCache.resize( 0 );
-                graph.onNodeSpatialChange( node );
-                return std::exchange( graph._intersectionsCache, {} ).size();
-            }
-        };
-
         class RenderingCompPlanarTestAccess
         {
           public:
@@ -1218,6 +1200,7 @@ namespace Divide
                 context.terminate();
             };
             context.config().rendering.decals.enabled = false;
+            context.networking()._client = std::make_unique<Networking::Client>();
 
             TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
             REQUIRE( loader.init( 1u ) );
@@ -1279,6 +1262,16 @@ namespace Divide
 
             std::array<WaterBodyData, GLOBAL_WATER_BODIES_COUNT> _water{};
             U32 _flushes = 0u;
+        };
+
+        class TestTypedNode final : public SceneNode
+        {
+          public:
+            TestTypedNode( const ResourceDescriptorBase& descriptor, const SceneNodeType type )
+                : SceneNode( descriptor, type, to_base( ComponentType::TRANSFORM ) )
+            {
+                setState( ResourceState::RES_LOADED );
+            }
         };
     }
 
@@ -1451,6 +1444,50 @@ namespace Divide
                 CHECK( NodeCreator::IsNameTaken( graph, *parent, "b_c" ) );
                 CHECK_FALSE( NodeCreator::IsNameTaken( graph, *parent, "B_C 2" ) );
                 CHECK_FALSE( NodeCreator::IsNameTaken( graph, *otherParent, "B_C" ) );
+
+                addNode( root, "\xC3\x89" ); // E with an acute accent
+                CHECK( NodeCreator::IsNameTaken( graph, root, "\xC3\xA9" ) );
+                addNode( *otherParent, "\xC3\x89tage" );
+                CHECK( NodeCreator::IsNameTaken( graph, *parent, "b_\xC3\xA9tage" ) );
+            }
+
+            SECTION( "Only nodes whose file was taken in the meantime come back under a new name" )
+            {
+                SceneGraphNode* otherParent = addNode( root, "A_B" );
+                addNode( *otherParent, "C" );
+                addNode( *addNode( *otherParent, "Mesh 2" ), "mesh 2_0" );
+                addNode( root, "Free" );
+                addNode( root, "\xC3\x89" ); // E with an acute accent
+
+                const auto makeNode = []( const char* name, const char* type, vector<XML::SceneNode> children = {} )
+                {
+                    XML::SceneNode node;
+                    node.name     = name;
+                    node.typeHash = _ID( type );
+                    node.children = MOV( children );
+                    return node;
+                };
+                NodeNames names{ graph };
+
+                XML::SceneNode parent = makeNode( "A", "TRANSFORM", { makeNode( "B_C", "TRANSFORM" ), makeNode( "Free", "TRANSFORM" ) } );
+                names.take( parent, root.saveLocation() );
+                CHECK( parent.name == "A" );
+                CHECK( parent.children[0].name == "B_C 2" );
+                CHECK( parent.children[1].name == "Free" );
+
+                // Its own file is free, but not that of its part
+                XML::SceneNode model = makeNode( "Mesh 2", "MESH", { makeNode( "Mesh 2_0", "SUBMESH" ) } );
+                names.take( model, root.saveLocation() );
+                CHECK( model.name == "Mesh 2 2" );
+                CHECK( model.children[0].name == "Mesh 2 2_0" );
+
+                XML::SceneNode sameAgain = makeNode( "A", "TRANSFORM" );
+                names.take( sameAgain, root.saveLocation() );
+                CHECK( sameAgain.name == "A 2" );
+
+                XML::SceneNode accented = makeNode( "\xC3\xA9", "TRANSFORM" );
+                names.take( accented, root.saveLocation() );
+                CHECK( accented.name == "\xC3\xA9 2" );
             }
 
             const auto move = [&graph]( SceneGraphNode& node, SceneGraphNode& parent )
@@ -1590,6 +1627,127 @@ namespace Divide
                 SetUsageUnderParent( *child, NodeUsageContext::NODE_DYNAMIC );
                 CHECK( child->usageContext() == NodeUsageContext::NODE_DYNAMIC );
             }
+        } );
+    }
+
+    TEST_CASE( "Nodes that were taken out of a scene come back with everything below them", "[scene_graph][serialisation][editor]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            Project project{ manager, ProjectID{ ._name = "CapturedNodeTest" } };
+            TestTypedNode skyNode{ ResourceDescriptor<TransformNode>{ "Sky" }, SceneNodeType::TYPE_SKY };
+            TestTypedNode geometryNode{ ResourceDescriptor<TransformNode>{ "Geometry" }, SceneNodeType::TYPE_SPHERE_3D };
+            TestTypedNode terrainNode{ ResourceDescriptor<TransformNode>{ "Terrain" }, SceneNodeType::TYPE_TERRAIN };
+            TestTypedNode vegetationNode{ ResourceDescriptor<TransformNode>{ "Vegetation" }, SceneNodeType::TYPE_TRANSFORM };
+            TestTypedNode chunkNode{ ResourceDescriptor<TransformNode>{ "Chunk" }, SceneNodeType::TYPE_VEGETATION };
+            TestTypedNode playerNode{ ResourceDescriptor<TransformNode>{ "Player" }, SceneNodeType::TYPE_TRANSFORM };
+            DestroyRecordingScene scene{ context, project };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+
+            const auto addNode = []( SceneGraphNode& parent, const char* name, const F32 height, const bool saved = true )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = name;
+                descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM );
+                descriptor._serialize     = saved;
+                SceneGraphNode* node = parent.addChildNode( descriptor );
+                node->get<TransformComponent>()->setPosition( float3{ 0.f, height, 0.f } );
+                return node;
+            };
+            const auto list = []( const auto& self, const SceneGraphNode& node ) -> string
+            {
+                const F32 height = Attorney::TransformComponentTestAccess::PendingLocalValues( *node.get<TransformComponent>() )._translation.y;
+                string ret = Util::StringFormat( "{}:{}", node.name(), to_I32( height ) );
+                const SceneGraphNode::ChildContainer& children = node.getChildren();
+                for ( U32 i = 0u; i < children._count; ++i )
+                {
+                    ret += ( i == 0u ? "(" : " " ) + self( self, *children._data[i] );
+                }
+                return children._count > 0u ? ret + ")" : ret;
+            };
+
+            SceneGraphNode& root = *graph.getRoot();
+            SceneGraphNode* street = addNode( root, "Street", 1.f );
+            addNode( *street, "Lamp", 2.f );
+            SceneGraphNode* lamp = addNode( *street, "Lamp", 3.f );
+            addNode( *lamp, "Bulb", 4.f );
+            addNode( *lamp, "Moth", 5.f, false );
+            addNode( *street, "Bench", 6.f );
+            REQUIRE( list( list, *street ) == "Street:1(Lamp:2 Lamp:3(Bulb:4 Moth:5) Bench:6)" );
+            const auto lostNames = []( const SceneGraphNode& node )
+            {
+                string ret;
+                for ( const SceneGraphNode* lostNode : NodeCreator::FindLostNodes( node ) )
+                {
+                    ret += lostNode->name().c_str();
+                    ret += ' ';
+                }
+                return ret;
+            };
+            CHECK( lostNames( *street ) == "Moth " );
+
+            const I64 streetGUID = street->getGUID();
+            const I64 lampGUID   = lamp->getGUID();
+            const XML::SceneNode captured = SceneGraph::CaptureNode( *street );
+            CHECK( captured.snapshot->_nodeGUID == streetGUID );
+            REQUIRE( captured.children.size() == 3u );
+            CHECK( captured.children[1].snapshot->_nodeGUID == lampGUID );
+
+            REQUIRE( graph.removeNode( streetGUID, true ) );
+            REQUIRE( Attorney::SceneGraphTestAccess::FrameEnded( graph ) );
+            REQUIRE( graph.findNodeByGUID( streetGUID ) == nullptr );
+
+            // The same copy can be used again
+            for ( U64 loadPath = 1u; loadPath <= 2u; ++loadPath )
+            {
+                const SceneGraphNode* restored = scene.addCapturedNode( captured, root, loadPath );
+                REQUIRE( restored != nullptr );
+                CHECK( restored->parent() == &root );
+                CHECK( list( list, *restored ) == "Street:1(Lamp:2 Lamp:3(Bulb:4) Bench:6)" );
+                CHECK( lostNames( *restored ).empty() );
+            }
+
+            // A sky and a terrain add their own parts again. Nothing brings back a player, or parts that were moved to another node
+            const auto addTyped = []( SceneGraphNode& parent, SceneNode& node, const char* name, const bool saved, const ComponentType component )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name           = name;
+                descriptor._nodeHandle     = { ._handle  = { ._generation = 0u, ._index = 0u },
+                                               ._nodePtr = &node,
+                                               ._type    = node.type(),
+                                               ._deleter = [](){} };
+                descriptor._componentMask  = to_base( ComponentType::TRANSFORM ) | to_base( component );
+                descriptor._serialize      = saved;
+                descriptor._persistOnReset = true;
+                return parent.addChildNode( descriptor );
+            };
+            SceneGraphNode* sky      = addTyped( root, skyNode, "Sky", true, ComponentType::TRANSFORM );
+            SceneGraphNode* terrain  = addTyped( root, terrainNode, "Terrain", true, ComponentType::TRANSFORM );
+            SceneGraphNode* geometry = addTyped( *sky, geometryNode, "Geometry", false, ComponentType::TRANSFORM );
+            SceneGraphNode* plants   = addTyped( *terrain, vegetationNode, "Vegetation", false, ComponentType::TRANSFORM );
+            SceneGraphNode* chunk    = addTyped( *plants, chunkNode, "Chunk", false, ComponentType::TRANSFORM );
+            CHECK( lostNames( *sky ).empty() );
+            CHECK( lostNames( *terrain ).empty() );
+            CHECK( lostNames( *geometry ) == "Geometry " );
+
+            SceneGraphNode* player = addTyped( *terrain, playerNode, "Player", false, ComponentType::UNIT );
+            CHECK( lostNames( *terrain ) == "Player " );
+            player->setParent( sky );
+            CHECK( lostNames( *terrain ).empty() );
+            chunk->setParent( geometry );
+            CHECK( lostNames( *sky ) == "Chunk Player " );
+            chunk->setParent( plants );
+            addNode( *geometry, "Nest", 2.f );
+            CHECK( lostNames( *sky ) == "Nest Player " );
+            geometry->setParent( terrain );
+            CHECK( lostNames( *sky ) == "Player " );
+            CHECK( lostNames( *terrain ) == "Geometry Nest " );
         } );
     }
 
@@ -1804,10 +1962,13 @@ namespace Divide
                 scene.simulationBaseline().begin( 2u );
                 removeAtFrameEnd( authored );
                 removeAtFrameEnd( tool );
+                CHECK( graph.findNodeByGUID( authored->getGUID() ) == nullptr );
+                CHECK( graph.findAuthoredNode( authored->getGUID() ) == authored );
 
                 graph.restoreSimulationNodes();
                 CHECK( graph.findNodeByGUID( authored->getGUID() ) == authored );
                 CHECK( graph.findNodeByGUID( toolGUID ) == nullptr );
+                CHECK( graph.findAuthoredNode( toolGUID ) == nullptr );
             }
 
             SECTION( "A removed node starts no collision until it is back" )
@@ -2511,5 +2672,125 @@ namespace Divide
             CHECK( after._refractors == before._refractors );
             CHECK( Access::DisplayPackage( *first ).drawCmdOffset() == RenderPackage::INVALID_CMD_OFFSET );
         } );
+    }
+
+    namespace
+    {
+        /// A loaded node of a chosen type and size
+        class SizedNode final : public SceneNode
+        {
+          public:
+            SizedNode( const SceneNodeType type, const float3& size )
+                : SceneNode( ResourceDescriptorBase{ "SizeLimitTestNode" }, type, 0u )
+            {
+                setBounds( BoundingBox{ size * -0.5f, size * 0.5f } );
+                setState( ResourceState::RES_LOADED );
+            }
+        };
+    }
+
+    TEST_CASE( "A pass's size limit judges animated parts by their whole character", "[scene_graph][animation][shadows]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& context = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            context.terminate();
+        };
+        context.config().rendering.decals.enabled = false;
+
+        TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
+        REQUIRE( loader.init( 1u ) );
+        SCOPE_EXIT
+        {
+            loader.shutdown();
+        };
+        ResourceCache::Init( RenderAPI::None, context );
+        SCOPE_EXIT
+        {
+            ResourceCache::Stop();
+        };
+
+        std::atomic_uint loadTasks{ 0u };
+        Attorney::GFXDeviceTestAccess::CreateImShaders( context.gfx(), loadTasks );
+        WAIT_FOR_CONDITION( loadTasks.load() == 0u );
+        SCOPE_EXIT
+        {
+            Attorney::GFXDeviceTestAccess::DestroyImShaders( context.gfx() );
+            ResourceCache::OnFrameStart();
+        };
+
+        // Declared before the scene, because its nodes point at them until the graph unloads
+        SizedNode character{ SceneNodeType::TYPE_MESH, float3{ 1.f, 2.f, 1.f } };
+        SizedNode group{ SceneNodeType::TYPE_TRANSFORM, float3{ 0.5f } };
+        SizedNode part{ SceneNodeType::TYPE_SUBMESH, float3{ 0.25f } };
+
+        Project project{ *kernel.projectManager(), ProjectID{ ._name = "SizeLimitTest" } };
+        DestroyRecordingScene scene{ context, project };
+        SceneGraph& graph = *scene.sceneGraph();
+        graph.load();
+        SCOPE_EXIT
+        {
+            graph.unload();
+        };
+
+        const auto addNode = []( SceneGraphNode& parent, SizedNode& sceneNode, const char* const name, const U32 extraComponents = 0u )
+        {
+            SceneGraphNodeDescriptor descriptor{};
+            descriptor._name                = name;
+            descriptor._usageContext        = NodeUsageContext::NODE_DYNAMIC;
+            descriptor._nodeHandle._handle  = Handle<SceneNode>{ ._generation = 0u, ._index = 0u };
+            descriptor._nodeHandle._nodePtr = &sceneNode;
+            descriptor._nodeHandle._type    = sceneNode.type();
+            descriptor._nodeHandle._deleter = [] {};
+            descriptor._componentMask       = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) | extraComponents;
+            return parent.addChildNode( descriptor );
+        };
+        constexpr U32 ANIMATED = to_base( ComponentType::ANIMATION );
+
+        SceneGraphNode& root          = *graph.getRoot();
+        SceneGraphNode* model         = addNode( root, character, "Character" );
+        SceneGraphNode* modelGroup    = addNode( *model, group, "CharacterGroup" );
+        SceneGraphNode* animatedPart  = addNode( *model, part, "AnimatedPart", ANIMATED );
+        SceneGraphNode* nestedPart    = addNode( *modelGroup, part, "NestedAnimatedPart", ANIMATED );
+        SceneGraphNode* staticPart    = addNode( *model, part, "StaticPart" );
+        SceneGraphNode* sceneGroup    = addNode( root, group, "SceneGroup" );
+
+        const auto isKept = [&context]( SceneGraphNode* const node, const F32 minExtent, const U16 cullFlags = 0u )
+        {
+            NodeCullParams params{};
+            params._minExtents.set( minExtent );
+            VisibleNodeList<> visible;
+            RenderPassCuller::FrustumCull( context, params, cullFlags, { node }, visible );
+            return visible.size() == 1u;
+        };
+
+        // Larger than every part and smaller than the character: animated parts stay, along with the nodes that lead to them
+        constexpr F32 BELOW_CHARACTER = 1.75f;
+        CHECK( isKept( model, BELOW_CHARACTER ) );
+        CHECK( isKept( animatedPart, BELOW_CHARACTER ) );
+        CHECK( isKept( modelGroup, BELOW_CHARACTER ) );
+        CHECK( isKept( nestedPart, BELOW_CHARACTER ) );
+        CHECK_FALSE( isKept( staticPart, BELOW_CHARACTER ) );
+        CHECK_FALSE( isKept( sceneGroup, BELOW_CHARACTER ) );
+
+        // Larger than the character: everything goes at once
+        constexpr F32 ABOVE_CHARACTER = 3.f;
+        for ( SceneGraphNode* const node : { model, animatedPart, modelGroup, nestedPart, staticPart, sceneGroup } )
+        {
+            CHECK_FALSE( isKept( node, ABOVE_CHARACTER ) );
+            CHECK( isKept( node, 0.f ) );
+        }
+
+        // A node marked to cast a shadow at any size passes in the passes that ask for it
+        constexpr U16 KEEP_MARKED = to_base( CullOptions::KEEP_ANY_SIZE_CASTERS );
+        CHECK_FALSE( isKept( staticPart, ABOVE_CHARACTER, KEEP_MARKED ) );
+        staticPart->setFlag( SceneGraphNode::Flags::SHADOW_AT_ANY_SIZE );
+        CHECK( isKept( staticPart, ABOVE_CHARACTER, KEEP_MARKED ) );
+        CHECK_FALSE( isKept( staticPart, ABOVE_CHARACTER ) );
     }
 }

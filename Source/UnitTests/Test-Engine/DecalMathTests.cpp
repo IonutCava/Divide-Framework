@@ -332,6 +332,19 @@ TEST_CASE( "Decal and cluster overlap separates on either box's axes", "[decals]
     }
 }
 
+TEST_CASE( "Decal projection follows the visible face across framebuffer conventions", "[decals][math]" )
+{
+    const float3 dx( 2.f, 0.f, 0.f );
+    const float3 dy( 0.f, 2.f, 2.f );
+    const float3 eye( 1.f, -2.f, 1.f );
+    const float3 front = Normalized( float3( 0.f, -1.f, 1.f ) );
+
+    CheckVec( decalReceiverNormal( dx, dy, eye ), front );
+    CheckVec( decalReceiverNormal( dx, -dy, eye ), front );
+    CheckVec( decalReceiverNormal( dx, dy, -eye ), -front );
+    CheckVec( decalReceiverNormal( dx, dx, eye ), float3( 0.f ) );
+}
+
 TEST_CASE( "Decal fades reach their end points", "[decals][math]" )
 {
     const float3 decalAxisZ( 0.f, 0.f, 1.f );
