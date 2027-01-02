@@ -426,6 +426,12 @@ namespace Terrain
     constexpr U32 PARALLEL_TRIANGLE_VERTEX_THRESHOLD = 32u * 1024u;
     /// Approximate vertices covered by each task when generating triangles in parallel
     constexpr U32 TRIANGLE_PARTITION_VERTICES = 8u * 1024u;
+    /// Relief depth of a layer that sets none, as a share of the base detail tile
+    constexpr F32 DEFAULT_RELIEF_DEPTH = 0.025f;
+    /// Deepest relief a layer can ask for, as a share of its own tile
+    constexpr F32 MAX_RELIEF_DEPTH = 0.25f;
+    /// Narrowest height range a layer can stretch over its relief. Tighter ranges amplify the steps of 8-bit height maps
+    constexpr F32 MIN_RELIEF_HEIGHT_RANGE = 0.05f;
     /// Texels per side of a terrain's ground colour map (RGBA8, 1 MiB at 512)
     constexpr U16 GROUND_COLOUR_MAP_SIZE = 512u;
     /// Texels per side of the coverage map handed to a terrain's coverage tint (R8, 256 KiB at 512)

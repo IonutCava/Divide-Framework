@@ -51,6 +51,15 @@ struct GrassMapEntry
     U8 _channelMask{ 15u };
 };
 
+struct TerrainLayerRelief
+{
+    F32 _depth{ Config::Terrain::DEFAULT_RELIEF_DEPTH }; // Share of the base detail tile
+    F32 _bottom{ 0.f };                                  // Heights at or below this reach the full depth
+    F32 _top{ 1.f };                                     // Heights at or above this lie on the surface
+
+    bool operator==( const TerrainLayerRelief& ) const = default;
+};
+
 /// Grass billboards a terrain descriptor can name. Placement mixes them by the dominant grass map channel.
 constexpr U8 MAX_GRASS_BILLBOARDS = 4u;
 /// Every clutter card adds a layer to each billboard texture array, so the number of cards is capped.
@@ -94,6 +103,7 @@ struct PropertyDescriptor<Terrain>
 {
     using LayerDataEntry = std::array<float2, 4>;
     using LayerData = std::array<LayerDataEntry, Config::Terrain::MAX_BLEND_MAPS>;
+    using LayerReliefs = std::array<std::array<TerrainLayerRelief, 4>, Config::Terrain::MAX_BLEND_MAPS>;
     using GrassMaps = fixed_vector<GrassMapEntry, MAX_GRASS_MAP_LAYERS, false>;
     using GrassClutter = fixed_vector<GrassClutterEntry, MAX_GRASS_CLUTTER_CARDS, false>;
     using GrassBillboardSheen = std::array<GrassLayerSheen, MAX_GRASS_BILLBOARDS>;
@@ -101,6 +111,7 @@ struct PropertyDescriptor<Terrain>
     hashMap<U64, string> _variables{};
     hashMap<U64, F32>    _variablesf{};
     GrassMaps            _grassMaps{};
+    LayerReliefs         _layerReliefs{};
     GrassClutter         _grassClutter{};
     GrassWindSettings    _grassWind{};
     TreeWindSettings     _treeWind{};
@@ -172,6 +183,11 @@ void AddVariableF( TerrainDescriptor& descriptor, std::string_view name, F32 val
 [[nodiscard]] U32    MaxNodesPerStage( const TerrainDescriptor& descriptor ) noexcept;
 [[nodiscard]] U8     TileRingCount( const TerrainDescriptor& descriptor, const U8 index ) noexcept;
 [[nodiscard]] string BuildTerrainTileFactorArrayHeader( U8 layerCount );
+/// GLSL: the depth, bottom and top of every channel in the first layerCount materials.
+[[nodiscard]] string BuildTerrainLayerReliefLookup( const TerrainDescriptor::LayerReliefs& reliefs, U8 layerCount );
+
+/// Reads the relief attributes of a `<tileFactor>` element. Its depth is a share of the layer's own tile, so it follows the tile factors.
+[[nodiscard]] TerrainLayerRelief ReadTerrainLayerRelief( const XML::Node& layerData, float2 tileFactors, std::string_view descriptorPath );
 
 [[nodiscard]] vector<string> TerrainChannelMaterials( const TerrainDescriptor& descriptor ); // Four per blend map, empty without a material
 /// The ground material of every texture array slice, each listed once

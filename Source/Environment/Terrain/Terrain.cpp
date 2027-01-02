@@ -705,6 +705,10 @@ bool Terrain::load( PlatformContext& context )
         terrainMaterial->addShaderDefine("REDUCE_TEXTURE_TILE_ARTIFACT");
     }
     terrainMaterial->addShaderDefine(ShaderType::FRAGMENT, tileFactorStr, false);
+    if ( useHeight )
+    {
+        terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, BuildTerrainLayerReliefLookup( _descriptor._layerReliefs, layerCount ), false );
+    }
     terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, BuildTerrainChannelLookup( _descriptor ), false );
 
     if (!terrainMaterial->properties().receivesShadows())
