@@ -1971,6 +1971,12 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                 source.insert( 0, "#version 460 core\n" );
                 const auto spirv = compiler.compile( api, stage, source );
                 DIVIDE_UNUSED( spirv );
+                if ( stage == ShaderType::FRAGMENT )
+                {
+                    source.insert( source.find( '\n' ) + 1u, "#define MATERIAL_DEBUG_VIEWS 1\n" );
+                    const auto debugSpirv = compiler.compile( api, stage, source );
+                    DIVIDE_UNUSED( debugSpirv );
+                }
             }
         }
     }
@@ -2046,6 +2052,9 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
             source.insert( 0, "#version 460 core\n" );
             const auto spirv = compiler.compile( api, ShaderType::FRAGMENT, source );
             DIVIDE_UNUSED( spirv );
+            source.insert( source.find( '\n' ) + 1u, "#define MATERIAL_DEBUG_VIEWS 1\n" );
+            const auto debugSpirv = compiler.compile( api, ShaderType::FRAGMENT, source );
+            DIVIDE_UNUSED( debugSpirv );
         }
     }
 
@@ -2131,6 +2140,9 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                 std::vector<unsigned int> spirv;
                 REQUIRE( SpirvHelper::GLSLtoSPV( ShaderType::FRAGMENT, source.c_str(), spirv, api ) );
                 CHECK_FALSE( spirv.empty() );
+                source.insert( source.find( '\n' ) + 1u, "#define MATERIAL_DEBUG_VIEWS 1\n" );
+                spirv.clear();
+                REQUIRE( SpirvHelper::GLSLtoSPV( ShaderType::FRAGMENT, source.c_str(), spirv, api ) );
             }
         }
     }

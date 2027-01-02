@@ -3,6 +3,7 @@
 #include "Headers/MeshImporter.h"
 
 #include "Core/Headers/PlatformContext.h"
+#include "Core/Headers/RenderSmokeTest.h"
 #include "Geometry/Animations/Headers/AnimationUtils.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
 #include "Geometry/Animations/Headers/Skeleton.h"
@@ -2144,9 +2145,16 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
         {
             const char* label = slot == TextureSlot::NORMALMAP ? "NORMALMAP" : "HEIGHTMAP";
             Console::errorfn( LOCALE_STR( "MATERIAL_NO_NAME_TEXTURE" ), materialName.c_str(), label );
-            return false;
         }
-        return loadTexture( slot, detail::AssimpTextureOperation( op ), tName, mode );
+        else if ( loadTexture( slot, detail::AssimpTextureOperation( op ), tName, mode ) )
+        {
+            return true;
+        }
+        if ( slot == TextureSlot::HEIGHTMAP )
+        {
+            RenderSmokeTest::RecordMissingHeightImport();
+        }
+        return false;
     };
 
     // OBJ map_bump is exposed as HEIGHT. A missing normal file must not

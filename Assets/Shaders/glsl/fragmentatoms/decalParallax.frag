@@ -109,7 +109,14 @@ ParallaxHit decalParallaxHit( vec2 uv,
     g_decalRay = ray;
     g_decalScale = scale;
 #endif
-    return decalMarch( ray );
+    const ParallaxHit hit = decalMarch( ray );
+#if defined( MATERIAL_DEBUG_VIEWS )
+    if ( ray._steps > 0 )
+    {
+        recordReliefWork( 0 );
+    }
+#endif
+    return hit;
 }
 
 #endif //_DECAL_PARALLAX_FRAG_

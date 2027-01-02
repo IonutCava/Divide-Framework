@@ -596,6 +596,24 @@ namespace Divide::RenderSmokeTest
     [[nodiscard]] bool FrameCaptureDue( U32 present ) noexcept;
     /// Writes "frames/frame-KKKKKK.png" (relative to the output directory) into buffer
     void FrameCaptureRelativePath( U32 present, std::span<char> buffer ) noexcept;
+    struct ParallaxMetrics
+    {
+        size_t _materials = 0u;
+        size_t _layers = 0u;
+        size_t _decals = 0u;
+        U64 _meshPixels = 0u;
+        U64 _terrainPixels = 0u;
+        U64 _terrainLayerPixels = 0u;
+        U64 _decalRays = 0u;
+        U64 _steps = 0u;
+        U32 _maxSteps = 0u;
+        U32 _overflowPixels = 0u;
+    };
+
+    [[nodiscard]] ParallaxMetrics MeasureParallax( const ImageReadbackData& data, bool sources ) noexcept;
+    void RecordScenePixels( U32 present, const ImageReadbackData& data ) noexcept;
+    void RecordMissingHeightImport() noexcept;
+    void RecordBC4LoadFailure() noexcept;
     void RecordFrameCapture( U32 present, U64 bytes ) noexcept;
     /// Saves the scene image of a counted present under frames/ and records it. Ends the run if the image cannot be saved.
     void SaveFrameCapture( U32 present, const ImageReadbackData& image );

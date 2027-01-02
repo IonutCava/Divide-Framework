@@ -120,6 +120,13 @@ vec2 meshHitPixels( vec2 uv, vec3 positionWV, vec3 normalWV, float scale )
     }
 #endif
     const ParallaxHit hit = ParallaxMarch( ray );
+#if defined( MATERIAL_DEBUG_VIEWS )
+    if ( ray._steps > 0 )
+    {
+        recordReliefWork( 1 );
+        recordReliefHit( hit._t );
+    }
+#endif
 #if defined( POM_CLIP_UV ) || defined( POM_CURVATURE )
     g_meshClipped = hit._clipped;
 #endif

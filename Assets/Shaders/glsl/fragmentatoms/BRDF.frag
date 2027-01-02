@@ -59,6 +59,13 @@ vec4 getPixelColour(in vec4 albedo, in NodeMaterialData materialData, in vec3 no
                     positionDy,    //positionDy
                     gradients,     //gradients
                     radianceOut ); //debugColour
+#if !defined( TRANSPARENCY_PASS ) && !defined( OIT_PASS )
+    // A distinct alpha rejects sky, overlays and mixed coverage in smoke captures.
+    if ( DEBUG_ENCODES_DATA( dvd_MaterialDebugFlag ) )
+    {
+        return vec4( radianceOut, 173.f / 255.f );
+    }
+#endif
     return vec4( radianceOut, DebugColourAlpha( albedo.a ) );
 #else //MATERIAL_DEBUG_VIEWS
     const float NdotV = max( dot( normalWV, viewVec ), 0.f );

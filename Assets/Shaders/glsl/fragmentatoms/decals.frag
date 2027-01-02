@@ -126,7 +126,9 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
 #endif
 #if defined( USE_SCENE_NORMALS )
     // Decals that only write normals still cast relief shadows, or cover those of older decals
-#if defined( DECAL_RELIEF_SHADOW )
+#if defined( MATERIAL_DEBUG_VIEWS )
+    const bool keepNormalOnly = dvd_ParallaxQuality > 0;
+#elif defined( DECAL_RELIEF_SHADOW )
     const bool keepNormalOnly = reliefShadow;
 #else
     const bool keepNormalOnly = false;
@@ -185,6 +187,9 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
         }
 #endif
 
+#if defined( MATERIAL_DEBUG_VIEWS )
+        const int previousRays = g_decalRays;
+#endif
         ParallaxHit hit = ParallaxHit( uv, 0.f, false );
         if (dvd_ParallaxQuality > 0 && normalLayer != DECAL_NO_LAYER && (definition._layers & DECAL_HAS_HEIGHT) != 0u)
         {
@@ -220,6 +225,13 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
         {
             continue;
         }
+#if defined( MATERIAL_DEBUG_VIEWS )
+        if ( g_decalRays != previousRays )
+        {
+            g_visibleDecal = int( globalLightIndexList[sliceStart + i - 1u] );
+            recordReliefHit( hit._t );
+        }
+#endif
 
 #if defined( DECAL_RELIEF_SHADOW )
         if ( reliefShadow && ( normalLayer != DECAL_NO_LAYER || ( definition._layers & DECAL_PROJECTED_NORMAL ) != 0u ) )

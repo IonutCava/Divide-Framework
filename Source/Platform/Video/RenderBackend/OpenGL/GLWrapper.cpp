@@ -956,6 +956,12 @@ namespace Divide
         {
             const ImageReadbackData scene  = CaptureSmokeScene( _context, "capture" );
             const ImageReadbackData editor = editorCopy != 0u ? CaptureSmokeEditor( editorCopy ) : ImageReadbackData{};
+            // A scheduled frame capture above reports the same presented image.
+            const U32 present = RenderSmokeTest::PresentCount();
+            if ( !RenderSmokeTest::FrameCaptureDue( present ) )
+            {
+                RenderSmokeTest::RecordScenePixels( present, scene );
+            }
             RenderSmokeTest::SavePresentedCapture( scene, editor );
         }
 

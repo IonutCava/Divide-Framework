@@ -1627,6 +1627,12 @@ namespace Divide
                 RenderSmokeTest::FinishCapture( false );
                 RenderSmokeTest::Fail( "capture", "Unable to save scene image", RenderSmokeTest::CAPTURE_FAILURE_EXIT );
             }
+            // A scheduled frame capture below reports the same presented image.
+            const U32 present = RenderSmokeTest::PresentCount();
+            if ( !RenderSmokeTest::FrameCaptureDue( present ) )
+            {
+                RenderSmokeTest::RecordScenePixels( present, data );
+            }
             RenderSmokeTest::FinishCapture( true );
             if ( editorReadback != nullptr )
             {
