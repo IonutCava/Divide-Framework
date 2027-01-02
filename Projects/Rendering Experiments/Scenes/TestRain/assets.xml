@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<version>1</version>
+<entities>
+    <node name="ROOT" type="TRANSFORM">
+        <node name="DefaultSky" type="SKY" />
+        <node name="DefaultLight" type="TRANSFORM" />
+        <node name="RoughGround" type="BOX_3D" />
+        <node name="PuddleGround" type="BOX_3D" />
+        <node name="Wall" type="BOX_3D" />
+        <node name="Canopy" type="BOX_3D" />
+        <node name="DryBlock" type="BOX_3D" />
+        <node name="WetBlock" type="BOX_3D" />
+        <node name="WetSphere" type="SPHERE_3D" />
+    </node>
+</entities>

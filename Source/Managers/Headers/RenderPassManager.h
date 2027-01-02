@@ -37,6 +37,7 @@
 
 #include "RenderStageSchedule.h"
 #include "RenderViewSchedule.h"
+#include "Geometry/Animations/Headers/SkinPaletteTable.h"
 #include "Rendering/RenderPass/Headers/RenderPass.h"
 #include "Rendering/RenderPass/Headers/RenderQueue.h"
 
@@ -55,6 +56,8 @@ namespace Divide
     class SceneGraph;
     class RenderTarget;
     class SceneEnvironmentProbePool;
+    class SkinPalettePass;
+    class SkinnedVertexPool;
 
     enum class RenderStage : U8;
 
@@ -147,6 +150,9 @@ namespace Divide
         void releaseDependentStages( RenderStage stage );
         void postInit();
 
+        [[nodiscard]] const SkinPalettePass& skinPalettes() const noexcept { return *_skinPalettes; }
+        [[nodiscard]] const SkinnedVertexPool& skinnedVertices() const noexcept { return *_skinnedVertices; }
+
         private:
         void startRenderTasks( const RenderParams& params, TaskPool& pool, Task* parentTask );
         void logPerfMetrics();
@@ -190,6 +196,11 @@ namespace Divide
         std::array<RenderPassData, to_base(RenderStage::COUNT)> _renderPassData{};
         RenderStageSchedule _stageSchedule;
         std::array<U8, to_base( RenderStage::COUNT )> _submissionOrder{};
+        Animation::SkinPaletteTable _skinPaletteTable;
+        std::unique_ptr<SkinPalettePass> _skinPalettes;
+        std::unique_ptr<SkinnedVertexPool> _skinnedVertices;
+        /// The frame whose skin palettes were written last
+        U64 _skinPaletteFrame = U64_MAX;
         PlayerIndex _currentView = 0u;
         std::array<I64, Config::MAX_LOCAL_PLAYER_COUNT> _previousCameraGUID = create_array<Config::MAX_LOCAL_PLAYER_COUNT, I64>( -1 );
 

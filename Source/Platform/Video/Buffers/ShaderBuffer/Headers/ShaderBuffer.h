@@ -76,6 +76,9 @@ NOINITVTABLE_CLASS(ShaderBuffer) : public GUIDWrapper,
     [[nodiscard]] virtual bool supportsPersistentWrites() const noexcept { return false; }
 
     [[nodiscard]] static size_t AlignmentRequirement( BufferUsageType usage) noexcept;
+    /// Smallest element count that is at least `count` and that every device accepts as the size of a storage buffer.
+    /// The element size has to be a power of two.
+    [[nodiscard]] static size_t PaddedStorageCount( size_t count, size_t elementSize ) noexcept;
 
     PROPERTY_R(size_t, alignedBufferSize, 0u);
     PROPERTY_R(size_t, alignmentRequirement, sizeof(U32));
