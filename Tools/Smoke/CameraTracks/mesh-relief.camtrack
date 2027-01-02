@@ -1,0 +1,7 @@
+# Copyright (c) 2026 DIVIDE-Studio
+# TestParallax. The inclined inlay crosses the displaced surface on the right-hand slab.
+camtrack 1
+frame world
+path LINEAR
+key 0 eye 24.3 2.6 8.6 look 24 -0.18 1.3 fov 43
+key 30 eye 24.3 2.6 8.6 look 24 -0.18 1.3 fov 43

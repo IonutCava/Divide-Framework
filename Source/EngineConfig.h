@@ -239,6 +239,23 @@ namespace Physics
     /// Room for contacts in a saved character state: about nine touching surfaces. More are counted and logged, not saved.
     constexpr size_t CHARACTER_STATE_CONTACT_BYTES = 768u;
 
+    /// Jointed part sets (PhysicsRagdoll); lengths in metres, torque in N*m
+    constexpr U32 MAX_RAGDOLL_PARTS = 64u;
+    constexpr F32 MIN_RAGDOLL_HALF_EXTENT = 0.005f;
+    /// Largest half extent or offset of a part
+    constexpr F32 MAX_RAGDOLL_LENGTH = 100.f;
+    constexpr F32 MIN_RAGDOLL_PART_MASS = 0.001f;
+    constexpr F32 MAX_RAGDOLL_PART_MASS = 100000.f;
+    constexpr F32 MAX_RAGDOLL_JOINT_FRICTION = 1000000.f;
+    constexpr F32 MAX_RAGDOLL_DAMPING = 1000.f;
+    /// Largest position (m), velocity (m/s) or impulse (N*s) a ragdoll starts with, per axis
+    constexpr F32 MAX_RAGDOLL_START_VALUE = 1000000.f;
+    /// More than the scene default, so joints close again within a few ticks of a hard hit
+    constexpr U32 RAGDOLL_POSITION_STEPS = 5u;
+    constexpr F32 DEFAULT_RAGDOLL_JOINT_FRICTION = 2.f;
+    constexpr F32 DEFAULT_RAGDOLL_LINEAR_DAMPING = 0.05f;
+    constexpr F32 DEFAULT_RAGDOLL_ANGULAR_DAMPING = 0.2f;
+
     /// Play-mode physics tools (editor builds): one drag slot per local player
     constexpr U8 PLAY_TOOL_MAX_DRAGS = 4u;
     constexpr F32 PLAY_TOOL_SPRING_FREQUENCY_HZ = 4.f;
@@ -296,6 +313,13 @@ namespace Particles
     constexpr U32 MAX_EMITTER_NAME_PROBES = 4096u;
     /// Largest authored soft-particle fade distance, in world units
     constexpr F32 MAX_SOFT_DISTANCE = 100.f;
+    /// Tallest authored flame volume, in world units
+    constexpr F32 MAX_FLAME_HEIGHT = 100.f;
+    /// Longest authored exposure of a velocity streak, in seconds
+    constexpr F32 MAX_VELOCITY_SHUTTER = 0.1f;
+    /// Largest authored emission and local light gain. A brighter opaque layer can overflow FP16 at the maximum OIT weight.
+    /// Matches MAX_PARTICLE_GAIN in particles.glsl
+    constexpr F32 MAX_GAIN = 128.f;
 } // namespace Particles
 
 namespace Decals
@@ -1088,6 +1112,7 @@ namespace Networking {
 namespace Scripting {
     /// Distinct error messages one script logs before it stops logging new ones until its body runs again
     constexpr size_t MAX_LOGGED_ERRORS = 32u;
+    constexpr size_t MAX_FAILED_SOUNDS = 32u; ///< Names one scene remembers after they failed to load. Later ones fail without a log message
     /// Upper bound for a Luau VM with the standard libraries after a trivial body ran (measured about 330 KB)
     constexpr size_t EMPTY_VM_MEMORY_BUDGET_BYTES = 384u * 1024u;
     /// How often hot reload checks again for a script directory that does not exist yet
@@ -1099,6 +1124,8 @@ namespace Audio {
     constexpr I32 MIN_MIX_CHANNELS = 2;
     /// Highest rate the SDL mixer mixes at. FluidSynth renders MIDI at 96 kHz at most
     constexpr I32 MAX_MIX_FREQUENCY_HZ = 48000;
+    /// Positional sounds play at full volume up to this distance from the listener, in metres, and fade with 1/distance beyond it
+    constexpr F32 REFERENCE_DISTANCE_M = 4.f;
 } // namespace Audio
 
 namespace Sky {

@@ -113,7 +113,7 @@ namespace Divide
         entry._oldVal = 1;
         entry._newVal = 2;
         entry._dataSetter = [&value](const I32& newValue) { value = newValue; };
-        entry._undoBlockedReason = [&reason]() { return reason; };
+        entry._blockedReason = [&reason]() { return reason; };
         history.registerUndoEntry(entry);
 
         CHECK(history.undoBlockedReason() == "busy");
@@ -128,6 +128,13 @@ namespace Divide
         CHECK(value == 1);
 
         reason = "busy";
+        CHECK(history.undoBlockedReason().empty());
+        CHECK(history.redoBlockedReason() == "busy");
+        CHECK_FALSE(history.Redo());
+        CHECK(value == 1);
+        CHECK(history.RedoStackSize() == 1u);
+
+        reason.clear();
         REQUIRE(history.Redo());
         CHECK(value == 2);
     }
@@ -568,6 +575,48 @@ namespace Divide
         CHECK( camera->minRadius() == 3.f );
         REQUIRE( history.Undo() );
         CHECK( camera->minRadius() == 3.f );
+    }
+
+    TEST_CASE( "A camera field shows what its edit did and can be undone", "[editor][undo][camera]" )
+    {
+        constexpr const char* CAMERA_NAME = "property-window-camera-field";
+        static constexpr F32  NEW_RADIUS  = 2.f;
+
+        Camera* camera = Camera::CreateCamera( CAMERA_NAME, Camera::Mode::FREE_FLY );
+        SCOPE_EXIT { Camera::DestroyCamera( camera ); };
+        const CameraEditTarget target{ _ID( CAMERA_NAME ), camera->getGUID() };
+        const F32 original = camera->minRadius();
+        REQUIRE( original != NEW_RADIUS );
+
+        F32 shown = original;
+        EditorComponentField field{};
+        field._data = &shown;
+        SECTION( "The field takes the new value" )
+        {
+            BindCameraField<F32>( field, target, []( Camera& live, const F32 value )
+            {
+                live.minRadius( value );
+            } );
+            field.set( NEW_RADIUS );
+        }
+        SECTION( "The field takes what the writer made of it" )
+        {
+            BindCameraField<F32>( field, target, []( Camera& live, const F32 value )
+            {
+                live.minRadius( std::min( value, NEW_RADIUS ) );
+                return live.minRadius();
+            } );
+            field.set( NEW_RADIUS * 2.f );
+        }
+        CHECK( camera->minRadius() == NEW_RADIUS );
+        CHECK( field.get<F32>() == NEW_RADIUS );
+
+        // Undo runs when the field is long gone
+        const auto undoSetter = field._undoDataSetterFactory( &original, &NEW_RADIUS );
+        field = {};
+        undoSetter( &original );
+        CHECK( camera->minRadius() == original );
+        CHECK( shown == NEW_RADIUS );
     }
 
     TEST_CASE( "Undo restores a camera plane outside the limits of its field", "[editor][undo][camera]" )
