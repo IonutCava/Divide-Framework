@@ -5,6 +5,7 @@
 #define DVD_TEST_ANIMATION_TEST_ACCESS_H_
 
 #include "ECS/Systems/Headers/AnimationSystem.h"
+#include "Geometry/Animations/Headers/BlendedPose.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
 
 namespace Divide::Attorney
@@ -51,6 +52,29 @@ namespace Divide::Attorney
             componentInOut.emitAnimationEvents( emit );
         }
 
+        static bool Crossfade( const std::span<AnimationComponent* const> parts, const std::string_view name, const F32 seconds )
+        {
+            return AnimationComponent::CrossfadeParts( parts, name, seconds );
+        }
+
+        static bool PlayLayer( const std::span<AnimationComponent* const> parts,
+                               const U8 layer,
+                               const std::string_view name,
+                               const AnimationComponent::LayerSettings& settings )
+        {
+            return AnimationComponent::PlayLayerOnParts( parts, layer, name, settings );
+        }
+
+        [[nodiscard]] static Animation::PoseKey RenderedPose( const AnimationComponent& component ) noexcept
+        {
+            return component.renderedPose();
+        }
+
+        static void StopLayer( const std::span<AnimationComponent* const> parts, const U8 layer, const F32 fadeSeconds )
+        {
+            AnimationComponent::StopLayerOnParts( parts, layer, fadeSeconds );
+        }
+
         static void SetDirection( AnimationComponent& componentInOut, const bool reverse )
         {
             componentInOut.setPlaybackDirection( reverse );
@@ -74,11 +98,6 @@ namespace Divide::Attorney
         static void SetCurrentTimeStamp( AnimationComponent& componentInOut, const D64 value ) noexcept
         {
             componentInOut._currentTimeStamp = value;
-        }
-
-        static void SetFrame( AnimationComponent& componentInOut, const AnimEvaluator::FrameIndex frame ) noexcept
-        {
-            componentInOut._frameIndex = frame;
         }
     };
 } // namespace Divide::Attorney
