@@ -1228,6 +1228,11 @@ void SceneGraphNode::processEvents()
         }
         Attorney::SceneGraphSGN::onNodeSpatialChange( graph, *this, notifications.has( NodeNotification::POSE_INTERPOLATES ) );
     }
+    else if ( notifications.has( NodeNotification::POSED ) )
+    {
+        // A spatial change already refreshes the shadows
+        Attorney::SceneGraphSGN::onNodePosed( graph, *this );
+    }
 }
 
 void SceneGraphNode::prepareRender( RenderingComponent& rComp,
@@ -1238,35 +1243,6 @@ void SceneGraphNode::prepareRender( RenderingComponent& rComp,
                                     const bool refreshData)
 {
     PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
-
-    if (HasComponents(ComponentType::ANIMATION))
-    {
-        ShaderBuffer* boneBuffer = get<AnimationComponent>()->getBoneBuffer();
-        // We always bind a bone buffer if we have animation data available as the shaders will expect the data to be there
-        if(boneBuffer != nullptr)
-        {
-            DescriptorSet& set = pkg.descriptorSetCmd()._set;
-
-            DescriptorSetBinding *boneEntry = nullptr;
-            for ( U8 i = 0u; i < set._bindingCount; ++i )
-            {
-                DescriptorSetBinding& entry = set._bindings[i];
-
-                if ( entry._slot == to_base( PerDrawSlot::SSBO_0 ) )
-                {
-                    boneEntry = &entry;
-                    break;
-                }
-            }
-
-            if (!boneEntry)
-            {
-                boneEntry = &AddBinding( set, PerDrawSlot::SSBO_0, ShaderStageVisibility::VERTEX );
-            }
-
-            Set(boneEntry->_data, boneBuffer, {0u, boneBuffer->getPrimitiveCount()});
-        }
-    }
 
     _node->prepareRender(this, rComp, pkg, postDrawMemCmd, renderStagePass, cameraSnapshot, refreshData);
 }

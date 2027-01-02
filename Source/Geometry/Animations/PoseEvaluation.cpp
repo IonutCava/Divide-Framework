@@ -15,43 +15,56 @@ namespace Divide::Animation
         return ret;
     }
 
+    D64 TimeInClip( const AnimationClip& clip, const D64 timeSeconds, const bool loop ) noexcept
+    {
+        const D64 duration = clip.duration();
+        if ( duration <= 0.0 )
+        {
+            return 0.0;
+        }
+        if ( !loop )
+        {
+            return std::clamp( timeSeconds, 0.0, duration );
+        }
+
+        const D64 time = std::fmod( timeSeconds, duration );
+        return time < 0.0 ? time + duration : time;
+    }
+
+    ClipCursor LocateTime( const AnimationClip& clip, const D64 timeSeconds, const bool loop ) noexcept
+    {
+        if ( clip.duration() <= 0.0 || clip.sampleCount() < 2u )
+        {
+            return {};
+        }
+
+        const D64 time       = TimeInClip( clip, timeSeconds, loop );
+        const U32 lastSpan   = clip.sampleCount() - 2u;
+        const U32 index      = std::min( to_U32( time * clip.sampleRate() ), lastSpan );
+        const D64 spanStart  = SampleTime( clip, index );
+        const D64 spanLength = SampleTime( clip, index + 1u ) - spanStart;
+        return
+        {
+            ._from   = index,
+            ._to     = index + 1u,
+            ._weight = spanLength > 0.0 ? to_F32( std::clamp( (time - spanStart) / spanLength, 0.0, 1.0 ) ) : 0.f
+        };
+    }
+
+    JointTransform SampleJoint( const AnimationClip& clip, const ClipCursor& cursor, const size_t joint ) noexcept
+    {
+        const JointTransform& from = clip.sample( cursor._from )[joint];
+        return cursor._from == cursor._to ? from : Interpolate( from, clip.sample( cursor._to )[joint], cursor._weight );
+    }
+
     void SampleClip( const AnimationClip& clip, const D64 timeSeconds, const bool loop, const std::span<JointTransform> poseOut ) noexcept
     {
         DIVIDE_ASSERT( poseOut.size() == clip.jointCount() );
 
-        const D64 duration = clip.duration();
-        if ( duration <= 0.0 || clip.sampleCount() < 2u )
-        {
-            const std::span<const JointTransform> first = clip.sample( 0u );
-            std::copy( first.begin(), first.end(), poseOut.begin() );
-            return;
-        }
-
-        D64 time = timeSeconds;
-        if ( loop )
-        {
-            time = std::fmod( time, duration );
-            if ( time < 0.0 )
-            {
-                time += duration;
-            }
-        }
-        else
-        {
-            time = std::clamp( time, 0.0, duration );
-        }
-
-        const U32 lastSpan = clip.sampleCount() - 2u;
-        const U32 index = std::min( to_U32( time * clip.sampleRate() ), lastSpan );
-        const D64 spanStart = SampleTime( clip, index );
-        const D64 spanLength = SampleTime( clip, index + 1u ) - spanStart;
-        const F32 weight = spanLength > 0.0 ? to_F32( std::clamp( (time - spanStart) / spanLength, 0.0, 1.0 ) ) : 0.f;
-
-        const std::span<const JointTransform> from = clip.sample( index );
-        const std::span<const JointTransform> to = clip.sample( index + 1u );
+        const ClipCursor cursor = LocateTime( clip, timeSeconds, loop );
         for ( size_t j = 0u; j < poseOut.size(); ++j )
         {
-            poseOut[j] = Interpolate( from[j], to[j], weight );
+            poseOut[j] = SampleJoint( clip, cursor, j );
         }
     }
 
@@ -116,6 +129,62 @@ namespace Divide::Animation
             const JointIndex joint = paletteJoints[p];
             paletteOut[p] = joint == INVALID_JOINT ? MAT4_IDENTITY : inverseBind[p] * model[joint];
         }
+    }
+
+    void EvaluateLayers( const Skeleton& skeleton, const std::span<const PoseLayer> layers, const std::span<JointTransform> localPoseOut ) noexcept
+    {
+        DIVIDE_ASSERT( localPoseOut.size() == skeleton.jointCount() );
+
+        const auto weightOf = []( const PoseSource& source, const size_t joint ) noexcept
+        {
+            return source._jointWeights.empty() ? source._weight : source._weight * source._jointWeights[joint];
+        };
+
+        const std::span<const JointTransform> bindPose = skeleton.bindPose();
+        for ( size_t joint = 0u; joint < localPoseOut.size(); ++joint )
+        {
+            JointTransform pose = bindPose[joint];
+            for ( const PoseLayer& layer : layers )
+            {
+                const PoseSource& current  = layer._current;
+                const PoseSource& previous = layer._previous;
+                const F32 currentWeight    = weightOf( current, joint );
+                const F32 previousWeight   = weightOf( previous, joint );
+                const F32 weight           = currentWeight + previousWeight;
+                if ( weight <= 0.f )
+                {
+                    continue;
+                }
+
+                JointTransform sample{};
+                if ( previousWeight <= 0.f )
+                {
+                    sample = SampleJoint( *current._clip, current._cursor, joint );
+                }
+                else
+                {
+                    sample = SampleJoint( *previous._clip, previous._cursor, joint );
+                    if ( currentWeight > 0.f )
+                    {
+                        sample = Interpolate( sample, SampleJoint( *current._clip, current._cursor, joint ), currentWeight / weight );
+                    }
+                }
+                // The two shares of a full layer can add up to slightly less than one
+                pose = weight >= 1.f - EPSILON_F32 ? sample : Interpolate( pose, sample, weight );
+            }
+            localPoseOut[joint] = pose;
+        }
+    }
+
+    void PoseEvaluator::evaluate( const Skeleton& skeleton, const std::span<const PoseLayer> layers )
+    {
+        _local.resize( skeleton.jointCount() );
+        _model.resize( skeleton.jointCount() );
+        _palette.resize( skeleton.paletteSize() );
+
+        EvaluateLayers( skeleton, layers, _local );
+        LocalToModel( skeleton, _local, _model );
+        BuildSkinPalette( skeleton, _model, _palette );
     }
 
 } // namespace Divide::Animation

@@ -51,6 +51,7 @@ namespace Divide
             properties.parallaxSelfShadow( true );
             properties.parallaxDepthOffset( true );
             properties.parallaxClipUV( true );
+            properties.parallaxCurvature( true );
             properties.transmission( 0.17f );
             properties.toggleTransparency( false );
             properties.useAlphaDiscard( false );
