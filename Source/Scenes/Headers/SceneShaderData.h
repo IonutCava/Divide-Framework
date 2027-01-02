@@ -72,7 +72,7 @@ class SceneShaderData
         float4 _cloudShadow = VECTOR4_ZERO;
         // Material preview: rgb - light of the sun, w - 1: lit by the scene, 0: by the studio
         float4 _previewLight = VECTOR4_ZERO;
-        // x - intensity of the sun's light, 0 once it has set, y - parallax quality, z,w - unused
+        // x - intensity of the sun's light, 0 once it has set, y - parallax quality in bits 0-1, self-shadow enable in bit 2, z,w - unused
         float4 _sunDetails = VECTOR4_ZERO;
         // Must match dvd_SceneData in sceneData.cmn
         float4 _padding[11];
@@ -84,7 +84,7 @@ class SceneShaderData
     explicit SceneShaderData(GFXDevice& context);
 
     void appData( const U32 elapsedGameTimeMS, const U32 elapsedAppTimeMS,
-                  const MaterialDebugFlag materialDebugFlag, const U8 parallaxQuality )
+                  const MaterialDebugFlag materialDebugFlag, const U8 parallaxQuality, const bool selfShadow )
     {
         if (!COMPARE(_sceneBufferData._appData.x, to_F32(elapsedGameTimeMS)))
         {
@@ -96,9 +96,10 @@ class SceneShaderData
             _sceneBufferData._appData.y = to_F32(elapsedAppTimeMS);
             _sceneDataDirty = true;
         }
-        if ( !COMPARE( _sceneBufferData._sunDetails.y, to_F32( parallaxQuality ) ) )
+        const F32 flags = to_F32( parallaxQuality | ( selfShadow ? 4u : 0u ) );
+        if ( !COMPARE( _sceneBufferData._sunDetails.y, flags ) )
         {
-            _sceneBufferData._sunDetails.y = to_F32( parallaxQuality );
+            _sceneBufferData._sunDetails.y = flags;
             _sceneDataDirty = true;
         }
         setMaterialDebugFlag( materialDebugFlag );

@@ -1,0 +1,12 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#ifndef _FLAME_BOUNDS_CMN_
+#define _FLAME_BOUNDS_CMN_
+
+// BASE.xyz = bottom of the fire, BASE.w = its radius. The tips sway past the authored width and height.
+#define FLAME_BOUND_RADIUS(BASE) (1.6f * (BASE).w)
+#define FLAME_BOUND_HEIGHT(HEIGHT) (1.1f * (HEIGHT))
+#define FLAME_CENTRE(BASE, HEIGHT) ((BASE).xyz + vec3(0.f, 0.5f * FLAME_BOUND_HEIGHT(HEIGHT), 0.f))
+#define FLAME_REACH(BASE, HEIGHT) length(vec2(0.5f * FLAME_BOUND_HEIGHT(HEIGHT), FLAME_BOUND_RADIUS(BASE)))
+
+#endif //_FLAME_BOUNDS_CMN_
