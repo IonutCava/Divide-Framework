@@ -33,6 +33,16 @@ namespace Divide
         };
 
         using ProbePool = ObjectPool<PoolProbe, 2u, true>;
+
+        struct SingleSlotPool final : ObjectPool<PoolProbe, 1u, false>
+        {
+            static_assert( sizeof( Slot ) == 16u );
+
+            [[nodiscard]] U32 generation() const noexcept
+            {
+                return _slots.find( 0u )->_generation.load( std::memory_order_acquire );
+            }
+        };
     }
 
     TEST_CASE( "Object pool handles go stale when their slot is freed and reused", "[object_pool]" )
@@ -342,35 +352,52 @@ namespace Divide
         pool.unregisterExisting( keptHandle );
     }
 
-    TEST_CASE( "Object pool lookups reject a replacement before the slot generation wraps", "[object_pool][threading]" )
+    TEST_CASE( "Object pool distinguishes slot reuse across a handle generation wrap", "[object_pool]" )
     {
-        constexpr size_t SLOT_COUNT      = 256u;
-        constexpr U32    ROUNDS_PER_SLOT = U8_MAX / 2u;
-
-        // Keep the pool full so each replacement takes the slot just freed. Each round advances its generation
-        // twice. Move to a fresh slot before the generation can wrap between the two loads in find().
-        ObjectPool<PoolProbe, SLOT_COUNT, false> pool;
+        SingleSlotPool pool;
         PoolProbe first{ 1u };
-        PoolProbe second{ 2u };
-        std::array<PoolHandle, SLOT_COUNT> secondHandles{};
-        for ( PoolHandle& handle : secondHandles )
+        PoolProbe replacement{ 2u };
+
+        const PoolHandle original          = pool.registerExisting( first );
+        const U32        initialGeneration = pool.generation();
+        PoolHandle       current           = original;
+        for ( U32 i = 0u; i <= U8_MAX; ++i )
         {
-            handle = pool.registerExisting( second );
+            pool.unregisterExisting( current );
+            current = pool.registerExisting( replacement );
         }
 
-        std::atomic<PoolHandle> firstHandle{ PoolHandle{} };
+        // A fresh lookup can use the repeated handle, but a reader paused across the wrap must see a change.
+        CHECK( current == original );
+        CHECK( pool.find( current ) == &replacement );
+        CHECK( pool.generation() != initialGeneration );
+        pool.unregisterExisting( current );
+    }
+
+    TEST_CASE( "Object pool lookups reject a replacement across handle generation wraps", "[object_pool][threading]" )
+    {
+        constexpr U32 ROUNDS = 32'768u;
+
+        // The first object always gets an even generation and the second an odd one, including after a wrap.
+        SingleSlotPool pool;
+        PoolProbe first{ 1u };
+        PoolProbe second{ 2u };
+
+        // Keep looking up generation zero while the second object is removed at generation 255.
+        const PoolHandle original = pool.registerExisting( first );
+
         std::atomic_bool isWriting{ true };
         std::atomic_uint readersStarted{ 0u };
         std::atomic_uint errors{ 0u };
         std::array<std::thread, 3u> readers;
         for ( std::thread& reader : readers )
         {
-            reader = std::thread( [&pool, &first, &firstHandle, &isWriting, &readersStarted, &errors]
+            reader = std::thread( [&pool, &first, original, &isWriting, &readersStarted, &errors]
             {
                 readersStarted.fetch_add( 1u, std::memory_order_release );
                 while ( isWriting.load( std::memory_order_acquire ) )
                 {
-                    const PoolProbe* found = pool.find( firstHandle.load( std::memory_order_acquire ) );
+                    const PoolProbe* found = pool.find( original );
                     if ( found != nullptr && found != &first )
                     {
                         errors.fetch_add( 1u, std::memory_order_relaxed );
@@ -383,16 +410,13 @@ namespace Divide
         {
             std::this_thread::yield();
         }
-        for ( PoolHandle& secondHandle : secondHandles )
+        PoolHandle current = original;
+        for ( U32 round = 0u; round < ROUNDS; ++round )
         {
-            for ( U32 round = 0u; round < ROUNDS_PER_SLOT; ++round )
-            {
-                pool.unregisterExisting( secondHandle );
-                const PoolHandle handle = pool.registerExisting( first );
-                firstHandle.store( handle, std::memory_order_release );
-                pool.unregisterExisting( handle );
-                secondHandle = pool.registerExisting( second );
-            }
+            pool.unregisterExisting( current );
+            const PoolHandle secondHandle = pool.registerExisting( second );
+            pool.unregisterExisting( secondHandle );
+            current = pool.registerExisting( first );
         }
         isWriting.store( false, std::memory_order_release );
         for ( std::thread& reader : readers )
@@ -401,10 +425,7 @@ namespace Divide
         }
 
         CHECK( errors.load() == 0u );
-        for ( const PoolHandle handle : secondHandles )
-        {
-            pool.unregisterExisting( handle );
-        }
+        pool.unregisterExisting( current );
     }
 
     TEST_CASE( "Object pool survives concurrent allocation and deallocation", "[object_pool][threading]" )

@@ -376,6 +376,26 @@ namespace Divide
         }
     }
 
+    void SceneGraph::onNodePosed( const SceneGraphNode& node )
+    {
+        if ( node.isDetached() ) [[unlikely]]
+        {
+            return;
+        }
+        invalidateWorldAO( node );
+        const BoundsComponent* const bounds = node.get<BoundsComponent>();
+        if ( bounds != nullptr && IsShadowCaster( node ) )
+        {
+            // The event drain reports either a spatial change or a pose change for this node.
+            _movedShadowCasters.add(
+            {
+                ._volume   = bounds->getBoundingSphere(),
+                ._sizeCull = ShadowSizeCull( node ),
+                ._isStatic = node.usageContext() == NodeUsageContext::NODE_STATIC
+            } );
+        }
+    }
+
     void SceneGraph::onNodeSpatialChange( const SceneGraphNode& node, const bool poseInterpolates )
     {
         if ( node.isDetached() ) [[unlikely]]
