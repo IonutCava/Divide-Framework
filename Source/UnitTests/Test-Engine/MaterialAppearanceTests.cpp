@@ -48,6 +48,9 @@ namespace Divide
             properties.normalScale( 0.14f );
             properties.bumpMethod( BumpMethod::PARALLAX );
             properties.parallaxFactor( 0.16f );
+            properties.parallaxSelfShadow( true );
+            properties.parallaxDepthOffset( true );
+            properties.parallaxClipUV( true );
             properties.transmission( 0.17f );
             properties.toggleTransparency( false );
             properties.useAlphaDiscard( false );
