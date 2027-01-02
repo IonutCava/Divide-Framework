@@ -1432,6 +1432,7 @@ namespace Divide
         const auto descriptor = TerrainResourceDescriptor( pt, nodeName.c_str(), 0u );
         if ( !descriptor )
         {
+            Console::errorfn( LOCALE_STR( "ERROR_SCENE_TERRAIN_NOT_LOADED" ), nodeName );
             return nullptr;
         }
 
