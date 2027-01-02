@@ -2377,6 +2377,7 @@ namespace Divide
         const bool hasAlphaTestedNodes = !preparedQueue.getBin( RenderBinType::ALPHA_TESTED ).empty();
         const bool hasTranslucentNodes = !preparedQueue.getBin( RenderBinType::TRANSLUCENT ).empty();
 
+#   pragma region LIGHT_PASS
         // Display normals and roughness consume the same clustered decal lists as forward shading.
         if ( FeaturesForStage( _stage )._sceneLighting )
         {
@@ -2387,6 +2388,7 @@ namespace Divide
                                                     bufferInOut,                 //bufferInOut
                                                     independentView );           //independentView
         }
+#   pragma endregion
 
 #   pragma region PRE_PASS
         // We need the pass to be PRE_PASS even if we skip the prePass draw stage as it is the default state subsequent operations expect

@@ -367,7 +367,7 @@ inline bool inputOrSlider(Editor& parent, const char* label, const F32 stepIn, c
         field._activeNumericEdit.reset();
     }
 
-    return ret.wasChanged || !FieldValueUnchanged( current, previous );
+    return writeValue || !FieldValueUnchanged( current, previous );
 }
 
 template<typename T, size_t num_rows>

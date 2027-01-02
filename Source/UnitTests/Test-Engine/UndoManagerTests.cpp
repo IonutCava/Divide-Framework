@@ -113,7 +113,7 @@ namespace Divide
         entry._oldVal = 1;
         entry._newVal = 2;
         entry._dataSetter = [&value](const I32& newValue) { value = newValue; };
-        entry._undoBlockedReason = [&reason]() { return reason; };
+        entry._blockedReason = [&reason]() { return reason; };
         history.registerUndoEntry(entry);
 
         CHECK(history.undoBlockedReason() == "busy");
@@ -128,6 +128,13 @@ namespace Divide
         CHECK(value == 1);
 
         reason = "busy";
+        CHECK(history.undoBlockedReason().empty());
+        CHECK(history.redoBlockedReason() == "busy");
+        CHECK_FALSE(history.Redo());
+        CHECK(value == 1);
+        CHECK(history.RedoStackSize() == 1u);
+
+        reason.clear();
         REQUIRE(history.Redo());
         CHECK(value == 2);
     }

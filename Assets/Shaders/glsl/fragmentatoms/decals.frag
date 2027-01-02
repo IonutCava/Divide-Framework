@@ -181,6 +181,7 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
         const uint surfaceLayer = (definition._layers >> 16u) & 0xFFu;
 
 #if defined( PRE_PASS )
+        // A projected sheet bends the normal without a normal texture
         if ( normalLayer == DECAL_NO_LAYER && ( definition._layers & DECAL_PROJECTED_NORMAL ) == 0u )
         {
             continue;
