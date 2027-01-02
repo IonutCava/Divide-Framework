@@ -1441,6 +1441,8 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
             vegDetails.treeMeshes.push_back( currentMesh );
             vegDetails.treeScales[meshIndex] = GetVariableF( _descriptor, Util::StringFormat( "treeScale{}", i ) );
             vegDetails.treeDensities[meshIndex] = GetVariableF( _descriptor, Util::StringFormat( "treeDensity{}", i ) );
+            vegDetails.treeDrawDistances[meshIndex] = GetVariableF( _descriptor, Util::StringFormat( "treeDrawDistance{}", i ) );
+            vegDetails.treeSways[meshIndex] = GetVariableF( _descriptor, Util::StringFormat( "treeSways{}", i ) ) > 0.5f;
             vegDetails.trunkDimensions[meshIndex].set(
                 GetVariableF( _descriptor, Util::StringFormat( "trunkRadius{}", i ) ),
                 GetVariableF( _descriptor, Util::StringFormat( "trunkHeight{}", i ) ) );
@@ -1463,6 +1465,7 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
     vegDetails.grassGroundBlend._rootHeight = GetVariableF( _descriptor, "grassRootBlendHeight" );
     vegDetails.grassGroundBlend._rootStrength = GetVariableF( _descriptor, "grassRootBlendStrength" );
     vegDetails.grassGroundBlend._rootOcclusion = GetVariableF( _descriptor, "grassRootOcclusion" );
+    vegDetails.grassGroundBlend._footLift = GetVariableF( _descriptor, "grassFootLift" );
     vegDetails.grassGroundBlend._tintColour.set( GetVariableF( _descriptor, "grassTintRed" ),
                                                  GetVariableF( _descriptor, "grassTintGreen" ),
                                                  GetVariableF( _descriptor, "grassTintBlue" ) );

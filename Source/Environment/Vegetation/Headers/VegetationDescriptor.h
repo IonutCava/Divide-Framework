@@ -44,7 +44,7 @@ class Terrain;
 class Vegetation;
 
 /// Tree meshes one terrain can grow
-constexpr size_t MAX_VEGETATION_TREE_MESHES = 8u;
+constexpr size_t MAX_VEGETATION_TREE_MESHES = 16u;
 /// Vectors the tree culling shader reads the meshes' ranges from, four meshes to a vector
 constexpr size_t TREE_RANGE_VECTORS = ( MAX_VEGETATION_TREE_MESHES + 3u ) / 4u;
 static_assert( MAX_VEGETATION_TREE_MESHES <= MAX_PLACEMENT_TREE_RULES, "Every tree mesh can have a placement rule" );
@@ -327,6 +327,7 @@ struct GrassGroundBlendSettings
     F32 _rootStrength = 0.9f;
     /// How much the blades around a root shade it, 0 to 1
     F32 _rootOcclusion = 0.3f;
+    F32 _footLift = 0.f; ///< How far a small clump's picture moves up its card, as a share of the depth it is buried, 0 to 1. At 1 the blades' uneven feet show.
     /// How much of the tint colour the ground takes at full coverage, 0 to 1
     F32 _tintStrength = 0.8f;
     /// The tint fades in between these fractions of the grass draw distance, and the roots' fade lets go over the same band
@@ -386,6 +387,8 @@ struct PropertyDescriptor<Vegetation>
     std::array<float2, MAX_VEGETATION_TREE_MESHES> trunkDimensions{}; // radius and height at scale 1, zero for no collision
     std::array<F32, MAX_VEGETATION_TREE_MESHES> treeScales = create_array<MAX_VEGETATION_TREE_MESHES>( 1.f );
     std::array<F32, MAX_VEGETATION_TREE_MESHES> treeDensities = create_array<MAX_VEGETATION_TREE_MESHES>( 1.f );
+    std::array<F32, MAX_VEGETATION_TREE_MESHES> treeDrawDistances{}; ///< Metres from the viewer past which a mesh is not drawn. Zero draws it as far as the scene draws trees.
+    std::array<bool, MAX_VEGETATION_TREE_MESHES> treeSways = create_array<MAX_VEGETATION_TREE_MESHES>( true ); ///< False for a mesh the wind does not move
     float4 grassScales = VECTOR4_UNIT; ///< Scale of the grass billboard each of the first billboard layers draws, by layer
     float4 grassLeans = VECTOR4_UNIT; ///< Share of the placement's lean each layer's grass billboard takes, in [0, 1], by layer
     float4 grassHeightScales = VECTOR4_UNIT; ///< Height of each layer's grass billboard cards as a multiple of what its scale gives them, by layer

@@ -53,19 +53,37 @@ namespace Divide
         /// Camera speed, in metres per second, at which the grass behind it is fully released instead of pushed back.
         constexpr F32 g_grassCameraPushReleaseSpeed = 1.f;
         constexpr U16 TREE_CACHE_VERSION = 14u;
-        /// Rows from root to tip of each grass card. grass.glsl traces the bent blade one row at a time (GRASS_CARD_SEGMENTS).
+        /// Steps from root to tip in which grass.glsl traces a bent blade (GRASS_CARD_SEGMENTS)
         constexpr U8 g_grassCardSegments = 6u;
-        /// Columns across each grass card in the nearest LoD. grass.glsl sways the inner columns as blade groups of their own
-        /// (GRASS_CARD_COLUMNS); the other LoDs draw the two edges only. Every column past the second costs the colour pass
-        /// as much again as the whole wind does, so the card only parts down its middle.
-        constexpr U8 g_grassCardColumns = 2u;
+        /// Quads from root to tip of each grass card. Their corners lie on the traced blade, so fewer of them cut its curve
+        /// shorter but leave the tip where it is.
+        constexpr U8 g_grassCardRows = 3u;
+        static_assert( g_grassCardSegments % g_grassCardRows == 0u, "Every row of a grass card must end on a step of the bend's trace" );
+        /// Columns across each grass card. They curve its foot, and grass.glsl sways the inner ones as blade groups of their own
+        /// near the camera (GRASS_CARD_COLUMNS). Three is the least that follows a foot curving both ways. The colour pass
+        /// pays for every vertex.
+        constexpr U8 g_grassCardColumns = 3u;
         /// A flat clutter card draws only the clump mesh's first card, which grass.glsl tells apart by its tangent: the only
         /// one whose x reaches this (GRASS_FLAT_CARD_MIN_TANGENT_X). The other cards turn far enough off the x axis.
         constexpr F32 g_grassFlatCardMinTangentX = 0.99f;
         /// Shares of the grass draw distance between which the blade groups inside a card settle into the card's own motion.
-        /// The fade ends where the cull shader hands the clump to the LoD without inner columns (instanceCullVegetation.glsl).
+        /// The fade ends where the cull shader hands the clump to the next LoD (instanceCullVegetation.glsl).
         constexpr F32 g_grassBladeFadeStart = 0.09f;
         constexpr F32 g_grassBladeFadeEnd = 0.15f;
+
+        /// How far a grass card's foot leaves the straight line between its ends, in metres before the clump's scale
+        struct GrassCardCurve
+        {
+            F32 _bow{ 0.f };  ///< One arc across the whole card
+            F32 _wave{ 0.f }; ///< Opposite arcs on the card's two halves
+        };
+
+        /// How far the card's foot moves off its straight line at `side`, which runs from -1 to 1 along it
+        [[nodiscard]] F32 GrassCardOffset( const GrassCardCurve& curve, const F32 side ) noexcept
+        {
+            // The bow moves the middle by two thirds of its size and the ends by one third the other way
+            return curve._bow * (2.f / 3.f - side * side) + curve._wave * std::sin( M_PI_f * side );
+        }
 
         /// Per-frame copies of the cull constants that recorded cull dispatches read. Shared by every vegetation node.
         [[nodiscard]] UniformDataSnapshots& CullConstantSnapshots()
@@ -96,9 +114,10 @@ namespace Divide
         // Compiles wind out of the grass and tree vertex shaders when the editor disables it.
         constexpr const char* g_windDisabledDefine = "VEGETATION_WIND_DISABLED";
 
-        [[nodiscard]] U64 TreePlacementHash( const VegetationDescriptor& descriptor, const TerrainDescriptor& terrainDescriptor )
+        /// The identity of what the tree meshes of rules' layers place: descriptor's own rules, or the ones without undergrowth
+        [[nodiscard]] U64 TreePlacementHash( const VegetationDescriptor& descriptor, const VegetationPlacementRules& rules, const TerrainDescriptor& terrainDescriptor )
         {
-            // v6: scope by terrain descriptor/tree map; projects can share node and mesh names but not placement data
+            // Scope by terrain descriptor/tree map; projects can share node and mesh names but not placement data
             U64 hash = _ID( "mixed-tree-placements-v7" );
             hash = _ID( GetVariable( terrainDescriptor, "descriptor" ).c_str(), hash );
             hash = _ID( GetVariable( terrainDescriptor, "heightfield" ).c_str(), hash );
@@ -112,6 +131,11 @@ namespace Divide
             }
             for ( size_t i = 0u; i < descriptor.treeMeshes.size(); ++i )
             {
+                // rules leaves out the undergrowth that descriptor has
+                if ( descriptor.placementRules.layer( to_U32( i ) ) != rules.layer( to_U32( i ) ) )
+                {
+                    continue;
+                }
                 hash = _ID( descriptor.treeMeshes[i].c_str(), hash );
                 const F32 values[] =
                 {
@@ -132,22 +156,11 @@ namespace Divide
                 hash = (hash ^ descriptor.placementSeed) * prime_64_const;
             }
             // Terrains without placement rules keep it as well
-            if ( descriptor.placementRules._enabled )
+            if ( rules._enabled )
             {
-                hash = HashTreePlacementRules( descriptor.placementRules, hash );
+                hash = HashTreePlacementRules( rules, hash );
             }
             return hash;
-        }
-
-        /// Each tree mesh's share of the mix, by mesh, and zero past the last
-        [[nodiscard]] std::array<F32, MAX_VEGETATION_TREE_MESHES> TreeDensities( const VegetationDescriptor& descriptor ) noexcept
-        {
-            std::array<F32, MAX_VEGETATION_TREE_MESHES> densities{};
-            for ( size_t mesh = 0u; mesh < std::min( descriptor.treeMeshes.size(), densities.size() ); ++mesh )
-            {
-                densities[mesh] = descriptor.treeDensities[mesh];
-            }
-            return densities;
         }
 
         [[nodiscard]] U64 MixPlacementImage( const std::shared_ptr<ImageTools::ImageData>& image, U64 hash )
@@ -351,7 +364,7 @@ namespace Divide
                 // Grass that answers to what the trees decide stands where they let it, so their identity is its own
                 if ( descriptor.placementRules.grassFollowsTrees() && descriptor.parentTerrain != nullptr )
                 {
-                    hash = (hash ^ TreePlacementHash( descriptor, descriptor.parentTerrain->descriptor() )) * prime_64_const;
+                    hash = (hash ^ TreePlacementHash( descriptor, descriptor.placementRules.withoutUndergrowth(), descriptor.parentTerrain->descriptor() )) * prime_64_const;
                 }
             }
 
@@ -746,18 +759,28 @@ namespace Divide
             }
         };
 
+        // Straight feet cross in sharp zigzags when seen from above, so every card's foot wanders its own way
+        constexpr std::array<GrassCardCurve, std::size( transform )> cardCurves
+        {
+            GrassCardCurve{  0.16f,  0.24f },
+            GrassCardCurve{ -0.22f, -0.22f },
+            GrassCardCurve{  0.12f,  0.26f },
+            GrassCardCurve{ -0.20f,  0.22f },
+            GrassCardCurve{  0.24f, -0.26f },
+            GrassCardCurve{ -0.14f,  0.24f }
+        };
+
         // Each card is a grid of rows and columns, so the wind can bend it from a still root and move the blades across it
         // apart. The texture's V is the row's fraction up the card, which grass.glsl bends by.
-        constexpr U8 cardSegments = g_grassCardSegments;
+        constexpr U8 cardRows = g_grassCardRows;
         constexpr U8 cardColumns = g_grassCardColumns;
         constexpr U8 rowVertices = cardColumns + 1u;
-        // Rows each LoD partition steps over. The nearest chunks draw every row so the wind and the camera push curve the cards
-        // smoothly. The last partition is drawn past the range where grass sways, so it keeps only the root and the tip.
-        constexpr std::array<U8, 3> partitionRowSteps{ 1u, 2u, cardSegments };
-        // Columns each LoD partition steps over. Only the nearest chunks draw the inner columns.
-        constexpr std::array<U8, 3> partitionColumnSteps{ 1u, cardColumns, cardColumns };
-        static_assert( cardSegments % partitionRowSteps[1] == 0u, "Every partition must end on the card's top row" );
-        constexpr U16 cardVertices = (cardSegments + 1u) * rowVertices;
+        // Rows and columns each LoD partition steps over. The first two draw their cards alike, so a card that stays keeps its
+        // shape when the LoD changes. The last draws each card as one straight quad from root to tip. A whole chunk switches
+        // to it at once, by the scene's LoD thresholds, so its nearest clumps can still sway.
+        constexpr std::array<U8, 3> partitionRowSteps{ 1u, 1u, cardRows };
+        constexpr std::array<U8, 3> partitionColumnSteps{ 1u, 1u, cardColumns };
+        constexpr U16 cardVertices = (cardRows + 1u) * rowVertices;
         constexpr U8 billboardsPlaneCount = to_U8( std::size( transform ) );
 
         vector<float3> vertices{};
@@ -771,14 +794,17 @@ namespace Divide
             // Every card's normal faces up. Its tangent runs along the card, which grass.glsl rounds and tilts the normal towards.
             const float3 cardTangent = Normalized( float3( transform[i] * float4( 1.f, 0.f, 0.f, 0.f ) ) );
             DIVIDE_ASSERT( (i == 0u) == (cardTangent.x >= g_grassFlatCardMinTangentX), "Only the first grass card may run along the clump's x axis" );
-            for ( U8 row = 0u; row <= cardSegments; ++row )
+            const float3 curveDirection = Normalized( float3( -cardTangent.z, 0.f, cardTangent.x ) );
+            for ( U8 row = 0u; row <= cardRows; ++row )
             {
-                const F32 cardFraction = to_F32( row ) / cardSegments;
+                const F32 cardFraction = to_F32( row ) / cardRows;
                 for ( U8 column = 0u; column <= cardColumns; ++column )
                 {
                     const F32 across = to_F32( column ) / cardColumns;
                     tangents.push_back( cardTangent );
-                    vertices.push_back( transform[i] * float4( 2.f * across - 1.f, cardFraction, 0.f, 1.f ) );
+                    const F32 side = 2.f * across - 1.f;
+                    const float3 flatPosition( transform[i] * float4( side, cardFraction, 0.f, 1.f ) );
+                    vertices.push_back( flatPosition + curveDirection * GrassCardOffset( cardCurves[i], side ) );
                     texCoords.emplace_back( across, cardFraction );
                 }
             }
@@ -822,7 +848,7 @@ namespace Divide
                         _buffer->addRestartIndex();
                     }
                     firstStrip = false;
-                    for ( U8 row = 0u; row <= cardSegments; row += rowStep )
+                    for ( U8 row = 0u; row <= cardRows; row += rowStep )
                     {
                         const U32 rowStart = to_U32( i ) * cardVertices + to_U32( row ) * rowVertices + column;
                         _buffer->addIndex( rowStart );
@@ -849,6 +875,10 @@ namespace Divide
         _maxGrassInstances = to_U32(_grassPositions.size());
         _maxTreeInstances  = ruledTrees ? TreeLatticeCapacity( to_F32( _descriptor.chunkSize ), _descriptor.placementRules._treeLayout._cellSize )
                                         : to_U32(_treePositions.size());
+        if ( _descriptor.placementRules.growsUndergrowth() )
+        {
+            _maxTreeInstances += TreeLatticeCapacity( to_F32( _descriptor.chunkSize ), _descriptor.placementRules._undergrowthLayout._cellSize );
+        }
 
         if ( _maxTreeInstances == 0u && _maxGrassInstances == 0u )
         {
@@ -955,7 +985,14 @@ namespace Divide
             grassTexDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
             grassTexDescriptor._packing = GFXImagePacking::NORMALIZED_SRGB;
             Handle<Texture> grassBillboardArray = CreateResource( vegetationBillboards, loadTasks );
-            matPtr->setTexture( TextureSlot::UNIT0, grassBillboardArray, grassSampler, TextureOperation::REPLACE, true );
+            SamplerDescriptor grassPictureSampler = grassSampler;
+            if ( _descriptor.grassGroundBlend._footLift > 0.f )
+            {
+                // A lifted picture leaves nothing to draw below it
+                grassPictureSampler._wrapV = TextureWrap::CLAMP_TO_BORDER;
+                grassPictureSampler._borderColour = TextureBorderColour::TRANSPARENT_BLACK_F32;
+            }
+            matPtr->setTexture( TextureSlot::UNIT0, grassBillboardArray, grassPictureSampler, TextureOperation::REPLACE, true );
 
             // The surface maps share the albedo array's layers. grass.glsl reads them itself, so the material's bump method stays off.
             const auto bindSurfaceMaps = [&billboardLocation, &grassSampler, &loadTasks, &matPtr]( const TextureSlot slot, const char* name, const string& maps, const bool isNormalMap )
@@ -1235,10 +1272,14 @@ namespace Divide
                 continue;
             }
             DIVIDE_ASSERT( range._parentNode != nullptr && range._cullRadius > 0.f && range._height > 0.f );
+            // Water hides a tree once it covers the foot. Undergrowth is sunk into the ground, so its foot can lie below water
+            // that its top stands clear of.
+            const F32 waterTestHeight = _descriptor.placementRules.layer( to_U32( meshIndex ) ) == TreeLayer::UNDERGROWTH ? range._height : 0.f;
             instancePadding = std::max( instancePadding, range._cullRadius * std::abs( _descriptor.treeScales[meshIndex] ) * Config::Vegetation::TREE_MAX_SIZE );
             for ( size_t i = range._offset; i < to_size( range._offset ) + range._count; ++i )
             {
                 instance->_treeCandidates[i]._data.y = range._cullRadius;
+                instance->_treeCandidates[i]._data.z = waterTestHeight;
                 instance->_treeCandidates[i]._data.w = range._height;
                 range._bounds.add( instance->_treeCandidates[i] );
             }
@@ -1521,8 +1562,8 @@ namespace Divide
             if ( shaderHeight > height )
             {
                 // Every chunk that plants the species gets here: report the mesh once.
-                static_assert( MAX_VEGETATION_TREE_MESHES <= 8u, "One reported bit per tree species" );
-                const U8 meshBit = to_U8( 1u << meshID );
+                static_assert( MAX_VEGETATION_TREE_MESHES <= 16u, "One reported bit per tree species" );
+                const U16 meshBit = to_U16( 1u << meshID );
                 if ( (_flatTreeMeshesReported.fetch_or( meshBit, std::memory_order_relaxed ) & meshBit) == 0u )
                 {
                     Console::errorfn( LOCALE_STR( "ERROR_VEGETATION_TREE_MESH_HAS_NO_HEIGHT_ABOVE" ),
@@ -1663,7 +1704,7 @@ namespace Divide
             uniforms->set( _ID( "dvd_grassGroundUV" ), PushConstantType::VEC4,
                            float4{ terrainBounds._min.x, terrainBounds._min.z, 1.f / terrainSize.x, 1.f / terrainSize.z } );
             uniforms->set( _ID( "dvd_grassRootBlend" ), PushConstantType::VEC4,
-                           float4{ groundBlend._rootHeight, groundBlend._rootStrength, groundBlend._rootOcclusion, 0.f } );
+                           float4{ groundBlend._rootHeight, groundBlend._rootStrength, groundBlend._rootOcclusion, groundBlend._footLift } );
             uniforms->set( _ID( "dvd_grassRootFade" ), PushConstantType::VEC2, float2{ rootFadeStart, rootFadeEnd } );
             uniforms->set( _ID( "dvd_grassSlope" ), PushConstantType::VEC2, float2{ _descriptor.grassPlacement._upright, _descriptor.grassPlacement._tuft } );
             uniforms->set( _ID( "dvd_groundVariation" ), PushConstantType::VEC4, _descriptor.parentTerrain->descriptor()._groundVariation.shaderValue() );
@@ -1760,17 +1801,22 @@ namespace Divide
                                instance->_drawState._grassInstanceCount > 0u ? grassChunkBase( sgn->dataFlag() ) : 0u );
                 uniforms->set( _ID( "dvd_grassInstanceCount" ), PushConstantType::UINT, instance->_drawState._grassInstanceCount );
                 uniforms->set( _ID( "dvd_treeInstanceCount" ), PushConstantType::UINT, instance->_drawState._treeInstanceCount );
-                uniforms->set( _ID( "dvd_treeWindAnimated" ), PushConstantType::UINT,
-                               (_appliedWindAnimation.load( std::memory_order_relaxed ) &&
-                                TreeWindAnimatedInPass( renderStagePass, renderingConfig.shadowMapping.csm.treeWindMaxCascade )) ? 1u : 0u );
                 {
+                    const bool treesSway = _appliedWindAnimation.load( std::memory_order_relaxed ) &&
+                                           TreeWindAnimatedInPass( renderStagePass, renderingConfig.shadowMapping.csm.treeWindMaxCascade );
                     std::array<uint4, TREE_RANGE_VECTORS> treeRangeOffsets{};
                     std::array<uint4, TREE_RANGE_VECTORS> treeRangeCounts{};
+                    std::array<float4, TREE_RANGE_VECTORS> treeMeshDistances{};
+                    std::array<uint4, TREE_RANGE_VECTORS> treeWindAnimated{};
                     for ( size_t mesh = 0u; mesh < MAX_VEGETATION_TREE_MESHES; ++mesh )
                     {
-                        treeRangeOffsets[mesh / 4u][mesh % 4u] = instance->_treeRanges[mesh]._offset;
-                        treeRangeCounts[mesh / 4u][mesh % 4u]  = instance->_treeRanges[mesh]._count;
+                        treeRangeOffsets[mesh / 4u][mesh % 4u]  = instance->_treeRanges[mesh]._offset;
+                        treeRangeCounts[mesh / 4u][mesh % 4u]   = instance->_treeRanges[mesh]._count;
+                        treeMeshDistances[mesh / 4u][mesh % 4u] = VegetationTreeMeshDistance( renderStagePass, effectiveTreeDistance, _descriptor.treeDrawDistances[mesh] );
+                        treeWindAnimated[mesh / 4u][mesh % 4u]  = treesSway && _descriptor.treeSways[mesh] ? 1u : 0u;
                     }
+                    uniforms->set( _ID( "dvd_treeMeshDistances" ), PushConstantType::VEC4, treeMeshDistances );
+                    uniforms->set( _ID( "dvd_treeWindAnimated" ), PushConstantType::UVEC4, treeWindAnimated );
                     uniforms->set( _ID( "dvd_treeRangeOffsets" ), PushConstantType::UVEC4, treeRangeOffsets );
                     uniforms->set( _ID( "dvd_treeRangeCounts" ), PushConstantType::UVEC4, treeRangeCounts );
                 }
@@ -1956,18 +2002,20 @@ namespace Divide
             {
                 rComp->setMaxRenderRange( chunkDistance );
             }
-            for ( const VegetationTreeRange& range : instance->_treeRanges )
+            for ( size_t mesh = 0u; mesh < instance->_treeRanges.size(); ++mesh )
             {
+                const VegetationTreeRange& range = instance->_treeRanges[mesh];
                 if ( range._parentNode == nullptr )
                 {
                     continue;
                 }
+                const F32 meshDistance = VegetationTreeMeshDistance( sceneTreeDistance, _descriptor.treeDrawDistances[mesh] );
                 RenderingComponent* treeRoot = range._parentNode->get<RenderingComponent>();
-                if ( treeRoot == nullptr || !COMPARE( sceneTreeDistance, treeRoot->renderRange().max ) )
+                if ( treeRoot == nullptr || !COMPARE( meshDistance, treeRoot->renderRange().max ) )
                 {
-                    ForEachTreeRenderingComponent( *range._parentNode, [sceneTreeDistance]( RenderingComponent& treeComponent )
+                    ForEachTreeRenderingComponent( *range._parentNode, [meshDistance]( RenderingComponent& treeComponent )
                     {
-                        treeComponent.setMaxRenderRange( sceneTreeDistance );
+                        treeComponent.setMaxRenderRange( meshDistance );
                     } );
                 }
             }
@@ -2110,7 +2158,7 @@ namespace Divide
             return false;
         }
         const Terrain& terrain = *_descriptor.parentTerrain;
-        const U64 placementHash = trees ? TreePlacementHash( _descriptor, terrain.descriptor() ) : GrassPlacementHash( _descriptor );
+        const U64 placementHash = trees ? TreePlacementHash( _descriptor, _descriptor.placementRules, terrain.descriptor() ) : GrassPlacementHash( _descriptor );
         for ( const TerrainChunk* chunk : terrain.terrainChunks() )
         {
             const string fileName = trees ? TreeCacheFileName( terrain.resourceName().c_str(), resourceName().c_str(), chunk->id(), placementHash )
@@ -2142,7 +2190,7 @@ namespace Divide
             ScalarField habitat;
             if ( rules._forest._habitatPush > 0.f )
             {
-                const std::array<F32, MAX_VEGETATION_TREE_MESHES> densities = TreeDensities( _descriptor );
+                const std::array<F32, MAX_PLACEMENT_TREE_RULES> densities = LayerDensities( fields->_treeRules, _descriptor.treeDensities, TreeLayer::TREES );
                 habitat = BuildBestHabitat( fields->_treeRules, densities, fields->grids(), FIELD_SIZE, FIELD_SIZE );
             }
             const BoundingBox& bounds = _descriptor.parentTerrain->getBounds();
@@ -2506,7 +2554,8 @@ namespace Divide
         const VegetationDescriptor& descriptor = parent->_descriptor;
         const VegetationPlacementRules& rules = descriptor.placementRules;
         const std::shared_ptr<const VegetationPlacementFields> fields = parent->placementFields();
-        const std::array<F32, MAX_VEGETATION_TREE_MESHES> densities = TreeDensities( descriptor );
+        const std::array<F32, MAX_PLACEMENT_TREE_RULES> treeDensities = LayerDensities( fields->_treeRules, descriptor.treeDensities, TreeLayer::TREES );
+        const std::array<F32, MAX_PLACEMENT_TREE_RULES> undergrowthDensities = LayerDensities( fields->_treeRules, descriptor.treeDensities, TreeLayer::UNDERGROWTH );
         const std::span<const PlacementExclusionMap> exclusionMaps{ parent->_placementMaps._exclusions };
 
         const Terrain& terrain = _chunk->parent();
@@ -2515,15 +2564,17 @@ namespace Divide
         const float2 terrainSize{ terrainBounds._max.x - terrainBounds._min.x, terrainBounds._max.z - terrainBounds._min.z };
         const auto treeMapSize = descriptor.treeMap->dimensions( 0u, 0u );
 
-        const auto growAt = [&]( const TreeCandidate& candidate ) -> std::optional<TreeGrowth>
+        // Exclusion is absolute: no map, rule or roll can grow anything on ground this turns down
+        const auto open = [&]( const float2 uv )
+        {
+            return uv.x >= 0.f && uv.y >= 0.f && uv.x <= 1.f && uv.y <= 1.f &&
+                   !rules.submerges( terrain.getVert( uv.x, uv.y, true )._position.y ) &&
+                   !PlacementExcluded( exclusionMaps, uv, terrainSize, true );
+        };
+        const auto growTreeAt = [&]( const TreeCandidate& candidate ) -> std::optional<TreeGrowth>
         {
             const float2 uv = (candidate._position - terrainMin) / terrainSize;
-            if ( uv.x < 0.f || uv.y < 0.f || uv.x > 1.f || uv.y > 1.f )
-            {
-                return std::nullopt;
-            }
-            // Exclusion is absolute: no map, rule or roll below can grow anything here
-            if ( rules.submerges( terrain.getVert( uv.x, uv.y, true )._position.y ) || PlacementExcluded( exclusionMaps, uv, terrainSize, true ) )
+            if ( !open( uv ) )
             {
                 return std::nullopt;
             }
@@ -2535,21 +2586,28 @@ namespace Divide
             }
             return GrowTree( fields->_treeRules,
                              fields->_trees,
-                             densities,
+                             treeDensities,
                              candidate,
                              TreeSite{ ._uv          = uv,
                                        ._forestShare = fields->_forest._forest.empty() ? 1.f : fields->_forest._forest.sample( uv ),
                                        ._paintedSize = (to_F32( painted ) + 1.f) / 256.f } );
         };
 
+        const auto growUndergrowthAt = [&]( const TreeCandidate& candidate ) -> std::optional<TreeGrowth>
+        {
+            const float2 uv = (candidate._position - terrainMin) / terrainSize;
+            return open( uv ) ? GrowUndergrowth( fields->_treeRules, fields->_trees, undergrowthDensities, candidate, uv ) : std::nullopt;
+        };
+
         const float4 chunk = _chunk->getOffsetAndSize();
-        const F32 reach = TreeSpacingReach( fields->_treeRules, rules._treeLayout );
-        const vector<PlacedTree> trees = PlaceTrees( rules._treeLayout,        //layout
-                                                     descriptor.placementSeed, //terrainSeed
-                                                     reach,                    //reach
-                                                     chunk.xy,                 //regionMin
-                                                     chunk.xy + chunk.zw,      //regionMax
-                                                     growAt );                 //growAt
+        const vector<PlacedTree> trees = PlaceTreeLayers( fields->_treeRules,       //rules
+                                                          rules._treeLayout,        //treeLayout
+                                                          rules._undergrowthLayout, //undergrowthLayout
+                                                          descriptor.placementSeed, //terrainSeed
+                                                          chunk.xy,                 //regionMin
+                                                          chunk.xy + chunk.zw,      //regionMax
+                                                          growTreeAt,               //growTreeAt
+                                                          growUndergrowthAt );      //growUndergrowthAt
         vector<VegetationData> instances;
         instances.reserve( trees.size() );
         for ( const PlacedTree& tree : trees )
@@ -2560,9 +2618,14 @@ namespace Divide
             quatf modelRotation;
             modelRotation.fromEuler( Angle::to_RADIANS( vec3<Angle::DEGREES_F>( descriptor.treeRotations[mesh] ) ) );
 
+            const TreePlacementRule& rule = fields->_treeRules[mesh];
+            const Terrain::Vert ground    = terrain.getVert( uv.x, uv.y, true );
+            const quatf tilt              = UndergrowthTilt( ground._normal, rule._align );
+            const float3 position         = ground._position - (tilt * WORLD_Y_AXIS) * (rule._sink * tree._growth._size);
+
             VegetationData& instance = instances.emplace_back();
-            instance._positionAndScale.set( terrain.getVert( uv.x, uv.y, true )._position, tree._growth._size * descriptor.treeScales[mesh] );
-            instance._orientationQuat = VegetationTreeOrientation( modelRotation, spin )._elements;
+            instance._positionAndScale.set( position, tree._growth._size * descriptor.treeScales[mesh] );
+            instance._orientationQuat = (tilt * VegetationTreeOrientation( modelRotation, spin ))._elements;
             instance._data.set( to_F32( mesh ), 0.f, 1.f, 1.f );
         }
         return instances;
@@ -2575,7 +2638,7 @@ namespace Divide
         ResourcePtr<Vegetation> parent = Get(_parent);
         const VegetationDescriptor& descriptor = parent->_descriptor;
         const string cacheFileName = treeData
-            ? TreeCacheFileName( _chunk->parent().resourceName().c_str(), parent->resourceName().c_str(), ID, TreePlacementHash( descriptor, _chunk->parent().descriptor() ) )
+            ? TreeCacheFileName( _chunk->parent().resourceName().c_str(), parent->resourceName().c_str(), ID, TreePlacementHash( descriptor, descriptor.placementRules, _chunk->parent().descriptor() ) )
             : GrassCacheFileName( _chunk->parent().resourceName().c_str(), parent->resourceName().c_str(), ID, GrassPlacementHash( descriptor ) );
         Console::printfn( Locale::Get( treeData ? _ID( "CREATE_TREE_START" ) : _ID( "CREATE_GRASS_BEGIN" ) ), ID );
 
@@ -2664,7 +2727,7 @@ namespace Divide
             if ( ruledTrees )
             {
                 container = growTreesByRules();
-                DIVIDE_ASSERT( container.size() <= maxInstances, "A chunk grew more trees than its lattice has cells" );
+                DIVIDE_ASSERT( container.size() <= maxInstances, "A chunk grew more trees than its lattices have cells" );
             }
             else
             {

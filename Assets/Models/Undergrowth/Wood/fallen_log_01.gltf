@@ -1,0 +1,297 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Divide undergrowth builder",
+  "copyright": "Poly Haven, CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+  "extras": {
+   "source": "https://polyhaven.com/a/dead_tree_trunk_02, https://polyhaven.com/a/dry_branches_medium_01",
+   "license": "CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+   "changes": "Trunk and branches simplified, the trunk turned to lie flat, the branches scaled up and laid around the trunk."
+  }
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "fallen_log_01",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "fallen_log_01",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TANGENT": 2,
+      "TEXCOORD_0": 3
+     },
+     "indices": 4,
+     "material": 0,
+     "mode": 4
+    },
+    {
+     "attributes": {
+      "POSITION": 5,
+      "NORMAL": 6,
+      "TANGENT": 7,
+      "TEXCOORD_0": 8
+     },
+     "indices": 9,
+     "material": 1,
+     "mode": 4
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "dead_trunk",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0.0,
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "occlusionTexture": {
+    "index": 1
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  },
+  {
+   "name": "dry_branches",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 3
+    },
+    "metallicFactor": 0.0,
+    "metallicRoughnessTexture": {
+     "index": 4
+    }
+   },
+   "occlusionTexture": {
+    "index": 4
+   },
+   "normalTexture": {
+    "index": 5
+   }
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  },
+  {
+   "sampler": 0,
+   "source": 3
+  },
+  {
+   "sampler": 0,
+   "source": 4
+  },
+  {
+   "sampler": 0,
+   "source": 5
+  }
+ ],
+ "images": [
+  {
+   "uri": "dead_trunk_baseColor.jpg"
+  },
+  {
+   "uri": "dead_trunk_occlusionRoughnessMetallic.jpg"
+  },
+  {
+   "uri": "dead_trunk_normal.jpg"
+  },
+  {
+   "uri": "dry_branches_baseColor.jpg"
+  },
+  {
+   "uri": "dry_branches_occlusionRoughnessMetallic.jpg"
+  },
+  {
+   "uri": "dry_branches_normal.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 1081,
+   "type": "VEC3",
+   "min": [
+    -1.981253981590271,
+    -0.09000000357627869,
+    -0.5545797944068909
+   ],
+   "max": [
+    1.981253981590271,
+    0.5292506814002991,
+    0.5545797944068909
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1081,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1081,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 1081,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5123,
+   "count": 3294,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 524,
+   "type": "VEC3",
+   "min": [
+    -1.2874149084091187,
+    -0.019999999552965164,
+    -1.5275962352752686
+   ],
+   "max": [
+    2.4998364448547363,
+    0.5453674793243408,
+    1.4016348123550415
+   ]
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 524,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5126,
+   "count": 524,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 524,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5123,
+   "count": 2070,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 12972,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 12972,
+   "byteLength": 12972,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 25944,
+   "byteLength": 17296,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 43240,
+   "byteLength": 8648,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 51888,
+   "byteLength": 6588,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 58476,
+   "byteLength": 6288,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 64764,
+   "byteLength": 6288,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 71052,
+   "byteLength": 8384,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 79436,
+   "byteLength": 4192,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 83628,
+   "byteLength": 4140,
+   "target": 34963
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 87768,
+   "uri": "fallen_log_01.bin"
+  }
+ ]
+}
