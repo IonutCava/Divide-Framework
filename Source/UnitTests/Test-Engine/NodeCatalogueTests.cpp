@@ -172,4 +172,17 @@ namespace Divide
             CHECK( name.ends_with( character[0] ) == false );
         }
     }
+
+    TEST_CASE( "The name of a copy counts on from the number in the original", "[editor][node_catalogue]" )
+    {
+        vector<string> taken = { "Box", "Room 101", "Lamp 7", "Lamp 8", "Date 20261231", "12" };
+        const auto isTaken = [&taken]( const std::string_view name ) { return std::ranges::find( taken, name ) != taken.end(); };
+
+        CHECK( UniqueCopyName( "Box", isTaken ) == "Box 2" );
+        CHECK( UniqueCopyName( "Room 101", isTaken ) == "Room 102" );
+        CHECK( UniqueCopyName( "Lamp 7", isTaken ) == "Lamp 9" );
+        CHECK( UniqueCopyName( "Date 20261231", isTaken ) == "Date 20261231 2" );
+        CHECK( UniqueCopyName( "12", isTaken ) == "12 2" );
+        CHECK( UniqueCopyName( "Wheel 0", isTaken ) == "Wheel 2" );
+    }
 } //namespace Divide

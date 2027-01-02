@@ -42,7 +42,7 @@ namespace ECS
         enum class Type : Divide::U8
         {
             TransformUpdated = 0,
-            AnimationUpdated,
+            AnimationUpdated, ///< A _flag of 1: the pose moves on every frame until the next simulation tick
             AnimationChanged,
             AnimationReSync,
             RelationshipCacheInvalidated,

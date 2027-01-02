@@ -376,7 +376,7 @@ namespace Divide
         }
     }
 
-    void SceneGraph::onNodePosed( const SceneGraphNode& node )
+    void SceneGraph::onNodePosed( const SceneGraphNode& node, const bool poseInterpolates )
     {
         if ( node.isDetached() ) [[unlikely]]
         {
@@ -389,9 +389,10 @@ namespace Divide
             // The event drain reports either a spatial change or a pose change for this node.
             _movedShadowCasters.add(
             {
-                ._volume   = bounds->getBoundingSphere(),
-                ._sizeCull = ShadowSizeCull( node ),
-                ._isStatic = node.usageContext() == NodeUsageContext::NODE_STATIC
+                ._volume           = bounds->getBoundingSphere(),
+                ._sizeCull         = ShadowSizeCull( node ),
+                ._isStatic         = node.usageContext() == NodeUsageContext::NODE_STATIC,
+                ._poseInterpolates = poseInterpolates
             } );
         }
     }
@@ -1314,6 +1315,18 @@ namespace Divide
         SharedLock<SharedMutex> r_lock( _nodesByTypeLock );
         const auto it = _nodesByGUID.find( guid );
         return it != _nodesByGUID.end() ? it->second : nullptr;
+    }
+
+    vector<const SceneGraphNode*> SceneGraph::authoredNodes() const
+    {
+        vector<const SceneGraphNode*> ret;
+        SharedLock<SharedMutex> r_lock( _nodesByTypeLock );
+        ret.reserve( _nodesByGUID.size() );
+        for ( const auto& [guid, node] : _nodesByGUID )
+        {
+            ret.push_back( node );
+        }
+        return ret;
     }
 
     SceneGraphNode* SceneGraph::findNode( const I64 guid ) const

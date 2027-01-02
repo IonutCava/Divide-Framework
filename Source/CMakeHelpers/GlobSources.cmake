@@ -63,6 +63,7 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Headers/Console.h
                          Core/Headers/Console.inl
                          Core/Headers/ErrorCodes.h
+                         Core/Headers/FrameCaptureWriter.h
                          Core/Headers/FrameListener.h
                          Core/Headers/GUIDWrapper.h
                          Core/Headers/Hashable.h
@@ -159,6 +160,7 @@ set( CORE_SOURCE Core/Application.cpp
                  Core/Configuration.cpp
                  Core/Console.cpp
                  Core/ErrorCodes.cpp
+                 Core/FrameCaptureWriter.cpp
                  Core/FrameListener.cpp
                  Core/GUIDWrapper.cpp
                  Core/Hashable.cpp
@@ -458,6 +460,7 @@ set( GEOMETRY_SOURCE_HEADERS Geometry/Animations/Headers/AnimationClip.h
                              Geometry/Animations/Headers/Bone.h
                              Geometry/Animations/Headers/GreyboxCharacter.h
                              Geometry/Animations/Headers/JointBounds.h
+                             Geometry/Animations/Headers/LivePose.h
                              Geometry/Animations/Headers/PoseEvaluation.h
                              Geometry/Animations/Headers/SceneAnimator.h
                              Geometry/Animations/Headers/SceneAnimator.inl
@@ -493,6 +496,7 @@ set( GEOMETRY_SOURCE Geometry/Animations/Bone.cpp
                      Geometry/Animations/BlendedPose.cpp
                      Geometry/Animations/GreyboxCharacter.cpp
                      Geometry/Animations/JointBounds.cpp
+                     Geometry/Animations/LivePose.cpp
                      Geometry/Animations/PoseEvaluation.cpp
                      Geometry/Animations/SceneAnimator.cpp
                      Geometry/Animations/Skeleton.cpp
@@ -1152,6 +1156,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/AllocationTrackerTests.cpp
                         UnitTests/Test-Engine/AnimationTests.cpp
                         UnitTests/Test-Engine/BlendedPoseTests.cpp
+                        UnitTests/Test-Engine/LivePoseTests.cpp
                         UnitTests/Test-Engine/SkinnedVertexCacheTests.cpp
                         UnitTests/Test-Engine/SkeletalAnimationTests.cpp
                         UnitTests/Test-Engine/AudioTests.cpp
@@ -1183,6 +1188,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/DeviceBindingsTests.cpp
                         UnitTests/Test-Engine/EasingTests.cpp
                         UnitTests/Test-Engine/FrameArenaTests.cpp
+                        UnitTests/Test-Engine/FrameCaptureWriterTests.cpp
                         UnitTests/Test-Engine/FrameListenerTests.cpp
                         UnitTests/Test-Engine/FullscreenToggleTests.cpp
                         UnitTests/Test-Engine/GOAPPlannerTests.cpp

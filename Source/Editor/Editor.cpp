@@ -2699,7 +2699,9 @@ namespace Divide
 
     bool Editor::onToolKey( const Input::KeyEvent& key )
     {
-        if ( ( key._modMask & COMMAND_MODIFIERS ) != 0u || dialogOpen() )
+        const U16  modifiers = key._modMask & COMMAND_MODIFIERS;
+        const bool duplicate = key._key == Input::KeyCode::KC_D && modifiers != 0u && ( modifiers & ~CTRL_MODIFIERS ) == 0u;
+        if ( ( modifiers != 0u && !duplicate ) || dialogOpen() )
         {
             return false;
         }
@@ -2714,11 +2716,15 @@ namespace Divide
         const bool dragging = _gizmo->isUsing() ||
                               _cameraControl.drag() != EditorCameraControl::Drag::NONE ||
                               ( imgui.ActiveId != 0u && imgui.IO.MouseDown[ImGuiMouseButton_Left] );
-        if ( key._key == Input::KeyCode::KC_DELETE )
+        if ( duplicate || key._key == Input::KeyCode::KC_DELETE )
         {
             // In the other panels it isn't about the selected nodes
             const bool aboutNodes = Focused( _windowFocusState ) || solutionExplorer().treeFocused();
-            return !dragging && aboutNodes && solutionExplorer().removeSelectedNodes();
+            if ( dragging || !aboutNodes )
+            {
+                return false;
+            }
+            return duplicate ? solutionExplorer().duplicateSelectedNodes() : solutionExplorer().removeSelectedNodes();
         }
         if ( key._key == Input::KeyCode::KC_ESCAPE )
         {

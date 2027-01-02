@@ -71,6 +71,8 @@ namespace Divide::Animation
     {
     public:
         void evaluate( const Skeleton& skeleton, std::span<const PoseLayer> layers );
+        /// The same for a pose that is already known, with one parent-relative transform per joint
+        void evaluate( const Skeleton& skeleton, std::span<const JointTransform> localPose );
 
         /// Both are valid until the next evaluate call
         [[nodiscard]] std::span<const mat4<F32>> model()   const noexcept { return { _model.data(), _model.size() }; }

@@ -111,6 +111,9 @@ namespace Divide
     /// "Box", then "Box 2", "Box 3"...
     [[nodiscard]] Str<64> UniqueNodeName( std::string_view base, const DELEGATE<bool, std::string_view>& isTaken );
 
+    /// Counts on from the number at the end of the name: "Room 101" gives "Room 102"
+    [[nodiscard]] Str<64> UniqueCopyName( std::string_view copiedName, const DELEGATE<bool, std::string_view>& isTaken );
+
     /// The name that Mesh::addSubMeshNode gives a part once its model has the new name
     [[nodiscard]] Str<64> RenamedPart( std::string_view partName, std::string_view oldModelName, std::string_view newModelName );
 }

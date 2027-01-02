@@ -146,7 +146,6 @@ namespace Divide
 
         enum class Flags : U16
         {
-            LOADING = toBit( 1 ),
             HOVERED = toBit( 2 ),
             SELECTED = toBit( 3 ),
             ACTIVE = toBit( 4 ),

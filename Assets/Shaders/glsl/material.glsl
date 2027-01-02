@@ -58,11 +58,24 @@ void main (void) {
 
     const DecalResult decals = evaluateDecals( data, VAR._vertexW.xyz, getNormalWV( data, texCoord ), positionDx.xyz, positionDy.xyz );
     albedo.rgb = DecalApply3( decals._albedo, albedo.rgb );
-    const vec3 normalWV = decals._normalWV;
+    vec3 normalWV = decals._normalWV;
+#if defined(USE_SCENE_NORMALS) && defined(RAIN_AFTER_DECALS)
+    float rainRoughness = 0.f;
+    if (RAIN_ENABLED())
+    {
+        rainRoughness = applyDecalAndRainRoughness(data, normalWV, decals._roughness, sampleTexSceneNormals().b, normalDerivativesSq);
+    }
+#endif //USE_SCENE_NORMALS && RAIN_AFTER_DECALS
     const vec3 viewVec = computeViewDirectionWV();
     const float NdotV = max(dot(normalWV, viewVec), 0.f);
     PBRMaterial material = initMaterialProperties(data, albedo.rgb, VAR._texCoord, normalWV, NdotV, normalDerivativesSq,
                                                   decals._roughness, decals._metalness, decals._occlusion, decals._emissive);
+#if defined(USE_SCENE_NORMALS) && defined(RAIN_AFTER_DECALS)
+    if (RAIN_ENABLED())
+    {
+        material._roughness = rainRoughness;
+    }
+#endif //USE_SCENE_NORMALS && RAIN_AFTER_DECALS
 #if !defined(OIT_PASS) && !defined(TRANSPARENCY_PASS) && !defined(ALPHA_TEST_PASS)
     material._diffuseColour *= rainDiffuseScale(data);
 #endif //!OIT_PASS && !TRANSPARENCY_PASS && !ALPHA_TEST_PASS
