@@ -591,7 +591,6 @@ bool ParseGrassClutter( const XML::Node& vegetationNode, TerrainDescriptor::Gras
     clutterOut.clear();
 
     const GrassClutterEntry defaults{};
-    F32 totalShare = 0.f;
     for ( const XML::Node clutter : vegetationNode.children( "grassClutter" ) )
     {
         if ( clutterOut.size() == MAX_GRASS_CLUTTER_CARDS )
@@ -634,16 +633,6 @@ bool ParseGrassClutter( const XML::Node& vegetationNode, TerrainDescriptor::Gras
                              terrainDescriptorName,
                              *flat );
             entry._liesFlat = defaults._liesFlat;
-        }
-        totalShare += entry._share;
-    }
-
-    if ( totalShare > 1.f )
-    {
-        Console::warnfn( LOCALE_STR( "WARN_TERRAIN_GRASSCLUTTER_SHARES_ABOVE_ONE" ), terrainDescriptorName, totalShare );
-        for ( GrassClutterEntry& entry : clutterOut )
-        {
-            entry._share /= totalShare;
         }
     }
 

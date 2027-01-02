@@ -1,0 +1,186 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Undergrowth asset builder",
+  "copyright": "TinyWorlds, CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+  "extras": {
+   "author": "TinyWorlds",
+   "license": "CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+   "source": "https://opengameart.org/content/treestump-photogrammetry",
+   "changes": "Turned upright, scaled to 1.5 m across, normal map turned to OpenGL, colour darkened to three fifths in linear light and desaturated by a fifth."
+  }
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "tree_stump_mossy_01",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "tree_stump_mossy_01",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TANGENT": 2,
+      "TEXCOORD_0": 3
+     },
+     "indices": 4,
+     "material": 0,
+     "mode": 4
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "tree_stump_mossy",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0.0,
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "occlusionTexture": {
+    "index": 1
+   },
+   "normalTexture": {
+    "index": 2
+   },
+   "extensions": {
+    "KHR_materials_specular": {
+     "specularFactor": 0.3
+    }
+   }
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  }
+ ],
+ "images": [
+  {
+   "uri": "tree_stump_mossy_baseColor.jpg"
+  },
+  {
+   "uri": "tree_stump_mossy_occlusionRoughnessMetallic.jpg"
+  },
+  {
+   "uri": "tree_stump_mossy_normal.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 1101,
+   "type": "VEC3",
+   "min": [
+    -0.75,
+    -0.05999999865889549,
+    -0.7059457898139954
+   ],
+   "max": [
+    0.75,
+    0.27316200733184814,
+    0.7059457898139954
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1101,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1101,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 1101,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5123,
+   "count": 4383,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 13212,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 13212,
+   "byteLength": 13212,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 26424,
+   "byteLength": 17616,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 44040,
+   "byteLength": 8808,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 52848,
+   "byteLength": 8766,
+   "target": 34963
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 61614,
+   "uri": "tree_stump_mossy_01.bin"
+  }
+ ],
+ "extensionsUsed": [
+  "KHR_materials_specular"
+ ]
+}

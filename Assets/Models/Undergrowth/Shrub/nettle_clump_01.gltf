@@ -1,0 +1,189 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Undergrowth asset builder",
+  "copyright": "Rob Tuytel, Rico Cilliers (Poly Haven), CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+  "extras": {
+   "author": "Rob Tuytel, Rico Cilliers (Poly Haven)",
+   "license": "CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+   "source": "https://polyhaven.com/a/nettle_plant",
+   "changes": "Plants of the set scaled to the height of real nettles, simplified and grouped; alpha map packed into the colour map, leaves darkened."
+  }
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "nettle_clump_01",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "nettle_clump_01",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TANGENT": 2,
+      "TEXCOORD_0": 3
+     },
+     "indices": 4,
+     "material": 0,
+     "mode": 4
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "nettle",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0.0,
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "occlusionTexture": {
+    "index": 1
+   },
+   "normalTexture": {
+    "index": 2
+   },
+   "doubleSided": true,
+   "alphaMode": "MASK",
+   "alphaCutoff": 0.5,
+   "extensions": {
+    "KHR_materials_specular": {
+     "specularFactor": 0.05
+    }
+   }
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  }
+ ],
+ "images": [
+  {
+   "uri": "nettle_baseColor.png"
+  },
+  {
+   "uri": "nettle_occlusionRoughnessMetallic.jpg"
+  },
+  {
+   "uri": "nettle_normal.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 1817,
+   "type": "VEC3",
+   "min": [
+    -0.4269806146621704,
+    -0.018080687150359154,
+    -0.331828236579895
+   ],
+   "max": [
+    0.4380021095275879,
+    0.9790636897087097,
+    0.40961235761642456
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1817,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1817,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 1817,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5123,
+   "count": 4677,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 21804,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 21804,
+   "byteLength": 21804,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 43608,
+   "byteLength": 29072,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 72680,
+   "byteLength": 14536,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 87216,
+   "byteLength": 9354,
+   "target": 34963
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 96570,
+   "uri": "nettle_clump_01.bin"
+  }
+ ],
+ "extensionsUsed": [
+  "KHR_materials_specular"
+ ]
+}

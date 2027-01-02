@@ -169,6 +169,7 @@ struct GrassClump
     F32 _scale = 1.f; ///< The clump's size as a multiple of its unit cards, before the terrain's slope thins it
     F32 _leanShare = 1.f; ///< Share of the placement's lean the clump takes, in [0, 1]
     U8 _layer = 0u; ///< The clump's layer in the billboard texture arrays
+    bool _isClutter = false;
 };
 
 /// How much the terrain's rules for single grass billboards and clutter cards make of each at one point, in [0, 1].
@@ -239,6 +240,7 @@ struct GrassSlotWeights
     if ( clutterIndex < cards.size() )
     {
         clump._layer = cards[clutterIndex]._layer;
+        clump._isClutter = true;
         layerScale = cards[clutterIndex]._scale;
         // A flat card lies on the ground, so it follows the ground's normal without leaning off it
         if ( cards[clutterIndex]._liesFlat )
@@ -355,6 +357,7 @@ struct GrassRuleResult
     F32 _sizeScale = 1.f;
     /// Whether the point keeps its clump
     bool _grows = true;
+    bool _growsBlades = true; ///< Whether a clump drawn as a grass billboard stays. A clutter card stays either way.
 };
 
 /// Applies a terrain's grass rules to one point of a chunk's placement pattern, standing at uv over the terrain.
@@ -371,6 +374,10 @@ struct GrassRuleResult
 
     GrassRuleResult result{};
     result._grows     = ruleRandom.unit() < suitability._density.sample( uv );
+    if ( !rules._blades.empty() )
+    {
+        result._growsBlades = ruleRandom.unit() < suitability._blades.sample( uv );
+    }
     result._sizeScale = Lerp( rules._sizeMin, 1.f, std::clamp( suitability._size.sample( uv ), 0.f, 1.f ) );
     return result;
 }

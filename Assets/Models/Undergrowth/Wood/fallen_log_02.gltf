@@ -1,0 +1,186 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Undergrowth asset builder",
+  "copyright": "Rob Tuytel (Poly Haven), CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+  "extras": {
+   "author": "Rob Tuytel (Poly Haven)",
+   "license": "CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+   "source": "https://polyhaven.com/a/dead_tree_trunk",
+   "changes": "Simplified from 101,802 triangles, moved to lie on the ground."
+  }
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "fallen_log_02",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "fallen_log_02",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TANGENT": 2,
+      "TEXCOORD_0": 3
+     },
+     "indices": 4,
+     "material": 0,
+     "mode": 4
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "dead_tree_trunk",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0.0,
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "occlusionTexture": {
+    "index": 1
+   },
+   "normalTexture": {
+    "index": 2
+   },
+   "extensions": {
+    "KHR_materials_specular": {
+     "specularFactor": 0.3
+    }
+   }
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  }
+ ],
+ "images": [
+  {
+   "uri": "dead_tree_trunk_baseColor.jpg"
+  },
+  {
+   "uri": "dead_tree_trunk_occlusionRoughnessMetallic.jpg"
+  },
+  {
+   "uri": "dead_tree_trunk_normal.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 945,
+   "type": "VEC3",
+   "min": [
+    -1.521580696105957,
+    -0.05000000074505806,
+    -0.13560433685779572
+   ],
+   "max": [
+    1.521580696105957,
+    0.23470139503479004,
+    0.13560433685779572
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 945,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 945,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 945,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5123,
+   "count": 4200,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 11340,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 11340,
+   "byteLength": 11340,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 22680,
+   "byteLength": 15120,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 37800,
+   "byteLength": 7560,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 45360,
+   "byteLength": 8400,
+   "target": 34963
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 53760,
+   "uri": "fallen_log_02.bin"
+  }
+ ],
+ "extensionsUsed": [
+  "KHR_materials_specular"
+ ]
+}

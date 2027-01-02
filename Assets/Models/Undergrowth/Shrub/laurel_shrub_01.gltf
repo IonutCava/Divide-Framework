@@ -1,0 +1,189 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Undergrowth asset builder",
+  "copyright": "Yughues (Nobiax), CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+  "extras": {
+   "author": "Yughues (Nobiax)",
+   "license": "CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+   "source": "https://opengameart.org/content/bushes",
+   "changes": "Bush 03 of the pack, scaled to 1.8 m, origin at the stem's foot, roughness made from the specular map; its flowers removed."
+  }
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "laurel_shrub_01",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "laurel_shrub_01",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TANGENT": 2,
+      "TEXCOORD_0": 3
+     },
+     "indices": 4,
+     "material": 0,
+     "mode": 4
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "laurel_shrub",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0.0,
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "occlusionTexture": {
+    "index": 1
+   },
+   "normalTexture": {
+    "index": 2
+   },
+   "doubleSided": true,
+   "alphaMode": "MASK",
+   "alphaCutoff": 0.5,
+   "extensions": {
+    "KHR_materials_specular": {
+     "specularFactor": 0.12
+    }
+   }
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  }
+ ],
+ "images": [
+  {
+   "uri": "laurel_shrub_baseColor.png"
+  },
+  {
+   "uri": "laurel_shrub_occlusionRoughnessMetallic.jpg"
+  },
+  {
+   "uri": "laurel_shrub_normal.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 1885,
+   "type": "VEC3",
+   "min": [
+    -0.8334094882011414,
+    -0.029999999329447746,
+    -0.9113274812698364
+   ],
+   "max": [
+    0.8372440338134766,
+    1.7699999809265137,
+    0.8437169194221497
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1885,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1885,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 1885,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5123,
+   "count": 4644,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 22620,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 22620,
+   "byteLength": 22620,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 45240,
+   "byteLength": 30160,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 75400,
+   "byteLength": 15080,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 90480,
+   "byteLength": 9288,
+   "target": 34963
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 99768,
+   "uri": "laurel_shrub_01.bin"
+  }
+ ],
+ "extensionsUsed": [
+  "KHR_materials_specular"
+ ]
+}

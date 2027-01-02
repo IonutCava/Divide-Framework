@@ -1,0 +1,189 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Undergrowth asset builder",
+  "copyright": "Yughues (Nobiax), CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+  "extras": {
+   "author": "Yughues (Nobiax)",
+   "license": "CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+   "source": "https://opengameart.org/content/bushes",
+   "changes": "Bush 05 of the pack, scaled to 1.9 m, origin at the stem's foot, roughness made from the specular map."
+  }
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "hawthorn_shrub_01",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "hawthorn_shrub_01",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TANGENT": 2,
+      "TEXCOORD_0": 3
+     },
+     "indices": 4,
+     "material": 0,
+     "mode": 4
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "hawthorn_shrub",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0.0,
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "occlusionTexture": {
+    "index": 1
+   },
+   "normalTexture": {
+    "index": 2
+   },
+   "doubleSided": true,
+   "alphaMode": "MASK",
+   "alphaCutoff": 0.5,
+   "extensions": {
+    "KHR_materials_specular": {
+     "specularFactor": 0.05
+    }
+   }
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  }
+ ],
+ "images": [
+  {
+   "uri": "hawthorn_shrub_baseColor.png"
+  },
+  {
+   "uri": "hawthorn_shrub_occlusionRoughnessMetallic.jpg"
+  },
+  {
+   "uri": "hawthorn_shrub_normal.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 836,
+   "type": "VEC3",
+   "min": [
+    -1.027873158454895,
+    -0.029999999329447746,
+    -1.2197775840759277
+   ],
+   "max": [
+    1.2566335201263428,
+    1.8700000047683716,
+    1.0682575702667236
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 836,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 836,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 836,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5123,
+   "count": 2640,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 10032,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 10032,
+   "byteLength": 10032,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 20064,
+   "byteLength": 13376,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 33440,
+   "byteLength": 6688,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 40128,
+   "byteLength": 5280,
+   "target": 34963
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 45408,
+   "uri": "hawthorn_shrub_01.bin"
+  }
+ ],
+ "extensionsUsed": [
+  "KHR_materials_specular"
+ ]
+}
