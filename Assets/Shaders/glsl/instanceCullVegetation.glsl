@@ -8,6 +8,8 @@ uniform float dvd_treeVisibilityDistance;
 uniform uint dvd_treeInstanceCount;
 // 1 when trees sway in this pass. Written into each visible draw entry's data.x.
 uniform uint dvd_treeWindAnimated;
+// Furthest the wind moves any part of a tree, as a share of its cull radius per unit of wind strength
+uniform float dvd_treeWindPadding;
 
 #   define MAX_INSTANCES MAX_TREE_INSTANCES
 #   define Data treeData
@@ -17,6 +19,8 @@ uniform uint dvd_treeWindAnimated;
 uniform vec4 dvd_grassExtents;
 uniform float dvd_grassVisibilityDistance;
 uniform uint dvd_grassInstanceCount;
+// Largest turn the wind gives a blade's surface, in radians per unit of wind strength
+uniform float dvd_grassWindMaxTurn;
 
 #   define MAX_INSTANCES MAX_GRASS_INSTANCES
 #   define Data grassData
@@ -47,13 +51,13 @@ vec3 rotate_vertex_position(vec3 position, vec4 q) {
 #if !defined(CULL_TREES)
 // How far grass.glsl's bend moves a clump's vertices, as a fraction of their distance from the root. The sway and the
 // camera push each turn the blade's surface by no more than their largest turn; padding for them in turn covers both.
-// Only clumps at a bending LoD move at all.
+// Clumps past the bending LoDs only bow with the wind.
 float grassBendReach(in float lod, in float dist) {
+    const float windTurn = dvd_grassWindMaxTurn * length(dvd_windDetails.xz);
     if (!GRASS_LOD_BENDS(uint(lod))) {
-        return 0.f;
+        return GRASS_BEND_REACH(windTurn);
     }
-    const float swayTurn = GRASS_WIND_MAX_TURN(length(dvd_windDetails.xz)) + GRASS_VIEW_LEAN(dist);
-    return (1.f + GRASS_BEND_REACH(swayTurn)) * (1.f + grassCameraPushFactor()) - 1.f;
+    return (1.f + GRASS_BEND_REACH(windTurn + GRASS_VIEW_LEAN(dist))) * (1.f + grassCameraPushFactor()) - 1.f;
 }
 #endif //!CULL_TREES
 
@@ -120,7 +124,7 @@ void main(void) {
             if (instance.data.z >= 0.f) {
 #if defined(CULL_TREES)
                 const float treeRadius = instance.data.y * abs(instance.positionAndScale.w);
-                const float radius = treeRadius + TREE_WIND_PADDING(treeRadius, length(dvd_windDetails.xz));
+                const float radius = treeRadius * (1.f + dvd_treeWindPadding * length(dvd_windDetails.xz));
 #else
                 const float scale = abs(instance.positionAndScale.w);
                 const vec4 extents = Extents * scale;
@@ -134,7 +138,7 @@ void main(void) {
             if (!IsUnderWater(instance.positionAndScale.xyz)) {
 #if defined(CULL_TREES)
                 const float treeRadius = instance.data.y * abs(instance.positionAndScale.w);
-                const float radius = treeRadius + TREE_WIND_PADDING(treeRadius, length(dvd_windDetails.xz));
+                const float radius = treeRadius * (1.f + dvd_treeWindPadding * length(dvd_windDetails.xz));
                 const vec3 positionW = instance.positionAndScale.xyz;
                 const float dist = distance(positionW.xz, dvd_cameraPosition.xz);
                 if (dvd_visibilityDistance > 0.f && dist <= dvd_visibilityDistance && SphereInFrustum(positionW, radius)) {
