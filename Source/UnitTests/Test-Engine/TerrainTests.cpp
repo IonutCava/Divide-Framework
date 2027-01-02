@@ -2117,6 +2117,48 @@ namespace Divide
         CHECK( distant._length == 64u * sizeof( VegetationData ) );
     }
 
+    TEST_CASE( "Grass chunks pack end to end in the buffers they share", "[vegetation][render_smoke]" )
+    {
+        constexpr std::array<U32, 4u> placed{ 7u, 0u, 10u, 3u };
+        const vector<U32> bases = PackGrassChunks( placed, 1u );
+
+        // One entry per chunk, then the total the buffers are sized by
+        REQUIRE( bases.size() == placed.size() + 1u );
+        CHECK( bases == vector<U32>{ 0u, 7u, 7u, 17u, 20u } );
+
+        for ( size_t i = 0u; i < placed.size(); ++i )
+        {
+            const BufferRange<> range = GrassBufferRange( bases[i], placed[i] );
+            CHECK( range._startOffset == bases[i] * sizeof( VegetationData ) );
+            CHECK( range._length == placed[i] * sizeof( VegetationData ) );
+            // A chunk ends where the next begins, so no two chunks share an element and none is left between them
+            CHECK( range._startOffset + range._length == bases[i + 1u] * sizeof( VegetationData ) );
+        }
+        CHECK_FALSE( Overlaps( GrassBufferRange( bases[0], placed[0] ), GrassBufferRange( bases[2], placed[2] ) ) );
+
+        // A terrain that placed no grass asks for no buffer
+        CHECK( PackGrassChunks( {}, 4u ) == vector<U32>{ 0u } );
+        CHECK( PackGrassChunks( std::array<U32, 2u>{ 0u, 0u }, 4u ).back() == 0u );
+    }
+
+    TEST_CASE( "Grass chunks start where the device can bind and write", "[vegetation][render_smoke]" )
+    {
+        constexpr std::array<U32, 4u> placed{ 7u, 0u, 10u, 3u };
+        for ( const size_t offsetAlignment : { 0u, 4u, 16u, 32u, 64u, 256u } )
+        {
+            const vector<U32> bases = PackGrassChunks( placed, VegetationChunkAlignment( offsetAlignment ) );
+            for ( size_t i = 0u; i < placed.size(); ++i )
+            {
+                CHECK( bases[i] * sizeof( VegetationData ) % std::max( offsetAlignment, size_t{ 1u } ) == 0u );
+                CHECK( bases[i] + placed[i] <= bases[i + 1u] );
+            }
+            CHECK( bases.back() * sizeof( VegetationData ) % std::max( offsetAlignment, size_t{ 1u } ) == 0u );
+        }
+        // Devices whose alignment an instance already meets lose nothing to it
+        CHECK( VegetationChunkAlignment( 16u ) == 1u );
+        CHECK( VegetationChunkAlignment( 64u ) == 4u );
+    }
+
     TEST_CASE( "Tree culling bounds enclose vertices around the instance origin", "[vegetation][render_smoke]" )
     {
         const BoundingBox bounds{ float3{ -3.f, -4.f, -2.f }, float3{ 1.f, 2.f, 6.f } };

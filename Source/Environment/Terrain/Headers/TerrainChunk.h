@@ -80,7 +80,10 @@ class TerrainChunk
 
 
    private:
+    /// Creates the chunk's vegetation and places its trees
     void initVegetation( PlatformContext& context, Handle<Vegetation> handle );
+    /// Places the chunk's grass. Call once every chunk of the terrain has its trees.
+    void placeGrass();
 
    private:
     QuadtreeNode& _quadtreeNode;
@@ -103,6 +106,11 @@ class TerrainChunkVegetation
     static void initVegetation(Divide::TerrainChunk& chunk, PlatformContext& context, const Handle<Vegetation> handle) noexcept
     {
         chunk.initVegetation(context, handle);
+    }
+
+    static void placeGrass(Divide::TerrainChunk& chunk)
+    {
+        chunk.placeGrass();
     }
 
     static VegetationInstance* getVegetation(const Divide::TerrainChunk& chunk) noexcept

@@ -88,6 +88,11 @@ void TerrainChunk::drawBBox(GFXDevice& context) const
 void TerrainChunk::initVegetation( PlatformContext& context, const Handle<Vegetation> handle )
 {
     _vegetation = std::make_unique<VegetationInstance>( context, handle, this );
-    _vegetation->computeTransforms();
+    _vegetation->placeTrees();
+}
+
+void TerrainChunk::placeGrass()
+{
+    _vegetation->placeGrass();
 }
 } //namespace Divide
