@@ -160,6 +160,34 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT( PER_DRAW, SSBO_0, std430 ) COMP_ONLY_R buffer de
     uint dvd_VisibleDecals[];
 };
 
+// Project the view-space bounds into the current cluster's subtile coordinates.
+// The target viewport may differ from the one bound before the pre-pass.
+vec4 decalSubtileBounds( DecalBounds bounds )
+{
+    const vec2 viewportSize = PushData1[1].zw;
+    const vec2 tileSize     = ceil( viewportSize / vec2( CLUSTERS_X, CLUSTERS_Y ) );
+    const vec2 origin       = vec2( gl_GlobalInvocationID.xy ) * tileSize;
+    vec2 low  = vec2( 1.f );
+    vec2 high = vec2( -1.f );
+    for ( uint corner = 0u; corner < 8u; ++corner )
+    {
+        const bvec3 upper = notEqual( uvec3( corner ) & uvec3( 1u, 2u, 4u ), uvec3( 0u ) );
+        const vec4 clip   = dvd_ProjectionMatrix * vec4( mix( bounds._min, bounds._max, upper ), 1.f );
+        // A box crossing the eye plane has no finite projected rectangle.
+        if ( clip.w <= 1e-5f )
+        {
+            return vec4( 0.f, 0.f, DECAL_SUBTILES, DECAL_SUBTILES );
+        }
+        const vec2 ndc = clip.xy / clip.w;
+        low  = min( low, ndc );
+        high = max( high, ndc );
+    }
+
+    // Pad by one pixel for subpixel rasterisation and rounding.
+    const vec4 pixels = ( vec4( low, high ) * 0.5f + 0.5f ) * viewportSize.xyxy;
+    return ( pixels - origin.xyxy + vec4( -1.f, -1.f, 1.f, 1.f ) ) * float( DECAL_SUBTILES ) / tileSize.xyxy;
+}
+
 // 80 bytes per entry: the view-to-decal rows, then the view-space bounds with the record slot in the max bound's w
 shared vec4 sharedDecalRows[DECAL_CULL_BATCH_SIZE * 3];
 shared vec4 sharedDecalMin[DECAL_CULL_BATCH_SIZE];
@@ -177,6 +205,12 @@ void main()
 
     const VolumeTileAABB cell = lightClusterAABBs[tileIndex];
     const uint sliceStart = DecalSliceStart( tileIndex );
+
+    uvec2 candidates[DECAL_SUBTILES];
+    for ( uint i = 0u; i < DECAL_SUBTILES; ++i )
+    {
+        candidates[i] = uvec2( 0u );
+    }
 
     uint count = 0u;
     bool overflow = false;
@@ -218,6 +252,13 @@ void main()
                 if ( count < MAX_DECALS_PER_CLUSTER )
                 {
                     globalLightIndexList[sliceStart + count] = uint( sharedDecalMax[entry].w );
+                    const vec4 rect = decalSubtileBounds( bounds );
+                    const uint bit  = 1u << count;
+                    for ( uint axis = 0u; axis < DECAL_SUBTILES; ++axis )
+                    {
+                        candidates[axis].x |= decalCandidateBit( rect.x, rect.z, float( axis ), bit );
+                        candidates[axis].y |= decalCandidateBit( rect.y, rect.w, float( axis ), bit );
+                    }
                     ++count;
                 }
                 else
@@ -231,5 +272,13 @@ void main()
         barrier();
     }
 
+    if ( count > 0u )
+    {
+        for ( uint i = 0u; i < DECAL_SUBTILES; ++i )
+        {
+            globalLightIndexList[DecalColumns( sliceStart ) + i] = candidates[i].x;
+            globalLightIndexList[DecalRows( sliceStart ) + i]    = candidates[i].y;
+        }
+    }
     lightGrid[tileIndex]._decals = count | (overflow ? DECAL_OVERFLOW_BIT : 0u);
 }

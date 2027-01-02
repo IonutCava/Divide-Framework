@@ -23,6 +23,13 @@ size_t ShaderBuffer::AlignmentRequirement(const BufferUsageType usage) noexcept 
     return sizeof(U32);
 }
 
+size_t ShaderBuffer::PaddedStorageCount( const size_t count, const size_t elementSize ) noexcept
+{
+    // Both sizes are powers of two
+    const size_t alignment = AlignmentRequirement( BufferUsageType::UNBOUND_BUFFER );
+    return Util::GetAlignmentCorrected( count, std::max( alignment, elementSize ) / elementSize );
+}
+
 ShaderBuffer::ShaderBuffer(GFXDevice& context, const ShaderBufferDescriptor& descriptor)
       : GUIDWrapper()
       , GraphicsResource(context, Type::SHADER_BUFFER, getGUID(), _ID(descriptor._name.c_str()))
