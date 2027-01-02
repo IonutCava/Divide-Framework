@@ -148,31 +148,28 @@ namespace Divide
         [[nodiscard]] bool onTextEditInternal(Input::TextEditEvent& argInOut) override;
         [[nodiscard]] bool onDeviceAddOrRemoveInternal(Input::InputEvent& argInOut) override;
 
-        /// Returns false if the key is already assigned and couldn't be merged
-        /// Call removeKeyMapping for the specified key first
+        /// Adds to the key's existing mapping. Call removeKeyMapping first to replace it
         bool addKeyMapping( Input::KeyCode key, const PressReleaseActions::Entry& keyCbks );
         /// Returns false if the key wasn't previously assigned
         bool removeKeyMapping( Input::KeyCode key );
         /// Returns the key's resolved callbacks, or nullptr if the key has no mapping.
-        /// The result stays valid until the next flushCache()
+        /// The result stays valid until a mapping is added or removed, or flushCache() is called
         [[nodiscard]] const PressReleaseActionCbks* getKeyMapping( Input::KeyCode key );
 
-        /// Returns false if the button is already assigned.
-        /// Call removeButtonMapping for the specified key first
+        /// Adds to the button's existing mapping. Call removeMouseMapping first to replace it
         bool addMouseMapping( Input::MouseButton button, const PressReleaseActions::Entry& btnCbks );
         /// Returns false if the button wasn't previously assigned
         bool removeMouseMapping( Input::MouseButton button );
         /// Returns the button's resolved callbacks, or nullptr if the button has no mapping.
-        /// The result stays valid until the next flushCache()
+        /// The result stays valid until a mapping is added or removed, or flushCache() is called
         [[nodiscard]] const PressReleaseActionCbks* getMouseMapping( Input::MouseButton button );
 
-        /// Returns false if the button is already assigned.
-        /// Call removeJoystickMapping for the specified key first
+        /// Adds to the element's existing mapping. Call removeJoystickMapping first to replace it
         bool addJoystickMapping( Input::Joystick device, Input::JoystickElementType elementType, U32 id, const PressReleaseActions::Entry& btnCbks );
         /// Returns false if the button wasn't previously assigned
         bool removeJoystickMapping( Input::Joystick device, Input::JoystickElementType elementType, U32 id );
         /// Returns the element's resolved callbacks, or nullptr if the element has no mapping.
-        /// The result stays valid until the next flushCache()
+        /// The result stays valid until a mapping is added or removed, or flushCache() is called
         [[nodiscard]] const PressReleaseActionCbks* getJoystickMapping( Input::Joystick device, Input::JoystickElementType elementType, U32 id );
 
 

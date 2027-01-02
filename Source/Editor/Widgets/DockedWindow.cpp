@@ -164,6 +164,7 @@ namespace Divide {
             return;
         }
 
+        ImGui::SetWindowCollapsed(false);
         ImGuiWindow* window = ImGui::GetCurrentWindow();
         if (ImGuiDockNode* node = window->DockNode)
         {

@@ -166,6 +166,17 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Debug panels stay inside their split-screen view", "[window][resolution][split-screen]" )
+    {
+        const Rect<I32> fullView{ 0, 0, 1920, 1080 };
+        CHECK( ComputeDebugPanelViewport( fullView, 5, 0 ) == Rect<I32>{ 1622, 5, 293, 159 } );
+
+        const Rect<I32> upperRight{ 960, 540, 960, 540 };
+        CHECK( ComputeDebugPanelViewport( upperRight, 5, 0 ) == Rect<I32>{ 1782, 545, 133, 69 } );
+        CHECK( ComputeDebugPanelViewport( upperRight, 5, 5 ) == Rect<I32>{ 1092, 545, 133, 69 } );
+        CHECK( ComputeDebugPanelViewport( upperRight, 5, 6 ) == Rect<I32>{ 1782, 619, 133, 69 } );
+    }
+
     TEST_CASE( "Mouse positions reach the interface in rendering resolution pixels", "[window][resolution][input]" )
     {
         // Same size: nothing to do

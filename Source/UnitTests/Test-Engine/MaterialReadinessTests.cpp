@@ -13,12 +13,14 @@
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "Core/Resources/Headers/ResourcePreload.h"
 #include "Geometry/Material/Headers/LegacyMaterialConversion.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Geometry/Material/Headers/MaterialAppearance.h"
 #include "Managers/Headers/ProjectManager.h"
 #include "Managers/Headers/RenderPassManager.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "Platform/Headers/PlatformRuntime.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Rendering/RenderPass/Headers/NodeBufferedData.h"
@@ -313,13 +315,18 @@ namespace Divide
             {
             }
 
-            bool load( [[maybe_unused]] PlatformContext& context ) override
+            bool load( PlatformContext& context ) override
             {
+                TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
                 s_started.store( true );
                 const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 10 );
                 while ( !s_release.load() && std::chrono::steady_clock::now() < deadline )
                 {
-                    std::this_thread::yield();
+                    if ( !loader.threadWaiting() )
+                    {
+                        std::this_thread::yield();
+                    }
+                    s_waits.fetch_add( 1u );
                 }
                 s_timedOut.store( !s_release.load() );
                 return !_fail && !s_timedOut.load();
@@ -328,10 +335,45 @@ namespace Divide
             static inline std::atomic_bool s_started{ false };
             static inline std::atomic_bool s_release{ false };
             static inline std::atomic_bool s_timedOut{ false };
+            static inline std::atomic_uint s_waits{ 0u };
 
         private:
             bool _fail;
         };
+
+        struct ResourceLoaderScope
+        {
+            ResourceLoaderScope()
+            {
+                CHECK( _context.taskPool( TaskPoolType::ASSET_LOADER ).init( 1u ) );
+                InitConditionalWait( _context );
+                ResourceCache::Init( RenderAPI::None, _context );
+                GatedResource::s_started  = false;
+                GatedResource::s_release  = false;
+                GatedResource::s_timedOut = false;
+            }
+
+            ~ResourceLoaderScope()
+            {
+                ResourceCache::Stop();
+                _context.taskPool( TaskPoolType::ASSET_LOADER ).shutdown();
+            }
+
+            platformInitRunListener::LocalizationScope _localization{};
+            Application _app;
+            PlatformContext _context{ _app };
+        };
+
+        void FinishLoad( Handle<GatedResource>& handle, const std::atomic_uint& pending )
+        {
+            GatedResource::s_release = true;
+            while ( pending.load() != 0u )
+            {
+                PlatformContextIdleCall();
+                std::this_thread::yield();
+            }
+            DestroyResource( handle, true );
+        }
     }
 
     TEST_CASE( "Standard material texture presence shares shader identities", "[materials][shader][render_smoke]" )
@@ -524,6 +566,71 @@ namespace Divide
         };
         const RenderStagePass colourPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
 
+        SECTION( "Only active display relief changes the cached depth state" )
+        {
+            SCOPE_EXIT
+            {
+                MaterialTestAccess::SetTexturePresence( *material, TextureSlot::HEIGHTMAP, false );
+            };
+            material->properties().bumpMethod( BumpMethod::PARALLAX_OCCLUSION );
+            MaterialTestAccess::SetTexturePresence( *material, TextureSlot::HEIGHTMAP, true );
+            for ( const bool offset : { false, true } )
+            {
+                for ( const bool clip : { false, true } )
+                {
+                    material->properties().parallaxDepthOffset( offset );
+                    material->properties().parallaxClipUV( clip );
+                    for ( const U8 quality : std::array<U8, 4>{ 0u, 1u, 2u, 0u } )
+                    {
+                        context.config().rendering.parallax.quality = quality;
+                        static_cast<void>( material->update( 0u ) );
+                        const bool active = quality != 0u && ( offset || clip );
+                        CHECK( material->writesReliefDepth( RenderStage::DISPLAY ) == active );
+                        CHECK_FALSE( material->writesReliefDepth( RenderStage::REFLECTION ) );
+                        const RenderStateBlock state = material->pipelineRenderState( colourPass );
+                        CHECK_FALSE( material->getOrCreateRenderStateBlock( colourPass )._depthWriteEnabled );
+                        CHECK( state._depthWriteEnabled == active );
+                        CHECK( state._zFunc == ( active ? ComparisonFunction::LEQUAL : ComparisonFunction::EQUAL ) );
+                        CHECK( state._cullMode == CullMode::BACK );
+                        auto descriptor = InputProgram( false, "material.glsl", "" );
+                        MaterialTestAccess::ComputeShaderDefines( *material, descriptor, colourPass );
+                        CHECK( hasGlobalDefine( descriptor, "ALPHA_TEST_PASS" ) == active );
+                        CHECK( hasGlobalDefine( descriptor, "POM_DEPTH_OFFSET" ) == ( active && offset ) );
+                        CHECK( hasGlobalDefine( descriptor, "POM_CLIP_UV" ) == ( active && clip ) );
+                    }
+                }
+            }
+            context.config().rendering.parallax.quality = 2u;
+            auto stages = material->baseShaderData();
+            stages._colourShaderVertSource = "customVertex";
+            material->baseShaderData( stages );
+            material->addShaderDefine( ShaderType::VERTEX, "SHARE_NORMAL_MAP_SLOT" );
+            material->properties().parallaxDepthOffset( false );
+            static_cast<void>( material->update( 0u ) );
+            CHECK( material->writesReliefDepth( RenderStage::DISPLAY ) );
+            material->properties().parallaxDepthOffset( true );
+            material->properties().baseColour( FColour4( 1.f, 1.f, 1.f, 0.5f ) );
+            material->properties().alphaTested( false );
+            static_cast<void>( material->update( 0u ) );
+            REQUIRE( material->hasTransparency() );
+            CHECK_FALSE( material->writesReliefDepth( RenderStage::DISPLAY ) );
+            material->properties().alphaTested( true );
+            static_cast<void>( material->update( 0u ) );
+            CHECK( material->writesReliefDepth( RenderStage::DISPLAY ) );
+            MaterialTestAccess::SetTexturePresence( *material, TextureSlot::HEIGHTMAP, false );
+            material->properties().parallaxClipUV( false );
+            static_cast<void>( material->update( 0u ) );
+            CHECK_FALSE( material->writesReliefDepth( RenderStage::DISPLAY ) );
+            MaterialTestAccess::SetTexturePresence( *material, TextureSlot::HEIGHTMAP, true );
+            material->properties().parallaxClipUV( true );
+            static_cast<void>( material->update( 0u ) );
+            REQUIRE( material->writesReliefDepth( RenderStage::DISPLAY ) );
+            material->computeShaderCBK( []( Material*, RenderStagePass ) { return ShaderProgramDescriptor{}; } );
+            static_cast<void>( material->update( 0u ) );
+            CHECK_FALSE( material->writesReliefDepth( RenderStage::DISPLAY ) );
+            return;
+        }
+
         SECTION( "Height alone enables opted-in display passes and never shadow or reflection passes" )
         {
             SCOPE_EXIT
@@ -543,6 +650,9 @@ namespace Divide
                 }
                 MaterialTestAccess::ComputeShaderDefines( *material, descriptor, pass );
                 const bool enabled = hasGlobalDefine( descriptor, "MESH_POM" );
+                const bool shadow = enabled && pass._passType != RenderPassType::PRE_PASS &&
+                                    material->properties().parallaxSelfShadow();
+                CHECK( hasGlobalDefine( descriptor, "SURFACE_RELIEF_SHADOW" ) == shadow );
                 if ( enabled )
                 {
                     CHECK( hasGlobalDefine( descriptor, "USE_HEIGHTMAP_TEXTURE" ) );
@@ -552,6 +662,8 @@ namespace Divide
             material->properties().bumpMethod( BumpMethod::PARALLAX_OCCLUSION );
             CHECK_FALSE( marches( colourPass ) );
             MaterialTestAccess::SetTexturePresence( *material, TextureSlot::HEIGHTMAP, true );
+            CHECK( marches( colourPass ) );
+            material->properties().parallaxSelfShadow( true );
             CHECK( marches( colourPass ) );
             CHECK( marches( { RenderStage::DISPLAY, RenderPassType::PRE_PASS } ) );
             CHECK_FALSE( marches( { RenderStage::REFLECTION, RenderPassType::MAIN_PASS } ) );
@@ -1357,6 +1469,48 @@ namespace Divide
             const XML::Node output = saved.root().appendChild( "Material" );
             loaded.saveToXML( output );
             CHECK( output.child( "texture" ).child( "UNIT0" ).child( "usage" ).text() == "REPLACE" );
+        }
+
+        // Changing only the bump method must re-evaluate the profile of an already bound file.
+        {
+            XML::Document input;
+            const XML::Node node = input.root().appendChild( "Material" );
+            node.appendChild( "version" ).setValue( 1u );
+            const XML::Node method = node.appendChild( "bumpMethod" );
+            node.appendChild( "parallaxSelfShadow" ).setValue( true );
+            node.appendChild( "parallaxDepthOffset" ).setValue( true );
+            node.appendChild( "parallaxClipUV" ).setValue( true );
+            const XML::Node height = node.appendChild( "texture" ).appendChild( "HEIGHTMAP" );
+            height.appendChild( "path" ).setText( directory.fileSystemPath().string() );
+            height.appendChild( "name" ).setText( "large.pgm" );
+            height.appendChild( "srgb" ).setValue( true );
+            for ( const auto mode : { BumpMethod::PARALLAX, BumpMethod::PARALLAX_OCCLUSION } )
+            {
+                Material loaded{ ResourceDescriptor<Material>{ "height-profile-xml" } };
+                constexpr TextureSlot slot = TextureSlot::HEIGHTMAP;
+                SCOPE_EXIT { loaded.setTexture( slot, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE ); };
+                method.setText( "NONE" );
+                loaded.loadFromXML( node );
+                REQUIRE( loaded.getTexture( slot ) != INVALID_HANDLE<Texture> );
+                CHECK( Get( loaded.getTexture( slot ) )->descriptor()._textureOptions._outputFormat == ImageTools::ImageOutputFormat::AUTO );
+                method.setText( TypeUtil::BumpMethodToString( mode ) );
+                loaded.loadFromXML( node );
+                REQUIRE( loaded.getTexture( slot ) != INVALID_HANDLE<Texture> );
+                CHECK( loaded.properties().parallaxSelfShadow() );
+                XML::Document saved;
+                const XML::Node output = saved.root().appendChild( "Material" );
+                loaded.saveToXML( output );
+                CHECK( output.child( "parallaxSelfShadow" ).value<bool>( false ) );
+                CHECK( output.child( "parallaxDepthOffset" ).value<bool>( false ) );
+                CHECK( output.child( "parallaxClipUV" ).value<bool>( false ) );
+                const TextureDescriptor& desc = Get( loaded.getTexture( slot ) )->descriptor();
+                CHECK( desc._packing == GFXImagePacking::NORMALIZED );
+                CHECK( desc._textureOptions._outputFormat == ImageTools::ImageOutputFormat::BC4 );
+                method.setText( "NONE" );
+                loaded.loadFromXML( node );
+                REQUIRE( loaded.getTexture( slot ) != INVALID_HANDLE<Texture> );
+                CHECK( Get( loaded.getTexture( slot ) )->descriptor()._packing == GFXImagePacking::NORMALIZED_SRGB );
+            }
         }
 
         ResourceDescriptor<Texture> descriptor{ "terrain-helpers" };
@@ -3446,5 +3600,80 @@ namespace Divide
         }
         REQUIRE( waitUntil( [&] { return sawRemoved.load(); } ) );
         CHECK( invalidSnapshots.load() == 0u );
+    }
+
+    TEST_CASE( "A cached resource can be waited for while its background load runs", "[resources][threading]" )
+    {
+        const bool fail = GENERATE( false, true );
+        platformInitRunListener::PlatformInit();
+        ResourceLoaderScope scope{};
+
+        ResourceDescriptor<GatedResource> descriptor{ fail ? "wait-for-load-failure" : "wait-for-load-success" };
+        descriptor.flag( fail );
+        descriptor.waitForReady( false );
+        std::atomic_uint pending{ 0u };
+        Handle<GatedResource> background = CreateResource( descriptor, pending );
+        SCOPE_EXIT
+        {
+            FinishLoad( background, pending );
+        };
+
+        descriptor.waitForReady( true );
+        bool wasInCache = false;
+        std::atomic_uint cachedPending{ 0u };
+        Handle<GatedResource> cached = CreateResource( descriptor, wasInCache, cachedPending );
+        CHECK( wasInCache );
+        CHECK( cachedPending.load() == 0u );
+        CHECK( IsLoading( ResourceCache::Inspect( cached )._state ) );
+
+        GatedResource::s_release = true;
+        const bool isLoaded = WaitForLoad( cached, scope._context.taskPool( TaskPoolType::ASSET_LOADER ) );
+        CHECK( isLoaded != fail );
+        CHECK_FALSE( GatedResource::s_timedOut.load() );
+        DestroyResource( cached, true );
+    }
+
+    TEST_CASE( "A background resource load leaves Parallel_For partitions to other threads", "[resources][threading]" )
+    {
+        platformInitRunListener::PlatformInit();
+        ResourceLoaderScope scope{};
+
+        ResourceDescriptor<GatedResource> descriptor{ "load-helper-block" };
+        descriptor.waitForReady( false );
+        std::atomic_uint pending{ 0u };
+        Handle<GatedResource> handle = CreateResource( descriptor, pending );
+        SCOPE_EXIT
+        {
+            FinishLoad( handle, pending );
+        };
+        while ( !GatedResource::s_started.load() )
+        {
+            std::this_thread::yield();
+        }
+
+        // The pool's only worker runs the load, so a partition away from the main thread ran inside that load
+        std::atomic_uint stolenPartitions{ 0u };
+        ParallelForDescriptor partitions{};
+        partitions._iterCount     = 2u;
+        partitions._partitionSize = 1u;
+        partitions._priority      = TaskPriority::HIGH;
+        TaskPool& loader = scope._context.taskPool( TaskPoolType::ASSET_LOADER );
+        Parallel_For( loader, partitions, [&stolenPartitions]( const U32 start, const U32 end )
+        {
+            if ( !Runtime::isMainThread() )
+            {
+                stolenPartitions.fetch_add( end - start );
+                return;
+            }
+            // The load needs one whole attempt to take the other partition
+            const U32 target = GatedResource::s_waits.load() + 2u;
+            while ( GatedResource::s_waits.load() < target && !GatedResource::s_timedOut.load() )
+            {
+                std::this_thread::yield();
+            }
+        } );
+
+        CHECK( stolenPartitions.load() == 0u );
+        CHECK_FALSE( GatedResource::s_timedOut.load() );
     }
 }
