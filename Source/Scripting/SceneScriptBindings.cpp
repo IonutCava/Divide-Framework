@@ -9,6 +9,7 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Utility/Headers/Localization.h"
 #include "Dynamics/Entities/Particles/Headers/ParticleEmitter.h"
+#include "Geometry/Animations/Headers/BlendedPose.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Scenes/Headers/Scene.h"
@@ -65,6 +66,25 @@ namespace
         }
     }
 
+    [[nodiscard]] F32 CheckedAnimationFade( const D64 seconds )
+    {
+        if ( !IsNonNegativeF32( seconds ) )
+        {
+            throw std::invalid_argument( LOCALE_TEXT( "ERROR_SCRIPT_ANIMATION_FADE" ) );
+        }
+        return to_F32( seconds );
+    }
+
+    static_assert( Animation::BlendedPose::MAX_LAYERS == 4u, "The script error message names the highest layer" );
+    [[nodiscard]] U8 CheckedAnimationLayer( const I32 layer )
+    {
+        if ( layer < 1 || layer >= to_I32( Animation::BlendedPose::MAX_LAYERS ) )
+        {
+            throw std::invalid_argument( LOCALE_TEXT( "ERROR_SCRIPT_ANIMATION_LAYER" ) );
+        }
+        return to_U8( layer );
+    }
+
     constexpr const char* CALL_NAMES[] =
     {
         "findNode",
@@ -99,6 +119,9 @@ namespace
         "setAnimationSpeed",
         "setAnimationReverse",
         "setAnimationTimeOffset",
+        "crossfadeAnimation",
+        "playAnimationLayer",
+        "stopAnimationLayer",
         "setPlayerDepthOfField",
         "setPlayerBokeh",
         "setPlayerMotionBlur",
@@ -208,6 +231,26 @@ bool SceneScriptBindings::registerWith( Script& script )
     ret = script.registerFunction( "setAnimationTimeOffset", [this]( const I32 handle, const D64 seconds )
     {
         setAnimationTimeOffset( handle, seconds );
+    } ) && ret;
+    ret = script.registerFunction( "crossfadeAnimation", [this, &script]( const I32 handle, const std::string_view name, const D64 seconds )
+    {
+        return !script.runningBody() && crossfadeAnimation( handle, name, seconds );
+    } ) && ret;
+    ret = script.registerFunction( "playAnimationLayer", [this, &script]( const I32 handle,
+                                                                          const I32 layer,
+                                                                          const std::string_view name,
+                                                                          const std::string_view joint,
+                                                                          const D64 seconds,
+                                                                          const bool looping )
+    {
+        return !script.runningBody() && playAnimationLayer( handle, layer, name, joint, seconds, looping );
+    } ) && ret;
+    ret = script.registerFunction( "stopAnimationLayer", [this, &script]( const I32 handle, const I32 layer, const D64 seconds )
+    {
+        if ( !script.runningBody() )
+        {
+            stopAnimationLayer( handle, layer, seconds );
+        }
     } ) && ret;
     ret = script.registerFunction( "setPlayerDepthOfField", [this, &script]( const I32 player, const F32 strength, const F32 focus, const vec3<F32> nearSide, const vec3<F32> farSide )
     {
@@ -867,6 +910,50 @@ void SceneScriptBindings::setAnimationTimeOffset( const I32 handle, const D64 se
             return;
         }
         AnimationComponent::SetCharacterTimeOffset( node->_node, to_F32( seconds ) );
+    }
+}
+
+bool SceneScriptBindings::crossfadeAnimation( const I32 handle, const std::string_view name, const D64 seconds )
+{
+    const NodeEntry* const node = entry( handle );
+    if ( node == nullptr )
+    {
+        return false;
+    }
+
+    return AnimationComponent::CrossfadeCharacterAnimation( node->_node, name, CheckedAnimationFade( seconds ) );
+}
+
+bool SceneScriptBindings::playAnimationLayer( const I32 handle,
+                                              const I32 layer,
+                                              const std::string_view name,
+                                              const std::string_view joint,
+                                              const D64 seconds,
+                                              const bool looping )
+{
+    const NodeEntry* const node = entry( handle );
+    if ( node == nullptr )
+    {
+        return false;
+    }
+
+    const U8 index = CheckedAnimationLayer( layer );
+    return AnimationComponent::PlayCharacterLayer( node->_node,
+                                                   index,
+                                                   name,
+                                                   {
+                                                       ._joint       = joint,
+                                                       ._fadeSeconds = CheckedAnimationFade( seconds ),
+                                                       ._loop        = looping
+                                                   } );
+}
+
+void SceneScriptBindings::stopAnimationLayer( const I32 handle, const I32 layer, const D64 seconds )
+{
+    if ( const NodeEntry* const node = entry( handle ) )
+    {
+        const U8 index = CheckedAnimationLayer( layer );
+        AnimationComponent::StopCharacterLayer( node->_node, index, CheckedAnimationFade( seconds ) );
     }
 }
 
