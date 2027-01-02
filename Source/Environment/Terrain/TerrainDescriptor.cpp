@@ -251,6 +251,7 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
             AddVariable( descriptor, Util::StringFormat( "grassNormal{}", j ), grassBillboard.attribute( "normal" ).value_or( "" ) );
             AddVariable( descriptor, Util::StringFormat( "grassORM{}", j ), grassBillboard.attribute( "orm" ).value_or( "" ) );
             descriptor._grassSheen[j - 1] = ReadGrassLayerSheen( grassBillboard, terrainDescriptorPath.string() );
+            WarnIfGrassBillboardLiesFlat( grassBillboard, terrainDescriptorPath.string() );
             AddVariableF( descriptor, Util::StringFormat( "treeScale{}", j ), treeMesh.attribute( "scale", 1.0f ) );
             const F32 density = treeMesh.attribute( "density", 1.0f );
             if ( !std::isfinite( density ) || density < 0.f )
@@ -451,6 +452,14 @@ bool ParseGrassClutter( const XML::Node& vegetationNode, TerrainDescriptor::Gras
             entry._patchSize = readTuning( "patchSize", defaults._patchSize, GrassClutterEntry::MIN_PATCH_SIZE, F32_MAX );
         }
         entry._sheen     = ReadGrassLayerSheen( clutter, terrainDescriptorName );
+        if ( const std::optional<std::string_view> flat = clutter.attribute( "flat" ); flat && !XML::ParseValue( *flat, entry._liesFlat ) )
+        {
+            Console::warnfn( LOCALE_STR( "WARN_TERRAIN_CLUTTER_CARD_FLAT_NOT_A_BOOLEAN" ),
+                             entry._albedo,
+                             terrainDescriptorName,
+                             *flat );
+            entry._liesFlat = defaults._liesFlat;
+        }
         totalShare += entry._share;
     }
 
@@ -464,6 +473,16 @@ bool ParseGrassClutter( const XML::Node& vegetationNode, TerrainDescriptor::Gras
     }
 
     return true;
+}
+
+void WarnIfGrassBillboardLiesFlat( const XML::Node& billboardNode, const std::string_view terrainDescriptorName )
+{
+    if ( billboardNode.attribute( "flat" ) )
+    {
+        Console::warnfn( LOCALE_STR( "WARN_TERRAIN_GRASS_BILLBOARD_CANNOT_BE_FLAT" ),
+                         billboardNode.text(),
+                         terrainDescriptorName );
+    }
 }
 
 F32 ReadGrassHeightScale( const XML::Node& layerNode, const std::string_view source )

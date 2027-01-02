@@ -53,6 +53,7 @@ T TER_COORD(T x, T y, T width) noexcept {
 
 class Texture;
 class Vegetation;
+class VegetationCensus;
 class VertexBuffer;
 class TerrainChunk;
 class ShaderProgram;
@@ -246,6 +247,8 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
     [[nodiscard]] const Quadtree& getQuadtree() const noexcept { return _terrainQuadtree; }
 
     void getVegetationStats(U32& maxGrassInstances, U32& maxTreeInstances) const;
+    /// Where the terrain's vegetation stands, or null for a terrain without vegetation or before it is placed
+    [[nodiscard]] std::shared_ptr<const VegetationCensus> vegetationCensus() const;
 
     [[nodiscard]] const vector<TerrainChunk*>& terrainChunks() const noexcept { return _terrainChunks; }
     [[nodiscard]] const TerrainDescriptor& descriptor() const noexcept { return _descriptor; }

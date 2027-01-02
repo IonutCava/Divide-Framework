@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<version>1</version>
+<entities>
+    <node name="ROOT" type="TRANSFORM">
+        <node name="DefaultSky" type="SKY" />
+        <node name="DefaultLight" type="TRANSFORM" />
+        <node name="Terrain" type="TERRAIN" />
+        <node name="Lake" type="WATER" />
+        <node name="Building" type="BOX_3D" />
+        <node name="PylonSouth" type="BOX_3D" />
+        <node name="PylonMiddle" type="BOX_3D" />
+        <node name="PylonNorth" type="BOX_3D" />
+        <node name="Jetty" type="BOX_3D" />
+    </node>
+</entities>
