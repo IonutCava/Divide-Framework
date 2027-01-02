@@ -1,0 +1,9 @@
+# Copyright (c) 2026 DIVIDE-Studio
+# Wall1_02, a non-square decal. Approach from the left, hold at grazing incidence and sweep past the crater.
+camtrack 1
+frame world
+path LINEAR
+key 0 eye 36.40 1.5 33.65 look 37.9224 1.5 33.7102
+key 1.5 eye 36.40 1.5 33.65 look 37.9224 1.5 33.7102
+key 2.5 eye 36.55 1.55 33.45 look 37.9224 1.5 33.7102
+key 4 eye 37.6 1.5 32.55 look 37.9224 1.5 33.7102

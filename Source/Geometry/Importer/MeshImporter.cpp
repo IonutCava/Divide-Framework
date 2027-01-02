@@ -4,6 +4,7 @@
 #include "Headers/DVDConverter.h"
 
 #include "Geometry/Animations/Headers/AnimationUtils.h"
+#include "Geometry/Material/Headers/SurfaceHeight.h"
 
 #include "Core/Headers/ByteBuffer.h"
 #include "Core/Headers/Configuration.h"
@@ -724,12 +725,12 @@ namespace Import
             const std::optional<U32> version = settings.tryAttribute<U32>( "version" );
             if ( !version.has_value() )
             {
-                Console::errorfn( "Failed to read mesh import settings '{}': missing or invalid version", settingsPath );
+                Console::errorfn( LOCALE_STR( "ERROR_IMPORTER_FAILED_READ_MESH_IMPORT_SETTINGS_MISSING" ), settingsPath );
                 return false;
             }
             if ( *version != 1u )
             {
-                Console::errorfn( "Unsupported mesh import settings version: {}", settingsPath );
+                Console::errorfn( LOCALE_STR( "ERROR_IMPORTER_UNSUPPORTED_MESH_IMPORT_SETTINGS_VERSION" ), settingsPath );
                 return false;
             }
 
@@ -748,7 +749,7 @@ namespace Import
 
             if ( const U32 namelessEntries = Animation::ReadHitVolumeTable( settings, dataOut._hitVolumes ); namelessEntries > 0u )
             {
-                Console::warnfn( "Mesh import settings '{}': {} hitVolumes bone entries have no name and are ignored", settingsPath, namelessEntries );
+                Console::warnfn( LOCALE_STR( "WARN_IMPORTER_MESH_IMPORT_SETTINGS_HITVOLUMES_BONE_ENTRIES" ), settingsPath, namelessEntries );
             }
         }
         const string cacheFileName = FlatGeometryCacheFileName( dataOut );
@@ -770,7 +771,7 @@ namespace Import
                 // _sourceHash is the Assimp snapshot hash from Load; do not rehash the files (they may have changed)
                 if ( dataOut._sourceHash == 0u || dataOut._sourceFiles.empty() )
                 {
-                    Console::errorfn( "Source files of mesh '{}' cannot be hashed. The geometry cache will not be written", dataOut.modelName() );
+                    Console::errorfn( LOCALE_STR( "ERROR_IMPORTER_SOURCE_FILES_MESH_CANNOT_BE_HASHED" ), dataOut.modelName() );
                     dataOut._sourceHash = 0u;
                 }
                 else if (dataOut.saveToFile(context, Paths::g_geometryCacheLocation, cacheName))
@@ -802,7 +803,145 @@ namespace Import
         return success;
     }
 
-    bool MeshImporter::loadAnimations( PlatformContext& context, SceneAnimator& animator, Import::ImportData& data )
+    ResourceDescriptor<SubMesh> Import::SubMeshDescriptor( const SubMeshData& data,
+                                                           const U64 ownerHash,
+                                                           const U8 boneCount )
+    {
+        ResourceDescriptor<SubMesh> descriptor( data.name().c_str() );
+        // Submeshes hold a pointer to their owner's geometry. Keep the entire owner hash in the cache key.
+        descriptor.ID( to_U32( ownerHash >> 32u ) );
+        descriptor.data( { boneCount, data._index, to_U32( ownerHash & U32_MAX ) } );
+        return descriptor;
+    }
+
+    F32 MeshImporter::measureSkinBoundsPadding( PlatformContext& context, const SceneAnimator& animator, const std::span<const VertexBuffer::Vertex> vertices )
+    {
+        if ( !animator.useDualQuaternion() )
+        {
+            return 0.f;
+        }
+
+        struct Pose
+        {
+            const BoneMatrices* _matrices = nullptr;
+            const BoneQuaternions* _quaternions = nullptr;
+            F32 _overshoot = 0.f;
+        };
+
+        vector<Pose> poses;
+        for ( const auto& clip : animator.animations() )
+        {
+            const AnimEvaluator& evaluator = *clip;
+            DIVIDE_ASSERT( evaluator.transQuaternions().size() == evaluator.transformMatrices().size() );
+            for ( size_t frame = 0u; frame < evaluator.transformMatrices().size(); ++frame )
+            {
+                poses.push_back( { ._matrices    = &evaluator.transformMatrices()[frame],
+                                   ._quaternions = &evaluator.transQuaternions()[frame] } );
+            }
+        }
+
+        const auto measure = [&poses, vertices]( const U32 start, const U32 end )
+        {
+            for ( U32 i = start; i < end; ++i )
+            {
+                Pose& pose = poses[i];
+                for ( const VertexBuffer::Vertex& vertex : vertices )
+                {
+                    const F32 overshoot = Animation::DualQuaternionOvershoot( vertex._position,
+                                                                              vertex._indices,
+                                                                              vertex._weights,
+                                                                              { pose._matrices->data(), pose._matrices->size() },
+                                                                              { pose._quaternions->data(), pose._quaternions->size() } );
+                    pose._overshoot = std::max( pose._overshoot, overshoot );
+                }
+            }
+        };
+
+        constexpr size_t MIN_PARALLEL_VERTICES = 1u << 16u;
+
+        const U32 poseCount = to_U32( poses.size() );
+        if ( poses.size() * vertices.size() < MIN_PARALLEL_VERTICES )
+        {
+            measure( 0u, poseCount );
+        }
+        else
+        {
+            Parallel_For( context.taskPool( TaskPoolType::ASSET_LOADER ),
+                          ParallelForDescriptor{ ._iterCount = poseCount, ._partitionSize = 8u },
+                          measure );
+        }
+
+        F32 ret = 0.f;
+        for ( const Pose& pose : poses )
+        {
+            ret = std::max( ret, pose._overshoot );
+        }
+        return ret;
+    }
+
+    void MeshImporter::buildSkinBounds( PlatformContext& context,
+                                        const SceneAnimator& animator,
+                                        const std::span<const VertexBuffer::Vertex> vertices,
+                                        const Import::SubMeshData& subMeshData,
+                                        SubMesh& subMeshInOut )
+    {
+        const Animation::Skeleton& skeleton = animator.skeleton();
+        if ( skeleton.empty() )
+        {
+            return;
+        }
+
+        // Every level of detail draws with the same bounds
+        Animation::SkinBoundsBuilder builder( skeleton.inverseBind() );
+        for ( const auto& triangles : subMeshData._triangles )
+        {
+            for ( const uint3& triangle : triangles )
+            {
+                for ( U8 i = 0u; i < 3u; ++i )
+                {
+                    const VertexBuffer::Vertex& vertex = vertices[triangle[i]];
+                    builder.add( vertex._position, vertex._indices, vertex._weights );
+                }
+            }
+        }
+
+        Animation::SkinBounds bounds;
+        const vector<U64>& hitTags = animator.jointBounds()._hitTags;
+        builder.finish( animator.skinBoundsPadding(), { hitTags.data(), hitTags.size() }, bounds );
+
+        const vector<Animation::AnimationClip>& clips = animator.clips();
+        // Without sampled clips, characters show the baked frames
+        const bool hasSampledClips = clips.size() == animator.animations().size();
+        bounds._clipBounds.resize( animator.animations().size() );
+        Parallel_For( context.taskPool( TaskPoolType::ASSET_LOADER ),
+                      ParallelForDescriptor{ ._iterCount = to_U32( bounds._clipBounds.size() ), ._partitionSize = 1u },
+                      [&bounds, &animator, &skeleton, &clips, hasSampledClips]( const U32 start, const U32 end )
+                      {
+                          for ( U32 i = start; i < end; ++i )
+                          {
+                              BoundingBox& clipBounds = bounds._clipBounds[i];
+                              if ( hasSampledClips )
+                              {
+                                  clipBounds = Animation::ClipSkinBounds( bounds, skeleton, clips[i] );
+                                  continue;
+                              }
+
+                              clipBounds.reset();
+                              for ( U32 frame = 0u; frame < animator.frameCount( i ); ++frame )
+                              {
+                                  const BoneMatrices& palette = animator.transformMatrices( i, frame );
+                                  clipBounds.add( Animation::PoseSkinBounds( bounds, { palette.data(), palette.size() } ) );
+                              }
+                          }
+                      } );
+        bounds._blendBounds = Animation::BlendSkinBounds( bounds, skeleton, { clips.data(), clips.size() } );
+        Attorney::SubMeshMeshImporter::setSkinBounds( subMeshInOut, MOV( bounds ) );
+    }
+
+    bool MeshImporter::loadAnimations( PlatformContext& context,
+                                       SceneAnimator& animator,
+                                       Import::ImportData& data,
+                                       const std::span<const VertexBuffer::Vertex> vertices )
     {
         if ( !data._animationCache.bufferEmpty() )
         {
@@ -814,7 +953,7 @@ namespace Import
 
         if ( data.fromFile() )
         {
-            Console::errorfn( "Cached mesh '{}' has animations but no validated animation cache bytes.",
+            Console::errorfn( LOCALE_STR( "ERROR_IMPORTER_CACHED_MESH_HAS_ANIMATIONS_BUT_NO" ),
                               data.modelName() );
             return false;
         }
@@ -824,10 +963,11 @@ namespace Import
         DIVIDE_ASSERT( data._animations.empty() );
 
         DIVIDE_EXPECTED_CALL( animator.init( context, MOV( data._skeleton ) ) );
+        Attorney::SceneAnimatorMeshImporter::skinBoundsPadding( animator, measureSkinBoundsPadding( context, animator, vertices ) );
 
         if ( !data._publishAnimationCache )
         {
-            Console::errorfn( "Skipping animation cache publish for '{}' because the geometry cache write failed.",
+            Console::errorfn( LOCALE_STR( "ERROR_IMPORTER_SKIPPING_ANIMATION_CACHE_PUBLISH_BECAUSE_GEOMETRY" ),
                               data.modelName() );
             return true;
         }
@@ -877,16 +1017,16 @@ namespace Import
         {
             if ( animator.boneByNameHash( _ID( bone.c_str() ) ) != nullptr )
             {
-                Console::warnfn( "Mesh import settings for '{}' tag bone '{}', which is neither skinned nor animated, so it has no hit volume", importData.modelName(), bone );
+                Console::warnfn( LOCALE_STR( "WARN_IMPORTER_MESH_IMPORT_SETTINGS_TAG_BONE_WHICH" ), importData.modelName(), bone );
             }
             else
             {
-                Console::warnfn( "Mesh import settings for '{}' tag bone '{}', which is not in the model", importData.modelName(), bone );
+                Console::warnfn( LOCALE_STR( "WARN_IMPORTER_MESH_IMPORT_SETTINGS_TAG_BONE_WHICH_2" ), importData.modelName(), bone );
             }
         }
         for ( const string& bone : report._bonesWithoutHitVolume )
         {
-            Console::warnfn( "Mesh import settings for '{}' tag bone '{}', which is no vertex's largest influence, so it has no hit volume", importData.modelName(), bone );
+            Console::warnfn( LOCALE_STR( "WARN_IMPORTER_MESH_IMPORT_SETTINGS_TAG_BONE_WHICH_3" ), importData.modelName(), bone );
         }
 
         size_t sampleCount = 0u, clipBytes = 0u;
@@ -896,9 +1036,9 @@ namespace Import
             clipBytes += clip.byteSize();
         }
 
-        Console::printfn( "Skeletal animation '{}': {} joints ({} before pruning), palette {}, {} clips, {} samples, {} clip bytes, {} hit volumes, {} unweighted vertices",
+        Console::printfn( LOCALE_STR( "LOG_IMPORTER_SKELETAL_ANIMATION_JOINTS_BEFORE_PRUNING_PALETTE" ),
                           importData.modelName(), skeleton.jointCount(), animator.skeletonSourceNodeCount(), skeleton.paletteSize(),
-                          animator.clips().size(), sampleCount, clipBytes, bounds.hitVolumeCount(), bounds._unweightedVertexCount );
+                          animator.clips().size(), sampleCount, clipBytes, bounds.hitVolumeCount(), bounds._unweightedVertexCount, animator.skinBoundsPadding() );
 
         Attorney::SceneAnimatorMeshImporter::jointBounds( animator, MOV( bounds ) );
     }
@@ -947,6 +1087,7 @@ namespace Import
         mesh->setAnimationCount(tempMeshData._animationCount, tempMeshData._useDualQuatAnimation);
         std::atomic_uint taskCounter(0u);
 
+        vector<std::pair<SubMesh*, const Import::SubMeshData*>> skinnedSubMeshes;
         for (const Import::SubMeshData& subMeshData : tempMeshData._subMeshData)
         {
             const size_t boneCount = tempMeshData._animationCount > 0u ? subMeshData._boneCount : 0u;
@@ -956,18 +1097,10 @@ namespace Import
                                                                             ? SkinningMode::DUAL_QUAT
                                                                             : SkinningMode::MATRIX;
             
-            ResourceDescriptor<SubMesh> subMeshDescriptor( subMeshData.name().c_str() );
-            // Submesh names repeat between models: the model file makes the resource unique.
-            subMeshDescriptor.assetLocation( mesh->assetLocation() );
-            subMeshDescriptor.assetName( mesh->assetName() );
-            subMeshDescriptor.data(
-            { 
-                boneCount,
-                subMeshData._index, 
-                0u
-            });
-
-            Handle<SubMesh> tempSubMeshHandle = CreateResource(subMeshDescriptor );
+            const auto descriptor = Import::SubMeshDescriptor( subMeshData,
+                                                               mesh->descriptorHash(),
+                                                               to_U8( boneCount ) );
+            Handle<SubMesh> tempSubMeshHandle = CreateResource( descriptor );
 
             SubMesh* tempSubMesh = Get(tempSubMeshHandle);
             // it may already be loaded
@@ -975,6 +1108,10 @@ namespace Import
             {
                 Attorney::MeshImporter::addSubMesh(*mesh, tempSubMeshHandle, subMeshData._index);
                 Attorney::SubMeshMesh::setParentMesh( *tempSubMesh, mesh );
+                if ( boneCount > 0u )
+                {
+                    skinnedSubMeshes.emplace_back( tempSubMesh, &subMeshData );
+                }
 
                 for (U8 lod = 0u, j = 0u; lod < subMeshData._lodCount; ++lod)
                 {
@@ -1006,12 +1143,18 @@ namespace Import
             DIVIDE_ASSERT( haveAnimationCache || !tempMeshData.loadedFromFile() );
             DIVIDE_UNUSED( haveAnimationCache );
 
-            if ( !loadAnimations( context, *animator, tempMeshData ) )
+            const auto& vertexData = mesh->geometryBuffer()->getVertices();
+            const std::span<const VertexBuffer::Vertex> vertices{ vertexData.data(), vertexData.size() };
+            if ( !loadAnimations( context, *animator, tempMeshData, vertices ) )
             {
                 return false;
             }
 
             buildJointBounds( *animator, *mesh->geometryBuffer(), tempMeshData );
+            for ( const auto& [subMesh, subMeshData] : skinnedSubMeshes )
+            {
+                buildSkinBounds( context, *animator, vertices, *subMeshData, *subMesh );
+            }
         }
 
         WAIT_FOR_CONDITION(taskCounter.load() == 0);
@@ -1149,7 +1292,8 @@ namespace Import
                 textureDescriptor._textureOptions._alphaChannelTransparency = tex.alphaForTransparency();
                 textureDescriptor._textureOptions._alphaCutoff = tex.alphaForTransparency() ? importData.alphaCutoff() : Config::ALPHA_DISCARD_THRESHOLD;
 
-                ResourceDescriptor<Texture> texture(tex.textureName(), textureDescriptor );
+                const bool height = i == to_base( TextureSlot::HEIGHTMAP );
+                ResourceDescriptor<Texture> texture( tex.textureName(), height ? SurfaceHeightDescriptor() : textureDescriptor );
                 texture.assetName(tex.textureName());
                 texture.assetLocation(tex.texturePath());
                 // No need to fire off additional threads just to wait on the result immediately after

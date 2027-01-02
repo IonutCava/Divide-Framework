@@ -27,11 +27,13 @@ For offline animation, add `-FixedCaptureStep` (direct mode `--smokeFixedCapture
 
 The first counted present samples scene time zero. Each following present advances one [fixed tick](../../../Source/Core/Headers/LoopTimingData.h), including presents skipped by the PNG selection. Exposure and fades follow that clock, as does an optional camera script until its last key. Omit `-CameraStepUS`, `-FreezeSimulation` and `-EditorPaused`. Other step sizes are unsupported. Without the switch, `-CameraStepUS` controls only the camera and simulation keeps its usual timing.
 
+With SDL audio, the run also mixes scene sounds offline, one fixed tick at a time, and writes `audio.wav` beside the attempt's `result.txt`. `audio-ticks.txt` maps each tick to the present that shows it. Before combining them, trim the sound to the tick of the first captured frame. Present 1 shows scene time zero and has no tick, so if the frames start there, delay the sound by one tick instead. Music stays on the audio device and is not in the file.
+
 Check `FIXED_CAPTURE_STEP`, `CAPTURE_TIMING` and `FRAME_CAPTURE` in `events.log` for tick duration, scene time and track time. Application-time effects and load-time variation can still differ between runs. Keep offline captures separate from performance, allocation and acceptance runs.
 
 Check the current attempt's `events.log` for the camera and capture times. Check `frame_capture_truncated` in `result.txt`. Freezing game time cannot remove variation introduced at load. Check animated lights, wind, particles and overlays in the actual scene.
 
-After a successful run, compare consecutive captures with [SmokeFrameDiff](../../../Tools/Smoke/SmokeFrameDiff.ps1). For a before/after comparison, save the first attempt's frames path and pass it as `-ReferenceDirectory` on the second run.
+After a successful run, compare consecutive captures with [SmokeFrameDiff](../../../Tools/Smoke/SmokeFrameDiff.ps1). For a before/after comparison, save the first attempt's frames path and pass it as `-ReferenceDirectory` on the second run. The script runs on Windows under Windows PowerShell 5.1 or PowerShell 7.
 
 ```powershell
 $state = Get-Content -Raw -LiteralPath (Join-Path $run.OutputRoot 'state.json') | ConvertFrom-Json
@@ -44,6 +46,8 @@ Choose a per-channel threshold and `-MaxChangedFraction` for the symptom. Exclud
 ## Clustered decals
 
 Run a Windows diagnostic on `Rendering Experiments / TestDecals` with `-MaterialDebugView DECAL_HEATMAP`. Let the simulation advance. Check the overlap stack from the [greybox generator](../../../Tools/Assets/GenerateDecalGreybox.py) for white overflow and follow the moving box. The heat map shows cluster coverage. It cannot verify surface shading. For shading, run the [tour track](../../../Tools/Smoke/CameraTracks/testdecals-tour.camtrack) with `-FreezeSimulation`, `-CameraStepUS 16667`, `-CaptureEvery 120` and the debug view off. Each capture lands in the middle of a hold.
+
+For a grazing view of the non-square bullet hole, turn material debug off and set `rendering.parallax.quality` in `Config/Config.xml` to 2. Run the [relief track](../../../Tools/Smoke/CameraTracks/testdecals-relief.camtrack) with `-FreezeSimulation -CameraStepUS 16667 -DiagnosticPresents 150 -CaptureRange 86-110 -CaptureEvery 1`. Check the hold through present 90 for shimmer. Compare matching frames against quality 0, then restore the original setting. For a fixed close-up timing run, use the same track with `-CameraStepUS 1000 -DiagnosticPresents 720 -PerfMode -GpuScopeTimings` and omit capture flags. This keeps the camera on the initial hold inside both quality tiers' distance limits.
 
 For a lighting regression, compare matching `LightEngine` captures with simulation frozen and the debug view off. Use `-ReferenceDirectory` and report the tolerance.
 

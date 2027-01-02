@@ -37,6 +37,14 @@
 
 namespace Divide {
 
+    /// Who draws a node's own reflection and refraction views
+    enum class NodeViews : U8
+    {
+        NONE = 0,
+        DEFAULT, ///< The default pass, for a material that reflects
+        CUSTOM   ///< Its callbacks. They have no fallback without a render target, so they come first
+    };
+
     /// Usage context affects lighting, navigation, physics, etc
     enum class NodeUsageContext : U8
     {
@@ -77,6 +85,10 @@ namespace Divide {
         /// The hit came from a collision shape rather than a bounds fallback; only collision shapes occlude picks
         bool collider = false;
         const char* name = nullptr;
+        /// For a hit on a posed hit volume: its tag from the model's import settings, or 0 if it has none
+        U64 hitTag = 0u;
+        /// For a hit on a posed hit volume: its joint in the character's Animation::Skeleton
+        U16 joint = U16_MAX;
     };
 
     struct SGNIntersectionParams
@@ -100,6 +112,13 @@ namespace Divide {
         return type == SceneNodeType::TYPE_MESH ||
                type == SceneNodeType::TYPE_SUBMESH;
     }
+
+    enum class NodeLoadResult : U8
+    {
+        FAILED = 0,
+        COMPONENTS_ONLY, ///< The file belongs to another type of node or another model
+        COMPLETE
+    };
 
     [[nodiscard]] FORCE_INLINE constexpr bool Is3DObject( const SceneNodeType type ) noexcept
     {

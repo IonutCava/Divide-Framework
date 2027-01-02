@@ -45,7 +45,7 @@ inline F32 ReadVegetationTuning( const std::optional<std::string_view> text, con
     F32 value = fallback;
     if ( !XML::ParseValue( *text, value ) )
     {
-        Console::warnfn( "Vegetation setting [ {} ] has value [ {} ], which is not a number. Using [ {} ] instead.", key, *text, fallback );
+        Console::warnfn( LOCALE_STR( "WARN_VEGETATION_SETTING_HAS_VALUE_WHICH_NOT" ), key, *text, fallback );
         return fallback;
     }
     return value;
@@ -60,7 +60,7 @@ inline F32 ClampVegetationTuning( const char* name, const F32 value, const F32 f
     }
 
     const F32 clamped = std::isfinite( value ) ? std::clamp( value, minValue, maxValue ) : fallback;
-    Console::warnfn( "Vegetation setting [ {} ] = [ {} ] in {} is outside [ {}, {} ]. Using [ {} ].", name, value, source, minValue, maxValue, clamped );
+    Console::warnfn( LOCALE_STR( "WARN_VEGETATION_SETTING_OUTSIDE_USING" ), name, value, source, minValue, maxValue, clamped );
     return clamped;
 }
 
@@ -102,6 +102,100 @@ inline void GrassCameraPushSettings::loadFromXML( const XML::Node& pt )
     _springDamping = std::clamp( readPositive( "cameraPushSpringDamping", _springDamping ), MIN_SPRING_DAMPING, MAX_SPRING_DAMPING );
 }
 
+inline GrassGroundBlendSettings ReadGrassGroundBlend( const XML::Node& vegetationNode, const std::string_view source )
+{
+    const XML::Node groundBlend = vegetationNode.child( "groundBlend" );
+    const auto read = [&]( const char* name, const F32 fallback, const F32 minValue, const F32 maxValue )
+    {
+        const F32 value = ReadVegetationTuning( groundBlend.attribute( name ), name, fallback );
+        return ClampVegetationTuning( name, value, fallback, minValue, maxValue, source );
+    };
+
+    GrassGroundBlendSettings settings{};
+    settings._rootHeight    = read( "rootHeight", settings._rootHeight, GrassGroundBlendSettings::MIN_ROOT_HEIGHT, 1.f );
+    settings._rootStrength  = read( "rootStrength", settings._rootStrength, 0.f, 1.f );
+    settings._rootOcclusion = read( "rootOcclusion", settings._rootOcclusion, 0.f, 1.f );
+    settings._tintColour.r  = read( "tintRed", settings._tintColour.r, 0.f, 1.f );
+    settings._tintColour.g  = read( "tintGreen", settings._tintColour.g, 0.f, 1.f );
+    settings._tintColour.b  = read( "tintBlue", settings._tintColour.b, 0.f, 1.f );
+    settings._tintStrength  = read( "tintStrength", settings._tintStrength, 0.f, 1.f );
+    settings._tintStart     = read( "tintStart", settings._tintStart, 0.f, 1.f );
+    // The band may not end before it starts
+    settings._tintEnd       = read( "tintEnd", std::max( settings._tintEnd, settings._tintStart ), settings._tintStart, 1.f );
+    return settings;
+}
+
+inline GrassPlacementSettings ReadGrassPlacement( const XML::Node& vegetationNode, const std::string_view source )
+{
+    const XML::Node placement = vegetationNode.child( "grassPlacement" );
+    const auto read = [&]( const char* name, const F32 fallback, const F32 minValue, const F32 maxValue )
+    {
+        const F32 value = ReadVegetationTuning( placement.attribute( name ), name, fallback );
+        return ClampVegetationTuning( name, value, fallback, minValue, maxValue, source );
+    };
+
+    GrassPlacementSettings settings{};
+    settings._jitter         = read( "jitter", settings._jitter, 0.f, Config::Vegetation::GRASS_MAX_JITTER );
+    settings._patchSize      = read( "patchSize", settings._patchSize, Config::Vegetation::GRASS_MIN_PATCH_SIZE, F32_MAX );
+    settings._patchVariation = read( "patchVariation", settings._patchVariation, 0.f, Config::Vegetation::GRASS_MAX_PATCH_VARIATION );
+    settings._clumpVariation = read( "clumpVariation", settings._clumpVariation, 0.f, Config::Vegetation::GRASS_MAX_CLUMP_VARIATION );
+    settings._leanDegrees    = read( "lean", settings._leanDegrees, 0.f, Config::Vegetation::GRASS_MAX_LEAN_DEGREES );
+    settings._density        = read( "density", settings._density, Config::Vegetation::GRASS_MIN_DENSITY, Config::Vegetation::GRASS_MAX_DENSITY );
+    return settings;
+}
+
+inline U32 ReadVegetationPlacementSeed( const XML::Node& vegetationNode, const std::string_view source )
+{
+    const char* name = "placementSeed";
+    const F32 value = ReadVegetationTuning( vegetationNode.attribute( name ), name, 0.f );
+    return to_U32( std::round( ClampVegetationTuning( name, value, 0.f, 0.f, to_F32( Config::Vegetation::MAX_PLACEMENT_SEED ), source ) ) );
+}
+
+inline GrassWindSettings ReadGrassWind( const XML::Node& vegetationNode, const std::string_view source )
+{
+    const XML::Node wind = vegetationNode.child( "grassWind" );
+    const auto read = [&]( const char* name, const F32 fallback, const F32 minValue, const F32 maxValue )
+    {
+        const F32 value = ReadVegetationTuning( wind.attribute( name ), name, fallback );
+        return ClampVegetationTuning( name, value, fallback, minValue, maxValue, source );
+    };
+
+    GrassWindSettings settings{};
+    settings._lean             = read( "lean", settings._lean, 0.f, GrassWindSettings::MAX_TURN_DEGREES );
+    settings._calm             = read( "calm", settings._calm, 0.f, 1.f );
+    settings._sway             = read( "sway", settings._sway, 0.f, GrassWindSettings::MAX_TURN_DEGREES );
+    settings._swayFrequency    = read( "swayFrequency", settings._swayFrequency, GrassWindSettings::MIN_FREQUENCY, GrassWindSettings::MAX_FREQUENCY );
+    settings._flutter          = read( "flutter", settings._flutter, 0.f, GrassWindSettings::MAX_TURN_DEGREES );
+    settings._flutterFrequency = read( "flutterFrequency", settings._flutterFrequency, GrassWindSettings::MIN_FREQUENCY, GrassWindSettings::MAX_FREQUENCY );
+    settings._lullSway         = read( "lullSway", settings._lullSway, 0.f, 1.f );
+    settings._variety          = read( "variety", settings._variety, 0.f, GrassWindSettings::MAX_VARIETY );
+    settings._stiffness        = read( "stiffness", settings._stiffness, 0.f, 1.f );
+    settings._gustHighlight    = read( "gustHighlight", settings._gustHighlight, 0.f, 1.f );
+    return settings;
+}
+
+inline TreeWindSettings ReadTreeWind( const XML::Node& vegetationNode, const std::string_view source )
+{
+    const XML::Node wind = vegetationNode.child( "treeWind" );
+    const auto read = [&]( const char* name, const F32 fallback, const F32 minValue, const F32 maxValue )
+    {
+        const F32 value = ReadVegetationTuning( wind.attribute( name ), name, fallback );
+        return ClampVegetationTuning( name, value, fallback, minValue, maxValue, source );
+    };
+
+    TreeWindSettings settings{};
+    settings._lean             = read( "lean", settings._lean, 0.f, TreeWindSettings::MAX_SHARE );
+    settings._calm             = read( "calm", settings._calm, 0.f, 1.f );
+    settings._sway             = read( "sway", settings._sway, 0.f, TreeWindSettings::MAX_SHARE );
+    settings._swayFrequency    = read( "swayFrequency", settings._swayFrequency, TreeWindSettings::MIN_FREQUENCY, TreeWindSettings::MAX_FREQUENCY );
+    settings._branch           = read( "branch", settings._branch, 0.f, TreeWindSettings::MAX_SHARE );
+    settings._branchFrequency  = read( "branchFrequency", settings._branchFrequency, TreeWindSettings::MIN_FREQUENCY, TreeWindSettings::MAX_FREQUENCY );
+    settings._flutter          = read( "flutter", settings._flutter, 0.f, TreeWindSettings::MAX_SHARE );
+    settings._flutterFrequency = read( "flutterFrequency", settings._flutterFrequency, TreeWindSettings::MIN_FREQUENCY, TreeWindSettings::MAX_FREQUENCY );
+    settings._variety          = read( "variety", settings._variety, 0.f, TreeWindSettings::MAX_VARIETY );
+    return settings;
+}
+
 inline XML::Document VegetationSavedSettings( const XML::Node& nodeXML )
 {
     XML::Document settings;
@@ -126,6 +220,16 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
         Util::Hash_combine( hash, layer._channelMask );
     }
 
+    for ( const GrassClutterCard& card : descriptor.grassClutter )
+    {
+        Util::Hash_combine( hash, card._share, card._scale, card._bend, card._heightScale, card._patchSize, card._layer );
+    }
+
+    for ( const GrassLayerSheen& sheen : descriptor.grassSheen )
+    {
+        Util::Hash_combine( hash, sheen._strength, sheen._roughness, sheen._tint );
+    }
+
     if ( descriptor.treeMap )
     {
         Util::Hash_combine( hash, descriptor.treeMap->fullPath());
@@ -133,6 +237,7 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
 
     for ( U8 i = 0; i < descriptor.treeRotations.size(); ++i )
     {
+        Util::Hash_combine( hash, descriptor.trunkDimensions[i].x, descriptor.trunkDimensions[i].y );
         Util::Hash_combine( hash,
                             descriptor.treeRotations[i].x,
                             descriptor.treeRotations[i].y,
@@ -140,6 +245,7 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
         );
     }
 
+    HashVegetationWind( hash, descriptor.grassWind, descriptor.treeWind );
     Util::Hash_combine( hash,
                         descriptor.name,
                         descriptor.chunkSize,
@@ -149,7 +255,25 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
                         descriptor.grassCameraPush._height,
                         descriptor.grassCameraPush._springFrequency,
                         descriptor.grassCameraPush._springDamping,
+                        descriptor.grassGroundBlend._tintColour.r,
+                        descriptor.grassGroundBlend._tintColour.g,
+                        descriptor.grassGroundBlend._tintColour.b,
+                        descriptor.grassGroundBlend._rootHeight,
+                        descriptor.grassGroundBlend._rootStrength,
+                        descriptor.grassGroundBlend._rootOcclusion,
+                        descriptor.grassGroundBlend._tintStrength,
+                        descriptor.grassGroundBlend._tintStart,
+                        descriptor.grassGroundBlend._tintEnd,
+                        descriptor.grassPlacement._jitter,
+                        descriptor.grassPlacement._patchSize,
+                        descriptor.grassPlacement._patchVariation,
+                        descriptor.grassPlacement._clumpVariation,
+                        descriptor.grassPlacement._leanDegrees,
+                        descriptor.grassPlacement._density,
+                        descriptor.placementSeed,
                         descriptor.billboardTextureArray,
+                        descriptor.billboardNormalArray,
+                        descriptor.billboardORMArray,
                         descriptor.treeScales.x,
                         descriptor.treeScales.y,
                         descriptor.treeScales.z,
@@ -161,7 +285,15 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
                         descriptor.grassScales.x,
                         descriptor.grassScales.y,
                         descriptor.grassScales.z,
-                        descriptor.grassScales.w
+                        descriptor.grassScales.w,
+                        descriptor.grassLeans.x,
+                        descriptor.grassLeans.y,
+                        descriptor.grassLeans.z,
+                        descriptor.grassLeans.w,
+                        descriptor.grassHeightScales.x,
+                        descriptor.grassHeightScales.y,
+                        descriptor.grassHeightScales.z,
+                        descriptor.grassHeightScales.w
     );
 
     for ( const auto& treeMesh : descriptor.treeMeshes )

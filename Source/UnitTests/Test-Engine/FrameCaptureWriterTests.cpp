@@ -26,7 +26,6 @@ namespace Divide
             return image;
         }
 
-        /// Holds writer threads at a known point until the test releases them
         struct Gate
         {
             void wait()

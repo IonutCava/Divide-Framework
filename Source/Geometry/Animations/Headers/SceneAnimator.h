@@ -108,12 +108,14 @@ class SceneAnimator
     [[nodiscard]] AnimEvaluator& animationByIndex(const U32 animationIndex);
 
     [[nodiscard]] U32 frameCount(const U32 animationIndex) const;
+    /// The nearest baked frame inside the clip, for a time at the speed the clip was baked with
+    [[nodiscard]] U32 bakedFrameNear( U32 animationIndex, D64 seconds ) const;
 
     [[nodiscard]] const vector<std::unique_ptr<AnimEvaluator>>& animations() const noexcept;
 
     [[nodiscard]] const string& animationName(const U32 animationIndex) const;
 
-    [[nodiscard]] U32 animationID(const string& animationName);
+    [[nodiscard]] U32 animationID( std::string_view animationName ) const;
     
     /// Returns the matrix of the bone given its name hash and the time.
     /// Be careful with this to make sure and send the correct dt. If the dt is
@@ -133,23 +135,30 @@ class SceneAnimator
 
     [[nodiscard]] U8 boneCount() const noexcept;
 
-    /// The flat skeleton and sampled clips of decision 0012. Not used for rendering yet.
+    /// The bind transform of the skeleton's root bone. Every skinned pose already includes it.
+    [[nodiscard]] const mat4<F32>& rootBindTransform() const noexcept;
+
+    /// The flat skeleton and sampled clips of decision 0012
     [[nodiscard]] const Animation::Skeleton& skeleton() const noexcept { return _flatSkeleton; }
     [[nodiscard]] const vector<Animation::AnimationClip>& clips() const noexcept { return _clips; }
     [[nodiscard]] const Animation::JointBounds& jointBounds() const noexcept { return _jointBounds; }
     [[nodiscard]] size_t skeletonSourceNodeCount() const noexcept { return _skeletonBuildStats._sourceNodeCount; }
 
+    /// Mesh-space distance by which dual-quaternion skinning can move a vertex outside the posed joint boxes in any baked
+    /// frame. Zero for matrix skinning.
+    PROPERTY_R_IW( F32, skinBoundsPadding, 0.f );
     PROPERTY_R(bool, useDualQuaternion, true);
+    /// Identifies the baked poses. Changes whenever they do, and no other pose source ever has the same one.
+    PROPERTY_R( U64, poseSourceID, 0u );
 
    private:
     bool init(PlatformContext& context);
-    void buildBuffers(GFXDevice& gfxDevice);
 
     /// I/O operations
     void  saveSkeleton(ByteBuffer& dataOut, const Bone& parentIn) const;
     [[nodiscard]] Bone* loadSkeleton(ByteBuffer& dataIn,  Bone* parentIn);
 
-    void calculate(U32 animationIndex, D64 pTime);
+    void calculate(U32 animationIndex, D64 ticks);
     void buildFlatAnimationData();
 
    private:
@@ -187,18 +196,19 @@ namespace Attorney
             animations.clear();
         }
 
-        static void buildBuffers(Divide::SceneAnimator& animator, GFXDevice& gfxDevice)
-        {
-            animator.buildBuffers(gfxDevice);
-        }
-
         static void jointBounds(Divide::SceneAnimator& animator, Animation::JointBounds&& bounds)
         {
             animator._jointBounds = MOV(bounds);
         }
 
+        static void skinBoundsPadding( Divide::SceneAnimator& animatorInOut, const F32 padding ) noexcept
+        {
+            animatorInOut.skinBoundsPadding( padding );
+        }
+
         friend class Divide::Mesh;
         friend class Divide::MeshImporter;
+        friend class SceneAnimatorTestAccess;
     };
 };
 

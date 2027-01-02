@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<static>true</static>
+<TRANSFORM>
+    <Transform>
+        <position x="0" y="0" z="0" />
+        <orientation x="-12" y="-90" z="0" />
+        <scale x="0.99987042" y="0.99987042" z="0.99987042" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />
+<RENDERING />
+<NETWORKING />
+<DIRECTIONAL_LIGHT>
+    <Direction x="0.9781476" y="-0.2079117" z="0" />
+    <Fit__CSM__To__AABB______0____>true</Fit__CSM__To__AABB______0____>
+    <Fit__CSM__To__AABB______1____>true</Fit__CSM__To__AABB______1____>
+    <Fit__CSM__To__AABB______2____>true</Fit__CSM__To__AABB______2____>
+    <Fit__CSM__To__AABB______3____>true</Fit__CSM__To__AABB______3____>
+    <CSM__Near__Clip__Offset>0</CSM__Near__Clip__Offset>
+    <Show__direction__cone>false</Show__direction__cone>
+    <Range>500</Range>
+    <Intensity>8</Intensity>
+    <Colour r="1" g="1" b="1" />
+    <Is__Shadow__Caster>true</Is__Shadow__Caster>
+    <Shadow__Bias>0</Shadow__Bias>
+    <Shadow__Strength>1</Shadow__Strength>
+    <!-- Keep the grazing light independent of the sky clock. -->
+    <Light__Tag__Value>0</Light__Tag__Value>
+</DIRECTIONAL_LIGHT>

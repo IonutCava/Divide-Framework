@@ -13,20 +13,41 @@ struct DualQuaternion
 
 #else //USE_DUAL_QUAT_SKINNING
 
+#include "skinMath.cmn"
+
 #define transform_t mat4
 #endif //USE_DUAL_QUAT_SKINNING
 
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_DRAW, SSBO_0, std430) coherent ACCESS_R buffer dvd_BoneTransforms
+// Every skin palette of the frame (SkinPaletteTable.h). Offsets count vec4 values.
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, SKIN_PALETTES, std430) ACCESS_R buffer dvd_SkinPaletteBlock
 {
-    transform_t boneTransforms[];
+    vec4 dvd_SkinPalettes[];
 };
 
-#define GET_BONE_TRANSFORMS(OFFSET)                 \
-    transform_t[](                                  \
-        boneTransforms[OFFSET + dvd_BoneIndices.x], \
-        boneTransforms[OFFSET + dvd_BoneIndices.y], \
-        boneTransforms[OFFSET + dvd_BoneIndices.z], \
-        boneTransforms[OFFSET + dvd_BoneIndices.w])
+#if defined(USE_DUAL_QUAT_SKINNING)
+
+transform_t fetchBoneTransform(in uint paletteOffset, in uint boneIndex)
+{
+    const uint first = paletteOffset + boneIndex * 2u;
+    return DualQuaternion(dvd_SkinPalettes[first], dvd_SkinPalettes[first + 1u]);
+}
+
+#else //USE_DUAL_QUAT_SKINNING
+
+transform_t fetchBoneTransform(in uint paletteOffset, in uint boneIndex)
+{
+    const uint first = paletteOffset + boneIndex * 4u;
+    return mat4(dvd_SkinPalettes[first], dvd_SkinPalettes[first + 1u], dvd_SkinPalettes[first + 2u], dvd_SkinPalettes[first + 3u]);
+}
+
+#endif //USE_DUAL_QUAT_SKINNING
+
+#define GET_BONE_TRANSFORMS(OFFSET)                    \
+    transform_t[](                                     \
+        fetchBoneTransform(OFFSET, dvd_BoneIndices.x), \
+        fetchBoneTransform(OFFSET, dvd_BoneIndices.y), \
+        fetchBoneTransform(OFFSET, dvd_BoneIndices.z), \
+        fetchBoneTransform(OFFSET, dvd_BoneIndices.w))
 
 #if defined(USE_DUAL_QUAT_SKINNING)
 
@@ -87,6 +108,11 @@ vec4 transformDualQuat(in vec4 vector, in DualQuaternion[4] quats)
 
 void applyBoneTransforms(in uint animationOffset) 
 {
+    // Unweighted vertices stay in mesh space, including their normal and tangent frame.
+    if (all(equal(dvd_BoneWeight, vec4(0.f))))
+    {
+        return;
+    }
     const transform_t transformMatrix[4] = GET_BONE_TRANSFORMS(animationOffset);
 
     dvd_Vertex = TRANSFORM_VECTOR(dvd_Vertex, transformMatrix);
@@ -94,12 +120,26 @@ void applyBoneTransforms(in uint animationOffset)
 // The display pre-pass writes the normals G-buffer that main-pass lighting reads, so it needs skinned normals too.
 #if !defined(DEPTH_PASS) || (defined(PRE_PASS) && defined(MAIN_DISPLAY_PASS))
 
+#if !defined(USE_DUAL_QUAT_SKINNING)
+    const mat3 skin = dvd_BoneWeight.x * mat3(transformMatrix[0]) +
+                      dvd_BoneWeight.y * mat3(transformMatrix[1]) +
+                      dvd_BoneWeight.z * mat3(transformMatrix[2]) +
+                      dvd_BoneWeight.w * mat3(transformMatrix[3]);
+#endif //!USE_DUAL_QUAT_SKINNING
+
 #if defined(HAS_NORMAL_ATTRIBUTE)
+#if defined(USE_DUAL_QUAT_SKINNING)
         dvd_Normal = TRANSFORM_VECTOR( vec4(dvd_Normal.xyz, 0.f), transformMatrix ).xyz;
+#else //USE_DUAL_QUAT_SKINNING
+        dvd_Normal = SkinNormal( skin[0], skin[1], skin[2], dvd_Normal );
+#endif //USE_DUAL_QUAT_SKINNING
 #endif //HAS_NORMAL_ATTRIBUTE
 
 #if defined(ENABLE_TBN) && defined(HAS_TANGENT_ATTRIBUTE)
         dvd_Tangent = TRANSFORM_VECTOR( vec4(dvd_Tangent.xyz, 0.f), transformMatrix ).xyz;
+#if !defined(USE_DUAL_QUAT_SKINNING)
+        dvd_TangentSign *= SkinOrientation( skin[0], skin[1], skin[2] );
+#endif //!USE_DUAL_QUAT_SKINNING
 #endif //ENABLE_TBN && HAS_TANGENT_ATTRIBUTE
 
 #endif //!DEPTH_PASS || (PRE_PASS && MAIN_DISPLAY_PASS)
@@ -109,6 +149,10 @@ void applyBoneTransforms(in uint animationOffset)
 #if defined(HAS_VELOCITY)
 vec4 applyBoneTransforms(in vec4 vector, in uint animationOffset)
 {
+    if (all(equal(dvd_BoneWeight, vec4(0.f))))
+    {
+        return vector;
+    }
     return TRANSFORM_VECTOR(vector, GET_BONE_TRANSFORMS(animationOffset));
 }
 #endif //HAS_VELOCITY

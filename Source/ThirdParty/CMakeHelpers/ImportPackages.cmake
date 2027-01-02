@@ -32,6 +32,8 @@ if(ENABLE_OPTICK_PROFILER)
     endif()
 
     FetchContent_MakeAvailable(optick)
+    # GCC keeps the comma before an empty __VA_ARGS__ in strict ISO mode, which breaks OPTICK_EVENT()
+    set_target_properties(OptickCore PROPERTIES CXX_EXTENSIONS ON)
 
     if(CLANG_COMPILER)
         set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS_OLD}")
@@ -119,7 +121,6 @@ set( IMGUIZMO_SRC_FILES ${imguizmo_SOURCE_DIR}/ImGuizmo.cpp )
 
 set( FPNG_SRC_FILES ${fpng_SOURCE_DIR}/fpng.cpp )
 
-# The portable code path needs no instruction set or aliasing flags and is the same on every platform
 set_source_files_properties( ${FPNG_SRC_FILES} PROPERTIES COMPILE_DEFINITIONS "FPNG_NO_SSE=1;FPNG_USE_UNALIGNED_LOADS=0;FPNG_NO_STDIO=1" )
 if(MSVC_COMPILER)
     set_source_files_properties( ${FPNG_SRC_FILES} PROPERTIES COMPILE_FLAGS "/wd4296" )

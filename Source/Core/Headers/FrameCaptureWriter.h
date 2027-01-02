@@ -8,7 +8,6 @@
 
 namespace Divide
 {
-    /// What a captured frame's record needs from the moment it was captured
     struct FrameCaptureInfo
     {
         U64  _sceneTimeUS{ 0u };
@@ -17,15 +16,14 @@ namespace Divide
         bool _hasTrackTime{ false };
     };
 
-    /// Encodes captured frames on its own threads and commits them one at a time in submission order.
-    /// One thread submits. The encode callback runs on several threads at once; the commit callback never overlaps itself.
+    /// Encodes captured frames on several threads and commits them one at a time, in submission order
     class FrameCaptureWriter final : private NonCopyable
     {
     public:
         enum class CommitResult : U8
         {
             CONTINUE = 0u,
-            STOP,   ///< This frame was the last one to keep. Later frames are dropped without a commit.
+            STOP, ///< Drops all later frames
             FAILED,
             COUNT
         };
@@ -34,20 +32,16 @@ namespace Divide
         {
             DELEGATE<bool, const ImageReadbackData&, vector<Byte>&> _encode;
             DELEGATE<CommitResult, const FrameCaptureInfo&, std::span<const Byte>> _commit;
-            /// Called once, on a writer thread, for the first frame that cannot be encoded or committed. Every earlier frame is
-            /// committed by then and waiting threads are released. May end the process.
-            DELEGATE<void> _onFailure;
+            DELEGATE<void> _onFailure; ///< Called once, on a writer thread. May end the process.
         };
 
         FrameCaptureWriter() = default;
         ~FrameCaptureWriter();
 
         void start( Callbacks&& callbacks, size_t threadCount );
-        /// Queues a frame and waits for room if Config::SmokeCapture::MAX_PENDING_FRAMES are already pending.
-        /// Takes the pixels and leaves an earlier frame's storage in their place for reuse.
-        /// Returns false if the frame was dropped because a commit stopped the writer or failed.
+        /// Waits while the queue is full. Swaps the pixels with an earlier frame's storage. Returns false if the frame was dropped.
         bool submit( const FrameCaptureInfo& info, ImageReadbackData& imageInOut );
-        /// Waits until every frame submitted before the call is committed or dropped. Returns false on a failure, on a timeout or if called from a writer thread.
+        /// Waits for the frames submitted so far. Returns false on a failure, on a timeout or on a writer thread.
         [[nodiscard]] bool drain( std::optional<std::chrono::milliseconds> timeout = std::nullopt );
         /// Finishes the pending frames and joins the threads
         void stop();
@@ -72,7 +66,6 @@ namespace Divide
         std::condition_variable _progressMade{};
         Mutex _lock{};
         vector<std::thread> _threads{};
-        // Frame sequence numbers, guarded by _lock: _nextCommit <= _nextEncode <= _nextSubmit
         U64 _nextSubmit{ 0u };
         U64 _nextEncode{ 0u };
         U64 _nextCommit{ 0u };

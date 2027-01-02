@@ -46,6 +46,156 @@ namespace Divide
         CHECK( FitRenderViewport( { 1920, 1080 }, { 1280, 720 } ) == Rect<I32>{ 0, 0, 1920, 1080 } );
     }
 
+    TEST_CASE( "Split-screen views tile the main viewport with equal sizes", "[window][resolution][split-screen]" )
+    {
+        const Rect<I32> main{ 40, 20, 1920, 1080 };
+        PlayerViewports views{};
+
+        ComputePlayerViewports( main, 0u, SplitScreenLayout::TOP_BOTTOM, views );
+        for ( const Rect<I32>& view : views )
+        {
+            CHECK( view.z == 0 );
+            CHECK( view.w == 0 );
+        }
+
+        for ( U8 count = 1u; count <= Config::MAX_LOCAL_PLAYER_COUNT; ++count )
+        {
+            const U32 playerCount = count;
+            CAPTURE( playerCount );
+            ComputePlayerViewports( main, count, SplitScreenLayout::TOP_BOTTOM, views );
+            for ( U8 i = 0u; i < count; ++i )
+            {
+                const Rect<I32>& view = views[i];
+                CHECK( view.z == views[0].z );
+                CHECK( view.w == views[0].w );
+                CHECK( view.z > 0 );
+                CHECK( view.w > 0 );
+                CHECK( view.x >= main.x );
+                CHECK( view.y >= main.y );
+                CHECK( view.x + view.z <= main.x + main.z );
+                CHECK( view.y + view.w <= main.y + main.w );
+                for ( U8 j = 0u; j < i; ++j )
+                {
+                    const Rect<I32>& other = views[j];
+                    const bool apart = view.x >= other.x + other.z || other.x >= view.x + view.z ||
+                                       view.y >= other.y + other.w || other.y >= view.y + view.w;
+                    CHECK( apart );
+                }
+            }
+            for ( U8 i = count; i < Config::MAX_LOCAL_PLAYER_COUNT; ++i )
+            {
+                CHECK( views[i].z == 0 );
+            }
+        }
+
+        ComputePlayerViewports( main, 1u, SplitScreenLayout::TOP_BOTTOM, views );
+        CHECK( views[0] == main );
+    }
+
+    TEST_CASE( "Two split-screen players stack top and bottom", "[window][resolution][split-screen]" )
+    {
+        const Rect<I32> main{ 0, 0, 1920, 1080 };
+        PlayerViewports views{};
+        ComputePlayerViewports( main, 2u, SplitScreenLayout::TOP_BOTTOM, views );
+
+        // Viewport origins are bottom-left, so player one is the upper view.
+        CHECK( views[0] == Rect<I32>{ 0, 540, 1920, 540 } );
+        CHECK( views[1] == Rect<I32>{ 0, 0, 1920, 540 } );
+    }
+
+    TEST_CASE( "Two split-screen players can sit side by side", "[window][resolution][split-screen]" )
+    {
+        const Rect<I32> main{ 40, 20, 1920, 1080 };
+        PlayerViewports views{};
+        ComputePlayerViewports( main, 2u, SplitScreenLayout::SIDE_BY_SIDE, views );
+
+        // Player one is on the left.
+        CHECK( views[0] == Rect<I32>{ 40, 20, 960, 1080 } );
+        CHECK( views[1] == Rect<I32>{ 1000, 20, 960, 1080 } );
+    }
+
+    TEST_CASE( "The split-screen layout setting only affects two players", "[window][resolution][split-screen]" )
+    {
+        const Rect<I32> main{ 0, 0, 1920, 1080 };
+        for ( U8 count = 1u; count <= Config::MAX_LOCAL_PLAYER_COUNT; ++count )
+        {
+            if ( count == 2u )
+            {
+                continue;
+            }
+            const U32 playerCount = count;
+            CAPTURE( playerCount );
+            PlayerViewports stacked{};
+            PlayerViewports sideBySide{};
+            ComputePlayerViewports( main, count, SplitScreenLayout::TOP_BOTTOM, stacked );
+            ComputePlayerViewports( main, count, SplitScreenLayout::SIDE_BY_SIDE, sideBySide );
+            CHECK( stacked == sideBySide );
+        }
+
+        // A bad value in the configuration falls back to the default layout.
+        CHECK( SplitScreenLayoutFromSetting( 1u ) == SplitScreenLayout::SIDE_BY_SIDE );
+        CHECK( SplitScreenLayoutFromSetting( 200u ) == SplitScreenLayout::TOP_BOTTOM );
+    }
+
+    TEST_CASE( "A short last split-screen row is centred", "[window][resolution][split-screen]" )
+    {
+        if constexpr ( Config::MAX_LOCAL_PLAYER_COUNT >= 3u )
+        {
+            const Rect<I32> main{ 0, 0, 1920, 1080 };
+            PlayerViewports views{};
+            ComputePlayerViewports( main, 3u, SplitScreenLayout::TOP_BOTTOM, views );
+
+            CHECK( views[0] == Rect<I32>{ 0, 540, 960, 540 } );
+            CHECK( views[1] == Rect<I32>{ 960, 540, 960, 540 } );
+            CHECK( views[2] == Rect<I32>{ 480, 0, 960, 540 } );
+        }
+    }
+
+    TEST_CASE( "Four split-screen players fill a two by two grid", "[window][resolution][split-screen]" )
+    {
+        if constexpr ( Config::MAX_LOCAL_PLAYER_COUNT >= 4u )
+        {
+            const Rect<I32> main{ 0, 0, 1920, 1080 };
+            PlayerViewports views{};
+            ComputePlayerViewports( main, 4u, SplitScreenLayout::TOP_BOTTOM, views );
+
+            CHECK( views[0] == Rect<I32>{ 0, 540, 960, 540 } );
+            CHECK( views[1] == Rect<I32>{ 960, 540, 960, 540 } );
+            CHECK( views[2] == Rect<I32>{ 0, 0, 960, 540 } );
+            CHECK( views[3] == Rect<I32>{ 960, 0, 960, 540 } );
+        }
+    }
+
+    TEST_CASE( "Debug panels stay inside their split-screen view", "[window][resolution][split-screen]" )
+    {
+        const Rect<I32> fullView{ 0, 0, 1920, 1080 };
+        CHECK( ComputeDebugPanelViewport( fullView, 5, 0 ) == Rect<I32>{ 1622, 5, 293, 159 } );
+
+        const Rect<I32> upperRight{ 960, 540, 960, 540 };
+        CHECK( ComputeDebugPanelViewport( upperRight, 5, 0 ) == Rect<I32>{ 1782, 545, 133, 69 } );
+        CHECK( ComputeDebugPanelViewport( upperRight, 5, 5 ) == Rect<I32>{ 1092, 545, 133, 69 } );
+        CHECK( ComputeDebugPanelViewport( upperRight, 5, 6 ) == Rect<I32>{ 1782, 619, 133, 69 } );
+    }
+
+    TEST_CASE( "Mouse positions reach the interface in rendering resolution pixels", "[window][resolution][input]" )
+    {
+        // Same size: nothing to do
+        CHECK( WindowToRenderPosition( { 700, 300 }, { 1920, 1080 }, { 1920, 1080 }, { 1920, 1080 } ) == int2{ 700, 300 } );
+        // Rendering at half the window size
+        CHECK( WindowToRenderPosition( { 700, 300 }, { 1920, 1080 }, { 1920, 1080 }, { 960, 540 } ) == int2{ 350, 150 } );
+        // A window with two drawable pixels per unit
+        CHECK( WindowToRenderPosition( { 700, 300 }, { 960, 540 }, { 1920, 1080 }, { 1920, 1080 } ) == int2{ 1400, 600 } );
+
+        // 4:3 in a 16:9 window leaves a bar of 240 pixels on each side
+        CHECK( WindowToRenderPosition( { 960, 540 }, { 1920, 1080 }, { 1920, 1080 }, { 800, 600 } ) == int2{ 400, 300 } );
+        CHECK( WindowToRenderPosition( { 240, 0 }, { 1920, 1080 }, { 1920, 1080 }, { 800, 600 } ) == int2{ 0, 0 } );
+        CHECK( WindowToRenderPosition( { 10, 0 }, { 1920, 1080 }, { 1920, 1080 }, { 800, 600 } ) == int2{ 0, 0 } );
+        CHECK( WindowToRenderPosition( { 1919, 1079 }, { 1920, 1080 }, { 1920, 1080 }, { 800, 600 } ) == int2{ 799, 599 } );
+
+        // A minimised window has no size to convert with
+        CHECK( WindowToRenderPosition( { 5, 6 }, { 0, 0 }, { 0, 0 }, { 800, 600 } ) == int2{ 5, 6 } );
+    }
+
     TEST_CASE( "Resolution round trips preserve camera framing without a simulation tick", "[camera][resolution]" )
     {
         Camera camera{ "resolution-test", Camera::Mode::FREE_FLY };
@@ -79,14 +229,6 @@ namespace Divide
         REQUIRE( NextFullscreenToggleType( WindowType::FULLSCREEN_WINDOWED ) == WindowType::FULLSCREEN );
         REQUIRE( NextFullscreenToggleType( WindowType::FULLSCREEN ) == WindowType::WINDOW );
         REQUIRE( NextFullscreenToggleType( WindowType::COUNT ) == WindowType::COUNT );
-
-        WindowType type = WindowType::WINDOW;
-        type = NextFullscreenToggleType( type );
-        REQUIRE( type == WindowType::FULLSCREEN_WINDOWED );
-        type = NextFullscreenToggleType( type );
-        REQUIRE( type == WindowType::FULLSCREEN );
-        type = NextFullscreenToggleType( type );
-        REQUIRE( type == WindowType::WINDOW );
     }
 
     TEST_CASE( "Fullscreen toggle visits every WindowType exactly once per cycle", "[window][fullscreen]" )
