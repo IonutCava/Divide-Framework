@@ -103,7 +103,7 @@ def render_sheet(size, columns, rows, cell_shapes):
     return samples
 
 
-def bake_layers(name, size, samples, normal_strength, surface_samples=None, surface_size=None):
+def bake_layers(name, size, samples, normal_strength, surface_samples=None, surface_size=None, carved=False):
     colour = bytearray(size * size * 4)
     normal = bytearray(size * size * 4)
     height = [sample["height"] for sample in samples]
@@ -112,7 +112,9 @@ def bake_layers(name, size, samples, normal_strength, surface_samples=None, surf
         r, g, b = sample["albedo"]
         colour[index * 4:index * 4 + 4] = bytes((to_byte(linear_to_srgb(r)), to_byte(linear_to_srgb(g)), to_byte(linear_to_srgb(b)), to_byte(sample["alpha"])))
         nx, ny = normals[index]
-        normal[index * 4:index * 4 + 4] = bytes((to_byte(nx * 0.5 + 0.5), to_byte(ny * 0.5 + 0.5), to_byte(sample["roughness"]), to_byte(sample["height"] * 0.5 + 0.5)))
+        # Carved relief starts at the undamaged surface. Raised lips contribute normals only.
+        alpha = min(1.0, 1.0 + sample["height"]) if carved else sample["height"] * 0.5 + 0.5
+        normal[index * 4:index * 4 + 4] = bytes((to_byte(nx * 0.5 + 0.5), to_byte(ny * 0.5 + 0.5), to_byte(sample["roughness"]), to_byte(alpha)))
     write_png(TEXTURES / f"{name}_colour.png", size, colour)
     write_png(TEXTURES / f"{name}_normal.png", size, normal)
     if surface_samples is not None:
@@ -234,7 +236,7 @@ def write_textures():
     write_paving()
     holes = [bullet_hole_shape(1000 + index) for index in range(16)]
     bake_layers("greybox_bullet_holes", COLOUR_SIZE, render_sheet(COLOUR_SIZE, 4, 4, holes), 24.0,
-                render_sheet(SURFACE_SIZE, 4, 4, holes), SURFACE_SIZE)
+                render_sheet(SURFACE_SIZE, 4, 4, holes), SURFACE_SIZE, carved=True)
 
     blood = [blood_shape(2000 + index) for index in range(4)]
     bake_layers("greybox_blood", COLOUR_SIZE, render_sheet(COLOUR_SIZE, 2, 2, blood), 12.0)
@@ -257,7 +259,7 @@ def write_textures():
 # Definitions
 # --------------------------------------------------------------------------------------------------------------------
 
-def definition_xml(colour, normal, surface, columns, rows, sort_priority, occlusion=1.0, scale=0, shadow=False):
+def definition_xml(colour, normal, surface, columns, rows, sort_priority, occlusion=1.0, scale=0, cutoff=0, shadow=False):
     shadow_attr = 'selfShadow="true" ' if shadow else ''
     return f"""<?xml version="1.0" encoding="utf-8"?>
 {COPYRIGHT_XML}
@@ -275,7 +277,7 @@ def definition_xml(colour, normal, surface, columns, rows, sort_priority, occlus
 </channels>
 <angleFade start="60" end="80"/>
 <distanceFade start="0" end="0"/>
-<parallax {shadow_attr}scale="{scale}" distance="0" minSteps="8" maxSteps="32"/>
+<parallax {shadow_attr}scale="{scale}" distance="{cutoff}" minSteps="8" maxSteps="32"/>
 <sortPriority>{sort_priority}</sortPriority>
 <projectsOnto>1</projectsOnto>
 """
@@ -288,6 +290,8 @@ def write_definitions():
         "greybox_relief_impact": definition_xml("greybox_bullet_holes_colour.png", "greybox_bullet_holes_normal.png", "greybox_bullet_holes_surface.png", 4, 4, 1, scale=0.065, shadow=True),
         # Holes sort above blood, so a hole on a splat stays visible when a cluster overflows
         "greybox_bullet_holes": definition_xml("greybox_bullet_holes_colour.png", "greybox_bullet_holes_normal.png", "greybox_bullet_holes_surface.png", 4, 4, 1),
+        "greybox_bullet_relief": definition_xml("greybox_bullet_holes_colour.png", "greybox_bullet_holes_normal.png",
+                                                "greybox_bullet_holes_surface.png", 4, 4, 1, scale=0.065, cutoff=20),
         "greybox_blood": definition_xml("greybox_blood_colour.png", "greybox_blood_normal.png", "greybox_dielectric_surface.png", 2, 2, 0, occlusion=0.0),
         "greybox_checker": definition_xml("greybox_checker_colour.png", "greybox_checker_normal.png", "greybox_checker_surface.png", 1, 1, 0),
         # One texture, three priorities: the scene tints each and overlaps them against their registration order
@@ -520,7 +524,9 @@ def wall_decals(prefix, box):
             position = (position[0], position[1] + y, position[2])
             index = row * 5 + column
             if index % 2 == 0:
-                decals.append(Decal(f"{prefix}_{index:02d}", "greybox_bullet_holes", position, 0.0, yaw + 180.0, (1.2, 1.2, 0.6), variant=index))
+                definition = "greybox_bullet_relief" if prefix == "Wall1" else "greybox_bullet_holes"
+                size = (1.6, 1.2, 0.6) if prefix == "Wall1" and index == 2 else (1.2, 1.2, 0.6)
+                decals.append(Decal(f"{prefix}_{index:02d}", definition, position, 0.0, yaw + 180.0, size, variant=index))
             else:
                 decals.append(Decal(f"{prefix}_{index:02d}", "greybox_blood", position, 0.0, yaw + 180.0, (1.6, 1.6, 0.6), variant=index))
     # Across the edge with a deep box: the side face is side-on to the decal, so it must fade out rather than stretch
@@ -630,7 +636,7 @@ def main():
     write_definitions()
     decals = scene_decals()
     write_scene(decals)
-    print(f"Wrote {len(decals) + 1} decal nodes, 8 definitions and 9 textures")
+    print(f"Wrote {len(decals) + 1} decal nodes, 9 definitions and 12 textures")
 
 
 if __name__ == "__main__":

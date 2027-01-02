@@ -44,6 +44,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0038 · Screen-rect fitted planar reflections](0038-screen-rect-fitted-planar-reflections.md)
 - [0039 · Colour grading in the tone map pass](0039-colour-grading-stage.md)
 - [0041 · Navigation tile cache compression](0041-navigation-tile-cache-compression.md)
+- [0045 · Scene wind gusts and vegetation response as data](0045-scene-wind-and-vegetation-response.md)
 - [0046 · Fixed tick rate](0046-fixed-tick-rate.md)
 - [0047 · Per-cascade directional shadow refresh](0047-per-cascade-shadow-refresh.md)
 - [0048 · Input recording and playback](0048-input-recording-and-playback.md)

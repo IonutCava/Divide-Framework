@@ -13,12 +13,14 @@
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "Core/Resources/Headers/ResourcePreload.h"
 #include "Geometry/Material/Headers/LegacyMaterialConversion.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Geometry/Material/Headers/MaterialAppearance.h"
 #include "Managers/Headers/ProjectManager.h"
 #include "Managers/Headers/RenderPassManager.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "Platform/Headers/PlatformRuntime.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Rendering/RenderPass/Headers/NodeBufferedData.h"
@@ -313,13 +315,18 @@ namespace Divide
             {
             }
 
-            bool load( [[maybe_unused]] PlatformContext& context ) override
+            bool load( PlatformContext& context ) override
             {
+                TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
                 s_started.store( true );
                 const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 10 );
                 while ( !s_release.load() && std::chrono::steady_clock::now() < deadline )
                 {
-                    std::this_thread::yield();
+                    if ( !loader.threadWaiting() )
+                    {
+                        std::this_thread::yield();
+                    }
+                    s_waits.fetch_add( 1u );
                 }
                 s_timedOut.store( !s_release.load() );
                 return !_fail && !s_timedOut.load();
@@ -328,10 +335,45 @@ namespace Divide
             static inline std::atomic_bool s_started{ false };
             static inline std::atomic_bool s_release{ false };
             static inline std::atomic_bool s_timedOut{ false };
+            static inline std::atomic_uint s_waits{ 0u };
 
         private:
             bool _fail;
         };
+
+        struct ResourceLoaderScope
+        {
+            ResourceLoaderScope()
+            {
+                CHECK( _context.taskPool( TaskPoolType::ASSET_LOADER ).init( 1u ) );
+                InitConditionalWait( _context );
+                ResourceCache::Init( RenderAPI::None, _context );
+                GatedResource::s_started  = false;
+                GatedResource::s_release  = false;
+                GatedResource::s_timedOut = false;
+            }
+
+            ~ResourceLoaderScope()
+            {
+                ResourceCache::Stop();
+                _context.taskPool( TaskPoolType::ASSET_LOADER ).shutdown();
+            }
+
+            platformInitRunListener::LocalizationScope _localization{};
+            Application _app;
+            PlatformContext _context{ _app };
+        };
+
+        void FinishLoad( Handle<GatedResource>& handle, const std::atomic_uint& pending )
+        {
+            GatedResource::s_release = true;
+            while ( pending.load() != 0u )
+            {
+                PlatformContextIdleCall();
+                std::this_thread::yield();
+            }
+            DestroyResource( handle, true );
+        }
     }
 
     TEST_CASE( "Standard material texture presence shares shader identities", "[materials][shader][render_smoke]" )
@@ -3568,5 +3610,80 @@ namespace Divide
         }
         REQUIRE( waitUntil( [&] { return sawRemoved.load(); } ) );
         CHECK( invalidSnapshots.load() == 0u );
+    }
+
+    TEST_CASE( "A cached resource can be waited for while its background load runs", "[resources][threading]" )
+    {
+        const bool fail = GENERATE( false, true );
+        platformInitRunListener::PlatformInit();
+        ResourceLoaderScope scope{};
+
+        ResourceDescriptor<GatedResource> descriptor{ fail ? "wait-for-load-failure" : "wait-for-load-success" };
+        descriptor.flag( fail );
+        descriptor.waitForReady( false );
+        std::atomic_uint pending{ 0u };
+        Handle<GatedResource> background = CreateResource( descriptor, pending );
+        SCOPE_EXIT
+        {
+            FinishLoad( background, pending );
+        };
+
+        descriptor.waitForReady( true );
+        bool wasInCache = false;
+        std::atomic_uint cachedPending{ 0u };
+        Handle<GatedResource> cached = CreateResource( descriptor, wasInCache, cachedPending );
+        CHECK( wasInCache );
+        CHECK( cachedPending.load() == 0u );
+        CHECK( IsLoading( ResourceCache::Inspect( cached )._state ) );
+
+        GatedResource::s_release = true;
+        const bool isLoaded = WaitForLoad( cached, scope._context.taskPool( TaskPoolType::ASSET_LOADER ) );
+        CHECK( isLoaded != fail );
+        CHECK_FALSE( GatedResource::s_timedOut.load() );
+        DestroyResource( cached, true );
+    }
+
+    TEST_CASE( "A background resource load leaves Parallel_For partitions to other threads", "[resources][threading]" )
+    {
+        platformInitRunListener::PlatformInit();
+        ResourceLoaderScope scope{};
+
+        ResourceDescriptor<GatedResource> descriptor{ "load-helper-block" };
+        descriptor.waitForReady( false );
+        std::atomic_uint pending{ 0u };
+        Handle<GatedResource> handle = CreateResource( descriptor, pending );
+        SCOPE_EXIT
+        {
+            FinishLoad( handle, pending );
+        };
+        while ( !GatedResource::s_started.load() )
+        {
+            std::this_thread::yield();
+        }
+
+        // The pool's only worker runs the load, so a partition away from the main thread ran inside that load
+        std::atomic_uint stolenPartitions{ 0u };
+        ParallelForDescriptor partitions{};
+        partitions._iterCount     = 2u;
+        partitions._partitionSize = 1u;
+        partitions._priority      = TaskPriority::HIGH;
+        TaskPool& loader = scope._context.taskPool( TaskPoolType::ASSET_LOADER );
+        Parallel_For( loader, partitions, [&stolenPartitions]( const U32 start, const U32 end )
+        {
+            if ( !Runtime::isMainThread() )
+            {
+                stolenPartitions.fetch_add( end - start );
+                return;
+            }
+            // The load needs one whole attempt to take the other partition
+            const U32 target = GatedResource::s_waits.load() + 2u;
+            while ( GatedResource::s_waits.load() < target && !GatedResource::s_timedOut.load() )
+            {
+                std::this_thread::yield();
+            }
+        } );
+
+        CHECK( stolenPartitions.load() == 0u );
+        CHECK_FALSE( GatedResource::s_timedOut.load() );
     }
 }

@@ -44,7 +44,7 @@ namespace Divide {
         I64 _ownerGUID = -1;
         DELEGATE<void, std::string_view> _onChangedCbk;
         DELEGATE_STD<bool> _canApply; ///< Unset if it always can. An entry that can't be applied keeps its place
-        DELEGATE<string> _undoBlockedReason; ///< Optional. The entry can't be undone while it returns text
+        DELEGATE<string> _blockedReason; ///< Optional. The entry can't be applied while it returns text, and keeps its place
         bool _editsScene = true; ///< False for the editor's own settings
 
         virtual void swapValues() = 0;
@@ -93,6 +93,8 @@ namespace Divide {
         [[nodiscard]] bool Redo();
         /// Empty if the next Undo can run
         [[nodiscard]] string undoBlockedReason() const;
+        /// Empty if the next Redo can run
+        [[nodiscard]] string redoBlockedReason() const;
         void removeEntriesForOwner(I64 ownerGUID);
 
         [[nodiscard]] size_t UndoStackSize() const noexcept { return _undoStack.size(); }
@@ -111,6 +113,7 @@ namespace Divide {
     private:
         void registerEntry(std::shared_ptr<IUndoEntry> entry);
         [[nodiscard]] static bool CanApplyLast( const UndoStack& stack );
+        [[nodiscard]] static string BlockedReason( const UndoStack& stack );
         [[nodiscard]] bool apply(const std::shared_ptr<IUndoEntry>& entry);
 
     private:

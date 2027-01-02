@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/NodeCreator.h"
+#include "Headers/NodeNames.h"
 
 #include "Editor/Headers/Editor.h"
 #include "Editor/Widgets/DockedWindows/Headers/ContentExplorerWindow.h"
@@ -39,6 +40,12 @@ namespace Divide
             return entry;
         }
 
+        /// Loading finds these by the names that their model gives them
+        [[nodiscard]] bool IsModelPart( const SceneGraphNode& node )
+        {
+            return node.generated() || node.getNode().type() == SceneNodeType::TYPE_SUBMESH;
+        }
+
         [[nodiscard]] bool HasAddedChildren( const SceneGraphNode& node )
         {
             const SceneGraphNode::ChildContainer& children = node.getChildren();
@@ -46,13 +53,53 @@ namespace Divide
             for ( U32 i = 0u; i < children._count; ++i )
             {
                 const SceneGraphNode* child = children._data[i];
-                const bool ownPart = child->generated() || !child->serialize() || child->getNode().type() == SceneNodeType::TYPE_SUBMESH;
+                const bool ownPart = IsModelPart( *child ) || !child->serialize();
                 if ( !ownPart || HasAddedChildren( *child ) )
                 {
                     return true;
                 }
             }
             return false;
+        }
+
+        /// True for what models, skies and terrains add themselves, unless it was moved to another node
+        [[nodiscard]] bool IsOwnPart( const SceneGraphNode& node )
+        {
+            if ( IsModelPart( node ) )
+            {
+                return true;
+            }
+            if ( node.serialize() || !node.persistOnReset() )
+            {
+                return false;
+            }
+            const SceneNodeType   type   = node.getNode().type();
+            const SceneGraphNode& parent = *node.parent();
+            switch ( parent.getNode().type() )
+            {
+                case SceneNodeType::TYPE_SKY:        return type == SceneNodeType::TYPE_SPHERE_3D;
+                case SceneNodeType::TYPE_TERRAIN:    return type == SceneNodeType::TYPE_TRANSFORM && !node.HasComponents( ComponentType::UNIT );
+                case SceneNodeType::TYPE_VEGETATION: return type == SceneNodeType::TYPE_MESH;
+                case SceneNodeType::TYPE_TRANSFORM:  return type == SceneNodeType::TYPE_VEGETATION && !parent.serialize() &&
+                                                            parent.parent()->getNode().type() == SceneNodeType::TYPE_TERRAIN;
+                default:                             return false;
+            }
+        }
+
+        void CollectLostChildren( const SceneGraphNode& node, const bool isSaved, vector<const SceneGraphNode*>& lostOut )
+        {
+            const SceneGraphNode::ChildContainer& children = node.getChildren();
+            SharedLock<SharedMutex> r_lock( children._lock );
+            for ( size_t i = 0u; i < children._data.size(); ++i )
+            {
+                const SceneGraphNode* child = children.authoredAt( i );
+                const bool childIsSaved = isSaved && child->serialize() && !child->simulationSpawned();
+                if ( !childIsSaved && !IsOwnPart( *child ) )
+                {
+                    lostOut.push_back( child );
+                }
+                CollectLostChildren( *child, childIsSaved, lostOut );
+            }
         }
 
         void MakeSubmeshesSolid( const SceneGraphNode& node )
@@ -73,26 +120,113 @@ namespace Divide
             }
         }
 
-        struct SavedPart
+        void LoadModelAsset( const std::string_view modelPath, std::atomic_uint& loadTasks, NodeAssets& assetsOut )
         {
-            SceneGraphNode* _node = nullptr;
-            U32 _depth = 0u;
-        };
-
-        /// In the order in which SceneGraphNode::saveToXML writes a file for each of them
-        void CollectSavedParts( const SceneGraphNode& node, const U32 depth, vector<SavedPart>& partsOut )
-        {
-            const SceneGraphNode::ChildContainer& children = node.getChildren();
-            SharedLock<SharedMutex> r_lock( children._lock );
-            for ( size_t i = 0u; i < children._data.size(); ++i )
+            const Handle<Mesh> model = ContentExplorerWindow::LoadModel( string{ modelPath }, loadTasks );
+            if ( model != INVALID_HANDLE<Mesh> )
             {
-                SceneGraphNode* child = children.authoredAt( i );
-                if ( child->serialize() && !child->simulationSpawned() )
+                assetsOut._models.push_back( model );
+            }
+        }
+
+        /// The scene loads a terrain under the name of its node
+        void LoadTerrainAsset( const XML::Node& state, const Str<64>& nodeName, std::atomic_uint& loadTasks, NodeAssets& assetsOut )
+        {
+            auto descriptor = TerrainResourceDescriptor( state, nodeName.c_str(), 0u );
+            if ( !descriptor )
+            {
+                return;
+            }
+            descriptor->waitForReady( false );
+            const Handle<Terrain> terrain = CreateResource( *descriptor, loadTasks );
+            if ( terrain != INVALID_HANDLE<Terrain> )
+            {
+                assetsOut._terrains.push_back( terrain );
+            }
+        }
+
+        void LoadAssets( const XML::SceneNode& captured, std::atomic_uint& loadTasks, NodeAssets& assetsOut )
+        {
+            const XML::Node state = captured.snapshot->_document.root();
+            if ( captured.typeHash == _ID( "MESH" ) )
+            {
+                LoadModelAsset( state.child( "model" ).text(), loadTasks, assetsOut );
+            }
+            else if ( captured.typeHash == _ID( "TERRAIN" ) )
+            {
+                LoadTerrainAsset( state, captured.name, loadTasks, assetsOut );
+            }
+            for ( const XML::SceneNode& child : captured.children )
+            {
+                LoadAssets( child, loadTasks, assetsOut );
+            }
+        }
+
+        template<typename Predicate>
+        [[nodiscard]] bool AnyNode( const SceneGraph& sceneGraph, Predicate&& predicate )
+        {
+            for ( U16 i = 0u; i < to_base( SceneNodeType::COUNT ); ++i )
+            {
+                if ( std::ranges::any_of( sceneGraph.getNodesByType( static_cast<SceneNodeType>( i ) ), predicate ) )
                 {
-                    partsOut.push_back( { ._node = child, ._depth = depth } );
-                    CollectSavedParts( *child, depth + 1u, partsOut );
+                    return true;
                 }
             }
+            return false;
+        }
+
+        /// File names ignore case on some systems, so node names do too
+        [[nodiscard]] bool IsSameName( const string& lhs, const string& rhs )
+        {
+            constexpr FileNameLess less{};
+            return !less( lhs, rhs ) && !less( rhs, lhs );
+        }
+
+        /// The file names of generated nodes are always unique
+        [[nodiscard]] bool IsSavedAs( const SceneGraphNode& node, const string& fileName )
+        {
+            return !node.generated() && IsSameName( node.saveFileName(), fileName );
+        }
+
+        [[nodiscard]] SceneGraphNode* FindRestored( const SceneGraphNode& parent, const XML::SceneNode& captured )
+        {
+            const SceneGraphNode::ChildContainer& children = parent.getChildren();
+            SharedLock<SharedMutex> r_lock( children._lock );
+            U32 sameNameIndex = 0u;
+            for ( U32 i = 0u; i < children._count; ++i )
+            {
+                SceneGraphNode* child = children._data[i];
+                if ( child->name() == captured.name &&
+                     child->generated() == captured.generated &&
+                     sameNameIndex++ == captured.sameNameIndex )
+                {
+                    return child;
+                }
+            }
+            return nullptr;
+        }
+
+        [[nodiscard]] bool IsBelowOneOf( const SceneGraphNode& node, const std::span<const I64> nodeGUIDs )
+        {
+            const SceneGraphNode* above = node.parent();
+            while ( above != nullptr && std::ranges::find( nodeGUIDs, above->getGUID() ) == nodeGUIDs.end() )
+            {
+                above = above->parent();
+            }
+            return above != nullptr;
+        }
+
+        [[nodiscard]] const char* RemovalBlockedReason( const SceneGraphNode& node, const bool simulationPlaying )
+        {
+            if ( node.parent() == nullptr )
+            {
+                return LOCALE_TEXT( "EDITOR_SE_TIP_REMOVE_ROOT" );
+            }
+            if ( IsModelPart( node ) )
+            {
+                return LOCALE_TEXT( "EDITOR_SE_TIP_REMOVE_GENERATED" );
+            }
+            return simulationPlaying ? LOCALE_TEXT( "EDITOR_SE_TIP_REMOVE_SIM_PLAYING" ) : nullptr;
         }
     }
 
@@ -145,28 +279,15 @@ namespace Divide
             ForEachChild( parent, location, collect );
         }
 
-        /// Loading finds these by the names that their model gives them
-        [[nodiscard]] bool IsModelPart( const SceneGraphNode& node )
-        {
-            return node.generated() || node.getNode().type() == SceneNodeType::TYPE_SUBMESH;
-        }
-
         struct ModelNames
         {
             std::string_view _old;
             std::string_view _new;
         };
 
-        /// The name that Mesh::addSubMeshNode gives the part once its model has the new name
         [[nodiscard]] Str<64> PartName( const SceneGraphNode& part, const ModelNames& model )
         {
-            const std::string_view name = part.name().c_str();
-            const bool isNamedAfterModel = !part.generated() &&
-                                           name.starts_with( model._old ) &&
-                                           name.substr( model._old.size() ).starts_with( '_' );
-            return isNamedAfterModel
-                       ? Util::StringFormat<Str<64>>( "{}{}", model._new, name.substr( model._old.size() ) )
-                       : part.name();
+            return part.generated() ? part.name() : RenamedPart( part.name().c_str(), model._old, model._new );
         }
 
         void RenameParts( const SceneGraphNode& parent, const ModelNames& model )
@@ -180,12 +301,6 @@ namespace Divide
                 }
             };
             ForEachChild( parent, {}, renamePart );
-        }
-
-        [[nodiscard]] bool IsSameFile( const string& lhs, const string& rhs )
-        {
-            constexpr FileNameLess less{};
-            return !less( lhs, rhs ) && !less( rhs, lhs );
         }
 
         /// Whether another node has the file that would save the node, or a part of it if it is a model
@@ -206,7 +321,7 @@ namespace Divide
                 const NodeSaveLocation partLocation = child.generated() ? childLocation
                                                                         : location.child( name.c_str(), false, 0u );
                 const bool sharesFile = node.serialize() && child.serialize() &&
-                                        IsSameFile( location.fileName(), partLocation.fileName() );
+                                        IsSameName( location.fileName(), partLocation.fileName() );
                 taken = sharesFile || HasTakenFile( child, partLocation, model, files );
             };
             ForEachChild( node, location, checkPart );
@@ -269,25 +384,30 @@ namespace Divide
         }
     }
 
-    struct NodeCreator::AddedNode
+    struct NodeCreator::NewNode
     {
-        struct Part
+        XML::Document _state;  ///< The template
+        string        _source; ///< Model path or terrain folder
+        Str<64>       _name;
+        I64           _parentGUID = -1;
+        NodeKind      _kind       = NodeKind::EMPTY;
+    };
+
+    struct NodeCreator::NodeGroup
+    {
+        struct Entry
         {
-            XML::Document _state;
-            Str<64> _name;
-            I64 _nodeGUID = -1;
-            U32 _depth = 0u;
+            XML::SceneNode _captured; ///< Only while the node is out of the scene
+            Str<64>        _name;
+            I64            _nodeGUID   = -1;
+            I64            _parentGUID = -1;
+            bool           _inScene    = true;
         };
 
-        XML::Document _state; ///< A node file: the template, or what Undo took out of the scene
-        vector<Part> _parts; ///< Models only, filled by Undo
-        string _source; ///< Model path or terrain folder
-        Str<64> _name;
-        I64 _parentGUID = -1;
-        I64 _nodeGUID = -1;
-        NodeKind _kind = NodeKind::EMPTY;
-        bool _wasAdded = false;
-        bool _inScene = false; ///< Until Undo takes the node out
+        vector<Entry> _entries;
+        vector<I64>   _lostGUIDs; ///< What Undo can't bring back, as the user knows
+        bool          _inHistory = false;
+        bool          _added     = false; ///< Undo takes the nodes out, and not Redo
     };
 
     NodeCreator::NodeCreator( Editor& parent ) noexcept
@@ -338,70 +458,78 @@ namespace Divide
         };
     }
 
-    std::shared_ptr<NodeCreator::AddedNode> NodeCreator::createFromTemplate( const NodeKind kind, const I64 parentGUID ) const
+    std::shared_ptr<NodeCreator::NewNode> NodeCreator::createFromTemplate( const NodeKind kind, const I64 parentGUID ) const
     {
-        auto added = std::make_shared<AddedNode>();
-        added->_kind = kind;
-        added->_parentGUID = parentGUID;
+        auto newNode = std::make_shared<NewNode>();
+        newNode->_kind = kind;
+        newNode->_parentGUID = parentGUID;
 
         const NodeKindInfo& info = GetNodeKindInfo( kind );
         const ResourcePath templatePath = Paths::g_nodeTemplatesLocation / (string{ info._templateName } + ".xml");
-        if ( !XML::readXML( templatePath, added->_state ) )
+        if ( !XML::readXML( templatePath, newNode->_state ) )
         {
             showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_ERR_READ_TEMPLATE" ), templatePath.string() ), true );
             return nullptr;
         }
-        return added;
+        return newNode;
     }
 
     void NodeCreator::add( const NodeKind kind, const I64 parentGUID )
     {
         DIVIDE_ASSERT( kind != NodeKind::MODEL && kind != NodeKind::TERRAIN, "NodeCreator::add: this kind needs files, use its own function" );
-        const std::shared_ptr<AddedNode> added = createFromTemplate( kind, parentGUID );
-        if ( added != nullptr )
+        const std::shared_ptr<NewNode> newNode = createFromTemplate( kind, parentGUID );
+        if ( newNode != nullptr )
         {
-            queueAdd( added );
+            queueNew( newNode );
         }
     }
 
     void NodeCreator::addModel( const std::string_view modelPath, const I64 parentGUID )
     {
-        const std::shared_ptr<AddedNode> added = createFromTemplate( NodeKind::MODEL, parentGUID );
-        if ( added != nullptr )
+        const std::shared_ptr<NewNode> newNode = createFromTemplate( NodeKind::MODEL, parentGUID );
+        if ( newNode != nullptr )
         {
-            added->_source = modelPath;
-            added->_state.root().ensureChild( "model" ).setText( modelPath );
-            queueAdd( added );
+            newNode->_source = modelPath;
+            newNode->_state.root().ensureChild( "model" ).setText( modelPath );
+            queueNew( newNode );
             showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_LOADING" ), modelPath ), false );
         }
     }
 
     void NodeCreator::addTerrain( const std::string_view folder, const std::string_view name, const I64 parentGUID )
     {
-        const Scene*                     scene = Attorney::EditorNodeCreator::activeScene( _parent );
-        const std::shared_ptr<AddedNode> added = scene != nullptr ? createFromTemplate( NodeKind::TERRAIN, parentGUID ) : nullptr;
-        if ( added != nullptr )
+        const Scene*                   scene   = Attorney::EditorNodeCreator::activeScene( _parent );
+        const std::shared_ptr<NewNode> newNode = scene != nullptr ? createFromTemplate( NodeKind::TERRAIN, parentGUID ) : nullptr;
+        if ( newNode != nullptr )
         {
             const SceneGraph&     sceneGraph = *scene->sceneGraph();
             const SceneGraphNode* parent     = sceneGraph.findNodeByGUID( parentGUID );
-            added->_source = folder;
-            added->_name = UniqueNodeName( name, [&sceneGraph, parent]( const std::string_view taken )
+            newNode->_source = folder;
+            newNode->_name = UniqueNodeName( name, [&sceneGraph, parent]( const std::string_view taken )
             {
                 return IsNameTaken( sceneGraph, parent != nullptr ? *parent : *sceneGraph.getRoot(), taken );
             } );
-            added->_state.root().ensureChild( "descriptor" ).setText( folder );
-            queueAdd( added );
+            newNode->_state.root().ensureChild( "descriptor" ).setText( folder );
+            queueNew( newNode );
             showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_LOADING" ), folder ), false );
         }
     }
 
-    void NodeCreator::queueAdd( const std::shared_ptr<AddedNode>& added )
+    void NodeCreator::queueNew( const std::shared_ptr<NewNode>& newNode )
     {
         using AssetState = RequestQueue::AssetState;
-        const bool needsAsset = added->_kind == NodeKind::MODEL || added->_kind == NodeKind::TERRAIN;
-        _requests.push( { ._node        = added,
-                          ._assetState  = needsAsset ? AssetState::NOT_REQUESTED : AssetState::READY,
-                          ._fromHistory = added->_wasAdded } );
+        const bool needsAsset = newNode->_kind == NodeKind::MODEL || newNode->_kind == NodeKind::TERRAIN;
+        _requests.push( { ._node       = { ._newNode = newNode },
+                          ._assetState = needsAsset ? AssetState::NOT_REQUESTED : AssetState::READY } );
+    }
+
+    void NodeCreator::queueGroup( const std::shared_ptr<NodeGroup>& group, const bool inScene )
+    {
+        using AssetState = RequestQueue::AssetState;
+        _requests.push( { ._node        = { ._group = group },
+                          ._assetState  = inScene ? AssetState::NOT_REQUESTED : AssetState::READY,
+                          ._add         = inScene,
+                          ._inOrder     = true } );
     }
 
     void NodeCreator::processRequests()
@@ -419,239 +547,399 @@ namespace Divide
                               _parent.simulationState() != SimulationState::PLAYING &&
                               !Attorney::EditorNodeCreator::needsSelection( _parent );
 
-        const auto load = [this]( const std::shared_ptr<AddedNode>& added ) -> NodeAsset
+        const auto load = [this]( const Change& change )
         {
-            if ( added->_kind == NodeKind::MODEL )
+            NodeAssets assets;
+            if ( change._group != nullptr )
             {
-                return { ._model = ContentExplorerWindow::LoadModel( added->_source, _loadTasks ) };
+                for ( const NodeGroup::Entry& entry : change._group->_entries )
+                {
+                    if ( !entry._inScene )
+                    {
+                        LoadAssets( entry._captured, _loadTasks, assets );
+                    }
+                }
             }
-            // The scene loads the terrain under the name of its node
-            auto descriptor = TerrainResourceDescriptor( added->_state.root(), added->_name.c_str(), 0u );
-            if ( !descriptor )
+            else if ( change._newNode->_kind == NodeKind::MODEL )
             {
-                return {};
+                LoadModelAsset( change._newNode->_source, _loadTasks, assets );
             }
-            descriptor->waitForReady( false );
-            return { ._terrain = CreateResource( *descriptor, _loadTasks ) };
+            else
+            {
+                LoadTerrainAsset( change._newNode->_state.root(), change._newNode->_name, _loadTasks, assets );
+            }
+            return assets;
         };
-        const auto inspect = [this]( const NodeAsset& asset )
+        const auto inspect = [this]( const NodeAssets& assets )
         {
-            const bool isModel = asset._model != INVALID_HANDLE<Mesh>;
-            switch ( isModel ? GetPreloadState( asset._model, _loadTasks ) : GetPreloadState( asset._terrain, _loadTasks ) )
+            bool loading = false, failed = false;
+            const auto check = [this, &loading, &failed]( const auto handle )
             {
-                case PreloadState::LOADING: return RequestQueue::AssetState::LOADING;
-                case PreloadState::READY:   return RequestQueue::AssetState::READY;
-                case PreloadState::FAILED:  break;
-            }
-            return RequestQueue::AssetState::FAILED;
+                const PreloadState state = GetPreloadState( handle, _loadTasks );
+                loading = loading || state == PreloadState::LOADING;
+                failed = failed || state == PreloadState::FAILED;
+            };
+            std::ranges::for_each( assets._models, check );
+            std::ranges::for_each( assets._terrains, check );
+            return loading ? RequestQueue::AssetState::LOADING
+                 : failed  ? RequestQueue::AssetState::FAILED
+                           : RequestQueue::AssetState::READY;
         };
         const auto apply = [this, scene]( const RequestQueue::Request& request )
         {
             applyRequest( *scene, request );
         };
-        const auto release = []( NodeAsset& asset )
+        const auto release = []( NodeAssets& assets )
         {
-            DestroyResource( asset._model );
-            DestroyResource( asset._terrain );
+            for ( Handle<Mesh>& model : assets._models )
+            {
+                DestroyResource( model );
+            }
+            for ( Handle<Terrain>& terrain : assets._terrains )
+            {
+                DestroyResource( terrain );
+            }
         };
         _requests.process( canApply, load, inspect, apply, release );
     }
 
-    void NodeCreator::applyRequest( Scene& scene, const RequestQueue::Request& request )
+    const char* NodeCreator::undoBlockedReason() const
     {
-        AddedNode& added = *request._node;
-        if ( !request._add )
-        {
-            removeNode( scene, added );
-            return;
-        }
-        if ( request._assetState == RequestQueue::AssetState::FAILED )
-        {
-            showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_ERR_LOAD" ), added._source ), true );
-            return;
-        }
-
-        if ( added._kind == NodeKind::MODEL && !added._wasAdded )
-        {
-            added._state.root().ensureChild( "static" ).setValue( Get( request._asset._model )->animationCount() == 0u );
-        }
-        addNode( scene, request._node );
+        return _requests.waitsInOrder() ? LOCALE_TEXT( "EDITOR_NODES_BLOCKED_BUSY" ) : nullptr;
     }
 
-    void NodeCreator::addNode( Scene& scene, const std::shared_ptr<AddedNode>& added )
+    void NodeCreator::applyRequest( Scene& scene, const RequestQueue::Request& request )
     {
-        const SceneGraph& sceneGraph = *scene.sceneGraph();
-        if ( added->_inScene )
+        if ( request._node._group != nullptr )
         {
-            if ( sceneGraph.findNodeByGUID( added->_nodeGUID ) == nullptr )
+            if ( request._add )
             {
-                showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_DELETED_CANNOT_READD" ), added->_name ), true );
+                // Whether or not everything loaded: the other nodes can still come back
+                restoreNodes( scene, *request._node._group );
+            }
+            else
+            {
+                removeNodes( scene, request._node._group );
             }
             return;
         }
 
-        const NodeKindInfo& info = GetNodeKindInfo( added->_kind );
-        SceneGraphNode* parent = sceneGraph.findNodeByGUID( currentGUID( added->_parentGUID ) );
+        NewNode& newNode = *request._node._newNode;
+        if ( request._assetState == RequestQueue::AssetState::FAILED )
+        {
+            showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_ERR_LOAD" ), newNode._source ), true );
+            return;
+        }
+        if ( newNode._kind == NodeKind::MODEL )
+        {
+            newNode._state.root().ensureChild( "static" ).setValue( Get( request._assets._models.front() )->animationCount() == 0u );
+        }
+        addNode( scene, newNode );
+    }
+
+    void NodeCreator::addNode( Scene& scene, NewNode& newNode )
+    {
+        const SceneGraph& sceneGraph = *scene.sceneGraph();
+        const NodeKindInfo& info = GetNodeKindInfo( newNode._kind );
+        SceneGraphNode* parent = sceneGraph.findNodeByGUID( currentGUID( newNode._parentGUID ) );
         if ( parent == nullptr )
         {
             showMessage( LOCALE_TEXT( "EDITOR_ADD_NODE_PARENT_GONE" ), true );
             return;
         }
-        if ( const char* reason = NodeKindBlockedReason( added->_kind, addContext( *parent ) ) )
+        if ( const char* reason = NodeKindBlockedReason( newNode._kind, addContext( *parent ) ) )
         {
             showMessage( reason, true );
             return;
         }
 
         // The new node must not be in the way of its own placement
-        const bool place = !added->_wasAdded && parent->parent() == nullptr;
+        const bool place = parent->parent() == nullptr;
         const float3 position = place ? viewedPoint( scene ) : VECTOR3_ZERO;
 
-        string baseName = added->_name.empty() ? info._nodeName : added->_name.c_str();
-        if ( added->_name.empty() && added->_kind == NodeKind::MODEL )
+        string baseName = newNode._name.empty() ? info._nodeName : newNode._name.c_str();
+        if ( newNode._name.empty() && newNode._kind == NodeKind::MODEL )
         {
-            baseName = ResourcePath{ added->_source }.fileSystemPath().stem().string();
+            baseName = ResourcePath{ newNode._source }.fileSystemPath().stem().string();
         }
-        added->_name = UniqueNodeName( baseName, [&sceneGraph, parent]( const std::string_view name )
+        const Str<64> name = UniqueNodeName( baseName, [&sceneGraph, parent]( const std::string_view taken )
         {
-            return IsNameTaken( sceneGraph, *parent, name );
+            return IsNameTaken( sceneGraph, *parent, taken );
         } );
-        added->_parentGUID = parent->getGUID();
-        if ( !added->_wasAdded && parent->usageContext() == NodeUsageContext::NODE_DYNAMIC )
+        if ( parent->usageContext() == NodeUsageContext::NODE_DYNAMIC )
         {
-            added->_state.root().ensureChild( "static" ).setValue( false );
+            newNode._state.root().ensureChild( "static" ).setValue( false );
         }
 
-        SceneGraphNode* node = scene.addNodeFromXML( SceneNodeEntry( added->_name, info._type ),
+        SceneGraphNode* node = scene.addNodeFromXML( SceneNodeEntry( name, info._type ),
                                                      parent,
-                                                     added->_state.root(),
+                                                     newNode._state.root(),
                                                      XMLChildLoadPath( ADDED_NODE_LOAD_PATH, _addedCount++ ) );
         if ( node == nullptr )
         {
-            showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_ERR_ADD" ), added->_name ), true );
+            showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_ERR_ADD" ), name ), true );
             return;
         }
-        if ( added->_wasAdded )
-        {
-            _replacedGUIDs.emplace_back( added->_nodeGUID, node->getGUID() );
-        }
-        added->_nodeGUID = node->getGUID();
-        added->_inScene = true;
-        _lastAddedGUID = added->_nodeGUID;
+        _lastAddedGUID = node->getGUID();
 
-        if ( !added->_wasAdded )
+        if ( newNode._kind == NodeKind::MODEL && node->usageContext() == NodeUsageContext::NODE_STATIC )
         {
-            if ( added->_kind == NodeKind::MODEL && node->usageContext() == NodeUsageContext::NODE_STATIC )
-            {
-                MakeSubmeshesSolid( *node );
-            }
-            if ( place )
-            {
-                PlaceNode( *node, info._placement, position );
-            }
-            added->_wasAdded = true;
-            registerUndo( scene, added );
+            MakeSubmeshesSolid( *node );
         }
-        else if ( added->_kind == NodeKind::MODEL )
+        if ( place )
         {
-            vector<SavedPart> parts;
-            CollectSavedParts( *node, 0u, parts );
-            const auto samePart = []( const SavedPart& part, const AddedNode::Part& saved )
-            {
-                return part._depth == saved._depth && part._node->name() == saved._name;
-            };
-            if ( std::ranges::equal( parts, added->_parts, samePart ) )
-            {
-                for ( size_t i = 0u; i < parts.size(); ++i )
-                {
-                    parts[i]._node->loadFromXML( added->_parts[i]._state.root() );
-                    _replacedGUIDs.emplace_back( added->_parts[i]._nodeGUID, parts[i]._node->getGUID() );
-                }
-            }
-            else
-            {
-                Console::warnfn( LOCALE_STR( "WARN_SCENE_REDONE_MODEL_CHANGED" ), added->_source );
-            }
+            PlaceNode( *node, info._placement, position );
         }
-
-        if ( added->_kind == NodeKind::DIRECTIONAL_LIGHT && scene.findSun() == nullptr )
+        if ( newNode._kind == NodeKind::DIRECTIONAL_LIGHT && scene.findSun() == nullptr )
         {
             scene.setSun( node->get<DirectionalLightComponent>() );
         }
-        else if ( added->_kind == NodeKind::DIRECTIONAL_LIGHT || added->_kind == NodeKind::SKY )
+        else if ( newNode._kind == NodeKind::DIRECTIONAL_LIGHT || newNode._kind == NodeKind::SKY )
         {
             scene.linkSkyAndSun();
         }
 
-        selectNode( *node );
+        const auto group = std::make_shared<NodeGroup>();
+        group->_entries.push_back( { ._name = name, ._nodeGUID = node->getGUID(), ._parentGUID = parent->getGUID() } );
+        registerUndo( scene, group, Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_UNDO_ADD" ), name ), true );
+
+        selectNodes( { node } );
         Attorney::EditorNodeCreator::onNodeTransformEdited( _parent, *node );
         Attorney::EditorNodeCreator::registerUnsavedSceneChanges( _parent );
-        showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_ADDED" ), added->_name, parent->name() ), false );
+        showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_ADDED" ), name, parent->name() ), false );
     }
 
-    void NodeCreator::removeNode( Scene& scene, AddedNode& added )
+    NodeCreator::Removal NodeCreator::checkRemoval( const std::span<const I64> nodeGUIDs ) const
     {
-        SceneGraph& sceneGraph = *scene.sceneGraph();
-        SceneGraphNode* node = added._inScene ? sceneGraph.findNodeByGUID( added._nodeGUID ) : nullptr;
-        if ( node == nullptr )
+        Removal ret;
+        const Scene* scene = Attorney::EditorNodeCreator::activeScene( _parent );
+        if ( scene == nullptr )
         {
-            showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_GONE" ), added._name ), true );
-            return;
-        }
-        if ( HasAddedChildren( *node ) )
-        {
-            showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_HAS_CHILDREN" ), added._name ), true );
-            return;
+            return ret;
         }
 
-        XML::SaveSnapshot snapshot;
-        node->saveToXML( {}, snapshot );
-        if ( !snapshot._files.empty() )
+        const bool simulationPlaying = _parent.simulationState() == SimulationState::PLAYING;
+        for ( const I64 guid : nodeGUIDs )
         {
-            added._state = MOV( snapshot._files.front()._document );
-            added._parts.clear();
-            vector<SavedPart> parts;
-            CollectSavedParts( *node, 0u, parts );
-            for ( size_t i = 1u; i < snapshot._files.size() && i <= parts.size(); ++i )
+            const SceneGraphNode* node = scene->sceneGraph()->findNodeByGUID( guid );
+            if ( node == nullptr )
             {
-                const SavedPart& part = parts[i - 1u];
-                added._parts.push_back( { ._state    = MOV( snapshot._files[i]._document ),
-                                          ._name     = part._node->name(),
-                                          ._nodeGUID = part._node->getGUID(),
-                                          ._depth    = part._depth } );
+                continue;
+            }
+            if ( ret._blockedReason == nullptr && node->hasFlag( SceneGraphNode::Flags::SELECTION_LOCKED ) )
+            {
+                ret._blockedReason = LOCALE_TEXT( "EDITOR_SE_TIP_SELECTION_LOCKED" );
+            }
+            if ( IsBelowOneOf( *node, nodeGUIDs ) )
+            {
+                continue;
+            }
+
+            ret._nodeGUIDs.push_back( guid );
+            if ( ret._blockedReason == nullptr )
+            {
+                ret._blockedReason = RemovalBlockedReason( *node, simulationPlaying );
             }
         }
-        added._name = node->name();
-        if ( const SceneGraphNode* parent = node->parent() )
+        return ret;
+    }
+
+    vector<const SceneGraphNode*> NodeCreator::FindLostNodes( const SceneGraphNode& node )
+    {
+        vector<const SceneGraphNode*> ret;
+        const bool isSaved = node.savedWithScene();
+        if ( !isSaved )
         {
-            added._parentGUID = parent->getGUID();
+            ret.push_back( &node );
+        }
+        CollectLostChildren( node, isSaved, ret );
+        return ret;
+    }
+
+    void NodeCreator::remove( const Removal& removal )
+    {
+        if ( removal._blockedReason != nullptr || removal._nodeGUIDs.empty() )
+        {
+            return;
         }
 
-        if ( sceneGraph.removeNode( added._nodeGUID, true ) )
+        const auto group = std::make_shared<NodeGroup>();
+        group->_lostGUIDs = removal._lostGUIDs;
+        for ( const I64 guid : removal._nodeGUIDs )
         {
-            added._inScene = false;
-            Attorney::EditorNodeCreator::registerUnsavedSceneChanges( _parent );
+            group->_entries.push_back( { ._nodeGUID = guid } );
         }
+        queueGroup( group, false );
+    }
+
+    void NodeCreator::removeNodes( Scene& scene, const std::shared_ptr<NodeGroup>& group )
+    {
+        SceneGraph& sceneGraph = *scene.sceneGraph();
+        vector<I64> nodeGUIDs;
+        for ( const NodeGroup::Entry& entry : group->_entries )
+        {
+            if ( entry._inScene )
+            {
+                nodeGUIDs.push_back( currentGUID( entry._nodeGUID ) );
+            }
+        }
+
+        // The scene can have changed since the request
+        const string blockedReason = group->_inHistory ? removalBlockedReason( *group )
+                                                       : newRemovalBlockedReason( sceneGraph, nodeGUIDs, group->_lostGUIDs );
+        if ( !blockedReason.empty() )
+        {
+            showMessage( blockedReason, true );
+            return;
+        }
+
+        const auto findNode = [this, &sceneGraph]( const NodeGroup::Entry& entry ) -> const SceneGraphNode*
+        {
+            return entry._inScene ? sceneGraph.findNodeByGUID( currentGUID( entry._nodeGUID ) ) : nullptr;
+        };
+        // From now on, a node that got below another one after an Undo leaves and comes back with that one
+        dvd_erase_if( group->_entries, [&findNode, &nodeGUIDs]( const NodeGroup::Entry& entry )
+        {
+            const SceneGraphNode* node = findNode( entry );
+            return node != nullptr && IsBelowOneOf( *node, nodeGUIDs );
+        } );
+
+        string removedName;
+        U32 removedCount = 0u;
+        for ( NodeGroup::Entry& entry : group->_entries )
+        {
+            const SceneGraphNode* node = findNode( entry );
+            if ( node == nullptr )
+            {
+                if ( group->_inHistory && entry._inScene )
+                {
+                    showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_GONE" ), entry._name ), true );
+                }
+                continue;
+            }
+
+            XML::SceneNode captured = node->savedWithScene() ? SceneGraph::CaptureNode( *node ) : XML::SceneNode{};
+            entry._name       = node->name();
+            entry._nodeGUID   = node->getGUID();
+            entry._parentGUID = node->parent()->getGUID();
+            if ( sceneGraph.removeNode( entry._nodeGUID, true ) )
+            {
+                entry._captured = MOV( captured );
+                entry._inScene  = false;
+                removedName     = entry._name.c_str();
+                ++removedCount;
+            }
+        }
+        if ( removedCount == 0u )
+        {
+            return;
+        }
+
+        Attorney::EditorNodeCreator::registerUnsavedSceneChanges( _parent );
+        if ( group->_inHistory )
+        {
+            return;
+        }
+
+        if ( removedCount > 1u )
+        {
+            removedName = Util::StringFormat( LOCALE_TEXT( "EDITOR_SE_NODE_COUNT" ), removedCount );
+        }
+        showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_REMOVE_NODE_REMOVED" ), removedName ), false );
+        dvd_erase_if( group->_entries, []( const NodeGroup::Entry& entry ) { return entry._captured.snapshot == nullptr; } );
+        if ( !group->_entries.empty() )
+        {
+            registerUndo( scene, group, Util::StringFormat( LOCALE_TEXT( "EDITOR_REMOVE_NODE_UNDO" ), removedName ), false );
+        }
+    }
+
+    void NodeCreator::restoreNodes( Scene& scene, NodeGroup& group )
+    {
+        const SceneGraph& sceneGraph = *scene.sceneGraph();
+        NodeNames names{ sceneGraph }; // Other nodes can have taken them in the meantime
+        NodeGroup missing;
+        vector<SceneGraphNode*> restored;
+        for ( NodeGroup::Entry& entry : group._entries )
+        {
+            if ( entry._inScene )
+            {
+                continue;
+            }
+
+            SceneGraphNode* parent = sceneGraph.findNodeByGUID( currentGUID( entry._parentGUID ) );
+            if ( parent == nullptr )
+            {
+                showMessage( LOCALE_TEXT( "EDITOR_ADD_NODE_PARENT_GONE" ), true );
+                continue;
+            }
+            if ( !parent->savedWithScene() )
+            {
+                showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_PARENT_NOT_SAVED" ), entry._name, parent->name() ), true );
+                continue;
+            }
+
+            names.take( entry._captured, parent->saveLocation() );
+            entry._name = entry._captured.name;
+            SceneGraphNode* node = scene.addCapturedNode( entry._captured, *parent, XMLChildLoadPath( ADDED_NODE_LOAD_PATH, _addedCount++ ) );
+            if ( node == nullptr )
+            {
+                showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_ERR_ADD" ), entry._name ), true );
+                continue;
+            }
+            if ( !onRestored( entry._captured, *node, missing ) )
+            {
+                showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_ERR_RESTORED_PARTLY" ), entry._name ), true );
+            }
+            entry._captured = {};
+            entry._nodeGUID = node->getGUID();
+            entry._inScene  = true;
+            _lastAddedGUID  = entry._nodeGUID;
+            restored.push_back( node );
+        }
+        std::ranges::move( missing._entries, std::back_inserter( group._entries ) );
+        for ( const NodeGroup::Entry& entry : group._entries )
+        {
+            if ( entry._inScene && sceneGraph.findNodeByGUID( currentGUID( entry._nodeGUID ) ) == nullptr )
+            {
+                showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_DELETED_CANNOT_READD" ), entry._name ), true );
+            }
+        }
+        if ( restored.empty() )
+        {
+            return;
+        }
+
+        scene.linkSkyAndSun();
+        selectNodes( restored );
+        Attorney::EditorNodeCreator::registerUnsavedSceneChanges( _parent );
+    }
+
+    bool NodeCreator::onRestored( const XML::SceneNode& captured, const SceneGraphNode& node, NodeGroup& missingOut )
+    {
+        _replacedGUIDs.emplace_back( captured.snapshot->_nodeGUID, node.getGUID() );
+        Attorney::EditorNodeCreator::onNodeTransformEdited( _parent, node );
+
+        bool complete = true;
+        for ( const XML::SceneNode& child : captured.children )
+        {
+            const SceneGraphNode* restoredChild = FindRestored( node, child );
+            if ( restoredChild == nullptr && !child.generated ) // The scene has already moved up what was below a generated node
+            {
+                missingOut._entries.push_back( { ._captured = child, ._name = child.name, ._parentGUID = node.getGUID(), ._inScene = false } );
+            }
+            const bool restored = restoredChild != nullptr && onRestored( child, *restoredChild, missingOut );
+            complete = complete && restored;
+        }
+        return complete;
     }
 
     bool NodeCreator::IsNameTaken( const SceneGraph& sceneGraph, const SceneGraphNode& parent, const std::string_view name )
     {
         const string fileName = parent.saveLocation().child( name, false, 0u ).fileName();
-        // File names ignore case on some systems. Those of generated nodes are always unique
-        const auto isTakenBy = [name, &fileName]( const SceneGraphNode* node )
+        return AnyNode( sceneGraph, [name, &fileName]( const SceneGraphNode* node )
         {
-            return Util::CompareIgnoreCase( node->name().c_str(), name ) ||
-                   ( !node->generated() && Util::CompareIgnoreCase( node->saveFileName(), fileName ) );
-        };
-
-        for ( U16 i = 0u; i < to_base( SceneNodeType::COUNT ); ++i )
-        {
-            if ( std::ranges::any_of( sceneGraph.getNodesByType( static_cast<SceneNodeType>( i ) ), isTakenBy ) )
-            {
-                return true;
-            }
-        }
-        return false;
+            return IsSameName( node->name().c_str(), string{ name } ) || IsSavedAs( *node, fileName );
+        } );
     }
 
     void NodeCreator::SeparateSavedFiles( const SceneGraph& sceneGraph, SceneGraphNode& movedInOut )
@@ -676,39 +964,90 @@ namespace Divide
         return nodeGUID;
     }
 
-    void NodeCreator::registerUndo( const Scene& scene, const std::shared_ptr<AddedNode>& added )
+    void NodeCreator::registerUndo( const Scene& scene, const std::shared_ptr<NodeGroup>& group, string name, const bool added )
     {
+        group->_inHistory = true;
+        group->_added     = added;
+
         UndoEntry<bool> undo = {};
-        undo._name = Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_UNDO_ADD" ), added->_name );
+        undo._name = MOV( name );
         undo._ownerGUID = scene.getGUID();
-        undo._oldVal = false;
-        undo._newVal = true;
-        undo._dataSetter = [this, added]( const bool& inScene )
+        undo._oldVal = !added;
+        undo._newVal = added;
+        undo._dataSetter = [this, group]( const bool& inScene )
         {
-            if ( inScene )
-            {
-                queueAdd( added );
-            }
-            else
-            {
-                _requests.push( { ._node = added, ._add = false, ._fromHistory = true } );
-            }
+            queueGroup( group, inScene );
         };
-        undo._undoBlockedReason = [this, added]() -> string
+        undo._blockedReason = [this, group]()
         {
-            const Scene* activeScene = Attorney::EditorNodeCreator::activeScene( _parent );
-            const SceneGraphNode* node = activeScene != nullptr ? activeScene->sceneGraph()->findNodeByGUID( added->_nodeGUID ) : nullptr;
-            return node != nullptr && HasAddedChildren( *node ) ? Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_UNDO_BLOCKED_CHILDREN" ), node->name() ) : string{};
+            return removalBlockedReason( *group );
         };
         _parent.registerUndoEntry( undo );
     }
 
-    void NodeCreator::selectNode( SceneGraphNode& node ) const
+    string NodeCreator::newRemovalBlockedReason( const SceneGraph& sceneGraph, const std::span<const I64> nodeGUIDs, const std::span<const I64> knownLostGUIDs ) const
+    {
+        const Removal removal = checkRemoval( nodeGUIDs );
+        if ( removal._blockedReason != nullptr )
+        {
+            return removal._blockedReason;
+        }
+
+        for ( const I64 guid : removal._nodeGUIDs )
+        {
+            for ( const SceneGraphNode* lostNode : FindLostNodes( *sceneGraph.findNodeByGUID( guid ) ) )
+            {
+                const bool isKnown = std::ranges::any_of( knownLostGUIDs, [this, lostNode]( const I64 lostGUID )
+                {
+                    return currentGUID( lostGUID ) == lostNode->getGUID();
+                } );
+                if ( !isKnown )
+                {
+                    return Util::StringFormat( LOCALE_TEXT( "EDITOR_REMOVE_NODE_CHANGED" ), lostNode->name() );
+                }
+            }
+        }
+        return {};
+    }
+
+    string NodeCreator::removalBlockedReason( const NodeGroup& group ) const
+    {
+        const Scene* scene = Attorney::EditorNodeCreator::activeScene( _parent );
+        if ( scene == nullptr )
+        {
+            return {};
+        }
+
+        const SceneGraph& sceneGraph = *scene->sceneGraph();
+        for ( const NodeGroup::Entry& entry : group._entries )
+        {
+            const SceneGraphNode* node = entry._inScene ? sceneGraph.findAuthoredNode( currentGUID( entry._nodeGUID ) ) : nullptr;
+            if ( node == nullptr )
+            {
+                continue;
+            }
+            if ( node->simulationRemoved() )
+            {
+                return Util::StringFormat( LOCALE_TEXT( "EDITOR_REMOVE_NODE_SIM_REMOVED" ), node->name() );
+            }
+            if ( const vector<const SceneGraphNode*> lostNodes = FindLostNodes( *node ); !lostNodes.empty() )
+            {
+                return Util::StringFormat( LOCALE_TEXT( "EDITOR_REMOVE_NODE_NOT_SAVED" ), lostNodes.front()->name() );
+            }
+            if ( group._added && HasAddedChildren( *node ) )
+            {
+                return Util::StringFormat( LOCALE_TEXT( "EDITOR_ADD_NODE_UNDO_BLOCKED_CHILDREN" ), node->name() );
+            }
+        }
+        return {};
+    }
+
+    void NodeCreator::selectNodes( const vector<SceneGraphNode*>& nodes ) const
     {
         ProjectManager* projectManager = _parent.context().kernel().projectManager().get();
         if ( projectManager->resetSelection( 0, false ) )
         {
-            projectManager->setSelected( 0, { &node }, false );
+            projectManager->setSelected( 0, nodes, false );
             Attorney::EditorNodeCreator::clearSelectedCamera( _parent );
         }
     }
@@ -816,6 +1155,7 @@ namespace Divide
     void NodeCreator::cancel() noexcept
     {
         _requests.cancel();
+        _replacedGUIDs.clear();
     }
 
     void NodeCreator::showMessage( const std::string_view message, const bool error ) const
