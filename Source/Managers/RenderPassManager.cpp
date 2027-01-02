@@ -15,11 +15,14 @@
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
+#include "ECS/Systems/Headers/AnimationSystem.h"
 #include "Editor/Headers/Editor.h"
 #include "Environment/Sky/Headers/Sky.h"
 
 #include "GUI/Headers/GUI.h"
+#include "Geometry/Animations/Headers/SkinPaletteTable.h"
 #include "Geometry/Material/Headers/Material.h"
+#include "Graphs/Headers/SceneGraph.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Managers/Headers/ProjectManager.h"
 #include "Platform/Headers/PlatformRuntime.h"
@@ -288,6 +291,20 @@ void RenderPassManager::render(const RenderParams& params)
     GFXDevice& gfx = _context;
     PlatformContext& context = parent().platformContext();
     ProjectManager* projectManager = parent().projectManager().get();
+    const U64 frame = GFXDevice::FrameCount();
+    if ( std::exchange( _skinPaletteFrame, frame ) != frame )
+    {
+        // Local players share the poses, so only the first view of a frame writes them
+        Animation::SkinPaletteTable& skinPalettes = RenderPassExecutor::SkinPalettes();
+        skinPalettes.beginFrame();
+        SceneGraph& sceneGraph = *projectManager->activeProject()->getActiveScene()->sceneGraph();
+        if ( AnimationSystem* const animations = sceneGraph.GetECSEngine().GetSystemManager()->GetSystem<AnimationSystem>() )
+        {
+            animations->writeSkinPalettes( skinPalettes );
+        }
+        RenderPassExecutor::PrepareSkinPalettes( gfx );
+    }
+
     // Commands of an earlier view stay queued until the end of the frame, so its targets must live that long
     if ( params._playerPass == 0u && gfx.updatePlanarTargets( RenderingComponent::GetPlanarTargetDemand() ) )
     {
