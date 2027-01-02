@@ -169,14 +169,14 @@ namespace Divide
             size_t _offset{ 0u };
         };
 
-        void CheckSmokeGLError( const char* operation )
+        void CheckSmokeGLError( const char* operation, const char* failureKind = "capture" )
         {
             const gl46core::GLenum error = gl46core::glGetError();
             if ( error != gl46core::GL_NO_ERROR )
             {
                 char detail[160]{};
                 std::snprintf( detail, sizeof( detail ), "OpenGL %s failed: 0x%x", operation, to_U32( error ) );
-                RenderSmokeTest::Fail( "capture", detail, RenderSmokeTest::CAPTURE_FAILURE_EXIT );
+                RenderSmokeTest::Fail( failureKind, detail, RenderSmokeTest::CAPTURE_FAILURE_EXIT );
             }
         }
 
@@ -226,7 +226,7 @@ namespace Divide
                                    RenderSmokeTest::CAPTURE_FAILURE_EXIT );
         }
 
-        [[nodiscard]] ImageReadbackData CaptureSmokeScene( GFXDevice& context )
+        [[nodiscard]] ImageReadbackData CaptureSmokeScene( GFXDevice& context, const char* failureKind )
         {
             const RenderTarget* target = context.renderTargetPool().getRenderTarget( RenderTargetNames::BACK_BUFFER );
             const RTAttachment* attachment = target != nullptr
@@ -235,10 +235,10 @@ namespace Divide
             const Texture* texture = attachment != nullptr ? Get( attachment->texture() ) : nullptr;
             if ( texture == nullptr )
             {
-                RenderSmokeTest::Fail( "capture", "Scene colour attachment unavailable", RenderSmokeTest::CAPTURE_FAILURE_EXIT );
+                RenderSmokeTest::Fail( failureKind, "Scene colour attachment unavailable", RenderSmokeTest::CAPTURE_FAILURE_EXIT );
             }
 
-            CheckSmokeGLError( "before scene readback" );
+            CheckSmokeGLError( "before scene readback", failureKind );
             gl46core::GLint previousPackBuffer = 0;
             gl46core::glGetIntegerv( gl46core::GL_PIXEL_PACK_BUFFER_BINDING, &previousPackBuffer );
             GLStateTracker&      stateTracker          = GL_API::GetStateTracker();
@@ -247,7 +247,7 @@ namespace Divide
             const ImageReadbackData data = texture->readData( 0u, {} );
             stateTracker.setPixelPackAlignment( previousPackAlignment );
             gl46core::glBindBuffer( gl46core::GL_PIXEL_PACK_BUFFER, to_U32( previousPackBuffer ) );
-            CheckSmokeGLError( "scene readback" );
+            CheckSmokeGLError( "scene readback", failureKind );
             return data;
         }
 
@@ -946,12 +946,22 @@ namespace Divide
                 RenderSmokeTest::Fail( "capture", "The captured scene frame was not presented successfully",
                                        RenderSmokeTest::CAPTURE_FAILURE_EXIT );
             }
+            const U32 presentCount = RenderSmokeTest::PresentCount();
+            if ( presented && RenderSmokeTest::FrameCaptureDue( presentCount ) )
+            {
+                RenderSmokeTest::SaveFrameCapture( presentCount, CaptureSmokeScene( _context, "frame_capture" ) );
+            }
         }
         if ( capture )
         {
-            const ImageReadbackData scene  = CaptureSmokeScene( _context );
+            const ImageReadbackData scene  = CaptureSmokeScene( _context, "capture" );
             const ImageReadbackData editor = editorCopy != 0u ? CaptureSmokeEditor( editorCopy ) : ImageReadbackData{};
-            RenderSmokeTest::RecordScenePixels( RenderSmokeTest::PresentCount(), scene );
+            // A scheduled frame capture above reports the same presented image.
+            const U32 present = RenderSmokeTest::PresentCount();
+            if ( !RenderSmokeTest::FrameCaptureDue( present ) )
+            {
+                RenderSmokeTest::RecordScenePixels( present, scene );
+            }
             RenderSmokeTest::SavePresentedCapture( scene, editor );
         }
 

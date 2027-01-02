@@ -14,6 +14,7 @@
 
 #include "Graphs/Headers/SceneNode.h"
 #include "Graphs/Headers/SceneGraphNode.h"
+#include "Geometry/Animations/Headers/SkinPaletteTable.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Managers/Headers/RenderPassManager.h"
 #include "Managers/Headers/ProjectManager.h"
@@ -28,6 +29,8 @@
 #include "Platform/Video/Headers/RenderStateBlock.h"
 
 #include "Rendering/Headers/Renderer.h"
+#include "Rendering/Headers/SkinPalettePass.h"
+#include "Rendering/Headers/SkinnedVertexPool.h"
 #include "Rendering/Lighting/Headers/ShadowCasterBounds.h"
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Rendering/PostFX/Headers/PostFX.h"
@@ -136,6 +139,13 @@ namespace Divide
                     return;
                 }
             }
+        }
+
+        /// What the vertex shader reads from: the skinned vertices as a negative number, or else the palette (nodeDataDefinition.cmn)
+        [[nodiscard]] F32 SkinningSource( const U32 paletteOffset, const U32 skinnedVertexBase ) noexcept
+        {
+            return skinnedVertexBase != Animation::SkinnedVertexCache::INVALID_BASE ? -1.f - to_F32( skinnedVertexBase )
+                                                                                    : to_F32( paletteOffset );
         }
 
         void UpdateBufferRange( std::atomic<U64>& packedRange, const U32 idx ) noexcept
@@ -728,6 +738,16 @@ namespace Divide
     {
         // The two tables are backed one after the other in PrepareGPUBuffers, so a component created in between can own a backed
         // slot in one table and an unbacked one in the other. Both must be backed before it may be drawn.
+        const SceneGraphNode* const node = rComp->parentSGN();
+        if ( node->HasComponents( ComponentType::ANIMATION ) )
+        {
+            const AnimationComponent* const animation = node->get<AnimationComponent>();
+            if ( animation->animator() != nullptr && animation->skinPaletteOffset() == Animation::SkinPaletteTable::INVALID_OFFSET )
+            {
+                // Animated after this frame's palettes were written
+                return false;
+            }
+        }
         return Attorney::RenderingCompRenderPassExecutor::getIndirectionBufferEntry( rComp ) < s_indirectionBuffer._data._gpuData.size() &&
                Attorney::RenderingCompRenderPassExecutor::getIndirectionNodeData( rComp )._transformIDX < s_transformBuffer._data._gpuData.size();
     }
@@ -816,10 +836,14 @@ namespace Divide
 
         if ( node->HasComponents( ComponentType::ANIMATION ) )
         {
-            AnimationComponent* animComp = node->get<AnimationComponent>();
-            transformOut._prevTransform._scale.w = to_F32(animComp->advanceDrawnPose(GFXDevice::FrameCount()));
-            transformOut._data.x = to_F32(animComp->renderedFrameIndex());
-            transformOut._data.y = to_F32(animComp->boneCount());
+            AnimationComponent* const animComp = node->get<AnimationComponent>();
+            if ( animComp->animator() != nullptr )
+            {
+                transformOut._data.x = SkinningSource( animComp->skinPaletteOffset(), animComp->skinnedVertexBase() );
+                transformOut._data.y = SkinningSource( animComp->previousSkinPaletteOffset(), animComp->previousSkinnedVertexBase() );
+                // Only one worker prepares a node, and the pool reads this after all of them have finished
+                animComp->lastDrawnFrame( GFXDevice::FrameCount() );
+            }
         }
 
         transformOut._data.z = rComp->displayLoDLevel();
@@ -1247,6 +1271,14 @@ namespace Divide
         {
             DescriptorSetBinding& binding = AddBinding( *cmd, PerBatchSlot::NODE_MATERIAL_EXTENSIONS, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, s_materialExtensionBuffer._gpuBuffer.get(), { 0u, s_materialExtensionBuffer._data._gpuData.size() });
+        }
+        {
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerBatchSlot::SKIN_PALETTES, ShaderStageVisibility::COMPUTE_AND_GEOMETRY );
+            Set( binding._data, _parent.skinPalettes().buffer() );
+        }
+        {
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerBatchSlot::SKINNED_VERTICES, ShaderStageVisibility::COMPUTE_AND_GEOMETRY );
+            Set( binding._data, _parent.skinnedVertices().buffer() );
         }
 
         return { queueTotalSize, cmdBuffer };

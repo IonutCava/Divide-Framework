@@ -11,6 +11,7 @@
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
+#include "ECS/Systems/Headers/ECSManager.h"
 #include "Editor/Headers/NodeCreator.h"
 #include "Editor/Headers/NodeNames.h"
 #include "Editor/Widgets/DockedWindows/Headers/PropertyWindowEdits.h"
@@ -34,6 +35,8 @@
 #include "Platform/Video/Headers/RenderPackage.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Rendering/Decals/Headers/DecalPool.h"
+#include "Rendering/Decals/Headers/DecalSpawnQueue.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
 #include "Rendering/RenderPass/Headers/RenderPassCuller.h"
 #include "Scenes/Headers/Scene.h"
@@ -754,6 +757,7 @@ namespace Divide
         constexpr U8 Pose = to_base( NodeNotification::POSE_INTERPOLATES );
         constexpr U8 Moved = to_base( NodeNotification::MOVED );
         constexpr U8 ShaderReady = to_base( NodeNotification::SHADER_READY );
+        constexpr U8 Posed = to_base( NodeNotification::POSED );
         constexpr U8 None = to_base( NodeNotification::NONE );
     }
 
@@ -765,7 +769,7 @@ namespace Divide
             switch ( type )
             {
                 case ECS::CustomEvent::Type::TransformUpdated: return Moved | Spatial | Pose;
-                case ECS::CustomEvent::Type::AnimationUpdated:
+                case ECS::CustomEvent::Type::AnimationUpdated: return Posed;
                 case ECS::CustomEvent::Type::AnimationChanged:
                 case ECS::CustomEvent::Type::AnimationReSync:
                 case ECS::CustomEvent::Type::BoundsUpdated: return Spatial;
@@ -827,9 +831,18 @@ namespace Divide
         notifications.add( NotificationEvent( ECS::CustomEvent::Type::BoundsUpdated ) );
 
         // The mask is applied once per drain; the request count still reports how many events asked.
-        CHECK( notifications._mask == (Spatial | Pose | Moved | ShaderReady) );
-        CHECK( notifications._spatialRequests == 4u );
+        CHECK( notifications._mask == (Spatial | Pose | Moved | ShaderReady | Posed) );
+        CHECK( notifications._spatialRequests == 3u );
         CHECK( notifications.has( NodeNotification::POSE_INTERPOLATES ) );
+    }
+
+    TEST_CASE( "A new pose asks for no collision or spatial work", "[scene_graph][notifications]" )
+    {
+        NodeNotifications notifications;
+        notifications.add( NotificationEvent( ECS::CustomEvent::Type::AnimationUpdated ) );
+
+        CHECK( notifications._mask == Posed );
+        CHECK( notifications._spatialRequests == 0u );
     }
 
     TEST_CASE( "Bounds and animation changes alone do not interpolate the pose", "[scene_graph][notifications]" )
@@ -1796,6 +1809,84 @@ namespace Divide
             REQUIRE( Attorney::SceneGraphTestAccess::FrameEnded( graph ) );
             CHECK( scene._destroyed.empty() );
             CHECK( graph.findNodeByGUID( ground->getGUID() ) == ground );
+        } );
+    }
+
+    TEST_CASE( "An attached decal hides with its owner and keeps its age and placement", "[scene_graph][decals]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            Project project{ manager, ProjectID{ ._name = "AttachedDecalTest" } };
+            DestroyRecordingScene scene{ context, project };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+            const auto store = std::make_unique<Decals::DecalStore>();
+            const auto queue = std::make_unique<Decals::SpawnQueue>();
+            REQUIRE( store->addDefinition( {} ) == 0u );
+            const auto step = [&]( const U32 gameTimeMS )
+            {
+                store->expireTransients( gameTimeMS );
+                queue->apply( *store, gameTimeMS, [&graph]( const I64 owner, Decals::Placement& worldInOut )
+                {
+                    return Decals::ResolveAttachment( graph, owner, worldInOut );
+                } );
+            };
+
+            SceneGraphNodeDescriptor descriptor{};
+            descriptor._name          = "Owner";
+            descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ "Owner" } ) );
+            descriptor._componentMask = to_base( ComponentType::TRANSFORM );
+            SceneGraphNode* owner = graph.getRoot()->addChildNode( descriptor );
+
+            constexpr U32 SLOT = Decals::DecalStore::AUTHORED_SLOT_COUNT;
+            Decals::Placement local{};
+            local._position   = WORLD_X_AXIS;
+            local._opacity    = 0.5f;
+            local._lifetimeMS = 100.f;
+            REQUIRE( queue->push( 0u, local, owner->getGUID() ) );
+            step( 10u );
+            REQUIRE( store->isLive( SLOT ) );
+            CHECK( store->placement( SLOT )._opacity == 0.5f );
+
+            owner->clearFlag( SceneGraphNode::Flags::ACTIVE );
+            step( 20u );
+            REQUIRE( store->isLive( SLOT ) );
+            CHECK( store->placement( SLOT )._opacity == 0.f );
+
+            TransformComponent* transform = owner->get<TransformComponent>();
+            transform->setScale( VECTOR3_ZERO );
+            graph.GetECSManager().resolveTransformsNow();
+            REQUIRE( transform->getWorldScale() == VECTOR3_ZERO );
+            step( 25u );
+            REQUIRE( store->isLive( SLOT ) );
+
+            transform->setScale( VECTOR3_UNIT );
+            graph.GetECSManager().resolveTransformsNow();
+            owner->setFlag( SceneGraphNode::Flags::ACTIVE );
+            step( 30u );
+            REQUIRE( store->isLive( SLOT ) );
+            CHECK( store->placement( SLOT )._opacity == 0.5f );
+            CHECK( store->placement( SLOT )._position == WORLD_X_AXIS );
+            CHECK( store->placement( SLOT )._spawnTimeMS == 10u );
+
+            SECTION( "It expires on time while its owner is off" )
+            {
+                owner->clearFlag( SceneGraphNode::Flags::ACTIVE );
+                step( 110u );
+                CHECK( store->transientCount() == 0u );
+            }
+
+            SECTION( "It goes when its owner is removed" )
+            {
+                REQUIRE( graph.removeNode( owner ) );
+                REQUIRE( Attorney::SceneGraphTestAccess::FrameEnded( graph ) );
+                step( 40u );
+                CHECK( store->transientCount() == 0u );
+            }
         } );
     }
 

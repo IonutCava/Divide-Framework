@@ -2,7 +2,7 @@
 
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 
-Adopted for [storage, culling, surface shading, authored decals and their editor fields](../Architecture/index.md#rendering). The [shared picker](0015-selection-picking.md) uses the same oriented box as the editor gizmo. Runtime spawning remains design intent.
+Adopted for [storage, culling, surface shading, authored decals and their editor fields](../Architecture/index.md#rendering). The [shared picker](0015-selection-picking.md) uses the same oriented box as the editor gizmo. Transient storage and game-time expiry are adopted. Gameplay and scripts enqueue placements during fixed steps.
 
 ## Context
 
@@ -22,9 +22,9 @@ Project boxes along [local −Z](0001-world-conventions.md) onto receiving surfa
 
 Opaque display receivers write decal normals and roughness into the existing pre-pass target so screen-space reflections, ambient occlusion and lighting see the same surface. Cull clusters before drawing it. Use the geometric surface for projection angle in both passes so a decal cannot change its own coverage. Keep colour and the remaining channels in forward shading. Receivers that shade without that target evaluate all channels together. When neither screen-space reflections nor ambient occlusion is enabled, leave decals out of the pre-pass and evaluate every channel in forward shading. Compile the decal parallax march out while parallax is off. Recompile display shaders when either setting changes.
 
-## Future intent
+Keep transient slots in a fixed ring. Reuse holes before evicting the oldest transient decal and preserve authored placements. Use the same game clock for fixed-step expiry and shader fading. A [simulation reset](0020-simulation-reset.md) removes every transient decal.
 
-Order spawn requests on the fixed tick by stable caller keys because parallel loading can change GUID order. Age decals by game time. Evict the oldest transient decal when full and preserve authored placements.
+Give each producer a fixed buffer selected by its stable requester key. Drain in key order and insertion order after transforms settle on each fixed tick. Reject overflow within that producer so worker scheduling cannot change which requests survive. Attached placements use node-local coordinates and expire with their owner. Node identifiers serve only to resolve ownership.
 
 ## Consequences
 
