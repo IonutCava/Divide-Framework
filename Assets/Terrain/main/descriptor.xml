@@ -29,14 +29,16 @@ levelled to a plane and the road's cross-slope is levelled in the heightfield. R
 buildings and road surfaces.
 -->
 <alphaMaps file="alpha_maps.xml" heightBlend="true" parallaxSelfShadow="true">
-	<!--<tileFactor material="0...8" channel="0...3" s="1.0 ... 255.0" t="1.0f ... 255.0f" dryness="0.0 ... 1.0" brightness="0.0 ... 1.0"/> -->
+	<!--<tileFactor material="0...8" channel="0...3" s="1.0 ... 255.0" t="1.0f ... 255.0f" dryness="0.0 ... 1.0" brightness="0.0 ... 1.0" cover="0.0 ... 1.0"/> -->
 	<!-- Optional parallax relief: reliefDepth="0.0 ... 0.25" is a share of the layer's tile, reliefBottom and reliefTop are the heights (0 ... 1) that map to that depth and to the surface, at least 0.05 apart -->
 	<tileFactor material="0" channel="0" s="1.5" t="1.5"/>
-	<tileFactor material="0" channel="2" s="2" t="2" dryness="0.1" brightness="0.7"/>
-	<tileFactor material="0" channel="3" s="1.5" t="1.5" dryness="0" brightness="0"/>
+	<tileFactor material="0" channel="2" s="2" t="2" dryness="0.1" brightness="0.7" cover="0.3"/>
+	<tileFactor material="0" channel="3" s="1.5" t="1.5" dryness="0" brightness="0" cover="0"/>
 	<tileFactor material="1" channel="0" s="2" t="2" dryness="0.1" reliefDepth="0.05" reliefBottom="0.3" reliefTop="0.8"/>
-	<tileFactor material="1" channel="1" s="1.5" t="1.5" dryness="0.1" brightness="0.7"/>
+	<tileFactor material="1" channel="1" s="1.5" t="1.5" dryness="0.1" brightness="0.7" cover="0.3"/>
 	<tileFactor material="1" channel="2" s="1" t="1" dryness="0.1"/>
+	<!-- Ground that replaces the painted layers under trees, from startOpenness (share of the open sky's light) to fullOpenness. A tileFactor's cover (1 when absent) is how much of its layer gives way. -->
+	<coverLayer s="3.2" t="3.2" startOpenness="0.92" fullOpenness="0.72" dryness="0.2" brightness="0.7" reliefDepth="0.06">std_forest_floor</coverLayer>
 </alphaMaps>
 
 <!--
