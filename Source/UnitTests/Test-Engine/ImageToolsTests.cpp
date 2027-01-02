@@ -1600,6 +1600,22 @@ namespace Divide
         CHECK( mismatches == 0u );
     }
 
+    TEST_CASE( "A PNG saved without a folder goes to the working directory", "[image_data]" )
+    {
+        const ResourcePath file{ "divide_bare_name_test.png" };
+        const std::array<Byte, 3> pixel{ { Byte{ 1u }, Byte{ 2u }, Byte{ 3u } } };
+        CHECK( ImageTools::SaveImage( file,                               //filename
+                                      1u,                                 //width
+                                      1u,                                 //height
+                                      3u,                                 //numberOfComponents
+                                      3u,                                 //bytesPerPixel
+                                      false,                              //sourceIsBGR
+                                      pixel.data(),                       //imageData
+                                      ImageTools::SaveImageFormat::PNG ) ); //format
+        CHECK( fileExists( file ) );
+        CHECK( deleteFile( file ) == FileError::NONE );
+    }
+
     TEST_CASE( "Image layers require compatible, complete mip chains", "[image_data][render_smoke]" )
     {
         vector<ImageTools::ImageLayer> layers( 2u );

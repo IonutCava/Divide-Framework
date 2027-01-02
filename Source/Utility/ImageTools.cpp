@@ -2538,8 +2538,8 @@ namespace
 
         for ( I32 j = height - 1; j >= 0; --j )
         {
-            const Byte* src = sourceBuffer + (bytesPerPixel * width * j);
-                  Byte* dst = destBuffer   + (3 * width * (height - 1 - j));
+            const Byte* src = sourceBuffer + (to_size( bytesPerPixel ) * width * to_size( j ));
+                  Byte* dst = destBuffer   + (to_size( width ) * 3u * to_size( height - 1 - j ));
 
             for (U16 i = 0u; i < width; ++i)
             {
@@ -2625,11 +2625,11 @@ bool SaveImage(const ResourcePath& filename, const U16 width, const U16 height, 
             return false;
         }
         const FileNameAndPath file = splitPathToNameAndLocation( filename );
-        return writeFile( file._path,                                      //filePath
-                          file._fileName,                                  //fileName
-                          reinterpret_cast<const char*>( png.data() ),     //content
-                          png.size(),                                      //length
-                          FileType::BINARY ) == FileError::NONE;           //fileType
+        return writeFile( file._path.empty() ? ResourcePath{ "." } : file._path, //filePath
+                          file._fileName,                                        //fileName
+                          reinterpret_cast<const char*>( png.data() ),           //content
+                          png.size(),                                            //length
+                          FileType::BINARY ) == FileError::NONE;                 //fileType
     }
 
     vector<Byte> pix{};
